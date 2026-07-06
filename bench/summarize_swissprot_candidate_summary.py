@@ -27,6 +27,8 @@ DEFAULT_GATE_FIELDS = [
     "top_query_span_nt",
     "top_hsps",
     "top_subject_span_aa",
+    "read_terminal_prefix_trimmed_extension_bases",
+    "read_terminal_suffix_trimmed_extension_bases",
 ]
 
 READ_TERMINAL_RECORD_FIELDS = [
@@ -65,8 +67,13 @@ READ_TERMINAL_RECORD_FIELDS = [
 ]
 
 READ_TERMINAL_RECORD_PREFIX = "read_terminal_"
+READ_TERMINAL_DERIVED_RECORD_FIELDS = [
+    "prefix_trimmed_extension_bases",
+    "suffix_trimmed_extension_bases",
+]
 READ_TERMINAL_RECORD_OUTPUT_FIELDS = [
     f"{READ_TERMINAL_RECORD_PREFIX}{field}" for field in READ_TERMINAL_RECORD_FIELDS
+    + READ_TERMINAL_DERIVED_RECORD_FIELDS
 ]
 
 CANDIDATE_INPUT_FIELDS = [
@@ -241,7 +248,10 @@ def main() -> int:
         "--gate-field",
         action="append",
         default=[],
-        help="numeric field audited as FIELD>=threshold; may be repeated",
+        help=(
+            "numeric field audited as FIELD>=threshold by default; use "
+            "FIELD:<= or FIELD<= for upper-bound gates; may be repeated"
+        ),
     )
     parser.add_argument("--recommendation-out", help="rank-1 recommended gate TSV")
     parser.add_argument(
@@ -386,6 +396,20 @@ def annotate_read_terminal_records(
             continue
         for field in READ_TERMINAL_RECORD_FIELDS:
             row[f"{READ_TERMINAL_RECORD_PREFIX}{field}"] = annotation.get(field, "")
+        annotate_read_terminal_derived_fields(row)
+
+
+def annotate_read_terminal_derived_fields(row: dict[str, str]) -> None:
+    side = row.get("read_terminal_side", "")
+    trimmed = row.get("read_terminal_trimmed_extension_bases", "")
+    if side not in {"prefix", "suffix"} or not trimmed:
+        return
+    row["read_terminal_prefix_trimmed_extension_bases"] = (
+        trimmed if side == "prefix" else "0"
+    )
+    row["read_terminal_suffix_trimmed_extension_bases"] = (
+        trimmed if side == "suffix" else "0"
+    )
 
 
 def read_per_record_truth_specs(

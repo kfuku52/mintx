@@ -184,7 +184,7 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                     "--gate-summary-out",
                     str(gates),
                     "--gate-field",
-                    "read_terminal_trimmed_extension_bases:<=",
+                    "read_terminal_suffix_trimmed_extension_bases:<=",
                     "--recommendation-out",
                     str(recommendations),
                     "--per-record",
@@ -206,6 +206,24 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 by_record["rt_good1"]["read_terminal_trimmed_extension_bases"],
                 "8",
             )
+            self.assertEqual(
+                by_record["rt_good1"][
+                    "read_terminal_prefix_trimmed_extension_bases"
+                ],
+                "8",
+            )
+            self.assertEqual(
+                by_record["rt_good1"][
+                    "read_terminal_suffix_trimmed_extension_bases"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                by_record["rt_good2"][
+                    "read_terminal_suffix_trimmed_extension_bases"
+                ],
+                "12",
+            )
             self.assertEqual(by_record["rt_bad"]["read_terminal_side"], "suffix")
 
             gate_rows = read_tsv(gates)
@@ -224,7 +242,7 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(recommendation["recommended"], "true")
             self.assertEqual(
                 recommendation["field"],
-                "read_terminal_trimmed_extension_bases",
+                "read_terminal_suffix_trimmed_extension_bases",
             )
             self.assertEqual(recommendation["direction"], "<=")
             self.assertEqual(recommendation["threshold"], "12.000000")

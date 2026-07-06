@@ -82,7 +82,11 @@ selection. The summarizer can also join read-terminal diagnostic records with
 `--read-terminal-records LABEL=PATH`; joined fields are exposed with a
 `read_terminal_` prefix, and gate fields may use either the default `>=`
 direction or an explicit `FIELD:<=` / `FIELD<=` direction for deployable
-non-truth proxies such as terminal extension length ceilings.
+non-truth proxies such as terminal extension length ceilings. It also emits
+side-specific helpers such as `read_terminal_prefix_trimmed_extension_bases`
+and `read_terminal_suffix_trimmed_extension_bases`, using `0` for the opposite
+side so a single upper-bound gate can cap suffix evidence without dropping
+prefix candidates.
 
 `bench/compare.py` can run the same calibration in normal MinTx comparisons.
 Pass `--mintx-swissprot-candidate-summary-calibration auto` plus the usual

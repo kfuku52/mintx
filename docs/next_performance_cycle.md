@@ -6,6 +6,49 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 361 adds side-specific read-terminal length proxy fields for
+  Swiss-Prot replay calibration. The Cycle360 global trimmed-extension cap
+  safely dropped the lone truth-uncontained suffix row, but it also rejected
+  long prefix candidates that did not need suffix risk control. The summarizer
+  now emits `read_terminal_prefix_trimmed_extension_bases` and
+  `read_terminal_suffix_trimmed_extension_bases`, copying the trimmed extension
+  length for the matching side and using `0` for the opposite side. This keeps
+  the replay selector in the existing single-field gate model while allowing a
+  suffix-only cap.
+
+  The default aligned quality smoke reran the Cycle360 tiny 8-transcript
+  comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+  Cycle361 default FASTA is byte-identical to Cycle360. The replay smoke reused
+  the Cycle360 open-flank read-terminal/Swiss-Prot candidate artifacts to
+  isolate the new selector. Calibration recommended
+  `read_terminal_suffix_trimmed_extension_bases<=21.000000`, retaining `36/43`
+  truth-supported rows while dropping `1/1` truth-uncontained rows. Replay
+  selected 36 rows, materialized 10 selected records, stitched 6 contained-base
+  records, and emitted 10 records / 7,093 bp. Full+contained recall remains
+  `0.7500` and partial interval recall remains `0.2500`, but mean transcript
+  coverage improves `0.8763 -> 0.8847` and k-mer recall improves
+  `0.8178 -> 0.8297` versus Cycle360 while preserving precision `1.0`,
+  uncontained contigs `0`, and path-chimeric rate `0.0`.
+
+  The cycle-numbered performance table is
+  `work/cycle361-suffix-cap-replay-smoke/cycle361_performance_summary.tsv`.
+  Cycle351 is the traceable 10-cycle historical baseline from saved artifacts,
+  but it used a different tiny Swiss-Prot summary smoke. Cycle360 and Cycle361
+  are directly comparable for the replay/eval selector path; Cycle361 wall time
+  and peak RSS are `n/a` because the replay smoke reused precomputed candidate
+  artifacts.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | selected | materialized | stitched | dropped_contained | dropped_stitched | dropped_base | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 351 | Cycle351 | historical baseline, different tiny smoke | tiny Swiss-Prot summary smoke | candidate Swiss-Prot summary only | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.251 | 11.9 | 1 |  |  |  |  |  | no |
+  | 360 | Cycle360 | direct previous cycle | tiny Swiss-Prot open-flank replay smoke | read-terminal trimmed-extension global cap for contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8763 | 0.8178 | 1.0000 | 0 | 0.0000 | 10 | 6995 | 0.475 | 15.9 | 30 | 8 | 6 | 16 | 12 | 8 | yes |
+  | 361 | Cycle361 | current cycle | tiny Swiss-Prot open-flank replay smoke | suffix-only read-terminal trimmed-extension cap for contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8847 | 0.8297 | 1.0000 | 0 | 0.0000 | 10 | 7093 | n/a | n/a | 36 | 10 | 6 | 20 | 12 | 10 | yes |
+
+  The next pass should recover more of Cycle359's truth-assisted sequence gain
+  without truth labels by combining suffix length caps with two-sided flank
+  balance, introduced-k-mer read support, and source path bridge/coverage
+  evidence from read-terminal diagnostics.
+
 - Cycle 360 replaces the Cycle359 truth-only Swiss-Prot replay gate with a
   first deployable read-terminal proxy gate. The Swiss-Prot candidate summarizer
   can now join read-terminal candidate records via `--read-terminal-records
