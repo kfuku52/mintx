@@ -195,10 +195,54 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 "--mintx-swissprot-candidate-replay-dedupe-selected-contained",
                 full_chase["compare_arg"],
             )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 1",
+                full_chase["compare_arg"],
+            )
             self.assertEqual(full_chase["kept_hit_records"], "1")
             self.assertIn(
                 "--mintx-component-preset degraded-recall-full-chase",
                 full_chase["panel_arg"],
+            )
+
+            noisy_summary = root / "summary.full_chase_noisy.tsv"
+            noisy_recommendations = root / "recommendations.full_chase_noisy.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={swissprot_summary}",
+                    "--out",
+                    str(noisy_summary),
+                    "--recommendation-out",
+                    str(noisy_recommendations),
+                    "--gate-field",
+                    "top_query_cover_fraction",
+                    "--per-record",
+                    f"sample={per_record}",
+                    "--min-truth-supported-recall",
+                    "1.0",
+                    "--min-truth-uncontained-drop-rate",
+                    "1.0",
+                    "--min-truth-uncontained-total",
+                    "2",
+                    "--replay-compare-preset",
+                    "full-chase-noisy",
+                ],
+                check=True,
+            )
+            full_chase_noisy = read_tsv(noisy_recommendations)[0]
+            self.assertIn(
+                "--mintx-component-preset degraded-recall-full-chase-noisy",
+                full_chase_noisy["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 2",
+                full_chase_noisy["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-dedupe-selected-contained",
+                full_chase_noisy["compare_arg"],
             )
 
     def test_full_chase_recommendations_require_a_retained_protein_hit(self) -> None:

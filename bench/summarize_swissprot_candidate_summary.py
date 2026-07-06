@@ -909,7 +909,7 @@ def swissprot_replay_compare_arg(replay_preset: str = "default") -> str:
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-same-top-accession",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-compatible-protein-coordinates",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa",
-        "1",
+        str(swissprot_replay_coordinate_max_gap_aa(replay_preset)),
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope",
         "required-flanks",
@@ -928,6 +928,14 @@ def swissprot_replay_component_preset(replay_preset: str) -> str:
         "default": "",
         "full-chase": "degraded-recall-full-chase",
         "full-chase-noisy": "degraded-recall-full-chase-noisy",
+    }[replay_preset]
+
+
+def swissprot_replay_coordinate_max_gap_aa(replay_preset: str) -> int:
+    return {
+        "default": 1,
+        "full-chase": 1,
+        "full-chase-noisy": 2,
     }[replay_preset]
 
 

@@ -51,6 +51,43 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle468 makes generated Swiss-Prot replay coordinate-gap allowance
+preset-specific. The default and `full-chase` replay recommendations keep the
+Cycle467 1-aa protein-coordinate gap, while `full-chase-noisy` now emits
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 2`.
+This keeps the normal recommendation path conservative and moves the broader
+gap-2 stitch into the explicitly noisy partial-to-full search preset.
+
+The Cycle468 smoke output is
+`work/cycle468-noisy-coordinate-gap2-stitch-smoke/cycle468_performance_summary.tsv`.
+The synthetic replay smoke creates one left/right contained-base pair with the
+same Swiss-Prot accession, consistent frames, and a 2-aa gap between protein
+intervals. The Cycle467 generated policy of max-gap `1` rejects the group and
+keeps two selected records. The Cycle468 `full-chase-noisy` policy of max-gap
+`2` stitches the pair, adding 3 bases over the longest input flank and reducing
+materialized output from 2 records / 14 bases to 1 record / 10 bases. Cycle458
+is the traceable 10-cycle baseline, Cycle467 is the direct previous cycle, and
+Cycle468 inherits Cycle467 assembly metrics because this cycle changes
+protein-guided replay recommendation policy rather than the default assembly
+path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | generated_default_gap_aa | generated_full_chase_gap_aa | generated_noisy_gap_aa | max_gap1_coordinate_rejected | max_gap2_stitched | max_gap2_added_bases | materialized_records | output_bases | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle458 | 458 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9360 | 0.8750 | 0.9868 | 1.0000 | 105 | 75940 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle467 | 467 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 1 | 1 | 1 | 1 | 0 | 0 | 2 | 14 | no |
+| Cycle468 | 468 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 1 | 1 | 2 | 1 | 1 | 3 | 1 | 10 | no |
+
+Cycle468 verification included:
+
+```bash
+python3 -m py_compile bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_summarize_swissprot_candidate_summary bench.test_compare_swissprot_candidate_calibration bench.test_replay_swissprot_candidates
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check && cargo test --quiet
+python3 bench/replay_swissprot_candidates.py --records work/cycle468-noisy-coordinate-gap2-stitch-smoke/records.tsv --recommendation work/cycle468-noisy-coordinate-gap2-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle468-noisy-coordinate-gap2-stitch-smoke/candidates.fa --base-assembly work/cycle468-noisy-coordinate-gap2-stitch-smoke/base.fa --out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap1.fa --selected-out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap1.selected.tsv --summary-out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap1.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap1.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-protein-coordinate-max-gap-aa 1 --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+python3 bench/replay_swissprot_candidates.py --records work/cycle468-noisy-coordinate-gap2-stitch-smoke/records.tsv --recommendation work/cycle468-noisy-coordinate-gap2-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle468-noisy-coordinate-gap2-stitch-smoke/candidates.fa --base-assembly work/cycle468-noisy-coordinate-gap2-stitch-smoke/base.fa --out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap2.fa --selected-out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap2.selected.tsv --summary-out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap2.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle468-noisy-coordinate-gap2-stitch-smoke/replay.max_gap2.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-protein-coordinate-max-gap-aa 2 --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+```
+
 Cycle467 widens generated Swiss-Prot contained-base replay stitching from
 overlap-only protein coordinates to a 1-aa coordinate gap. The replay helper
 already accepted `--stitch-contained-base-flanks-protein-coordinate-max-gap-aa`;
