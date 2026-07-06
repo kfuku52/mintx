@@ -241,7 +241,7 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 full_chase_noisy["compare_arg"],
             )
             self.assertIn(
-                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 2",
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 3",
                 full_chase_noisy["compare_arg"],
             )
             self.assertIn(

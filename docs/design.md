@@ -111,7 +111,7 @@ for ablation. The next guard also retains Swiss-Prot protein coordinate spans in
 the replay selected TSV and requires same-accession flanks to have overlapping
 or near-adjacent protein intervals before stitching. Generated Swiss-Prot replay
 recommendations use a preset-specific protein-coordinate gap: `default` and
-`full-chase` allow 1 aa, while `full-chase-noisy` allows 2 aa for opt-in
+`full-chase` allow 1 aa, while `full-chase-noisy` allows 3 aa for opt-in
 partial-to-full search. Manual replay keeps the stricter 0-aa gap default
 unless the max-gap option is supplied. This rejects distant-domain joins even
 when the accession matches, and the audit TSV records the intervals, gap, and

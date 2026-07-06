@@ -181,7 +181,7 @@ Swiss-Prot protein coordinate spans must overlap or fall within the configured
 amino-acid gap. Generated Swiss-Prot replay compare recommendations include
 this coordinate guard with a preset-specific allowance: `default` and
 `full-chase` keep the conservative 1-aa gap, while `full-chase-noisy` allows a
-2-aa gap for opt-in partial-to-full search. Distant same-protein hits are still
+3-aa gap for opt-in partial-to-full search. Distant same-protein hits are still
 blocked before they can create a stitched transcript. Manual replay defaults to
 a strict 0-aa gap unless
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa`

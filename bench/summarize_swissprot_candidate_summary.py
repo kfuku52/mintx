@@ -936,7 +936,7 @@ def swissprot_replay_coordinate_max_gap_aa(replay_preset: str) -> int:
     return {
         "default": 1,
         "full-chase": 1,
-        "full-chase-noisy": 2,
+        "full-chase-noisy": 3,
     }[replay_preset]
 
 
