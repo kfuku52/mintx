@@ -852,9 +852,11 @@ class RunRealPanelTest(unittest.TestCase):
             )
             rank1.write_text(
                 "group\trecommended\tcompare_variant\trequired_report_sum\t"
+                "replay_rank_profile\treplay_rank_priority\t"
                 "next_replay_panel_args\n"
                 "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
                 "swissprot_candidate_replay_materialized_selected_records>=1\t"
+                "full-chase-noisy\t0\t"
                 f"{next_replay_args}\n"
             )
             outdir = root / "panel"
@@ -924,6 +926,8 @@ class RunRealPanelTest(unittest.TestCase):
                 audit["required_report_sum"],
                 "swissprot_candidate_replay_materialized_selected_records>=1",
             )
+            self.assertEqual(audit["replay_rank_profile"], "full-chase-noisy")
+            self.assertEqual(audit["replay_rank_priority"], "0")
             self.assertEqual(audit["applied_variant_delta_base"], "default")
             self.assertEqual(
                 audit["applied_variant_delta_new"],

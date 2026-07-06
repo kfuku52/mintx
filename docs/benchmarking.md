@@ -51,6 +51,41 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle475 carries Swiss-Prot replay rank metadata through the
+`run_real_panel.py` next-replay audit. Cycle474 preserved
+`replay_rank_profile` and `replay_rank_priority` in `next_replay.worklist.tsv`,
+but after `--swissprot-replay-recommendations-next-replay-args-in` applied that
+row, the audit TSV did not record why the noisy replay recipe had been chosen.
+Cycle475 copies those fields into `swissprot_next_replay.audit.tsv`, so a
+full-chase-noisy replay can be traced from aggregate recommendation to worklist
+to runner application.
+
+The Cycle475 smoke output is
+`work/cycle475-runner-audit-rank-profile-smoke/cycle475_performance_summary.tsv`.
+The synthetic rank-1 row carries `replay_rank_profile=full-chase-noisy` and
+`replay_rank_priority=0`. Both Cycle474 and Cycle475 dry-run the same
+`run_real_panel.py` next replay handoff and emit two compare commands plus one
+variant-delta command, but only Cycle475 writes those rank fields into the
+runner audit. Cycle465 is the traceable 10-cycle baseline, Cycle474 is the
+direct previous cycle, and Cycle475 inherits Cycle474 assembly metrics because
+this cycle changes replay handoff audit metadata rather than the default
+assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | rank1_profile | audit_rank_profile | audit_rank_priority | audit_profile_field | audit_priority_field | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle465 | 465 | 10-cycle baseline | inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle474 | 474 | previous cycle | run_real_panel next replay dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | full-chase-noisy |  |  | false | false | no |
+| Cycle475 | 475 | current cycle | run_real_panel next replay dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | full-chase-noisy | full-chase-noisy | 0 | true | true | no |
+
+Cycle475 verification included:
+
+```bash
+python3 -m py_compile bench/run_real_panel.py bench/test_run_real_panel.py
+python3 -m unittest bench.test_run_real_panel
+python3 =(git show 2606302:bench/run_real_panel.py) --panel none --reference-tsv work/cycle475-runner-audit-rank-profile-smoke/refs.tsv --outdir work/cycle475-runner-audit-rank-profile-smoke/cycle474_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle475-runner-audit-rank-profile-smoke/swissprot_replay.rank1.tsv --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle475-runner-audit-rank-profile-smoke/cycle474_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle475-runner-audit-rank-profile-smoke/cycle474_panel/swissprot_next_replay.audit.tsv --dry-run
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle475-runner-audit-rank-profile-smoke/refs.tsv --outdir work/cycle475-runner-audit-rank-profile-smoke/cycle475_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle475-runner-audit-rank-profile-smoke/swissprot_replay.rank1.tsv --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle475-runner-audit-rank-profile-smoke/cycle475_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle475-runner-audit-rank-profile-smoke/cycle475_panel/swissprot_next_replay.audit.tsv --dry-run
+```
+
 Cycle474 carries the Cycle473 Swiss-Prot replay rank metadata into
 `next_replay.worklist.tsv`. Cycle473 selected `full-chase-noisy` when
 default/`full-chase`/`full-chase-noisy` had tied supported-recovery evidence,

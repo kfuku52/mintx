@@ -209,6 +209,8 @@ recommendations across panel runs, ties on supported recovery evidence prefer
 reported as `replay_rank_profile`/`replay_rank_priority` so noisy
 partial-to-full candidates move into the next replay worklist only after their
 truth-supported and uncontained-drop evidence matches the safer profiles.
+`bench/run_real_panel.py --swissprot-replay-recommendations-next-replay-audit-out`
+also preserves those fields after applying a selected next-replay row.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`
 adds a per-candidate frame guard: guarded flanks must have a parseable non-zero
 Swiss-Prot `top_frame` and `top_frame_consistent=true`. Generated replay
