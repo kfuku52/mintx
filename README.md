@@ -882,6 +882,12 @@ after terminal k-mer extension; the matching
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-min-overlap`
 defaults to `50`.
 Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-records`
+to extend only the newly restitched records again with the same unique read-kmer
+rule; the matching
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side`
+defaults to `120`.
+Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
 to let those replay-derived candidates exact-overlap onto existing assembly
 records, checking both assembly orientations, and use the matching

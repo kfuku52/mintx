@@ -638,8 +638,8 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
             assembly.write_text(">left\nAAAACCC\n>right\nCCCGGG\n")
             reads.write_text(
-                "@r1\nAAAACCCG\n+\nIIIIIIII\n"
-                "@r2\nAAAACCCG\n+\nIIIIIIII\n"
+                "@r1\nTTAAAACCCGGGTT\n+\nIIIIIIIIIIIIII\n"
+                "@r2\nTTAAAACCCGGGTT\n+\nIIIIIIIIIIIIII\n"
             )
 
             subprocess.run(
@@ -664,6 +664,9 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                     "--terminal-kmer-restitch-records",
                     "--terminal-kmer-restitch-min-overlap",
                     "4",
+                    "--terminal-kmer-restitch-extend-records",
+                    "--terminal-kmer-restitch-extend-max-add-per-side",
+                    "1",
                     "--out",
                     str(out),
                     "--summary-out",
@@ -678,9 +681,17 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertEqual(summary_row["terminal_kmer_restitch_overlap_min"], "5")
             self.assertEqual(summary_row["terminal_kmer_restitch_overlap_max"], "5")
             self.assertEqual(summary_row["terminal_kmer_restitch_min_overlap"], "4")
+            self.assertEqual(summary_row["terminal_kmer_restitch_extend_records"], "1")
+            self.assertEqual(
+                summary_row["terminal_kmer_restitch_extend_total_bases"], "1"
+            )
+            self.assertEqual(
+                summary_row["terminal_kmer_restitch_extend_max_add_per_side"], "1"
+            )
             fasta = out.read_text()
-            self.assertIn(">mateunion_rescue_terminal_kmer_restitch|", fasta)
-            self.assertIn("AAAAACCCGGGT", fasta)
+            self.assertIn(">mateunion_rescue_terminal_kmer_restitch_", fasta)
+            self.assertIn("|terminal_kmer_extend|k=4|min_count=2|", fasta)
+            self.assertIn("AAAACCCGGGTT", fasta)
 
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

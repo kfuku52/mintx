@@ -33,6 +33,7 @@ READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS = [
 
 DEFAULT_TERMINAL_KMER_EXTEND_K = 17
 DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 80
+DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE = 120
 
 
 def mintx_path_approx_overlap_candidates_tsv_args(
@@ -2352,6 +2353,19 @@ def main() -> int:
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-min-overlap",
         type=int,
         default=50,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-records",
+        action="store_true",
+        help=(
+            "after terminal k-mer restitching, extend the newly restitched "
+            "records again with unique read k-mers"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side",
+        type=int,
+        default=DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE,
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
@@ -6066,6 +6080,24 @@ def run_read_terminal_mate_union_rescue_replay(
                         args,
                         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap",
                         50,
+                    )
+                ),
+            ]
+        )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_records",
+        False,
+    ):
+        cmd.append("--terminal-kmer-restitch-extend-records")
+        cmd.extend(
+            [
+                "--terminal-kmer-restitch-extend-max-add-per-side",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side",
+                        DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE,
                     )
                 ),
             ]
@@ -10318,6 +10350,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_overlap_min",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_overlap_max",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_prefix_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_suffix_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_total_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_k",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_min_count",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_read_records",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_input_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_read_terminal_input_stitched_exact_duplicate_candidates",

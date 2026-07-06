@@ -60,6 +60,14 @@ SUMMARY_FIELDS = [
     "terminal_kmer_restitch_overlap_min",
     "terminal_kmer_restitch_overlap_max",
     "terminal_kmer_restitch_min_overlap",
+    "terminal_kmer_restitch_extend_records",
+    "terminal_kmer_restitch_extend_prefix_bases",
+    "terminal_kmer_restitch_extend_suffix_bases",
+    "terminal_kmer_restitch_extend_total_bases",
+    "terminal_kmer_restitch_extend_k",
+    "terminal_kmer_restitch_extend_min_count",
+    "terminal_kmer_restitch_extend_max_add_per_side",
+    "terminal_kmer_restitch_extend_read_records",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
     "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
@@ -89,6 +97,7 @@ SUMMARY_FIELDS = [
 
 DEFAULT_TERMINAL_KMER_EXTEND_K = 17
 DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 80
+DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE = 120
 
 
 @dataclass
@@ -342,6 +351,23 @@ def main() -> int:
         help="minimum exact overlap for --terminal-kmer-restitch-records",
     )
     parser.add_argument(
+        "--terminal-kmer-restitch-extend-records",
+        action="store_true",
+        help=(
+            "after terminal k-mer restitching, extend the newly restitched "
+            "records again with the same unique read k-mer rule"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kmer-restitch-extend-max-add-per-side",
+        type=int,
+        default=DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE,
+        help=(
+            "maximum bases added per restitched record side by "
+            "--terminal-kmer-restitch-extend-records"
+        ),
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -370,6 +396,16 @@ def main() -> int:
             )
     if args.terminal_kmer_restitch_min_overlap < 1:
         raise SystemExit("--terminal-kmer-restitch-min-overlap must be positive")
+    if args.terminal_kmer_restitch_extend_max_add_per_side < 1:
+        raise SystemExit(
+            "--terminal-kmer-restitch-extend-max-add-per-side must be positive"
+        )
+    if args.terminal_kmer_restitch_extend_records and not (
+        args.terminal_kmer_extend_left or args.terminal_kmer_extend_right
+    ):
+        raise SystemExit(
+            "--terminal-kmer-restitch-extend-records requires terminal k-mer FASTQ input"
+        )
 
     records = read_tsv(Path(args.records))
     candidates = read_tsv(Path(args.candidates))
@@ -425,6 +461,7 @@ def main() -> int:
     terminal_kmer_extend_summary = TerminalKmerExtensionSummary()
     terminal_kmer_restitched_records: list[tuple[str, str]] = []
     terminal_kmer_restitched_overlaps: list[int] = []
+    terminal_kmer_restitch_extend_summary = TerminalKmerExtensionSummary()
     missing_candidate_rows = 0
     empty_sequence_rows = 0
     duplicate_rows = 0
@@ -588,6 +625,20 @@ def main() -> int:
             record_prefix=args.record_prefix,
             min_overlap=args.terminal_kmer_restitch_min_overlap,
         )
+        if args.terminal_kmer_restitch_extend_records:
+            (
+                terminal_kmer_restitched_records,
+                terminal_kmer_restitch_extend_summary,
+            ) = terminal_kmer_extend_records(
+                terminal_kmer_restitched_records,
+                [Path(path) for path in args.terminal_kmer_extend_left],
+                [Path(path) for path in args.terminal_kmer_extend_right],
+                k=args.terminal_kmer_extend_k,
+                min_count=args.terminal_kmer_extend_min_count,
+                max_add_per_side=(
+                    args.terminal_kmer_restitch_extend_max_add_per_side
+                ),
+            )
         output_records.extend(terminal_kmer_restitched_records)
 
     write_fasta(Path(args.out), output_records)
@@ -610,6 +661,7 @@ def main() -> int:
         args.terminal_kmer_restitch_min_overlap
         if args.terminal_kmer_restitch_records
         else None,
+        terminal_kmer_restitch_extend_summary,
         selected_candidates,
         assembly_records,
         extra_assembly_records,
@@ -1243,6 +1295,7 @@ def write_summary(
     terminal_kmer_restitched_records: list[tuple[str, str]],
     terminal_kmer_restitched_overlaps: list[int],
     terminal_kmer_restitch_min_overlap: int | None,
+    terminal_kmer_restitch_extend_summary: TerminalKmerExtensionSummary,
     selected_candidates: list[dict[str, str]],
     assembly_records: list[tuple[str, str]],
     extra_assembly_records: list[tuple[str, str]],
@@ -1385,6 +1438,38 @@ def write_summary(
         "terminal_kmer_restitch_min_overlap": (
             str(terminal_kmer_restitch_min_overlap)
             if terminal_kmer_restitch_min_overlap is not None
+            else ""
+        ),
+        "terminal_kmer_restitch_extend_records": str(
+            terminal_kmer_restitch_extend_summary.records
+        ),
+        "terminal_kmer_restitch_extend_prefix_bases": str(
+            terminal_kmer_restitch_extend_summary.prefix_bases
+        ),
+        "terminal_kmer_restitch_extend_suffix_bases": str(
+            terminal_kmer_restitch_extend_summary.suffix_bases
+        ),
+        "terminal_kmer_restitch_extend_total_bases": str(
+            terminal_kmer_restitch_extend_summary.total_bases
+        ),
+        "terminal_kmer_restitch_extend_k": (
+            str(terminal_kmer_restitch_extend_summary.k)
+            if terminal_kmer_restitch_extend_summary.k
+            else ""
+        ),
+        "terminal_kmer_restitch_extend_min_count": (
+            str(terminal_kmer_restitch_extend_summary.min_count)
+            if terminal_kmer_restitch_extend_summary.min_count
+            else ""
+        ),
+        "terminal_kmer_restitch_extend_max_add_per_side": (
+            str(terminal_kmer_restitch_extend_summary.max_add_per_side)
+            if terminal_kmer_restitch_extend_summary.max_add_per_side
+            else ""
+        ),
+        "terminal_kmer_restitch_extend_read_records": (
+            str(terminal_kmer_restitch_extend_summary.read_records)
+            if terminal_kmer_restitch_extend_summary.read_records
             else ""
         ),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),

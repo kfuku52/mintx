@@ -51,6 +51,50 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle458 adds an opt-in second terminal read-kmer extension pass for the records
+created by terminal-kmer restitching. `bench/materialize_read_terminal_mate_union_rescue.py`
+now accepts `--terminal-kmer-restitch-extend-records` and extends only the newly
+restitched records with the same unique predecessor/successor rule and read
+k-mer counts used by the first terminal extension pass. The compare harness
+exposes this as
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-records`;
+the max addition per restitched-record side defaults to `120` and is controlled
+by
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side`.
+
+On the Cycle458 tiny Swiss-Prot smoke, the second-pass extension changed 42
+restitched records and added 8,310 terminal bases. The eval-safe gate still
+promoted the replay assembly with `precision=1.0000`, `uncontained=0`, and
+`path_chimeric_rate=0.0000`. `mean_single_record_coverage` rose from `0.9200`
+to `0.9360`; `kmer_recall`, strict `path_full`, and `truth_contained` were
+unchanged. This is another near-full consolidation gain, with output bases
+increasing from 67,630 to 75,940.
+
+The cycle-numbered performance table is
+`work/cycle458-post-restitch-extend-smoke/cycle458_performance_summary.tsv`.
+Cycle448 is the traceable 10-cycle baseline for this report and Cycle457 is the
+direct previous cycle. Cycle448 predates the official saved single-record
+columns, so those cells remain `n/a`.
+
+| cycle | cycle_num | role | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | restitch_extend_records | restitch_extend_bases | delta_mean_single_record_coverage_vs_cycle457 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle448 | 448 | 10-cycle baseline | 1.0000 | 0.0000 | 0.0000 | 0.9845 | n/a | n/a | 0.9710 | 1.0000 | 0 | 0.0000 | 36 | 13770 | n/a | n/a | n/a |
+| Cycle457 | 457 | previous cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9200 | 0.8750 | 0.9868 | 1.0000 | 0 | 0.0000 | 105 | 67630 | 0 | 0 | 0.000000 |
+| Cycle458 | 458 | current cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9360 | 0.8750 | 0.9868 | 1.0000 | 0 | 0.0000 | 105 | 75940 | 42 | 8310 | 0.016047 |
+
+Cycle458 verification included:
+
+```bash
+python3 -m py_compile bench/materialize_read_terminal_mate_union_rescue.py bench/compare.py
+python3 -m unittest discover -s bench -p 'test_*.py'
+python3 bench/compare.py  # full Cycle457 smoke command plus:
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-records \
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side 120
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle457 lowers the opt-in terminal read-k-mer extension default from `k=25` to
 `k=17` and widens the default cap from `40` to `80` bases per record side. The
 read-support floor remains `min_count=2`; a prototype with `min_count=1` raised
