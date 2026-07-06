@@ -25,14 +25,14 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
                 "kmer_coverage\tfull_kmer\thigh_coverage_partial\t"
                 "near_full_partial\thit_contigs\tleft_gap_bases\t"
                 "right_gap_bases\tterminal_gap_bases\tinternal_gap_bases\t"
-                "largest_gap_bases\tuncovered_bases\thits\n"
+                "largest_gap_bases\tuncovered_bases\tgene_id\tlength\thits\n"
                 "case1\ttxA\tpartial\tterminal_extend\textend_right\tright\t"
                 "0.700000\t0.690000\t0\t1\t0\t1\t10\t50\t60\t0\t50\t"
-                "60\treplay_1:10-90:+\n"
+                "60\tgeneA\t100\treplay_1:10-90:+\n"
                 "case1\ttxB\tpartial\tterminal_extend_then_stitch\t"
                 "extend_mixed_then_stitch\tmixed\t0.520000\t0.500000\t0\t"
                 "1\t0\t2\t40\t45\t85\t12\t45\t97\t"
-                "replay_2:40-100:+;replay_3:120-180:+\n"
+                "geneB\t200\treplay_2:40-100:+;replay_3:120-180:+\n"
             )
             selected = root / "selected.tsv"
             selected.write_text(
@@ -47,6 +47,7 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
             )
             out = root / "targets.tsv"
             summary = root / "summary.tsv"
+            terminal_targets = root / "terminal_targets.tsv"
 
             subprocess.run(
                 [
@@ -60,6 +61,8 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
                     str(out),
                     "--summary-out",
                     str(summary),
+                    "--terminal-targets-out",
+                    str(terminal_targets),
                 ],
                 check=True,
             )
@@ -77,6 +80,17 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
             self.assertEqual(summary_row["unique_hit_records"], "3")
             self.assertEqual(summary_row["stitched_hit_records"], "2")
             self.assertEqual(summary_row["total_uncovered_bases"], "157")
+
+            terminal_rows = read_tsv(terminal_targets)
+            self.assertEqual(
+                [(row["transcript"], row["terminal_side"]) for row in terminal_rows],
+                [("txA", "left"), ("txA", "right"), ("txB", "left"), ("txB", "right")],
+            )
+            tx_a = terminal_rows[1]
+            self.assertEqual(tx_a["terminal_record"], "replay_1")
+            self.assertEqual(tx_a["record_start"], "10")
+            self.assertEqual(tx_a["record_end"], "90")
+            self.assertEqual(tx_a["gap_bases"], "50")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

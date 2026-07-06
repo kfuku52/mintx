@@ -150,7 +150,12 @@ before any non-truth rule is promoted.
 `bench/summarize_swissprot_replay_partial_targets.py` then joins replay
 `selected.tsv` records back to `summarize_recall_failures.py --opportunity-out`
 partial targets, showing which stitched replay records still need terminal
-extension, terminal-then-stitch, or internal bridge work. For benchmark
+extension, terminal-then-stitch, or internal bridge work. With
+`--terminal-targets-out`, the same join emits a
+`bench/probe_partial_terminal_extensions.py`-compatible queue keyed by the
+left/right terminal record, observed truth interval, and gap size, so a replay
+partial target can be carried directly into read-backed terminal extension
+materialization. For benchmark
 calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty

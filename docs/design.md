@@ -101,7 +101,11 @@ experiments inspectable before promoting any selector into default de novo
 assembly. After replay evaluation, `bench/summarize_swissprot_replay_partial_targets.py`
 joins remaining partial-completion opportunities back to selected replay records
 so the next implementation can target the exact terminal or stitch/bridge
-records that still block full transcript recovery.
+records that still block full transcript recovery. Its optional
+`--terminal-targets-out` sidecar writes those unresolved replay records in the
+same schema consumed by the partial-terminal extension probe, preserving
+transcript/gene IDs, terminal side, truth interval coordinates, record
+orientation, gap size, and a deterministic priority score.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

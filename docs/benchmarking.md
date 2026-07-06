@@ -51,6 +51,96 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle370 extends the Cycle369 Swiss-Prot replay partial-target summary with a
+`--terminal-targets-out` sidecar that can be fed directly to
+`bench/probe_partial_terminal_extensions.py`. The smoke run uses the Cycle369
+selected replay FASTA, probes both terminal sides of the two high-coverage
+partials, and materializes only read-kmer-safe extensions
+(`--read-kmer-safety-k 25`, `max_extension_novel_read_kmers=0`,
+`min_extension_read_kmer_support_fraction=1.0`). Four terminal candidates were
+applied, all read-kmer-safe, suppressing three superseded terminal records and
+emitting one additional extended record overall.
+
+The result is a real partial-to-full precursor improvement, but not yet a full
+recall improvement. Full+contained recall stays at `0.7500` and partial recall
+stays at `0.2500`. However, the two remaining partials are measurably closer to
+full: interval-covered-75 recall rises from `0.7500` to `0.8750`, mean
+transcript coverage rises from `0.8943` to `0.9115`, k-mer recall rises from
+`0.8428` to `0.8659`, and precision remains `1.0000` with `0` uncontained
+records and path-chimeric rate `0.0`. The unresolved partial backlog shrinks
+from `1205` to `1015` uncovered bases, with terminal gap bases shrinking from
+`1077` to `887`.
+
+The cycle-numbered performance table is
+`work/cycle370-terminal-target-probe-smoke/cycle370_performance_summary.tsv`.
+Cycle360 is the traceable historical baseline for this 370-numbered report.
+Cycle369 and Cycle370 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | records | bases | terminal candidates | terminal applied | read-kmer-safe applied | partial targets | partial uncovered bases | terminal gap bases | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 360 | Cycle360 | cycle-numbered historical baseline | read-terminal trimmed-extension proxy gate for contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8763 | 0.8178 | 1.0000 | 10 | 6995 |  |  |  |  |  |  | yes |
+| 369 | Cycle369 | direct previous cycle | join replay partial targets to selected Swiss-Prot stitch records | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 |  |  |  | 2 | 1205 | 1077 | yes |
+| 370 | Cycle370 | current cycle | materialize read-kmer-safe terminal extensions from replay partial targets | 0.7500 | 0.2500 | 0.8750 | 0.9115 | 0.8659 | 1.0000 | 11 | 8216 | 4 | 4 | 4 | 2 | 1015 | 887 | yes |
+
+Cycle370 verification commands:
+
+```bash
+python3 -m py_compile bench/summarize_swissprot_replay_partial_targets.py \
+  bench/test_summarize_swissprot_replay_partial_targets.py
+python3 -m unittest bench/test_summarize_swissprot_replay_partial_targets.py
+python3 bench/summarize_swissprot_replay_partial_targets.py \
+  --opportunity work/cycle369-partial-targets-smoke/standard/mintx.partial_completion_opportunities.tsv \
+  --selected work/cycle369-partial-targets-smoke/standard/mintx.swissprot_candidate_replay.selected.tsv \
+  --out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_targets.tsv \
+  --summary-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_targets.summary.tsv \
+  --terminal-targets-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.terminal_targets.tsv
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.terminal_targets.tsv \
+  --component-fasta work/cycle369-partial-targets-smoke/standard/mintx.swissprot_candidate_replay.fa \
+  --label cycle369 --side both \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 100 --max-extension-bases 220 \
+  --min-read-support 1 \
+  --out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extensions.tsv \
+  --summary-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extensions.summary.tsv \
+  --fasta-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extensions.fa
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle369-partial-targets-smoke/standard/mintx.swissprot_candidate_replay.fa \
+  --terminal-extensions work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extensions.tsv \
+  --label cycle369 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --no-require-safe --allow-read-kmer-safe --read-kmer-safety-k 25 \
+  --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 1 --min-candidate-support-margin 0 \
+  --min-candidate-distant-support-margin 0 \
+  --min-candidate-mate-containment-support 0 \
+  --min-candidate-overlap-bases 25 --max-candidate-extension-bases 60 \
+  --suppress-extended-terminal-records \
+  --out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.fa \
+  --applied-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.applied.tsv \
+  --selected-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.selected.tsv \
+  --summary-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.fa \
+  --out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.per_transcript.tsv \
+  --per-record-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.per_record.tsv
+python3 bench/summarize_recall_failures.py \
+  --case cycle370:work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.per_transcript.tsv:work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.per_record.tsv \
+  --out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.recall_failures.summary.tsv \
+  --opportunity-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.partial_completion_opportunities.tsv \
+  --opportunity-plan-out work/cycle370-terminal-target-probe-smoke/mintx.swissprot_replay.partial_terminal_extension_replay.partial_completion_plan.tsv
+cargo fmt --check
+cargo test
+```
+
 Cycle369 adds `bench/summarize_swissprot_replay_partial_targets.py`, which
 joins replay-selected Swiss-Prot records back to
 `summarize_recall_failures.py --opportunity-out` rows. This does not alter the
