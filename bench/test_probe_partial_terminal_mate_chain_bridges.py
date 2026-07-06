@@ -205,21 +205,34 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         args = SimpleNamespace(
             swissprot_protein_class=["strong_unique"],
             swissprot_min_top_query_cover_fraction=0.9,
+            protein_fallback_min_source_target_seed_pair_support=1,
+            protein_fallback_min_terminal_exact_boundary_pair_support=1,
+            protein_fallback_max_terminal_gap_bases=200,
         )
         rows = [
             {
                 "status": "no_local_walk",
                 "source_kind": "terminal",
                 "source_record": "terminalA",
+                "source_orientation": "+",
+                "source_terminal_exact_boundary_pair_support": "4",
+                "source_terminal_gap_bases": "90",
                 "target_kind": "mate",
                 "target_record": "mate_full",
+                "target_orientation": "+",
+                "source_target_seed_pair_support": "2",
             },
             {
                 "status": "no_local_walk",
                 "source_kind": "terminal",
                 "source_record": "terminalA",
+                "source_orientation": "+",
+                "source_terminal_exact_boundary_pair_support": "4",
+                "source_terminal_gap_bases": "90",
                 "target_kind": "mate",
                 "target_record": "mate_weak",
+                "target_orientation": "+",
+                "source_target_seed_pair_support": "2",
             },
         ]
         records = {
@@ -242,6 +255,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         }
 
         BRIDGES.annotate_swissprot_bridge_evidence(rows, records, args)
+        BRIDGES.annotate_protein_fallback_evidence(rows, args)
 
         self.assertEqual(
             rows[0]["target_swissprot_protein_guidance_class"],
@@ -253,10 +267,17 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             rows[0]["bridge_swissprot_full_status_protein_supported"],
             "true",
         )
+        self.assertEqual(rows[0]["protein_fallback_eligible"], "true")
+        self.assertEqual(rows[0]["protein_fallback_gate"], "eligible")
         self.assertEqual(rows[1]["bridge_swissprot_protein_supported"], "false")
         self.assertEqual(
             rows[1]["bridge_swissprot_full_status_protein_supported"],
             "false",
+        )
+        self.assertEqual(rows[1]["protein_fallback_eligible"], "false")
+        self.assertEqual(
+            rows[1]["protein_fallback_gate"],
+            "no_full_status_protein_support",
         )
 
     def test_low_closure_high_novel_terminal_extension_filter_is_shape_specific(
@@ -343,12 +364,15 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             fallback_no_local_walk_max_terminal_gap_bases=10,
             fallback_no_local_walk_min_chained_target_candidate_count=3,
             fallback_no_local_walk_min_chained_target_overlap_bases=20,
+            fallback_no_local_walk_require_full_status_protein_support=False,
             max_extension_bases=20,
             max_states=1000,
             max_paths=10,
             ready_min_path_edge_count=1,
             require_safe=True,
             scan_revcomp_reads=False,
+            swissprot_protein_class=["strong_unique"],
+            swissprot_min_top_query_cover_fraction=0.9,
             selected_read_kmer_support_k=3,
             selected_component_kmer_k=3,
         )
@@ -432,6 +456,44 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
                 [("TTACCCAA", "AAGGGTAA")],
             )
         )
+
+        args.fallback_no_local_walk_require_full_status_protein_support = True
+        self.assertIsNone(
+            BRIDGES.fallback_no_local_walk_result_row(
+                source,
+                target,
+                fallback_graph,
+                "ACCC",
+                "GGGT",
+                args,
+                None,
+                None,
+                None,
+                [("TTACCCAA", "AAGGGTAA")],
+            )
+        )
+
+        protein_mate = BRIDGES.Segment(
+            **{
+                **mate.__dict__,
+                "swissprot_protein_guidance_class": "strong_unique",
+                "swissprot_top_query_cover_fraction": "0.95",
+                "swissprot_mate_chain_full_status": "true",
+            }
+        )
+        protein_row = BRIDGES.fallback_no_local_walk_result_row(
+            source,
+            BRIDGES.OrientedSegment(protein_mate, "+", protein_mate.seq),
+            fallback_graph,
+            "ACCC",
+            "GGGT",
+            args,
+            None,
+            None,
+            None,
+            [("TTACCCAA", "AAGGGTAA")],
+        )
+        self.assertIsNotNone(protein_row)
 
     def test_terminal_boundary_extension_gate_rejects_redundant_left_target(self) -> None:
         terminal = BRIDGES.Segment(

@@ -65,6 +65,8 @@ BRIDGE_FIELDS = [
     "target_swissprot_mate_chain_full_status",
     "bridge_swissprot_protein_supported",
     "bridge_swissprot_full_status_protein_supported",
+    "protein_fallback_eligible",
+    "protein_fallback_gate",
     "source_target_seed_pair_support",
     "walk_k",
     "source_seed",
@@ -178,6 +180,8 @@ SUMMARY_FIELDS = [
     "swissprot_full_status_protein_supported_rows",
     "swissprot_no_local_walk_full_status_protein_supported_rows",
     "swissprot_terminal_mate_full_status_protein_supported_rows",
+    "protein_fallback_surface_rows",
+    "protein_fallback_eligible_rows",
     "ready_bridge_rows",
     "selection_candidate_rows",
     "selection_pass_rows",
@@ -269,6 +273,7 @@ SUMMARY_FIELDS = [
     "fallback_no_local_walk_max_terminal_gap_bases",
     "fallback_no_local_walk_min_chained_target_candidate_count",
     "fallback_no_local_walk_min_chained_target_overlap_bases",
+    "fallback_no_local_walk_require_full_status_protein_support",
     "fallback_alternate_max_paths",
     "fallback_alternate_max_node_visits",
     "require_selected_terminal_bridge",
@@ -501,6 +506,9 @@ SUMMARY_FIELDS = [
     "swissprot_candidate_records",
     "swissprot_protein_classes",
     "swissprot_min_top_query_cover_fraction",
+    "protein_fallback_min_source_target_seed_pair_support",
+    "protein_fallback_min_terminal_exact_boundary_pair_support",
+    "protein_fallback_max_terminal_gap_bases",
     "terminal_pair_windows",
     "component_fasta",
     "mate_chains",
@@ -616,6 +624,11 @@ class Segment:
     mate_status: str = ""
     mate_source_candidate_count: str = "0"
     mate_min_overlap_bases: str = "0"
+    swissprot_protein_guidance_class: str = ""
+    swissprot_top_query_cover_fraction: str = "0"
+    swissprot_top_bitscore: str = ""
+    swissprot_top_accession: str = ""
+    swissprot_mate_chain_full_status: str = ""
 
 
 @dataclass(frozen=True)
@@ -654,6 +667,33 @@ def main() -> int:
         type=float,
         default=0.0,
         help="minimum top-query coverage for bridge protein-supported counters",
+    )
+    parser.add_argument(
+        "--protein-fallback-min-source-target-seed-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum source-target read-pair seed support required before a "
+            "Swiss-Prot full-status no-local-walk row is marked protein-fallback eligible"
+        ),
+    )
+    parser.add_argument(
+        "--protein-fallback-min-terminal-exact-boundary-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum terminal exact-boundary pair support required before a "
+            "Swiss-Prot full-status no-local-walk row is marked protein-fallback eligible"
+        ),
+    )
+    parser.add_argument(
+        "--protein-fallback-max-terminal-gap-bases",
+        type=int,
+        default=200,
+        help=(
+            "maximum source terminal gap allowed before a Swiss-Prot "
+            "full-status no-local-walk row is marked protein-fallback eligible"
+        ),
     )
     parser.add_argument(
         "--partial-to-full-selection-preset",
@@ -724,6 +764,14 @@ def main() -> int:
         type=int,
         default=50,
         help="minimum chained mate overlap for fallback no-local-walk targets",
+    )
+    parser.add_argument(
+        "--fallback-no-local-walk-require-full-status-protein-support",
+        action="store_true",
+        help=(
+            "only try the low-k no-local-walk fallback when either endpoint has "
+            "Swiss-Prot-supported full-status mate-chain evidence"
+        ),
     )
     parser.add_argument(
         "--fallback-alternate-max-paths",
@@ -3676,8 +3724,23 @@ def main() -> int:
     terminal_rows = filtered_terminal_rows(read_tsv(args.terminal_pair_windows), args)
     mate_rows = filtered_mate_rows(read_tsv(args.mate_chains), args)
     mate_fasta = {record.name: record for record in read_fasta(args.mate_chain_fasta)}
-    terminal_segments = build_terminal_segments(terminal_rows, component_records)
-    mate_segments = build_mate_segments(mate_rows, mate_fasta, component_records, args)
+    swissprot_record_index = (
+        read_swissprot_candidate_record_specs(args.swissprot_candidate_records)
+        if args.swissprot_candidate_records
+        else {}
+    )
+    terminal_segments = build_terminal_segments(
+        terminal_rows,
+        component_records,
+        swissprot_record_index,
+    )
+    mate_segments = build_mate_segments(
+        mate_rows,
+        mate_fasta,
+        component_records,
+        args,
+        swissprot_record_index,
+    )
     left_reads = read_fastx(args.left)
     right_reads = read_fastx(args.right)
     reads = left_reads + right_reads
@@ -3728,11 +3791,8 @@ def main() -> int:
         component_evidence,
     )
     if args.swissprot_candidate_records:
-        annotate_swissprot_bridge_evidence(
-            rows,
-            read_swissprot_candidate_record_specs(args.swissprot_candidate_records),
-            args,
-        )
+        annotate_swissprot_bridge_evidence(rows, swissprot_record_index, args)
+    annotate_protein_fallback_evidence(rows, args)
 
     selected = select_materialization_rows(
         rows,
@@ -3862,6 +3922,54 @@ def annotate_swissprot_bridge_evidence(
         ).lower()
 
 
+def annotate_protein_fallback_evidence(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> None:
+    for row in rows:
+        gate = protein_fallback_gate(row, args)
+        row["protein_fallback_gate"] = gate
+        row["protein_fallback_eligible"] = str(gate == "eligible").lower()
+
+
+def protein_fallback_gate(row: dict[str, str], args: argparse.Namespace) -> str:
+    if row.get("status", "") != "no_local_walk":
+        return "not_no_local_walk"
+    if row.get("source_kind", "") != "terminal" or row.get("target_kind", "") != "mate":
+        return "not_source_terminal_to_mate"
+    if row.get("source_orientation", "") != "+" or row.get("target_orientation", "") != "+":
+        return "non_plus_orientation"
+    if not parse_bool(row.get("bridge_swissprot_full_status_protein_supported", "")):
+        return "no_full_status_protein_support"
+    if (
+        parse_int(row.get("source_target_seed_pair_support", "0"))
+        < args.protein_fallback_min_source_target_seed_pair_support
+    ):
+        return "low_source_target_seed_pair_support"
+    if (
+        parse_int(row.get("source_terminal_exact_boundary_pair_support", "0"))
+        < args.protein_fallback_min_terminal_exact_boundary_pair_support
+    ):
+        return "low_terminal_exact_boundary_pair_support"
+    if (
+        parse_int(row.get("source_terminal_gap_bases", "0"))
+        > args.protein_fallback_max_terminal_gap_bases
+    ):
+        return "terminal_gap_too_large"
+    return "eligible"
+
+
+def protein_fallback_surface_row(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return (
+        row.get("status", "") == "no_local_walk"
+        and row.get("source_kind", "") == "terminal"
+        and row.get("target_kind", "") == "mate"
+        and row.get("source_orientation", "") == "+"
+        and row.get("target_orientation", "") == "+"
+        and parse_bool(row.get("bridge_swissprot_full_status_protein_supported", ""))
+    )
+
+
 def annotate_swissprot_bridge_endpoint(
     row: dict[str, str],
     side: str,
@@ -3919,9 +4027,29 @@ def endpoint_full_status_swissprot_supported(
     )
 
 
+def segment_swissprot_supported(segment: Segment, args: argparse.Namespace) -> bool:
+    classes = set(args.swissprot_protein_class or ["strong_unique"])
+    return (
+        segment.swissprot_protein_guidance_class in classes
+        and parse_float(segment.swissprot_top_query_cover_fraction)
+        >= args.swissprot_min_top_query_cover_fraction
+    )
+
+
+def segment_full_status_swissprot_supported(
+    segment: Segment,
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        segment_swissprot_supported(segment, args)
+        and segment.swissprot_mate_chain_full_status.lower() == "true"
+    )
+
+
 def build_terminal_segments(
     rows: list[dict[str, str]],
     component_records: list[FastaRecord],
+    swissprot_records: dict[str, dict[str, str] | None] | None = None,
 ) -> list[Segment]:
     grouped: dict[tuple[str, str, str], list[dict[str, str]]] = {}
     for row in rows:
@@ -3955,6 +4083,7 @@ def build_terminal_segments(
                 ),
                 terminal_gap_bases=min_group_value(group, "gap_bases"),
                 terminal_anchor_bases=max_group_value(group, "anchor_bases"),
+                **segment_swissprot_fields(terminal_record, swissprot_records),
             )
         )
     return segments
@@ -3965,6 +4094,7 @@ def build_mate_segments(
     mate_fasta: dict[str, FastaRecord],
     component_records: list[FastaRecord],
     args: argparse.Namespace,
+    swissprot_records: dict[str, dict[str, str] | None] | None = None,
 ) -> list[Segment]:
     segments: list[Segment] = []
     for row in rows:
@@ -3989,9 +4119,35 @@ def build_mate_segments(
                 mate_status=row.get("status", ""),
                 mate_source_candidate_count=row.get("source_candidate_count", "0"),
                 mate_min_overlap_bases=row.get("min_overlap_bases", "0"),
+                **segment_swissprot_fields(output_id, swissprot_records),
             )
         )
     return segments
+
+
+def segment_swissprot_fields(
+    record_id: str,
+    record_index: dict[str, dict[str, str] | None] | None,
+) -> dict[str, str]:
+    annotation = (record_index or {}).get(record_id)
+    if annotation is None:
+        return {}
+    return {
+        "swissprot_protein_guidance_class": annotation.get(
+            "protein_guidance_class",
+            "",
+        ),
+        "swissprot_top_query_cover_fraction": annotation.get(
+            "top_query_cover_fraction",
+            "0",
+        ),
+        "swissprot_top_bitscore": annotation.get("top_bitscore", ""),
+        "swissprot_top_accession": annotation.get("top_accession", ""),
+        "swissprot_mate_chain_full_status": annotation.get(
+            "mate_chain_full_status",
+            "",
+        ),
+    }
 
 
 def probe_pairs(
@@ -4439,6 +4595,12 @@ def fallback_no_local_walk_candidate_allowed(
         return False
     if source.orientation != "+" or target.orientation != "+":
         return False
+    if getattr(args, "fallback_no_local_walk_require_full_status_protein_support", False):
+        if not (
+            segment_full_status_swissprot_supported(source.segment, args)
+            or segment_full_status_swissprot_supported(target.segment, args)
+        ):
+            return False
     if (
         parse_int(source.segment.terminal_exact_boundary_pair_support)
         < args.fallback_no_local_walk_min_source_exact_boundary_pair_support
@@ -6658,6 +6820,12 @@ def summary_row(
                 for row in rows
             )
         ),
+        "protein_fallback_surface_rows": str(
+            sum(protein_fallback_surface_row(row, args) for row in rows)
+        ),
+        "protein_fallback_eligible_rows": str(
+            sum(parse_bool(row.get("protein_fallback_eligible", "")) for row in rows)
+        ),
         "ready_bridge_rows": str(
             len(ready_rows)
         ),
@@ -7679,6 +7847,13 @@ def summary_row(
                 "",
             )
         ),
+        "fallback_no_local_walk_require_full_status_protein_support": str(
+            getattr(
+                args,
+                "fallback_no_local_walk_require_full_status_protein_support",
+                False,
+            )
+        ).lower(),
         "fallback_alternate_max_paths": str(
             getattr(args, "fallback_alternate_max_paths", "")
         ),
@@ -8547,6 +8722,15 @@ def summary_row(
         ),
         "swissprot_min_top_query_cover_fraction": format_float(
             args.swissprot_min_top_query_cover_fraction
+        ),
+        "protein_fallback_min_source_target_seed_pair_support": str(
+            args.protein_fallback_min_source_target_seed_pair_support
+        ),
+        "protein_fallback_min_terminal_exact_boundary_pair_support": str(
+            args.protein_fallback_min_terminal_exact_boundary_pair_support
+        ),
+        "protein_fallback_max_terminal_gap_bases": str(
+            args.protein_fallback_max_terminal_gap_bases
         ),
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
@@ -11918,6 +12102,15 @@ def selection_reason(args: argparse.Namespace) -> str:
         read_support_filters += ";reject_terminal_extension_carrier_duplicate"
     fallback = ""
     if getattr(args, "fallback_no_local_walk_k", None) is not None:
+        protein_support = (
+            ";fallback_no_local_walk_full_status_protein_support"
+            if getattr(
+                args,
+                "fallback_no_local_walk_require_full_status_protein_support",
+                False,
+            )
+            else ""
+        )
         fallback = (
             f";fallback_no_local_walk_k={args.fallback_no_local_walk_k}"
             ";fallback_no_local_walk_seed_pair_support>="
@@ -11930,6 +12123,7 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.fallback_no_local_walk_min_chained_target_candidate_count}"
             ";fallback_no_local_walk_chained_target_overlap>="
             f"{args.fallback_no_local_walk_min_chained_target_overlap_bases}"
+            f"{protein_support}"
         )
     return (
         f"walk_k={args.walk_k};unique_local_walk{fallback};"
