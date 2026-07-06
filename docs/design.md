@@ -66,11 +66,15 @@ Optional Swiss-Prot evidence is deliberately separated from default de novo
 assembly. `--swissprot-guide annotate` resolves a Swiss-Prot FASTA from
 `--swissprot-fasta` or the shared MinTx DB cache, downloads it when enabled and
 missing, builds a DIAMOND database, and BLASTX-annotates the primary `--output`
-FASTA to an outfmt6 sidecar. It does not change path selection, component
-patching, or FASTA content. The report records DB provenance, lock wait time,
-DIAMOND DB creation, evidence path, and hit counts so future `rank` and
-`rescue` modes can be calibrated against candidate truth labels before
-protein-guided joins are allowed to affect output.
+FASTA to an outfmt6 sidecar. It also annotates non-empty boundary-join and
+source-to-sink candidate FASTAs when those diagnostic outputs are requested,
+and repeated `--swissprot-candidate-fasta LABEL=PATH` arguments can attach the
+same evidence path to bench-materialized candidate surfaces. It does not change
+path selection, component patching, or FASTA content. The report records DB
+provenance, lock wait time, DIAMOND DB creation, primary and candidate evidence
+paths, and hit counts so future `rank` and `rescue` modes can be calibrated
+against candidate truth labels before protein-guided joins are allowed to
+affect output.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

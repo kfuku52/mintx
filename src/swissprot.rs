@@ -149,6 +149,23 @@ pub struct SwissProtAnnotationStats {
     pub diamond_db_created: bool,
     pub hits: usize,
     pub queries_with_hits: usize,
+    pub candidate_annotations: Vec<SwissProtQueryAnnotationStats>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwissProtQueryAnnotationStats {
+    pub label: String,
+    pub query_path: PathBuf,
+    pub evidence_path: PathBuf,
+    pub hits: usize,
+    pub queries_with_hits: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwissProtQuery {
+    pub label: String,
+    pub fasta_path: PathBuf,
+    pub evidence_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -157,6 +174,7 @@ pub struct SwissProtAnnotationOptions {
     pub diamond_bin: PathBuf,
     pub diamond_threads: usize,
     pub evidence_out: Option<PathBuf>,
+    pub candidate_queries: Vec<SwissProtQuery>,
 }
 
 pub fn run_db(args: DbArgs) -> Result<()> {
@@ -350,25 +368,68 @@ pub fn annotate_output_with_swissprot(
     let evidence_path = options
         .evidence_out
         .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
-    run_diamond_blastx(
+    let primary = annotate_swissprot_query(
+        "primary_output",
         query_fasta,
         &db_build.db_prefix_path,
-        &evidence_path,
+        evidence_path,
         &options.diamond_bin,
         options.diamond_threads,
     )?;
-    let (hits, queries_with_hits) = summarize_diamond_outfmt6(&evidence_path)?;
+    let mut candidate_annotations = Vec::new();
+    for query in options.candidate_queries {
+        if existing_nonempty_file_size(&query.fasta_path)?.is_none() {
+            continue;
+        }
+        let evidence_path = query
+            .evidence_path
+            .unwrap_or_else(|| sidecar_path(&query.fasta_path, "swissprot.tsv"));
+        candidate_annotations.push(annotate_swissprot_query(
+            &query.label,
+            &query.fasta_path,
+            &db_build.db_prefix_path,
+            evidence_path,
+            &options.diamond_bin,
+            options.diamond_threads,
+        )?);
+    }
 
     Ok(Some(SwissProtAnnotationStats {
         mode,
         resource,
         diamond_bin: options.diamond_bin,
         diamond_db_path: db_build.db_path,
-        evidence_path,
+        evidence_path: primary.evidence_path,
         diamond_db_created: db_build.created,
+        hits: primary.hits,
+        queries_with_hits: primary.queries_with_hits,
+        candidate_annotations,
+    }))
+}
+
+fn annotate_swissprot_query(
+    label: &str,
+    query_fasta: &Path,
+    db_prefix_path: &Path,
+    evidence_path: PathBuf,
+    diamond_bin: &Path,
+    threads: usize,
+) -> Result<SwissProtQueryAnnotationStats> {
+    run_diamond_blastx(
+        query_fasta,
+        db_prefix_path,
+        &evidence_path,
+        diamond_bin,
+        threads,
+    )?;
+    let (hits, queries_with_hits) = summarize_diamond_outfmt6(&evidence_path)?;
+    Ok(SwissProtQueryAnnotationStats {
+        label: label.to_string(),
+        query_path: query_fasta.to_path_buf(),
+        evidence_path,
         hits,
         queries_with_hits,
-    }))
+    })
 }
 
 #[derive(Debug, Clone)]

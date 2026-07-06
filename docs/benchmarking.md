@@ -51,6 +51,44 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle350 extends the Swiss-Prot annotation path from primary-output-only
+evidence to candidate-level calibration. `--swissprot-guide annotate` now
+annotates non-empty `--component-boundary-join-candidates` and
+`--component-source-sink-candidates` FASTAs, and repeated
+`--swissprot-candidate-fasta LABEL=PATH` arguments can annotate
+bench-materialized candidate FASTAs with the same Swiss-Prot DB and DIAMOND
+index. This is still evidence-only: path selection and FASTA output are
+unchanged.
+
+The quality smoke used `bench/compare.py` on the Cycle350 tiny 8-transcript
+simulation with ordinary MinTx settings, then separately ran annotate mode with
+a local `file://` Swiss-Prot-style FASTA and one manual candidate FASTA. The
+annotate run produced both primary and candidate BLASTX sidecars, reported
+`swissprot_candidate_annotations=1`, and `cmp` confirmed the annotate FASTA was
+byte-identical to the no-Swiss-Prot FASTA.
+
+| cycle | relation | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | candidate annotations | output changed |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Cycle340 | 10 cycles ago | focused partial-to-full artifact | overlap-closed pair chain | 0.0067 | 0.6633 | 0.0633 | 0.2510 | 0.1322 | 1.0000 | 0 | 0.0000 | 439 | 131150 | n/a | n/a | n/a | yes |
+| Cycle349 | 1 cycle ago | tiny annotate smoke | primary Swiss-Prot sidecar | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 6 | 3646 | n/a | n/a | 0 | no |
+| Cycle350 | current | tiny truth compare | candidate Swiss-Prot sidecars | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.367 | 12.0 | 1 | no |
+
+Cycle350 verification commands:
+
+```bash
+cargo test
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle350-compare --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right --threads 1 \
+  --per-transcript-details
+target/debug/mintx assemble ... --swissprot-guide annotate \
+  --swissprot-candidate-fasta manual=work/swissprot-candidate-cycle350/manual_candidates.fa
+cmp -s work/swissprot-candidate-cycle350/mintx.fa \
+  work/swissprot-candidate-cycle350/mintx.off.fa
+```
+
 Cycle349 adds the first Swiss-Prot evidence implementation. This is an
 infrastructure and annotation cycle, not a protein-guided rescue cycle:
 `--swissprot-guide annotate` prepares `uniprot_sprot.fasta.gz` in the shared

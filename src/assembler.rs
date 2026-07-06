@@ -143,6 +143,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub swissprot_evidence_out: Option<PathBuf>,
 
+    /// Extra candidate FASTA to annotate as LABEL=PATH. May be repeated for bench-materialized candidate surfaces.
+    #[arg(long = "swissprot-candidate-fasta")]
+    pub swissprot_candidate_fastas: Vec<String>,
+
     /// Maximum time to wait for another process holding a DB lock.
     #[arg(long, default_value_t = 600)]
     pub db_lock_timeout_secs: u64,
@@ -3515,6 +3519,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             diamond_bin: args.diamond_bin.clone(),
             diamond_threads: args.swissprot_diamond_threads,
             evidence_out: args.swissprot_evidence_out.clone(),
+            candidate_queries: swissprot_candidate_queries(&args)?,
         },
     )?;
     phase_timings.swissprot_ms = elapsed_ms(phase_start);
@@ -3551,6 +3556,42 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         stats.n50
     );
     Ok(())
+}
+
+fn swissprot_candidate_queries(args: &AssembleArgs) -> Result<Vec<swissprot::SwissProtQuery>> {
+    let mut queries = [
+        (
+            "component_boundary_join_candidates",
+            args.component_boundary_join_candidates.as_ref(),
+        ),
+        (
+            "component_source_sink_candidates",
+            args.component_source_sink_candidates.as_ref(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(label, path)| {
+        path.map(|path| swissprot::SwissProtQuery {
+            label: label.to_string(),
+            fasta_path: path.clone(),
+            evidence_path: None,
+        })
+    })
+    .collect::<Vec<_>>();
+    for spec in &args.swissprot_candidate_fastas {
+        let Some((label, path)) = spec.split_once('=') else {
+            bail!("--swissprot-candidate-fasta must use LABEL=PATH, got {spec}");
+        };
+        if label.is_empty() || path.is_empty() {
+            bail!("--swissprot-candidate-fasta must use non-empty LABEL=PATH, got {spec}");
+        }
+        queries.push(swissprot::SwissProtQuery {
+            label: label.to_string(),
+            fasta_path: PathBuf::from(path),
+            evidence_path: None,
+        });
+    }
+    Ok(queries)
 }
 
 fn apply_component_preset(args: &mut AssembleArgs) {
@@ -5943,6 +5984,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_diamond_threads\t{}",
             args.swissprot_diamond_threads
         )?;
+        writeln!(
+            writer,
+            "swissprot_requested_extra_candidate_fastas\t{}",
+            args.swissprot_candidate_fastas.len()
+        )?;
     }
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
@@ -6172,6 +6218,35 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_blastx_queries_with_hits\t{}",
             swissprot.queries_with_hits
         )?;
+        writeln!(
+            writer,
+            "swissprot_candidate_annotations\t{}",
+            swissprot.candidate_annotations.len()
+        )?;
+        for (idx, candidate) in swissprot.candidate_annotations.iter().enumerate() {
+            let metric_prefix = format!("swissprot_candidate_{}", idx + 1);
+            writeln!(
+                writer,
+                "{metric_prefix}_label\t{}",
+                candidate.label.replace('\t', " ")
+            )?;
+            writeln!(
+                writer,
+                "{metric_prefix}_query\t{}",
+                candidate.query_path.display()
+            )?;
+            writeln!(
+                writer,
+                "{metric_prefix}_evidence_out\t{}",
+                candidate.evidence_path.display()
+            )?;
+            writeln!(writer, "{metric_prefix}_blastx_hits\t{}", candidate.hits)?;
+            writeln!(
+                writer,
+                "{metric_prefix}_blastx_queries_with_hits\t{}",
+                candidate.queries_with_hits
+            )?;
+        }
     }
     if let Some(bytes) = stats.bucket_temp_bytes {
         writeln!(writer, "bucket_temp_bytes\t{bytes}")?;
@@ -44957,6 +45032,7 @@ mod tests {
             diamond_bin: PathBuf::from("diamond"),
             swissprot_diamond_threads: 1,
             swissprot_evidence_out: None,
+            swissprot_candidate_fastas: Vec::new(),
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,
@@ -45276,6 +45352,7 @@ mod tests {
             diamond_bin: PathBuf::from("diamond"),
             swissprot_diamond_threads: 1,
             swissprot_evidence_out: None,
+            swissprot_candidate_fastas: Vec::new(),
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,
@@ -45609,6 +45686,7 @@ mod tests {
             diamond_bin: PathBuf::from("diamond"),
             swissprot_diamond_threads: 1,
             swissprot_evidence_out: None,
+            swissprot_candidate_fastas: Vec::new(),
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,

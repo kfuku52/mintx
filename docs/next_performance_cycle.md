@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 350 moves Swiss-Prot support from primary-output annotation toward
+  candidate-level calibration. `--swissprot-guide annotate` now annotates
+  non-empty `--component-boundary-join-candidates` and
+  `--component-source-sink-candidates` FASTAs, and repeated
+  `--swissprot-candidate-fasta LABEL=PATH` arguments let bench-materialized
+  partial-to-full candidate FASTAs reuse the same Swiss-Prot DB, DIAMOND index,
+  and report provenance. This remains evidence-only: no assembly selector uses
+  Swiss-Prot yet.
+
+  The Cycle350 smoke comparison uses an 8-transcript simulated dataset. The
+  ordinary truth compare records full+contained recall `0.3750`, partial
+  interval recall `0.6250`, interval-75 recall `0.6250`, mean transcript
+  coverage `0.7829`, k-mer recall `0.7171`, k-mer precision `1.0000`,
+  uncontained contigs `0`, chimeric rate `0.0000`, `10` records, `6711` bases,
+  `0.367s`, and `12.0 MB` peak RSS. The annotate safety run uses a local
+  Swiss-Prot-style FASTA plus one manual candidate FASTA, emits both primary
+  and candidate `.swissprot.tsv` sidecars, reports
+  `swissprot_candidate_annotations=1`, and leaves the assembly FASTA
+  byte-identical to the no-Swiss-Prot run.
+
+  | cycle | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | candidate_annotations | output_changed |
+  | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | Cycle340 | 10 cycles ago | focused partial-to-full artifact | overlap-closed pair chain | 0.0067 | 0.6633 | 0.0633 | 0.2510 | 0.1322 | 1.0000 | 0 | 0.0000 | 439 | 131150 | n/a | yes |
+  | Cycle349 | 1 cycle ago | tiny annotate smoke | primary Swiss-Prot sidecar | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 6 | 3646 | 0 | no |
+  | Cycle350 | current | tiny truth/candidate smoke | candidate Swiss-Prot sidecars | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 1 | no |
+
+  The next pass should convert the candidate sidecars into a compact
+  candidate-evidence summary keyed by record ID and UniProt accession, with
+  same-accession continuity, monotonic protein coordinates, bit-score/coverage
+  improvement, and top-hit ambiguity flags. Only after that summary is
+  calibrated against truth labels should `rank` or `rescue` be allowed to alter
+  component-path output.
+
 - Cycle 349 adds the first Swiss-Prot-backed annotation path. This cycle does
   not change assembly selection: `--swissprot-guide annotate` resolves or
   downloads Swiss-Prot into the shared MinTx DB cache, protects concurrent
