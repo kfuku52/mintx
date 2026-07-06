@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -704,6 +705,125 @@ class RunRealPanelTest(unittest.TestCase):
                 command,
             )
             self.assertIn("--require-recommendation", command)
+
+    def test_swissprot_next_replay_args_in_registers_compare_and_delta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            variant_plan = root / "swissprot_replay.variant_plan.tsv"
+            variant_plan.write_text(
+                "group\trecommended\tcompare_variant\tcompare_arg\n"
+                "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
+                "--mintx-swissprot-candidate-replay auto\n"
+            )
+            rank1 = root / "swissprot_replay.rank1.tsv"
+            strict_delta = root / "swissprot_replay.strict_delta.tsv"
+            next_replay_args = shlex.join(
+                [
+                    "--compare-variant",
+                    "default",
+                    "",
+                    "--compare-variant-plan",
+                    str(variant_plan),
+                    "--variant-delta-new",
+                    "swissprot_replay_arabidopsis",
+                    "--variant-delta-tool",
+                    "mintx",
+                    "--variant-delta-summary-filter-groups",
+                    str(rank1),
+                    "--variant-delta-summary-filter-group-compare-variant",
+                    "swissprot_replay_arabidopsis",
+                    "--variant-delta-out",
+                    str(strict_delta),
+                ]
+            )
+            rank1.write_text(
+                "group\trecommended\tnext_replay_panel_args\n"
+                f"species=arabidopsis\ttrue\t{next_replay_args}\n"
+            )
+            outdir = root / "panel"
+            strict_delta_override = outdir / "next.strict_delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--swissprot-replay-recommendations-next-replay-args-in",
+                    str(rank1),
+                    "--swissprot-replay-recommendations-next-replay-strict-delta-out",
+                    str(strict_delta_override),
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            compare_rows = [row for row in commands if row["stage"] == "compare"]
+            self.assertEqual(
+                [row["compare_variant"] for row in compare_rows],
+                ["default", "swissprot_replay_arabidopsis"],
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay auto",
+                compare_rows[1]["command"],
+            )
+            variant_delta = next(row for row in commands if row["stage"] == "variant_delta")
+            self.assertEqual(
+                variant_delta["compare_variant"],
+                "default->swissprot_replay_arabidopsis",
+            )
+            self.assertIn(f"--summary-filter-groups {rank1}", variant_delta["command"])
+            self.assertIn(
+                "--summary-filter-group-compare-variant swissprot_replay_arabidopsis",
+                variant_delta["command"],
+            )
+            self.assertIn(f"--out {strict_delta_override}", variant_delta["command"])
 
     def test_compare_variants_dry_run_write_labeled_compare_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

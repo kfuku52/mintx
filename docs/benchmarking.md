@@ -51,6 +51,78 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle435 consumes the Cycle434 Swiss-Prot replay handoff inside
+`bench/run_real_panel.py`. The runner now accepts
+`--swissprot-replay-recommendations-next-replay-args-in`, selects exactly one
+recommended row with `next_replay_panel_args` (optionally via
+`--swissprot-replay-recommendations-next-replay-group`), and applies the
+generated compare/strict-delta flags before compare-variant planning. The
+ingester intentionally supports only the generated handoff flags:
+`--compare-variant`, `--compare-variant-plan`, `--variant-delta-new`,
+`--variant-delta-base`, `--variant-delta-tool`,
+`--variant-delta-summary-filter-groups`,
+`--variant-delta-summary-filter-group-compare-variant`, and
+`--variant-delta-out`. It errors on ambiguous multi-row inputs or unsupported
+flags. `--swissprot-replay-recommendations-next-replay-strict-delta-out` can
+also override the stored `--variant-delta-out` when replaying an older TSV into
+a fresh work directory.
+
+On the Cycle435 smoke, reading the Cycle434 rank-1 TSV registers both the
+baseline `default` compare and `swissprot_replay_arabidopsis` compare in
+`panel_manifest.tsv`, then records a dry-run `variant_delta` stage from
+`default` to `swissprot_replay_arabidopsis`. The strict-delta output is
+successfully redirected to
+`work/cycle435-swissprot-next-replay-ingest-smoke/swissprot_replay.strict_delta.tsv`.
+The replay FASTA and simulated evaluation are byte-identical to Cycle434, so
+this is an execution-loop cycle rather than a new recall-gain cycle.
+
+The cycle-numbered performance table is
+`work/cycle435-swissprot-next-replay-ingest-smoke/cycle435_performance_summary.tsv`.
+Cycle425 is the traceable 10-cycle baseline for this report; Cycle434 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | next_replay_args_in_used | next_replay_compare_registered | next_replay_variant_delta_registered | next_replay_strict_delta_override | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle425 | 425 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | 0 | 0.000000 | 0.000000 |
+| Cycle434 | 434 | previous cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | 0 | 0.000000 | 0.000000 |
+| Cycle435 | 435 | current cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | true | true | true | true | 0 | 0.000000 | 0.000000 |
+
+Cycle435 verification commands:
+
+```bash
+python -m py_compile bench/run_real_panel.py \
+  bench/test_run_real_panel.py \
+  bench/summarize_swissprot_replay_recommendations.py \
+  bench/test_summarize_swissprot_replay_recommendations.py
+python -m unittest \
+  bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_args_in_registers_compare_and_delta \
+  bench.test_run_real_panel.RunRealPanelTest.test_swissprot_replay_recommendations_dry_run_records_panel_stage \
+  bench.test_summarize_swissprot_replay_recommendations
+python bench/run_real_panel.py \
+  --panel none \
+  --reference-tsv work/cycle434-swissprot-replay-handoff-smoke/refs.tsv \
+  --outdir work/cycle435-swissprot-next-replay-ingest-smoke/panel \
+  --scenario fresh:uniform:0 \
+  --seeds 7 \
+  --fragments 12 \
+  --tools mintx \
+  --swissprot-replay-recommendations-next-replay-args-in work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.rank1.tsv \
+  --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle435-swissprot-next-replay-ingest-smoke/swissprot_replay.strict_delta.tsv \
+  --dry-run
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle435-swissprot-next-replay-ingest-smoke/mintx.swissprot_next_replay_ingest.replay.fa \
+  --out work/cycle435-swissprot-next-replay-ingest-smoke/mintx.swissprot_next_replay_ingest.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle435-swissprot-next-replay-ingest-smoke/mintx.swissprot_next_replay_ingest.per_transcript.tsv \
+  --per-record-out work/cycle435-swissprot-next-replay-ingest-smoke/mintx.swissprot_next_replay_ingest.per_record.tsv
+cmp -s work/cycle434-swissprot-replay-handoff-smoke/mintx.swissprot_replay_handoff.replay.fa \
+  work/cycle435-swissprot-next-replay-ingest-smoke/mintx.swissprot_next_replay_ingest.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle434 turns Swiss-Prot replay recommendations into a complete next-panel
 handoff. `bench/summarize_swissprot_replay_recommendations.py` now appends
 `next_strict_delta_filter_args`, `next_replay_strict_delta_out`, and

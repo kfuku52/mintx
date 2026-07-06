@@ -1229,7 +1229,25 @@ def main() -> int:
         type=Path,
         help=(
             "strict-delta output path forwarded to emitted Swiss-Prot "
-            "next_replay_panel_args"
+            "next_replay_panel_args; also overrides --variant-delta-out when "
+            "reading --swissprot-replay-recommendations-next-replay-args-in"
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-args-in",
+        type=Path,
+        help=(
+            "Read next_replay_panel_args from a previous Swiss-Prot replay "
+            "recommendation TSV and apply them before planning compare variants."
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-group",
+        default="",
+        help=(
+            "group value to select when "
+            "--swissprot-replay-recommendations-next-replay-args-in contains "
+            "multiple recommended rows."
         ),
     )
     parser.add_argument(
@@ -2692,6 +2710,7 @@ def main() -> int:
     args = parser.parse_args()
 
     apply_read_terminal_extend_calibration_out_prefix(args)
+    apply_swissprot_next_replay_args(parser, args)
     validate_compare_variant_plan_inputs(parser, args)
     infer_variant_delta_new_from_compare_variants(args)
     validate_args(parser, args)
@@ -3479,6 +3498,202 @@ def validate_compare_variant_plan_inputs(
             parser.error(str(exc))
         if not specs:
             parser.error(f"{path}: no replay-ready compare variants")
+
+
+def apply_swissprot_next_replay_args(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+) -> None:
+    path = args.swissprot_replay_recommendations_next_replay_args_in
+    if path is None:
+        return
+    if not path.exists():
+        parser.error(
+            "--swissprot-replay-recommendations-next-replay-args-in does not exist: "
+            f"{path}"
+        )
+    row = select_swissprot_next_replay_row(
+        parser,
+        path,
+        args.swissprot_replay_recommendations_next_replay_group,
+    )
+    arg_text = row.get("next_replay_panel_args", "").strip()
+    try:
+        tokens = shlex.split(arg_text)
+    except ValueError as exc:
+        parser.error(f"{path}: invalid next_replay_panel_args: {exc}")
+    apply_swissprot_next_replay_tokens(parser, args, tokens, path)
+
+
+def select_swissprot_next_replay_row(
+    parser: argparse.ArgumentParser,
+    path: Path,
+    group: str,
+) -> dict[str, str]:
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        fieldnames = set(reader.fieldnames or [])
+        required = {"recommended", "next_replay_panel_args"}
+        if group:
+            required.add("group")
+        missing = required - fieldnames
+        if missing:
+            parser.error(
+                f"{path} is missing required column(s): {', '.join(sorted(missing))}"
+            )
+        eligible: list[tuple[int, dict[str, str]]] = []
+        for line_no, row in enumerate(reader, start=2):
+            if row.get("recommended", "").strip().lower() != "true":
+                continue
+            if group and row.get("group", "") != group:
+                continue
+            if not row.get("next_replay_panel_args", "").strip():
+                continue
+            eligible.append((line_no, row))
+    if not eligible:
+        suffix = f" for group {group!r}" if group else ""
+        parser.error(f"{path}: no recommended next_replay_panel_args row{suffix}")
+    if len(eligible) > 1:
+        if group:
+            parser.error(f"{path}: multiple next_replay_panel_args rows for {group!r}")
+        parser.error(
+            f"{path}: multiple next_replay_panel_args rows; pass "
+            "--swissprot-replay-recommendations-next-replay-group"
+        )
+    return eligible[0][1]
+
+
+def apply_swissprot_next_replay_tokens(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    tokens: list[str],
+    source: Path,
+) -> None:
+    index = 0
+    while index < len(tokens):
+        flag = tokens[index]
+        if flag == "--compare-variant":
+            label, extra = require_handoff_values(parser, source, tokens, index, 2)
+            append_unique_compare_variant(args.compare_variant, label, extra)
+            index += 3
+        elif flag == "--compare-variant-plan":
+            (path_text,) = require_handoff_values(parser, source, tokens, index, 1)
+            append_unique_path(args.compare_variant_plan, Path(path_text))
+            index += 2
+        elif flag == "--variant-delta-new":
+            (value,) = require_handoff_values(parser, source, tokens, index, 1)
+            set_handoff_scalar(
+                parser,
+                args,
+                "variant_delta_new",
+                value,
+                default="",
+                source=source,
+            )
+            index += 2
+        elif flag == "--variant-delta-base":
+            (value,) = require_handoff_values(parser, source, tokens, index, 1)
+            set_handoff_scalar(
+                parser,
+                args,
+                "variant_delta_base",
+                value,
+                default="default",
+                source=source,
+            )
+            index += 2
+        elif flag == "--variant-delta-tool":
+            (value,) = require_handoff_values(parser, source, tokens, index, 1)
+            set_handoff_scalar(
+                parser,
+                args,
+                "variant_delta_tool",
+                value,
+                default="mintx",
+                source=source,
+            )
+            index += 2
+        elif flag == "--variant-delta-summary-filter-groups":
+            (path_text,) = require_handoff_values(parser, source, tokens, index, 1)
+            append_unique_path(args.variant_delta_summary_filter_groups, Path(path_text))
+            index += 2
+        elif flag == "--variant-delta-summary-filter-group-compare-variant":
+            (value,) = require_handoff_values(parser, source, tokens, index, 1)
+            set_handoff_scalar(
+                parser,
+                args,
+                "variant_delta_summary_filter_group_compare_variant",
+                value,
+                default="",
+                source=source,
+            )
+            index += 2
+        elif flag == "--variant-delta-out":
+            (path_text,) = require_handoff_values(parser, source, tokens, index, 1)
+            delta_out = (
+                args.swissprot_replay_recommendations_next_replay_strict_delta_out
+                or Path(path_text)
+            )
+            set_handoff_scalar(
+                parser,
+                args,
+                "variant_delta_out",
+                delta_out,
+                default=None,
+                source=source,
+            )
+            index += 2
+        else:
+            parser.error(f"{source}: unsupported next_replay_panel_args option: {flag}")
+
+
+def require_handoff_values(
+    parser: argparse.ArgumentParser,
+    source: Path,
+    tokens: list[str],
+    flag_index: int,
+    count: int,
+) -> tuple[str, ...]:
+    flag = tokens[flag_index]
+    start = flag_index + 1
+    end = start + count
+    if end > len(tokens):
+        parser.error(f"{source}: {flag} expects {count} value(s)")
+    return tuple(tokens[start:end])
+
+
+def append_unique_compare_variant(
+    values: list[list[str]],
+    label: str,
+    extra: str,
+) -> None:
+    value = [label, extra]
+    if value not in values:
+        values.append(value)
+
+
+def append_unique_path(values: list[Path], path: Path) -> None:
+    if path not in values:
+        values.append(path)
+
+
+def set_handoff_scalar(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    attr: str,
+    value: str | Path,
+    *,
+    default: str | Path | None,
+    source: Path,
+) -> None:
+    current = getattr(args, attr)
+    if current not in {None, "", default} and current != value:
+        option = attr.replace("_", "-")
+        parser.error(
+            f"{source}: next_replay_panel_args conflicts with existing --{option}: "
+            f"{current} != {value}"
+        )
+    setattr(args, attr, value)
 
 
 def validate_reused_recommendation_input(
