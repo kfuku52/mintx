@@ -113,7 +113,8 @@ remaining gap, and read-kmer safety status. That keeps second-hop terminal
 extension candidates auditable without rebuilding a bespoke TSV. The
 partial-terminal probe mirrors that recursive provenance by reporting each
 candidate's materialized source depth plus summary counts for positive support
-margin, positive distant margin, and recursive positive-margin candidates.
+margin, positive distant margin, recursive positive-margin candidates, and
+positive-margin candidates that close their terminal gap exactly.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

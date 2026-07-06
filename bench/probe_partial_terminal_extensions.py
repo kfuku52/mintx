@@ -65,8 +65,12 @@ SUMMARY_FIELDS = [
     "positive_support_margin_rows",
     "positive_distant_support_margin_rows",
     "positive_margin_rows",
+    "gap_closed_rows",
+    "positive_margin_gap_closed_rows",
     "recursive_candidate_rows",
     "recursive_positive_margin_rows",
+    "recursive_gap_closed_rows",
+    "recursive_positive_margin_gap_closed_rows",
     "right_candidate_rows",
     "left_candidate_rows",
     "top_gene",
@@ -680,6 +684,10 @@ def summary_row(
             )
         ),
         "positive_margin_rows": str(sum(positive_margin(row) for row in selected)),
+        "gap_closed_rows": str(sum(gap_closed(row) for row in selected)),
+        "positive_margin_gap_closed_rows": str(
+            sum(positive_margin(row) and gap_closed(row) for row in selected)
+        ),
         "recursive_candidate_rows": str(
             sum(
                 parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
@@ -689,6 +697,21 @@ def summary_row(
         "recursive_positive_margin_rows": str(
             sum(
                 positive_margin(row)
+                and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
+                for row in selected
+            )
+        ),
+        "recursive_gap_closed_rows": str(
+            sum(
+                gap_closed(row)
+                and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
+                for row in selected
+            )
+        ),
+        "recursive_positive_margin_gap_closed_rows": str(
+            sum(
+                positive_margin(row)
+                and gap_closed(row)
                 and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
                 for row in selected
             )
@@ -789,6 +812,14 @@ def positive_margin(row: dict[str, str]) -> bool:
     return (
         parse_int(row.get("support_margin", "0")) > 0
         and parse_int(row.get("distant_support_margin", "0")) > 0
+    )
+
+
+def gap_closed(row: dict[str, str]) -> bool:
+    return (
+        parse_int(row.get("gap_bases", "0")) > 0
+        and parse_int(row.get("extension_bases", "0")) > 0
+        and parse_int(row.get("gap_after_extension_bases", "0")) == 0
     )
 
 
