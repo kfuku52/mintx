@@ -51,6 +51,67 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle430 closes the loop between stitch-audit recommendation generation and
+application inside `bench/compare.py`. The
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations`
+option now accepts `auto`; compare runs a probe Swiss-Prot replay in a
+`mintx.swissprot_candidate_replay.auto_probe/` subdirectory, summarizes the
+probe stitch audit into side-level recommendations, and reruns the final replay
+with that generated TSV. The compare summary records the auto probe status,
+auto audit-summary status, generated recommendation path, and recommended sides
+alongside the final replay's applied recommendation status. This removes the
+Cycle429 manual handoff step where the audit recommendation TSV had to be copied
+or named explicitly before it could be applied.
+
+On the tiny Swiss-Prot smoke, Cycle430's auto probe recommends the same left
+terminal-window policy (`left`, window `2-3`) and the final replay is
+byte-identical to Cycle429. The headline assembly snapshot is also
+byte-identical to Cycle429, so strict full recall remains `0.1250`,
+full+contained recall remains `1.0000`, mean transcript coverage remains
+`0.9923`, and precision remains `1.0000`. This is a control-path improvement;
+the next recall-moving step is to drive this auto path from broader candidate
+panels rather than the tiny fixed smoke case.
+
+The cycle-numbered performance table is
+`work/cycle430-auto-stitch-recommendation-smoke/cycle430_performance_summary.tsv`.
+Cycle420 is the traceable 10-cycle baseline for this report; Cycle429 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | compare_replay_status | auto_probe_status | auto_summary_status | auto_recommended_sides | compare_stitch_recommendation_status | compare_stitch_recommendation_applied_sides | compare_stitch_audit_recommended_sides | compare_left_recommended | compare_left_window_min | compare_left_window_max | compare_left_safe_shortest_groups | compare_left_unsafe_shortest_groups | compare_replay_identical_to_prev | headline_replay_identical_to_prev | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle420 | 420 | 10-cycle baseline | tiny Swiss-Prot source-matched protein seed smoke | source-matched Swiss-Prot metadata seeding selects only matching source records and labels target-level mismatches | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle429 | 429 | previous cycle | tiny Swiss-Prot stitch-recommendation apply smoke | apply side-level stitch recommendation TSVs directly in Swiss-Prot replay and compare | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | ok | n/a | n/a | n/a | applied | left | left | true | 2 | 3 | 1 | 0 | yes | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle430 | 430 | current cycle | tiny Swiss-Prot auto stitch-recommendation smoke | run a compare-local stitch probe, summarize audit recommendations, then replay with generated recommendations | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | ok | ok | ok | left | applied | left | left | true | 2 | 3 | 1 | 0 | yes | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle430 verification commands:
+
+```bash
+python -m py_compile bench/compare.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/replay_swissprot_candidates.py \
+  bench/test_replay_swissprot_candidates.py
+python -m unittest bench.test_compare_swissprot_candidate_calibration \
+  bench.test_replay_swissprot_candidates
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle430-auto-stitch-recommendation-smoke/mintx.auto_stitch_recommendation.replay.fa \
+  --out work/cycle430-auto-stitch-recommendation-smoke/mintx.auto_stitch_recommendation.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle430-auto-stitch-recommendation-smoke/mintx.auto_stitch_recommendation.per_transcript.tsv \
+  --per-record-out work/cycle430-auto-stitch-recommendation-smoke/mintx.auto_stitch_recommendation.per_record.tsv
+cmp -s work/cycle429-stitch-recommendation-apply-smoke/mintx.swissprot_candidate_replay.fa \
+  work/cycle430-auto-stitch-recommendation-smoke/mintx.swissprot_candidate_replay.fa
+cmp -s work/cycle429-stitch-recommendation-apply-smoke/mintx.stitch_recommendation_apply.replay.fa \
+  work/cycle430-auto-stitch-recommendation-smoke/mintx.auto_stitch_recommendation.replay.fa
+python -m unittest bench.test_replay_swissprot_candidates \
+  bench.test_compare_swissprot_candidate_calibration \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_summarize_swissprot_stitch_audit
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle429 wires the Cycle428 side-level stitch recommendation TSV back into the
 Swiss-Prot replay path. `bench/replay_swissprot_candidates.py` now accepts
 `--stitch-contained-base-flanks-recommendations`; each `recommended=true`

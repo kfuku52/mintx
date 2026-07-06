@@ -530,18 +530,6 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 ">left_long\nAAACCCC\n"
                 ">right\nCCCCGG\n"
             )
-            stitch_recommendations = root / "stitch_recommendations.tsv"
-            stitch_recommendations.write_text(
-                "side\trecommended\trecommendation_status\trecommendation_reason\t"
-                "safe_shortest_groups\tunsafe_shortest_groups\toutlier_records\t"
-                "outlier_truth_supported_records\toutlier_truth_uncontained_records\t"
-                "chosen_truth_supported_groups\twindow_min_bases\twindow_max_bases\t"
-                "compare_arg\tpanel_arg\n"
-                "left\ttrue\trecommended\ttruth_safe_shortest_without_truth_unsafe_shortest\t"
-                "1\t0\t1\t0\t1\t2\t2\t3\t\t\n"
-                "right\tfalse\tno_recommendation\tno_truth_safe_shortest_groups\t"
-                "0\t0\t0\t0\t0\t1\t\t\t\t\n"
-            )
             base = root / "base.fa"
             base.write_text(">base1\nCCCC\n")
             args = argparse.Namespace(
@@ -551,12 +539,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 mintx_swissprot_candidate_replay_dedupe_selected_contained=False,
                 mintx_swissprot_candidate_replay_drop_base_contained_by_selected=True,
                 mintx_swissprot_candidate_replay_stitch_contained_base_flanks=True,
-                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations=str(
-                    stitch_recommendations
-                ),
-                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy="longest",
-                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_min_bases=0,
-                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_max_bases=0,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations="auto",
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy="shortest-if-terminal-window",
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_min_bases=2,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_max_bases=3,
                 mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy="longest",
                 mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_min_bases=0,
                 mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_max_bases=0,
@@ -584,6 +570,37 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertIn(
                 "--stitch-contained-base-flanks-recommendations",
                 replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_recommendation_auto_probe_status"
+                ],
+                "ok",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_recommendation_auto_summary_status"
+                ],
+                "ok",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_recommendation_auto_recommended_sides"
+                ],
+                "left",
+            )
+            self.assertNotIn(
+                "--stitch-contained-base-flanks-recommendations",
+                replay_result[
+                    "swissprot_candidate_replay_stitch_recommendation_auto_command"
+                ],
+            )
+            self.assertTrue(
+                Path(
+                    replay_result[
+                        "swissprot_candidate_replay_stitch_recommendation_auto_recommendations"
+                    ]
+                ).exists()
             )
             self.assertEqual(
                 replay_result[

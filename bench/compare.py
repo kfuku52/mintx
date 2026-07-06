@@ -798,7 +798,9 @@ def main() -> int:
         help=(
             "side-level stitch recommendation TSV from "
             "summarize_swissprot_stitch_audit.py; recommended sides are applied "
-            "to the Swiss-Prot candidate replay"
+            "to the Swiss-Prot candidate replay. Use auto to run a probe replay, "
+            "summarize its stitch audit, and replay again with the generated "
+            "recommendations"
         ),
     )
     parser.add_argument(
@@ -5962,6 +5964,12 @@ def run_swissprot_candidate_replay(
             stitch_audit_recommendations_path
         ),
         "swissprot_candidate_replay_stitch_audit_summary_command": "",
+        "swissprot_candidate_replay_stitch_recommendation_auto_probe_status": "",
+        "swissprot_candidate_replay_stitch_recommendation_auto_probe": "",
+        "swissprot_candidate_replay_stitch_recommendation_auto_recommendations": "",
+        "swissprot_candidate_replay_stitch_recommendation_auto_summary_status": "",
+        "swissprot_candidate_replay_stitch_recommendation_auto_recommended_sides": "",
+        "swissprot_candidate_replay_stitch_recommendation_auto_command": "",
         "swissprot_candidate_replay_log": str(log_path),
         "swissprot_candidate_replay_command": "",
     }
@@ -6015,6 +6023,51 @@ def run_swissprot_candidate_replay(
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",
         "",
     )
+    if stitch_recommendations == "auto":
+        probe_dir = run_dir / "mintx.swissprot_candidate_replay.auto_probe"
+        probe_dir.mkdir(parents=True, exist_ok=True)
+        probe_args = argparse.Namespace(**vars(args))
+        probe_args.mintx_swissprot_candidate_replay = "auto"
+        probe_args.mintx_swissprot_candidate_replay_as_assembly = False
+        probe_args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks = True
+        probe_args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations = (
+            ""
+        )
+        probe_result = run_swissprot_candidate_replay(
+            probe_args,
+            probe_dir,
+            assembly_path,
+            report_row,
+            calibration_result,
+        )
+        stitch_recommendations = probe_result.get(
+            "swissprot_candidate_replay_stitch_audit_recommendations",
+            "",
+        )
+        result["swissprot_candidate_replay_stitch_recommendation_auto_probe_status"] = (
+            probe_result.get("swissprot_candidate_replay_status", "")
+        )
+        result["swissprot_candidate_replay_stitch_recommendation_auto_probe"] = (
+            probe_result.get("swissprot_candidate_replay", "")
+        )
+        result[
+            "swissprot_candidate_replay_stitch_recommendation_auto_recommendations"
+        ] = stitch_recommendations
+        result[
+            "swissprot_candidate_replay_stitch_recommendation_auto_summary_status"
+        ] = probe_result.get(
+            "swissprot_candidate_replay_stitch_audit_summary_status",
+            "",
+        )
+        result[
+            "swissprot_candidate_replay_stitch_recommendation_auto_recommended_sides"
+        ] = probe_result.get(
+            "swissprot_candidate_replay_stitch_audit_recommended_sides",
+            "",
+        )
+        result["swissprot_candidate_replay_stitch_recommendation_auto_command"] = (
+            probe_result.get("swissprot_candidate_replay_command", "")
+        )
     stitch_requested = bool(stitch_recommendations) or getattr(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks",
@@ -9002,6 +9055,11 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitch_audit_records",
             "swissprot_candidate_replay_stitch_audit_recommendations",
             "swissprot_candidate_replay_stitch_audit_summary_log",
+            "swissprot_candidate_replay_stitch_recommendation_auto_probe_status",
+            "swissprot_candidate_replay_stitch_recommendation_auto_probe",
+            "swissprot_candidate_replay_stitch_recommendation_auto_recommendations",
+            "swissprot_candidate_replay_stitch_recommendation_auto_summary_status",
+            "swissprot_candidate_replay_stitch_recommendation_auto_recommended_sides",
             "swissprot_candidate_replay_recommendation_label",
             "swissprot_candidate_replay_recommendation_source",
             "swissprot_candidate_replay_recommendation_recommended",
@@ -10173,6 +10231,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitch_audit_left_recommendation_unsafe_shortest_groups",
         "swissprot_candidate_replay_stitch_audit_right_recommendation_safe_shortest_groups",
         "swissprot_candidate_replay_stitch_audit_right_recommendation_unsafe_shortest_groups",
+        "swissprot_candidate_replay_stitch_recommendation_auto_recommended_sides",
         "read_terminal_applied_summary_rows",
         "read_terminal_applied_summary_final_step_rows",
         "read_terminal_applied_summary_final_record_extension_bases_sum",
@@ -10449,6 +10508,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitch_audit_summary",
         "swissprot_candidate_replay_stitch_audit_records",
         "swissprot_candidate_replay_stitch_audit_recommendations",
+        "swissprot_candidate_replay_stitch_recommendation_auto_probe_status",
+        "swissprot_candidate_replay_stitch_recommendation_auto_recommendations",
+        "swissprot_candidate_replay_stitch_recommendation_auto_summary_status",
+        "swissprot_candidate_replay_stitch_recommendation_auto_recommended_sides",
         "swissprot_candidate_replay_recommendation_label",
         "swissprot_candidate_replay_recommendation_recommended",
         "swissprot_candidate_replay_filter_expression",
