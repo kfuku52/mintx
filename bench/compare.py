@@ -872,6 +872,14 @@ def main() -> int:
         help="maximum amino-acid gap allowed by the Swiss-Prot replay protein-coordinate stitch guard",
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
+        action="store_true",
+        help=(
+            "only stitch Swiss-Prot replay flanks when guarded rows have "
+            "parseable non-zero top_frame values and top_frame_consistent=true"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope",
         choices=["all-flanks", "required-flanks"],
         default="all-flanks",
@@ -7080,6 +7088,10 @@ def run_swissprot_candidate_replay(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_compatible_protein_coordinates",
         False,
+    ) or getattr(
+        args,
+        "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames",
+        False,
     )
     if stitch_requested:
         cmd.append("--stitch-contained-base-flanks")
@@ -7122,6 +7134,21 @@ def run_swissprot_candidate_replay(
                         str(max_gap),
                     ]
                 )
+        if getattr(
+            args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames",
+            False,
+        ):
+            cmd.append("--stitch-contained-base-flanks-require-consistent-protein-frames")
+        if getattr(
+            args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_compatible_protein_coordinates",
+            False,
+        ) or getattr(
+            args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames",
+            False,
+        ):
             guard_scope = getattr(
                 args,
                 "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_guard_scope",
@@ -10207,6 +10234,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required",
             "swissprot_candidate_replay_stitched_selected_protein_coordinate_max_gap_aa",
             "swissprot_candidate_replay_stitched_selected_protein_coordinate_rejected_groups",
+            "swissprot_candidate_replay_stitched_selected_protein_frame_guard_required",
+            "swissprot_candidate_replay_stitched_selected_protein_frame_rejected_groups",
             "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_status",
             "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_applied_sides",
             "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_policy",
@@ -11440,6 +11469,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required",
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_max_gap_aa",
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_rejected_groups",
+        "swissprot_candidate_replay_stitched_selected_protein_frame_guard_required",
+        "swissprot_candidate_replay_stitched_selected_protein_frame_rejected_groups",
         "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_window_min_bases",
         "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_window_max_bases",
         "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_window_min_bases",
@@ -11784,6 +11815,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required",
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_max_gap_aa",
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_rejected_groups",
+        "swissprot_candidate_replay_stitched_selected_protein_frame_guard_required",
+        "swissprot_candidate_replay_stitched_selected_protein_frame_rejected_groups",
         "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_status",
         "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_applied_sides",
         "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_policy",

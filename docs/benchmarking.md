@@ -51,6 +51,44 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle466 adds a Swiss-Prot protein-frame guard to contained-base replay
+stitching. The replay helper accepts
+`--stitch-contained-base-flanks-require-consistent-protein-frames`, and the
+compare harness exposes the same behavior through
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`.
+When enabled, the guarded flank rows must carry parseable non-zero `top_frame`
+values and `top_frame_consistent=true`. This is intentionally a per-candidate
+HSP consistency guard rather than a same-frame-across-flanks requirement,
+because query-relative frame can shift with different flank lengths. Generated
+Swiss-Prot replay compare recommendations now include this guard along with
+same-accession, compatible-coordinate, and `required-flanks` scope checks.
+
+The Cycle466 smoke output is
+`work/cycle466-protein-frame-stitch-guard-smoke/cycle466_performance_summary.tsv`.
+The synthetic replay smoke keeps protein coordinates compatible for all rows
+but gives the right-flank outlier `top_frame=0` and
+`top_frame_consistent=false`. The Cycle465-style all-flank guard rejects the
+group through the frame guard. The Cycle466 required-flank replay drops that
+outlier, stitches the coordinate/frame-consistent left+short-right pair, and
+records the retained frames in the audit TSV. Cycle456 is the traceable
+10-cycle baseline, Cycle465 is the direct previous cycle, and Cycle466 inherits
+Cycle465 assembly metrics because this cycle changes protein-guided replay
+selection rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | guard_scope | frame_guard | required_scope_stitched | required_added_bases | outliers_dropped | all_flanks_frame_rejected | newly_unblocked_stitches | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle456 | 456 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9118 | 0.8750 | 0.9834 | 1.0000 | 87 | 52676 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle465 | 465 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | required-flanks | false | 1 | 2 | 1 | n/a | 1 | no |
+| Cycle466 | 466 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | required-flanks | true | 1 | 2 | 1 | 1 | 1 | no |
+
+Cycle466 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_compare_swissprot_candidate_calibration bench.test_summarize_swissprot_candidate_summary
+python3 bench/replay_swissprot_candidates.py --records work/cycle466-protein-frame-stitch-guard-smoke/records.tsv --recommendation work/cycle466-protein-frame-stitch-guard-smoke/recommendation.tsv --candidate-fasta manual=work/cycle466-protein-frame-stitch-guard-smoke/candidates.fa --base-assembly work/cycle466-protein-frame-stitch-guard-smoke/base.fa --out work/cycle466-protein-frame-stitch-guard-smoke/replay.required_flanks.fa --selected-out work/cycle466-protein-frame-stitch-guard-smoke/replay.required_flanks.selected.tsv --summary-out work/cycle466-protein-frame-stitch-guard-smoke/replay.required_flanks.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle466-protein-frame-stitch-guard-smoke/replay.required_flanks.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-right-policy shortest --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+```
+
 Cycle465 makes the Swiss-Prot stitch guards policy-aware. The replay helper and
 compare harness now accept
 `--stitch-contained-base-flanks-guard-scope` /

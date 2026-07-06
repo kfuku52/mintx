@@ -186,6 +186,11 @@ controls which flanks must satisfy those guards. `all-flanks` preserves the
 historical group-wide check, while generated recommendations now use
 `required-flanks` so a flank later dropped by a shortest/window stitch policy
 does not veto an otherwise coordinate-compatible partial-to-full stitch.
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`
+adds a per-candidate frame guard: guarded flanks must have a parseable non-zero
+Swiss-Prot `top_frame` and `top_frame_consistent=true`. Generated replay
+recommendations include this guard so discordant BLASTX HSP frame evidence is
+blocked before a protein-guided stitch is materialized.
 `bench/summarize_swissprot_replay_partial_targets.py` then joins replay
 `selected.tsv` records back to `summarize_recall_failures.py --opportunity-out`
 partial targets, showing which stitched replay records still need terminal

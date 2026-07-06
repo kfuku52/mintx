@@ -144,6 +144,10 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope required-flanks",
                 recommendation["compare_arg"],
             )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
+                recommendation["compare_arg"],
+            )
             self.assertIn("--compare-variant", recommendation["compare_variant_arg"])
             self.assertEqual(recommendation["panel_arg"], recommendation["compare_arg"])
 
