@@ -488,6 +488,10 @@ SUMMARY_FIELDS = [
     "max_unanchored_terminal_target_tail_bases",
     "max_linear_unanchored_terminal_target_tail_bases",
     "min_linear_unanchored_terminal_target_tail_kmer_count",
+    "allow_protein_source_matched_linear_tail_relaxed_floor",
+    "min_protein_source_matched_linear_tail_novel_pair_support",
+    "selected_protein_source_matched_linear_tail_relaxed_rows",
+    "selected_protein_source_matched_linear_tail_relaxed_bases",
     "linear_unanchored_terminal_target_tail_rows",
     "selected_linear_unanchored_terminal_target_tail_rows",
     "rejected_linear_unanchored_terminal_target_tail_rows",
@@ -501,7 +505,6 @@ SUMMARY_FIELDS = [
     "protein_source_matched_linear_tail_worklist_out",
     "protein_source_matched_linear_tail_worklist_rows",
     "protein_source_matched_linear_tail_worklist_raw_rows",
-    "min_protein_source_matched_linear_tail_novel_pair_support",
     "protein_source_matched_linear_tail_relaxation_ready_rows",
     "protein_source_matched_linear_tail_blocked_rows",
     "protein_source_matched_linear_tail_blocker_classes",
@@ -769,6 +772,15 @@ def main() -> int:
             "diagnostic minimum per-novel-k-mer read-pair support before a "
             "source-matched protein linear-tail worklist candidate is marked "
             "ready for a future relaxed tail-count selector"
+        ),
+    )
+    parser.add_argument(
+        "--allow-protein-source-matched-linear-tail-relaxed-floor",
+        action="store_true",
+        help=(
+            "allow source-matched protein-supported linear unanchored terminal "
+            "target tails to bypass the ordinary read-derived tail-count floor "
+            "only when the Cycle423 relaxed-floor worklist blockers are absent"
         ),
     )
     parser.add_argument(
@@ -4211,6 +4223,47 @@ def terminal_target_tail_row(
     read_derived_min_kmer_count = parse_int(
         target_metadata.get("read_derived_min_kmer_count", "0")
     )
+    min_novel_pair_support = (
+        min(novel_pair_support_counts) if novel_pair_support_counts else 0
+    )
+    protein_linear_tail_relaxed_floor = (
+        protein_source_matched_linear_tail_relaxed_floor_applies(
+            {
+                "terminal_target_protein_source_matched": target_protein_support.get(
+                    "source_matched",
+                    "false",
+                ),
+                "terminal_target_derived_from_reads": str(
+                    target_derived_from_reads
+                ).lower(),
+                "terminal_target_derived_stop_reason": read_derived_stop_reason,
+                "chain_mate_source_kmers": str(chain_mate_source),
+                "terminal_target_tail_bases": str(len(tail)),
+                "terminal_target_derived_min_kmer_count": str(
+                    read_derived_min_kmer_count
+                ),
+                "min_component_novel_pair_support": str(min_novel_pair_support),
+                "component_novel_pair_supported_fraction": format_float(
+                    novel_pair_supported_fraction
+                ),
+                "terminal_target_context_read_support_fraction": format_float(
+                    context_support_fraction
+                ),
+                "terminal_target_protein_full_status_records": target_protein_support.get(
+                    "full_status_records",
+                    "0",
+                ),
+                "terminal_target_protein_strong_unique_records": target_protein_support.get(
+                    "strong_unique_records",
+                    "0",
+                ),
+                "terminal_target_protein_max_query_cover_fraction": (
+                    target_protein_support.get("max_query_cover_fraction", "0")
+                ),
+            },
+            args,
+        )
+    )
     if target_derived_from_reads and chain_mate_source <= 0:
         if (
             args.max_linear_unanchored_terminal_target_tail_bases > 0
@@ -4218,6 +4271,11 @@ def terminal_target_tail_row(
             and read_derived_min_kmer_count
             >= args.min_linear_unanchored_terminal_target_tail_kmer_count
         ):
+            unanchored_tail_cap = max(
+                unanchored_tail_cap,
+                args.max_linear_unanchored_terminal_target_tail_bases,
+            )
+        if protein_linear_tail_relaxed_floor:
             unanchored_tail_cap = max(
                 unanchored_tail_cap,
                 args.max_linear_unanchored_terminal_target_tail_bases,
@@ -4320,7 +4378,11 @@ def terminal_target_tail_row(
         reason = "existing_sequence"
     else:
         ready = True
-        reason = "terminal_target_tail_completion"
+        reason = (
+            "protein_source_matched_linear_tail_relaxed_floor"
+            if protein_linear_tail_relaxed_floor
+            else "terminal_target_tail_completion"
+        )
 
     return {
         "extension_id": "",
@@ -4368,9 +4430,7 @@ def terminal_target_tail_row(
         "count_backed_min_component_novel_pair_supported_fraction": format_float(
             args.count_backed_min_selected_component_novel_pair_supported_fraction
         ),
-        "min_component_novel_pair_support": str(
-            min(novel_pair_support_counts) if novel_pair_support_counts else 0
-        ),
+        "min_component_novel_pair_support": str(min_novel_pair_support),
         "terminal_context_read_support_k": str(args.read_kmer_support_k),
         "terminal_context_kmers": str(len(context_kmers)),
         "terminal_context_read_supported_kmers": str(context_supported),
@@ -5161,6 +5221,7 @@ def nonmaterializing_selection(row: dict[str, str]) -> bool:
 
 def terminal_target_tail_completion_selection(row: dict[str, str]) -> bool:
     return row.get("materialize_reason") in {
+        "protein_source_matched_linear_tail_relaxed_floor",
         "terminal_target_tail_completion",
         "zero_novel_terminal_target_tail_completion",
     }
@@ -5215,6 +5276,20 @@ def linear_unanchored_tail_override_applies(
         linear_unanchored_tail_override_candidate(row, args)
         and parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
         >= args.min_linear_unanchored_terminal_target_tail_kmer_count
+    )
+
+
+def protein_source_matched_linear_tail_relaxed_floor_applies(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        args.allow_protein_source_matched_linear_tail_relaxed_floor
+        and row.get("terminal_target_protein_source_matched") == "true"
+        and linear_unanchored_tail_override_candidate(row, args)
+        and parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        < args.min_linear_unanchored_terminal_target_tail_kmer_count
+        and not protein_linear_tail_relaxed_floor_blockers(row, args)
     )
 
 
@@ -5475,6 +5550,12 @@ def summary_row(
         row
         for row in selected_derived_terminal_target_rows
         if linear_unanchored_tail_override_applies(row, args)
+    ]
+    selected_protein_source_matched_linear_tail_relaxed_rows = [
+        row
+        for row in selected_derived_terminal_target_rows
+        if row.get("materialize_reason")
+        == "protein_source_matched_linear_tail_relaxed_floor"
     ]
     rejected_linear_unanchored_terminal_target_rows = [
         row
@@ -6119,6 +6200,21 @@ def summary_row(
         "min_linear_unanchored_terminal_target_tail_kmer_count": str(
             args.min_linear_unanchored_terminal_target_tail_kmer_count
         ),
+        "allow_protein_source_matched_linear_tail_relaxed_floor": str(
+            args.allow_protein_source_matched_linear_tail_relaxed_floor
+        ).lower(),
+        "min_protein_source_matched_linear_tail_novel_pair_support": str(
+            args.min_protein_source_matched_linear_tail_novel_pair_support
+        ),
+        "selected_protein_source_matched_linear_tail_relaxed_rows": str(
+            len(selected_protein_source_matched_linear_tail_relaxed_rows)
+        ),
+        "selected_protein_source_matched_linear_tail_relaxed_bases": str(
+            sum(
+                parse_int(row.get("extension_bases", "0"))
+                for row in selected_protein_source_matched_linear_tail_relaxed_rows
+            )
+        ),
         "linear_unanchored_terminal_target_tail_rows": str(
             len(linear_unanchored_terminal_target_rows)
         ),
@@ -6183,9 +6279,6 @@ def summary_row(
         ),
         "protein_source_matched_linear_tail_worklist_raw_rows": str(
             len(protein_source_matched_linear_tail_worklist_raw)
-        ),
-        "min_protein_source_matched_linear_tail_novel_pair_support": str(
-            args.min_protein_source_matched_linear_tail_novel_pair_support
         ),
         "protein_source_matched_linear_tail_relaxation_ready_rows": str(
             len(protein_source_matched_linear_tail_relaxation_ready_rows)

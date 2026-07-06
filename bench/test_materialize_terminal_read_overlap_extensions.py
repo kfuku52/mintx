@@ -1546,6 +1546,126 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "7;8",
             )
 
+            relaxed_left = root / "linear_cap_floor_protein.relaxed.left.fq"
+            relaxed_right = root / "linear_cap_floor_protein.relaxed.right.fq"
+            relaxed_left.write_text(
+                "@read1/1\nCCCGTA\n+\n######\n"
+                "@read2/1\nCCGTA\n+\n#####\n"
+            )
+            relaxed_right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nAAAACCCC\n+\n########\n"
+            )
+            relaxed_out = root / "linear_cap_floor_protein.relaxed.tsv"
+            relaxed_summary = root / "linear_cap_floor_protein.relaxed.summary.tsv"
+            relaxed_worklist = root / "linear_cap_floor_protein.relaxed.worklist.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(relaxed_left),
+                    "--right",
+                    str(relaxed_right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--max-linear-unanchored-terminal-target-tail-bases",
+                    "3",
+                    "--min-linear-unanchored-terminal-target-tail-kmer-count",
+                    "2",
+                    "--allow-protein-source-matched-linear-tail-relaxed-floor",
+                    "--min-protein-source-matched-linear-tail-novel-pair-support",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "3",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--terminal-target-tail-component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "3",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(relaxed_out),
+                    "--summary-out",
+                    str(relaxed_summary),
+                    "--protein-source-matched-linear-tail-worklist-out",
+                    str(relaxed_worklist),
+                ],
+                check=True,
+            )
+            relaxed_row = [
+                candidate
+                for candidate in read_tsv(relaxed_out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(relaxed_row["selected"], "true")
+            self.assertEqual(
+                relaxed_row["materialize_reason"],
+                "protein_source_matched_linear_tail_relaxed_floor",
+            )
+            self.assertEqual(
+                relaxed_row["terminal_target_derived_min_kmer_count"],
+                "1",
+            )
+            self.assertEqual(relaxed_row["min_component_novel_pair_support"], "2")
+            relaxed_summary_row = read_tsv(relaxed_summary)[0]
+            self.assertEqual(
+                relaxed_summary_row[
+                    "allow_protein_source_matched_linear_tail_relaxed_floor"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                relaxed_summary_row[
+                    "selected_protein_source_matched_linear_tail_relaxed_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                relaxed_summary_row[
+                    "selected_protein_source_matched_linear_tail_relaxed_bases"
+                ],
+                "3",
+            )
+            self.assertEqual(
+                relaxed_summary_row[
+                    "selected_linear_unanchored_terminal_target_tail_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                relaxed_summary_row[
+                    "protein_source_matched_linear_tail_worklist_rows"
+                ],
+                "0",
+            )
+
     def test_cap_stopped_read_derived_terminal_target_tail_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
