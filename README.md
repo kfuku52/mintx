@@ -822,6 +822,10 @@ floors such as `--min-runs`, `--min-recommended-runs`, and
 `--min-terminal-gap-improved` plus the existing no-worsening/novel-uncontained
 ceilings to identify source/mate bridge candidates that repeatedly close
 terminal gaps before any native stitch behavior is enabled.
+When a compare or panel summary records those sidecars as cwd-relative
+`work/...` paths, the aggregator now resolves the existing cwd-relative path
+before trying a path relative to the summary TSV, so saved `summary.tsv` files
+can be replayed directly.
 `bench/compare.py --mintx-component-read-terminal-mate-union-rescue-replay auto`
 turns those candidate rows into a guarded replay FASTA sidecar by invoking
 `bench/materialize_read_terminal_mate_union_rescue.py`; it auto-enables the

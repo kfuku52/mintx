@@ -792,6 +792,48 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("missing read-terminal mate-union recommendation", proc.stderr)
 
+    def test_summary_sidecar_path_can_be_cwd_relative(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
+            root = Path(tmp)
+            recommendation = Path(root.name) / "recommendations.tsv"
+            write_tsv(recommendation, [recommendation_row()])
+            summary = root / "nested" / "summary.tsv"
+            write_tsv(
+                summary,
+                [summary_row("arabidopsis", "seed1", str(recommendation))],
+            )
+            out = root / "aggregate.tsv"
+            per_run = root / "per_run.tsv"
+            rank1 = root / "rank1.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                    "--recommendation-out",
+                    str(rank1),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(len(aggregate), 1)
+            self.assertEqual(aggregate[0]["recommended"], "true")
+            per_run_rows = read_tsv(per_run)
+            self.assertEqual(len(per_run_rows), 1)
+            self.assertEqual(per_run_rows[0]["_recommendation_path"], str(recommendation))
+            self.assertEqual(len(read_tsv(rank1)), 1)
+
 
 def summary_row(species: str, seed: str, recommendation_path: str) -> dict[str, str]:
     return {

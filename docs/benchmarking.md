@@ -51,6 +51,94 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle448 fixes the summary-driven handoff for mate-union replay plans. Compare
+summaries store `read_terminal_mate_union_recommendations` as run-cwd-relative
+paths such as `work/.../mintx.component_read_terminal_mate_union.recommendations.tsv`.
+`bench/summarize_read_terminal_mate_union_recommendations.py` now preserves an
+existing cwd-relative sidecar path before falling back to summary-directory
+relative resolution. This lets panel `summary.tsv` files directly regenerate
+rank-1 mate-union recommendations and eval-safe rescue replay variant-plan rows
+without hand-passing the recommendation TSV path.
+
+On the Cycle448 tiny Swiss-Prot smoke, the headline assembly metrics match
+Cycle447. This cycle is workflow plumbing rather than a new sequence change:
+the previously direct recommendation replay is now reproducible from the
+compare summary, and the emitted variant-plan `compare_arg` still carries
+`--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe`.
+
+The cycle-numbered performance table is
+`work/cycle448-mate-union-summary-path-smoke/cycle448_performance_summary.tsv`.
+Cycle438 is the traceable 10-cycle baseline for this report; Cycle447 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | eval_target | full_plus_contained | mean_cov | kmer_recall | precision | uncontained | records | bases | gate_status | variant_plan_eval_safe_replay | summary_sidecar_path_resolved | delta_full_plus_vs_cycle447 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle438 | 438 | 10-cycle baseline | final assembly | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 0 | 8 | 8345 | n/a | n/a | n/a | n/a |
+| Cycle447 | 447 | previous cycle | official eval-safe mate-union replay assembly | 1.0000 | 0.9845 | 0.9710 | 1.0000 | 0 | 36 | 13770 | passed_eval_safe | true | false | 0.000000 |
+| Cycle448 | 448 | current cycle | official eval-safe mate-union replay assembly | 1.0000 | 0.9845 | 0.9710 | 1.0000 | 0 | 36 | 13770 | passed_eval_safe | true | true | 0.000000 |
+
+Cycle448 verification commands:
+
+```bash
+python3 -m py_compile \
+  bench/summarize_read_terminal_mate_union_recommendations.py \
+  bench/test_summarize_read_terminal_mate_union_recommendations.py
+python3 -m unittest bench.test_summarize_read_terminal_mate_union_recommendations
+python3 bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --outdir work/cycle448-mate-union-summary-path-smoke/compare_eval_safe_as_assembly \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase \
+  --mintx-component-read-terminal-mate-union-rescue-replay auto \
+  --mintx-component-read-terminal-mate-union-rescue-replay-select all-union-candidates \
+  --mintx-component-read-terminal-mate-union-rescue-replay-base-assembly primary-output \
+  --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly \
+  --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records 2 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records 0 \
+  --mintx-component-read-terminal-mate-union-min-overlap 4 \
+  --mintx-component-read-terminal-mate-union-alignment-mode anchor \
+  --mintx-component-read-terminal-mate-union-component-mate-scan all \
+  --mintx-component-read-terminal-mate-union-require-path-relation any \
+  --mintx-component-read-terminal-mate-union-fasta-include-contained \
+  --per-record-details
+python3 bench/summarize_read_terminal_mate_union_recommendations.py \
+  --summary work/cycle448-mate-union-summary-path-smoke/compare_eval_safe_as_assembly/summary.tsv \
+  --out work/cycle448-mate-union-summary-path-smoke/mate_union.aggregate.tsv \
+  --per-run-out work/cycle448-mate-union-summary-path-smoke/mate_union.per_run.tsv \
+  --recommendation-out work/cycle448-mate-union-summary-path-smoke/mate_union.rank1.tsv \
+  --variant-plan-out work/cycle448-mate-union-summary-path-smoke/mate_union.variant_plan.tsv \
+  --min-recommended-runs 0 \
+  --max-rejected-runs 1 \
+  --min-candidate-truth-evaluated 1 \
+  --min-terminal-gap-improved 1 \
+  --min-candidate-contains-component-records 2 \
+  --max-truth-class-worsened 999 \
+  --max-candidate-uncontained-novel 999 \
+  --variant-plan-rescue-replay \
+  --variant-plan-rescue-replay-select all-union-candidates \
+  --variant-plan-rescue-replay-base-assembly primary-output \
+  --variant-plan-rescue-replay-as-assembly \
+  --variant-plan-rescue-replay-as-assembly-gate eval-safe \
+  --variant-plan-rescue-replay-min-candidate-contains-component-records 2 \
+  --variant-plan-rescue-replay-min-candidate-contains-extra-component-records 0
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle447 makes the Cycle446 eval-safe mate-union replay promotion reusable from
 panel-generated replay plans. `bench/summarize_read_terminal_mate_union_recommendations.py`
 now accepts `--variant-plan-rescue-replay` plus replay select/base/as-assembly

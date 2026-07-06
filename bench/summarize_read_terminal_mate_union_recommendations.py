@@ -1594,6 +1594,8 @@ def resolve_path(raw: str, base: Path) -> Path:
     path = Path(raw)
     if path.is_absolute():
         return path
+    if path.exists():
+        return path
     return base / path
 
 
