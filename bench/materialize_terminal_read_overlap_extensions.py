@@ -103,6 +103,8 @@ DERIVED_TARGET_AUDIT_FIELDS = [
     "pass_min_overlap_bases",
     "source_record",
     "source_bases",
+    "source_metadata_terminal_side",
+    "source_metadata_gap_remaining_bases",
     "source_metadata_terminal_target_records",
     "terminal_side",
     "target_record_mode",
@@ -131,6 +133,8 @@ DERIVED_TARGET_AUDIT_SUMMARY_FIELDS = [
     "label",
     "source_record",
     "source_bases",
+    "source_metadata_terminal_side",
+    "source_metadata_gap_remaining_bases",
     "first_pass_index",
     "last_pass_index",
     "pass_indices",
@@ -230,6 +234,7 @@ SUMMARY_FIELDS = [
     "preserve_short_overlap_source_records_max_overlap_bases",
     "source_record_filters",
     "source_records_from_protein_supported_metadata",
+    "min_protein_supported_metadata_source_gap_bases",
     "protein_supported_metadata_source_records",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
@@ -304,6 +309,16 @@ def main() -> int:
         help=(
             "seed --source-record filters from component FASTA transcript-like "
             "metadata whose target IDs have terminal-target protein support"
+        ),
+    )
+    parser.add_argument(
+        "--min-protein-supported-metadata-source-gap-bases",
+        type=int,
+        default=0,
+        help=(
+            "when seeding --source-record filters from protein-supported "
+            "metadata, require at least this FASTA-header gap_remaining_bases "
+            "on a compatible terminal_side; 0 disables the gap filter"
         ),
     )
     parser.add_argument(
@@ -831,6 +846,7 @@ def main() -> int:
         inferred_source_records = protein_supported_metadata_source_records(
             components,
             terminal_target_protein_support,
+            args,
         )
         args.source_record = sorted(
             set(args.source_record or []) | set(inferred_source_records)
@@ -1035,6 +1051,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if args.preserve_short_overlap_source_records_max_overlap_bases < 0:
         parser.error(
             "--preserve-short-overlap-source-records-max-overlap-bases must be non-negative"
+        )
+    if args.min_protein_supported_metadata_source_gap_bases < 0:
+        parser.error(
+            "--min-protein-supported-metadata-source-gap-bases must be non-negative"
         )
     if (
         args.source_records_from_protein_supported_metadata
@@ -1355,9 +1375,12 @@ def source_metadata_terminal_target_records(record: FastaRecord) -> list[str]:
 def protein_supported_metadata_source_records(
     records: list[FastaRecord],
     terminal_target_protein_support: dict[str, dict[str, str]],
+    args: argparse.Namespace | None = None,
 ) -> list[str]:
     source_records: list[str] = []
     for record in records:
+        if args is not None and not source_metadata_gap_filter_passes(record, args):
+            continue
         if any(
             parse_bool(
                 terminal_target_protein_support.get(target, {}).get(
@@ -1369,6 +1392,30 @@ def protein_supported_metadata_source_records(
         ):
             source_records.append(record.name)
     return source_records
+
+
+def source_metadata_gap_filter_passes(
+    record: FastaRecord,
+    args: argparse.Namespace,
+) -> bool:
+    min_gap = args.min_protein_supported_metadata_source_gap_bases
+    if min_gap <= 0:
+        return True
+    gap = source_metadata_gap_remaining_bases(record)
+    if gap < min_gap:
+        return False
+    terminal_side = source_metadata_terminal_side(record)
+    return args.side == "both" or not terminal_side or terminal_side == args.side
+
+
+def source_metadata_terminal_side(record: FastaRecord) -> str:
+    return fasta_header_metadata(record.header).get("terminal_side", "")
+
+
+def source_metadata_gap_remaining_bases(record: FastaRecord) -> int:
+    return parse_int(
+        fasta_header_metadata(record.header).get("gap_remaining_bases", "0")
+    )
 
 
 def derived_terminal_target_audit_rows(
@@ -1442,6 +1489,10 @@ def derived_terminal_target_audit_row(
         "pass_min_overlap_bases": "",
         "source_record": record.name,
         "source_bases": str(len(record.seq)),
+        "source_metadata_terminal_side": source_metadata_terminal_side(record),
+        "source_metadata_gap_remaining_bases": str(
+            source_metadata_gap_remaining_bases(record)
+        ),
         "source_metadata_terminal_target_records": source_targets,
         "terminal_side": args.side,
         "target_record_mode": (
@@ -1541,6 +1592,18 @@ def derived_terminal_target_audit_summary_rows(
                 "label": rows[0].get("label", "") if rows else "",
                 "source_record": source,
                 "source_bases": rows[0].get("source_bases", "0") if rows else "0",
+                "source_metadata_terminal_side": rows[0].get(
+                    "source_metadata_terminal_side",
+                    "",
+                )
+                if rows
+                else "",
+                "source_metadata_gap_remaining_bases": rows[0].get(
+                    "source_metadata_gap_remaining_bases",
+                    "0",
+                )
+                if rows
+                else "0",
                 "first_pass_index": str(pass_indices[0]) if pass_indices else "0",
                 "last_pass_index": str(pass_indices[-1]) if pass_indices else "0",
                 "pass_indices": ";".join(str(value) for value in pass_indices),
@@ -3133,10 +3196,14 @@ def summary_row(
         "source_records_from_protein_supported_metadata": str(
             args.source_records_from_protein_supported_metadata
         ).lower(),
+        "min_protein_supported_metadata_source_gap_bases": str(
+            args.min_protein_supported_metadata_source_gap_bases
+        ),
         "protein_supported_metadata_source_records": ";".join(
             protein_supported_metadata_source_records(
                 components,
                 terminal_target_protein_support,
+                args,
             )
         ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),

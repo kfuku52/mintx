@@ -900,6 +900,114 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(audit_summary_row["rejected_rows"], "0")
             self.assertEqual(audit_summary_row["selected_target_tail_rows"], "1")
 
+    def test_protein_supported_metadata_source_seed_can_require_terminal_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">gapped transcript=target1 terminal_side=right gap_remaining_bases=2\n"
+                "AAAACCCC\n"
+                ">closed transcript=target1 terminal_side=left gap_remaining_bases=0\n"
+                "TTTTAAAA\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCGG\n+\n#####\n"
+                "@read2/1\nAAACT\n+\n#####\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nTTTTAAAA\n+\n########\n"
+            )
+            protein_records = root / "protein.tsv"
+            protein_records.write_text(
+                "hits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+
+            out = root / "gap.tsv"
+            summary = root / "gap.summary.tsv"
+            audit = root / "gap.audit.tsv"
+            audit_summary = root / "gap.audit.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--source-records-from-protein-supported-metadata",
+                    "--min-protein-supported-metadata-source-gap-bases",
+                    "1",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--derived-terminal-target-audit-out",
+                    str(audit),
+                    "--derived-terminal-target-audit-summary-out",
+                    str(audit_summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["source_record_filters"], "gapped")
+            self.assertEqual(
+                summary_row["min_protein_supported_metadata_source_gap_bases"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["protein_supported_metadata_source_records"],
+                "gapped",
+            )
+            audit_row = read_tsv(audit)[0]
+            self.assertEqual(audit_row["source_record"], "gapped")
+            self.assertEqual(audit_row["source_metadata_terminal_side"], "right")
+            self.assertEqual(audit_row["source_metadata_gap_remaining_bases"], "2")
+            audit_summary_row = read_tsv(audit_summary)[0]
+            self.assertEqual(audit_summary_row["source_record"], "gapped")
+            self.assertEqual(
+                audit_summary_row["source_metadata_gap_remaining_bases"],
+                "2",
+            )
+
     def test_read_derived_terminal_target_audit_reports_branch_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
