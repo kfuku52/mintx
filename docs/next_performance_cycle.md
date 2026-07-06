@@ -6,6 +6,48 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 355 makes the Swiss-Prot replay path discover native MinTx candidate
+  surfaces without hand-written candidate FASTA arguments. When a compare run
+  requests `--mintx-swissprot-candidate-summary-calibration` or
+  `--mintx-swissprot-candidate-replay` and no explicit
+  `--mintx-swissprot-candidate-fasta` is supplied, `bench/compare.py` now asks
+  MinTx to write `mintx.source_sink_candidates.fa`,
+  `mintx.source_sink_candidates.records.tsv`, and
+  `mintx.component_boundary_join_candidates.fa`. MinTx's existing
+  `--swissprot-guide annotate` candidate-query logic then annotates any
+  non-empty native candidate FASTA and feeds it into the candidate summary,
+  calibration, and replay sidecars. Manual candidate FASTA runs remain
+  unchanged unless the native candidate outputs are explicitly requested.
+
+  The aligned quality smoke reran the Cycle354 tiny 8-transcript comparison
+  with the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle355
+  FASTA is byte-identical to Cycle354. The manual Swiss-Prot regression smoke
+  kept `command_has_source_sink=false`, `command_has_boundary=false`, annotated
+  the one supplied manual candidate, and stopped replay at
+  `swissprot_candidate_replay_status=no_recommendation`. The auto-surface
+  Swiss-Prot smoke added both native candidate-output arguments without a manual
+  FASTA, wrote empty source-sink and boundary FASTAs on this tiny fixture, and
+  therefore reported `swissprot_candidate_calibration_truth_status=missing_candidates`
+  and `swissprot_candidate_replay_status=missing_candidate_fastas`. That is the
+  expected no-candidate safety path; the implementation target is the next
+  multi-seed panel where these surfaces are non-empty.
+
+  The cycle-numbered performance table is
+  `work/cycle355-compare-aligned/cycle355_performance_summary.tsv`. Cycle345 is
+  included as the 10-cycle baseline but is a different quick Arabidopsis/yeast
+  full-chase alias panel, so only Cycle354 to Cycle355 is directly comparable.
+
+  | cycle | cycle_num | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | protein_surface | directly_comparable |
+  | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+  | Cycle345 | 345 | 10 cycles ago | quick degraded seed1 panel | full-chase alias mean | 0.6100 | 0.2300 | 0.7300 | 0.7263 | 0.8935 | 0.9958 | 19.0 | 0.2118 | 91.5 | 65958 | 1.9275 | 53.1 | n/a | no |
+  | Cycle354 | 354 | 1 cycle ago | tiny truth/candidate smoke | Swiss-Prot gated candidate replay hook | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.235 | 12.5 | manual candidate replay only | yes |
+  | Cycle355 | 355 | current | tiny truth/candidate smoke | auto native Swiss-Prot candidate surfaces | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.239 | 12.6 | auto source-sink/boundary when no manual candidates | yes |
+
+  The next pass should run the auto native Swiss-Prot candidate path on a
+  dataset/preset where source-sink or boundary FASTAs are non-empty, then tune
+  the protein gate for selected candidates that improve full/contained or
+  partial recovery without raising uncontained/chimeric output.
+
 - Cycle 354 adds the first replayable protein-guided candidate materialization
   layer. `bench/replay_swissprot_candidates.py` reads the Cycle353 calibration
   records and recommendation TSVs, applies the recommended numeric gate, and

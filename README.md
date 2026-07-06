@@ -82,6 +82,13 @@ Swiss-Prot inputs such as `--mintx-swissprot-fasta`,
 compare forwards the MinTx annotate options, evaluates reported candidate
 FASTAs against `--truth`, writes the calibration sidecar bundle, and lifts the
 status plus recommendation fields into `summary.tsv`.
+If no explicit `--mintx-swissprot-candidate-fasta` is supplied, compare also
+auto-enables MinTx source-sink and boundary-join candidate FASTA outputs so
+native fullization surfaces can flow into the same Swiss-Prot summary and
+replay path. Supplying manual candidate FASTAs preserves the previous behavior;
+request `--mintx-component-source-sink-candidates auto` or
+`--mintx-component-boundary-join-candidates auto` explicitly when you want both
+manual and native surfaces in the same run.
 Add `--mintx-swissprot-candidate-replay auto` to materialize the recommended
 protein-gated candidates as a replay FASTA appended to the base assembly, and
 `--mintx-swissprot-candidate-replay-as-assembly` to evaluate that replay as the

@@ -52,6 +52,61 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             ],
         )
 
+    def test_swissprot_summary_auto_enables_native_candidate_surfaces(self) -> None:
+        args = argparse.Namespace(
+            mintx_swissprot_candidate_summary=None,
+            mintx_swissprot_candidate_summary_calibration="auto",
+            mintx_swissprot_candidate_replay=None,
+            mintx_swissprot_candidate_fasta=[],
+            mintx_component_source_sink_candidates=None,
+            mintx_component_source_sink_candidate_records=None,
+            mintx_component_boundary_join_candidates=None,
+            mintx_component_boundary_join_candidate_sweep=None,
+        )
+
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_records_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_boundary_join_candidate_output_value(args),
+            "auto",
+        )
+
+        args.mintx_component_source_sink_candidates = "source_sink.fa"
+        args.mintx_component_source_sink_candidate_records = "source_sink.tsv"
+        args.mintx_component_boundary_join_candidates = "boundary.fa"
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_output_value(args),
+            "source_sink.fa",
+        )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_records_output_value(args),
+            "source_sink.tsv",
+        )
+        self.assertEqual(
+            compare.mintx_component_boundary_join_candidate_output_value(args),
+            "boundary.fa",
+        )
+
+        args.mintx_component_source_sink_candidates = None
+        args.mintx_component_source_sink_candidate_records = None
+        args.mintx_component_boundary_join_candidates = None
+        args.mintx_swissprot_candidate_fasta = ["manual=manual.fa"]
+        self.assertIsNone(
+            compare.mintx_component_source_sink_candidate_output_value(args)
+        )
+        self.assertIsNone(
+            compare.mintx_component_source_sink_candidate_records_output_value(args)
+        )
+        self.assertIsNone(
+            compare.mintx_component_boundary_join_candidate_output_value(args)
+        )
+
     def test_run_candidate_calibration_with_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

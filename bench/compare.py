@@ -131,6 +131,14 @@ def mintx_swissprot_candidate_summary_output_value(
     return None
 
 
+def mintx_swissprot_component_candidate_auto_requested(
+    args: argparse.Namespace,
+) -> bool:
+    if getattr(args, "mintx_swissprot_candidate_fasta", []):
+        return False
+    return bool(mintx_swissprot_candidate_summary_output_value(args))
+
+
 def mintx_swissprot_guide_mode(args: argparse.Namespace) -> str:
     mode = getattr(args, "mintx_swissprot_guide", "off")
     if mode == "off" and mintx_swissprot_candidate_summary_output_value(args):
@@ -344,6 +352,8 @@ def mintx_component_source_sink_candidate_output_value(
     value = getattr(args, "mintx_component_source_sink_candidates", None)
     if value:
         return value
+    if mintx_swissprot_component_candidate_auto_requested(args):
+        return "auto"
     if mintx_source_sink_terminal_tail_replay_requested(args):
         return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
@@ -365,6 +375,8 @@ def mintx_component_source_sink_candidate_records_output_value(
 def mintx_component_boundary_join_candidate_output_value(args: argparse.Namespace) -> str | None:
     if args.mintx_component_boundary_join_candidates:
         return args.mintx_component_boundary_join_candidates
+    if mintx_swissprot_component_candidate_auto_requested(args):
+        return "auto"
     if args.mintx_component_boundary_join_candidate_sweep:
         return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):

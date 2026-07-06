@@ -51,6 +51,69 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle355 connects the Swiss-Prot replay/calibration path to native MinTx
+candidate surfaces. When `bench/compare.py` is asked for Swiss-Prot candidate
+summary calibration or candidate replay and no explicit
+`--mintx-swissprot-candidate-fasta` is supplied, it now auto-enables
+`mintx.source_sink_candidates.fa`, `mintx.source_sink_candidates.records.tsv`,
+and `mintx.component_boundary_join_candidates.fa`. Existing manual candidate
+FASTA runs are preserved: the auto native surfaces are skipped when repeated
+`--mintx-swissprot-candidate-fasta LABEL=PATH` arguments are present, unless
+the component candidate outputs are explicitly requested separately.
+
+The aligned quality smoke reran the Cycle354 tiny 8-transcript comparison with
+the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle355 FASTA is
+byte-identical to Cycle354. The manual Swiss-Prot regression smoke annotated
+the supplied manual candidate and still stopped replay at
+`swissprot_candidate_replay_status=no_recommendation`, with no source-sink or
+boundary candidate arguments added. The auto-surface Swiss-Prot smoke confirmed
+that the native source-sink and boundary candidate arguments are present when
+no manual candidate FASTA is supplied; this tiny fixture emits empty candidate
+FASTAs, so calibration reports `missing_candidates` and replay reports
+`missing_candidate_fastas`.
+
+The cycle-numbered performance table is
+`work/cycle355-compare-aligned/cycle355_performance_summary.tsv`. Cycle345 is
+the required 10-cycle baseline, but it is a quick Arabidopsis/yeast
+full-chase-alias panel and is not directly comparable to the tiny
+Cycle354/Cycle355 smoke.
+
+| cycle | relation | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | protein surface | directly comparable |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Cycle345 | 10 cycles ago | quick degraded seed1 panel | full-chase alias mean | 0.6100 | 0.2300 | 0.7300 | 0.7263 | 0.8935 | 0.9958 | 19.0 | 0.2118 | 91.5 | 65958 | 1.9275 | 53.1 | n/a | no |
+| Cycle354 | 1 cycle ago | tiny truth/candidate smoke | Swiss-Prot gated candidate replay hook | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.235 | 12.5 | manual candidate replay only | yes |
+| Cycle355 | current | tiny truth/candidate smoke | auto native Swiss-Prot candidate surfaces | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.239 | 12.6 | auto source-sink/boundary when no manual candidates | yes |
+
+Cycle355 verification commands:
+
+```bash
+python3 -m unittest bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_replay_swissprot_candidates.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle355-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200
+cmp -s work/cycle354-compare-aligned/mintx.fa work/cycle355-compare-aligned/mintx.fa
+python3 bench/compare.py --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle355-swissprot-auto-surface-smoke --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200 \
+  --mintx-swissprot-fasta work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --mintx-db-dir work/cycle355-swissprot-auto-surface-smoke/db \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-gate-field top_query_cover_fraction \
+  --mintx-swissprot-candidate-summary-min-truth-uncontained-total 0 \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly
+cargo fmt --check
+cargo test
+```
+
 Cycle354 adds an opt-in Swiss-Prot-gated candidate replay layer. The new
 `bench/replay_swissprot_candidates.py` consumes the Cycle353 calibration
 records and recommendation TSVs, applies the recommended numeric protein gate,
