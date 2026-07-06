@@ -439,6 +439,11 @@ SUMMARY_FIELDS = [
     "max_unanchored_terminal_target_tail_bases",
     "max_linear_unanchored_terminal_target_tail_bases",
     "min_linear_unanchored_terminal_target_tail_kmer_count",
+    "linear_unanchored_terminal_target_tail_rows",
+    "selected_linear_unanchored_terminal_target_tail_rows",
+    "rejected_linear_unanchored_terminal_target_tail_rows",
+    "rejected_linear_unanchored_terminal_target_tail_low_count_rows",
+    "max_linear_unanchored_terminal_target_tail_min_kmer_count",
     "max_cap_stopped_unanchored_terminal_target_tail_bases",
     "max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases",
     "min_cap_stopped_unanchored_terminal_target_tail_kmer_count",
@@ -685,11 +690,11 @@ def main() -> int:
     parser.add_argument(
         "--min-linear-unanchored-terminal-target-tail-kmer-count",
         type=int,
-        default=0,
+        default=2,
         help=(
             "minimum per-step read-kmer count required before the linear "
             "unanchored terminal target tail cap can override the ordinary "
-            "unanchored cap; 0 disables this extra floor"
+            "unanchored cap"
         ),
     )
     parser.add_argument(
@@ -4933,6 +4938,36 @@ def cap_stopped_unanchored_tail_override_applies(
     )
 
 
+def linear_unanchored_tail_override_candidate(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    ordinary_cap = args.max_unanchored_terminal_target_tail_bases
+    return (
+        args.max_linear_unanchored_terminal_target_tail_bases > 0
+        and row.get("terminal_target_derived_from_reads") == "true"
+        and row.get("terminal_target_derived_stop_reason") == "no_next_kmer"
+        and parse_int(row.get("chain_mate_source_kmers", "0")) <= 0
+        and parse_int(row.get("terminal_target_tail_bases", "0"))
+        <= args.max_linear_unanchored_terminal_target_tail_bases
+        and (
+            ordinary_cap <= 0
+            or parse_int(row.get("terminal_target_tail_bases", "0")) > ordinary_cap
+        )
+    )
+
+
+def linear_unanchored_tail_override_applies(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        linear_unanchored_tail_override_candidate(row, args)
+        and parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        >= args.min_linear_unanchored_terminal_target_tail_kmer_count
+    )
+
+
 def existing_extension_cap_stopped_unanchored_tail_override_applies(
     row: dict[str, str],
     args: argparse.Namespace,
@@ -5036,6 +5071,27 @@ def summary_row(
         row
         for row in selected_derived_terminal_target_rows
         if cap_stopped_unanchored_tail_override_applies(row, args)
+    ]
+    linear_unanchored_terminal_target_rows = [
+        row
+        for row in derived_terminal_target_rows
+        if linear_unanchored_tail_override_candidate(row, args)
+    ]
+    selected_linear_unanchored_terminal_target_rows = [
+        row
+        for row in selected_derived_terminal_target_rows
+        if linear_unanchored_tail_override_applies(row, args)
+    ]
+    rejected_linear_unanchored_terminal_target_rows = [
+        row
+        for row in linear_unanchored_terminal_target_rows
+        if row.get("selected") != "true"
+    ]
+    rejected_linear_unanchored_terminal_target_low_count_rows = [
+        row
+        for row in rejected_linear_unanchored_terminal_target_rows
+        if parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        < args.min_linear_unanchored_terminal_target_tail_kmer_count
     ]
     selected_existing_extension_cap_stopped_unanchored_terminal_target_rows = [
         row
@@ -5612,6 +5668,27 @@ def summary_row(
         ),
         "min_linear_unanchored_terminal_target_tail_kmer_count": str(
             args.min_linear_unanchored_terminal_target_tail_kmer_count
+        ),
+        "linear_unanchored_terminal_target_tail_rows": str(
+            len(linear_unanchored_terminal_target_rows)
+        ),
+        "selected_linear_unanchored_terminal_target_tail_rows": str(
+            len(selected_linear_unanchored_terminal_target_rows)
+        ),
+        "rejected_linear_unanchored_terminal_target_tail_rows": str(
+            len(rejected_linear_unanchored_terminal_target_rows)
+        ),
+        "rejected_linear_unanchored_terminal_target_tail_low_count_rows": str(
+            len(rejected_linear_unanchored_terminal_target_low_count_rows)
+        ),
+        "max_linear_unanchored_terminal_target_tail_min_kmer_count": str(
+            max(
+                (
+                    parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+                    for row in linear_unanchored_terminal_target_rows
+                ),
+                default=0,
+            )
         ),
         "max_cap_stopped_unanchored_terminal_target_tail_bases": str(
             args.max_cap_stopped_unanchored_terminal_target_tail_bases

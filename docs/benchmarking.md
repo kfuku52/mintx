@@ -51,6 +51,54 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle418 makes the linear unanchored read-derived target-tail cap safer. The
+default `--min-linear-unanchored-terminal-target-tail-kmer-count` is now `2`
+instead of `0`, so enabling `--max-linear-unanchored-terminal-target-tail-bases`
+does not automatically accept single-count linear tails. The terminal
+read-overlap summary also reports linear-tail candidate, selected, rejected, and
+low-count-rejected counts, plus the maximum observed linear-tail minimum k-mer
+count.
+
+On the tiny Swiss-Prot smoke, the Cycle417 replay exposes a tx6 right-side
+linear tail candidate of `4` bp with `read_derived_min_kmer_count=1`. When that
+tail is forced through with a low floor, it adds the wrong suffix (`CCCT`; the
+truth suffix is `CCGTA`), drops k-mer precision to `0.999755`, creates one
+uncontained contig, and lowers full+contained recall to `0.8750` because the
+source record is replaced. Cycle418 keeps `--max-linear-unanchored-terminal-target-tail-bases 4`
+but uses the new default floor `2`, rejecting all three pass copies of that
+low-count tx6 candidate. Strict full/truth-contained recall remain `0.1250`,
+mean coverage remains `0.992319`, precision stays `1.0000`, and
+uncontained/chimeric records stay `0`.
+
+The cycle-numbered performance table is
+`work/cycle418-linear-tail-floor-smoke/cycle418_performance_summary.tsv`.
+Cycle408 is the traceable 10-cycle baseline for this report; Cycle417 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | max_linear_tail_bases | min_linear_tail_kmer_count | linear_tail_rows | selected_linear_tail_rows | rejected_linear_tail_rows | rejected_low_count_linear_tail_rows | max_linear_tail_min_kmer_count | selected_tail_rows | selected_tail_bases | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle408 | 408 | 10-cycle baseline | tiny Swiss-Prot zero-novel target-tail smoke | diagnose but reject unsafe linear unanchored tail cap before supported-linear tightening | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9825 | 0.9821 | 0.9753 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9683 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 142 | 5 | 8 | 0.9879 | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle417 | 417 | previous cycle | tiny Swiss-Prot stitch metadata source smoke | inherit target metadata on terminal-overlap stitches and expose them to downstream terminal extension gates | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | 0 | 0 | 41 | 1 | 5 | 0.9909 | -0.500000 | -4 | 0.009849 | 0.015063 | 0.000000 | yes |
+| Cycle418 | 418 | current cycle | tiny Swiss-Prot linear-tail floor smoke | default linear unanchored tail floor rejects low-count tx6 false tail while preserving precision | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | 4 | 2 | 3 | 0 | 3 | 3 | 1 | 0 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle418 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle418-linear-tail-floor-smoke/mintx.linear_tail_floor.replay.fa \
+  --out work/cycle418-linear-tail-floor-smoke/mintx.linear_tail_floor.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle418-linear-tail-floor-smoke/mintx.linear_tail_floor.per_transcript.tsv \
+  --per-record-out work/cycle418-linear-tail-floor-smoke/mintx.linear_tail_floor.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle417 wires terminal-overlap stitches back into downstream terminal-extension
 logic. `bench/materialize_terminal_overlap_stitches.py` now carries a selected
 stitch's shared source metadata into the materialized FASTA header: when every

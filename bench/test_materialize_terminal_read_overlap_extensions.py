@@ -976,6 +976,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "2",
                     "--max-linear-unanchored-terminal-target-tail-bases",
                     "3",
+                    "--min-linear-unanchored-terminal-target-tail-kmer-count",
+                    "1",
                     "--min-derived-terminal-target-tail-bases",
                     "3",
                     "--min-derived-terminal-target-tail-kmer-count",
@@ -1022,6 +1024,22 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(
                 accepted_summary_row[
                     "min_linear_unanchored_terminal_target_tail_kmer_count"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                accepted_summary_row["linear_unanchored_terminal_target_tail_rows"],
+                "1",
+            )
+            self.assertEqual(
+                accepted_summary_row[
+                    "selected_linear_unanchored_terminal_target_tail_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                accepted_summary_row[
+                    "rejected_linear_unanchored_terminal_target_tail_low_count_rows"
                 ],
                 "0",
             )
@@ -1095,6 +1113,22 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "min_linear_unanchored_terminal_target_tail_kmer_count"
                 ],
                 "2",
+            )
+            self.assertEqual(
+                floor_summary_row["linear_unanchored_terminal_target_tail_rows"],
+                "1",
+            )
+            self.assertEqual(
+                floor_summary_row[
+                    "selected_linear_unanchored_terminal_target_tail_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                floor_summary_row[
+                    "rejected_linear_unanchored_terminal_target_tail_low_count_rows"
+                ],
+                "1",
             )
             self.assertEqual(floor_summary_row["selected_rows"], "0")
 
