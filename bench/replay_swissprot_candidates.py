@@ -33,6 +33,10 @@ SUMMARY_FIELDS = [
     "stitched_selected_records",
     "stitched_selected_bases",
     "stitched_selected_added_bases",
+    "stitched_selected_right_policy_longest_groups",
+    "stitched_selected_right_policy_shortest_groups",
+    "stitched_selected_right_outlier_records",
+    "stitched_selected_right_outlier_record_bases",
     "dropped_selected_stitched_records",
     "dropped_selected_stitched_bases",
     "missing_candidate_fasta_records",
@@ -386,6 +390,10 @@ def stitch_selected_contained_base_flanks(
         "stitched_selected_records": "0",
         "stitched_selected_bases": "0",
         "stitched_selected_added_bases": "0",
+        "stitched_selected_right_policy_longest_groups": "0",
+        "stitched_selected_right_policy_shortest_groups": "0",
+        "stitched_selected_right_outlier_records": "0",
+        "stitched_selected_right_outlier_record_bases": "0",
         "dropped_selected_stitched_records": "0",
         "dropped_selected_stitched_bases": "0",
     }
@@ -397,6 +405,10 @@ def stitch_selected_contained_base_flanks(
     dropped_bases = 0
     stitched_bases = 0
     stitched_added_bases = 0
+    right_policy_longest_groups = 0
+    right_policy_shortest_groups = 0
+    right_outlier_records = 0
+    right_outlier_record_bases = 0
 
     for base_header, base_sequence in base_records:
         if not base_sequence:
@@ -422,11 +434,25 @@ def stitch_selected_contained_base_flanks(
         )
         if stitched is None:
             continue
-        first_index, stitched_row, replaced = stitched
+        (
+            first_index,
+            stitched_row,
+            replaced,
+            effective_right_policy,
+            right_outliers,
+        ) = stitched
         replaced_indexes = {index for index, _row, _sequence in replaced}
         consumed_indexes.update(replaced_indexes)
         stitch_by_first_index[first_index] = stitched_row
         dropped_bases += sum(len(sequence) for _index, _row, sequence in replaced)
+        if effective_right_policy == "longest":
+            right_policy_longest_groups += 1
+        elif effective_right_policy == "shortest":
+            right_policy_shortest_groups += 1
+        right_outlier_records += len(right_outliers)
+        right_outlier_record_bases += sum(
+            len(sequence) for _index, _row, sequence in right_outliers
+        )
         stitched_sequence = stitched_row["sequence"]
         stitched_bases += len(stitched_sequence)
         stitched_added_bases += len(stitched_sequence) - max(
@@ -450,6 +476,16 @@ def stitch_selected_contained_base_flanks(
             "stitched_selected_records": str(len(stitch_by_first_index)),
             "stitched_selected_bases": str(stitched_bases),
             "stitched_selected_added_bases": str(stitched_added_bases),
+            "stitched_selected_right_policy_longest_groups": str(
+                right_policy_longest_groups
+            ),
+            "stitched_selected_right_policy_shortest_groups": str(
+                right_policy_shortest_groups
+            ),
+            "stitched_selected_right_outlier_records": str(right_outlier_records),
+            "stitched_selected_right_outlier_record_bases": str(
+                right_outlier_record_bases
+            ),
             "dropped_selected_stitched_records": str(len(consumed_indexes)),
             "dropped_selected_stitched_bases": str(dropped_bases),
         }
@@ -465,7 +501,13 @@ def stitch_group_for_base(
     right_policy: str = "longest",
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
-) -> tuple[int, dict[str, str], list[tuple[int, dict[str, str], str]]] | None:
+) -> tuple[
+    int,
+    dict[str, str],
+    list[tuple[int, dict[str, str], str]],
+    str,
+    list[tuple[int, dict[str, str], str]],
+] | None:
     if len(group) < 2:
         return None
     left_group = [
@@ -526,13 +568,19 @@ def stitch_group_for_base(
             (index, row, sequence)
             for index, row, sequence, _left, _right in group
         ]
+        right_outliers = [
+            (index, row, sequence)
+            for index, row, sequence, _left, candidate_right in group
+            if candidate_right and sequence not in stitched_sequence
+        ]
     else:
         replaced = [
             (index, row, sequence)
             for index, row, sequence, _left, _right in group
             if sequence in stitched_sequence
         ]
-    return first_index, out, replaced
+        right_outliers = []
+    return first_index, out, replaced, effective_right_policy, right_outliers
 
 
 def effective_stitch_right_policy(

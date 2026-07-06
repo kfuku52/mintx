@@ -84,6 +84,11 @@ performs that calibration join for simulated truth: it combines the candidate
 summary with per-record truth labels, emits strata/gate audits, and keeps any
 future protein-guided selector tied to measured truth-supported retention and
 truth-uncontained rejection rather than raw BLASTX score alone.
+Swiss-Prot candidate replay summaries also expose stitch-policy audit counters
+for contained-base flank stitching: effective `longest` versus `shortest`
+right-flank groups, plus consumed right-side outlier records and record bases.
+These counters make protein-guided partial-to-full experiments inspectable
+before promoting any selector into default de novo assembly.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

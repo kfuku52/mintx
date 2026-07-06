@@ -380,6 +380,11 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_records"], "3")
             self.assertEqual(summary_row["materialized_selected_records"], "1")
             self.assertEqual(summary_row["stitched_selected_records"], "1")
+            self.assertEqual(
+                summary_row["stitched_selected_right_policy_shortest_groups"],
+                "1",
+            )
+            self.assertEqual(summary_row["stitched_selected_right_outlier_records"], "1")
             self.assertEqual(summary_row["dropped_selected_stitched_records"], "3")
             self.assertEqual(summary_row["dropped_base_contained_records"], "1")
 
@@ -471,6 +476,15 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             )
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["stitched_selected_records"], "2")
+            self.assertEqual(
+                summary_row["stitched_selected_right_policy_longest_groups"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["stitched_selected_right_policy_shortest_groups"],
+                "1",
+            )
+            self.assertEqual(summary_row["stitched_selected_right_outlier_records"], "1")
             self.assertEqual(summary_row["dropped_selected_stitched_records"], "6")
 
 

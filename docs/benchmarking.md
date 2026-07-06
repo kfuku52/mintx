@@ -51,6 +51,93 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle364 adds stitch-policy accounting to the Swiss-Prot replay materializer.
+The replay summary now records how many contained-base stitch groups used the
+effective `longest` right flank, how many used the conservative `shortest`
+right flank, and how many right-side outlier records and record bases were
+consumed by the shortest policy. This does not change FASTA sequence
+selection; it exposes whether `shortest-if-window` is acting broadly or only
+on the suspected same-base right-flank outlier group.
+
+The Cycle364 replay smoke reused the Cycle360 open-flank read-terminal and
+Swiss-Prot candidate artifacts, reran calibration into
+`work/cycle364-stitch-policy-counters-smoke/`, and used the same all-candidate
+protein gate plus `shortest-if-window` with `min=15,max=30` as Cycle363. The
+Cycle364 replay FASTA is byte-identical to Cycle363
+(`5d0b5207b034c87a5f30a78ecfaad4122b43644746bc0be6a0709e91f3b4a95a`). The
+performance row is therefore flat versus Cycle363: full+contained recall
+`0.7500`, partial recall `0.2500`, mean transcript coverage `0.8943`, k-mer
+recall `0.8428`, precision `1.0`, uncontained contigs `0`, and path-chimeric
+rate `0.0`. The new counters show `9` effective-longest stitch groups,
+`1` effective-shortest group, and `1` consumed right outlier record spanning
+`949` bases.
+
+The cycle-numbered performance table is
+`work/cycle364-stitch-policy-counters-smoke/cycle364_performance_summary.tsv`.
+Cycle354 is the traceable 10-cycle historical baseline from saved artifacts,
+but it used a different tiny truth/candidate smoke. Cycle363 and Cycle364 are
+directly comparable for the replay/eval selector path; Cycle364 wall time and
+peak RSS are `n/a` because the replay smoke reused precomputed candidate
+artifacts.
+
+| cycle_num | cycle | role | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | selected | materialized | stitched | right longest groups | right shortest groups | right outlier records | right outlier record bases | dropped contained | dropped stitched | dropped base | directly comparable |
+| ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 354 | Cycle354 | 10-cycle historical baseline, different tiny smoke | tiny truth/candidate smoke | Swiss-Prot gated candidate replay hook | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.235 | 12.5 |  |  |  |  |  |  |  |  |  |  | no |
+| 363 | Cycle363 | direct previous cycle | tiny Swiss-Prot open-flank replay smoke | bounded-window shortest-right stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | 10 | 7240 | n/a | n/a | 44 | 10 | 10 |  |  |  |  | 0 | 44 | 10 | yes |
+| 364 | Cycle364 | current cycle | tiny Swiss-Prot open-flank replay smoke | stitch-policy replay counters for bounded-window right-flank stitch | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | 10 | 7240 | n/a | n/a | 44 | 10 | 10 | 9 | 1 | 1 | 949 | 0 | 44 | 10 | yes |
+
+Cycle364 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py bench/replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_replay_swissprot_candidates.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+python3 -m unittest bench/test_replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+python3 bench/summarize_swissprot_candidate_summary.py \
+  read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.swissprot.candidates.tsv \
+  --out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.calibration.tsv \
+  --records-out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --strata-out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.strata.tsv \
+  --gate-summary-out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.gates.tsv \
+  --gate-field top_query_cover_fraction \
+  --recommendation-out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.recommendations.tsv \
+  --per-record read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.per_record.tsv \
+  --read-terminal-records read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.records.tsv \
+  --min-truth-supported-recall 1.0 \
+  --min-truth-uncontained-total 1
+python3 bench/replay_swissprot_candidates.py \
+  --records work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --recommendation work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_summary.recommendations.tsv \
+  --base-assembly work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_paths.fa \
+  --out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_replay.fa \
+  --selected-out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_replay.selected.tsv \
+  --summary-out work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_replay.summary.tsv \
+  --candidate-fasta component_read_terminal_candidates=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.fa \
+  --dedupe-selected-contained \
+  --drop-base-contained-by-selected \
+  --stitch-contained-base-flanks \
+  --stitch-contained-base-flanks-right-policy shortest-if-window \
+  --stitch-contained-base-flanks-right-window-min-bases 15 \
+  --stitch-contained-base-flanks-right-window-max-bases 30
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_replay.fa \
+  --out work/cycle364-stitch-policy-counters-smoke/mintx.eval.tsv -k 25
+cmp -s work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_replay.fa \
+  work/cycle364-stitch-policy-counters-smoke/mintx.swissprot_candidate_replay.fa
+cargo fmt --check
+cargo test
+```
+
+The next pass should use these counters plus read-terminal per-record evidence
+to replace the fixed `15..30` right-flank window with a deployable decision:
+for example, only consume a longer right candidate when it is the sole
+right-side outlier in an otherwise contained-base group and lacks stronger
+read-terminal/source support than the shorter right candidate.
+
 Cycle363 refines Cycle362's conservative right-flank stitcher with a bounded
 window policy. `--stitch-contained-base-flanks-right-policy shortest-if-window`
 uses the shortest right flank only when the group's shortest and longest
