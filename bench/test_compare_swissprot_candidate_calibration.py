@@ -32,6 +32,9 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups": "1",
                         "swissprot_candidate_replay_stitched_selected_right_outlier_records": "1",
                         "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases": "949",
+                        "swissprot_candidate_replay_stitch_audit_summary_status": "ok",
+                        "swissprot_candidate_replay_stitch_audit_summary_rows": "2",
+                        "swissprot_candidate_replay_stitch_audit_summary_left_truth_safe_shortest_groups": "1",
                     }
                 ],
             )
@@ -86,6 +89,20 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertEqual(
                 row["swissprot_candidate_replay_stitch_audit"],
                 "audit.tsv",
+            )
+            self.assertEqual(
+                row["swissprot_candidate_replay_stitch_audit_summary_status"],
+                "ok",
+            )
+            self.assertEqual(
+                row["swissprot_candidate_replay_stitch_audit_summary_rows"],
+                "2",
+            )
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitch_audit_summary_left_truth_safe_shortest_groups"
+                ],
+                "1",
             )
 
     def test_calibration_request_auto_enables_summary_and_annotate(self) -> None:
@@ -472,6 +489,128 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertEqual(
                 replay_result["_assembly_override"],
                 str(root / "mintx.swissprot_candidate_replay.fa"),
+            )
+
+    def test_candidate_replay_lifts_left_stitch_audit_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\t"
+                "truth_class\tread_terminal_side\t"
+                "read_terminal_prefix_trimmed_extension_bases\t"
+                "read_terminal_trimmed_extension_bases\t"
+                "read_terminal_source_mean_cov\n"
+                "mintx\tsummary.tsv\tmanual\tleft_short\t6\t1.000000\t"
+                "strong_unique\tP1\tsp|P1|LS\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\tprefix\t2\t2\t10.0\n"
+                "mintx\tsummary.tsv\tmanual\tleft_long\t7\t1.000000\t"
+                "strong_unique\tP2\tsp|P2|LL\t80.0\t60.0\tuncontained\t"
+                "truth_uncontained\tprefix\t3\t3\t10.0\n"
+                "mintx\tsummary.tsv\tmanual\tright\t6\t1.000000\t"
+                "strong_unique\tP3\tsp|P3|R\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\t\t\t\t\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t1\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(
+                ">left_short\nAACCCC\n"
+                ">left_long\nAAACCCC\n"
+                ">right\nCCCCGG\n"
+            )
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            args = argparse.Namespace(
+                mintx_swissprot_candidate_replay="auto",
+                mintx_swissprot_candidate_replay_as_assembly=False,
+                mintx_swissprot_candidate_replay_require_recommendation=True,
+                mintx_swissprot_candidate_replay_dedupe_selected_contained=False,
+                mintx_swissprot_candidate_replay_drop_base_contained_by_selected=True,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks=True,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy="shortest-if-terminal-window",
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_min_bases=2,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_max_bases=3,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy="longest",
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_min_bases=0,
+                mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_max_bases=0,
+                mintx_swissprot_candidate_fasta=[],
+            )
+            report_row = {
+                "report_swissprot_candidate_annotations": "1",
+                "report_swissprot_candidate_1_label": "manual",
+                "report_swissprot_candidate_1_query": str(candidates),
+            }
+            calibration_result = {
+                "swissprot_candidate_calibration_records": str(records),
+                "swissprot_candidate_calibration_recommendations": str(recommendation),
+            }
+
+            replay_result = compare.run_swissprot_candidate_replay(
+                args,
+                root,
+                base,
+                report_row,
+                calibration_result,
+            )
+
+            self.assertEqual(replay_result["swissprot_candidate_replay_status"], "ok")
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_summary_status"
+                ],
+                "ok",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_summary_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_summary_left_effective_shortest_groups"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_summary_left_outlier_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_summary_left_truth_safe_shortest_groups"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_summary_left_truth_unsafe_shortest_groups"
+                ],
+                "0",
+            )
+            self.assertTrue(
+                Path(
+                    replay_result["swissprot_candidate_replay_stitch_audit_summary"]
+                ).exists()
+            )
+            self.assertTrue(
+                Path(
+                    replay_result["swissprot_candidate_replay_stitch_audit_records"]
+                ).exists()
             )
 
 
