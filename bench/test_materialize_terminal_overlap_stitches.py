@@ -19,7 +19,11 @@ class MaterializeTerminalOverlapStitchesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             component = root / "components.fa"
-            component.write_text(">left\nAAAACCCC\n>middle\nCCCCGGGG\n>right\nGGGGTTTT\n")
+            component.write_text(
+                ">left transcripts=txA terminal_side=left\nAAAACCCC\n"
+                ">middle transcripts=txA terminal_side=left\nCCCCGGGG\n"
+                ">right transcripts=txA terminal_side=left\nGGGGTTTT\n"
+            )
             left_reads = root / "left.fq"
             right_reads = root / "right.fq"
             left_reads.write_text(
@@ -76,14 +80,23 @@ class MaterializeTerminalOverlapStitchesTest(unittest.TestCase):
             self.assertEqual(selected[0]["overlap_profile"], "4;4")
             self.assertEqual(selected[0]["min_pair_thread_support"], "2")
             self.assertEqual(selected[0]["stitch_sequence"], "AAAACCCCGGGGTTTT")
+            self.assertEqual(selected[0]["source_target_records"], "txA")
+            self.assertEqual(selected[0]["source_terminal_sides"], "left")
             self.assertEqual(selected[0]["materialized_record"], "terminal_overlap_stitch_1")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["selected_stitches_with_inherited_targets"], "1")
+            self.assertEqual(summary_row["selected_inherited_target_records"], "txA")
             self.assertEqual(summary_row["dropped_source_records"], "3")
             self.assertEqual(summary_row["output_records"], "1")
-            self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCGGGGTTTT")
-            self.assertEqual(read_fasta(replay)[0][0].split()[0], "terminal_overlap_stitch_1")
+            fasta_records = read_fasta(fasta)
+            self.assertEqual(fasta_records[0][1], "AAAACCCCGGGGTTTT")
+            self.assertIn("transcripts=txA", fasta_records[0][0])
+            self.assertIn("terminal_side=left", fasta_records[0][0])
+            replay_records = read_fasta(replay)
+            self.assertEqual(replay_records[0][0].split()[0], "terminal_overlap_stitch_1")
+            self.assertIn("transcripts=txA", replay_records[0][0])
 
     def test_rejects_overlap_without_pair_thread_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

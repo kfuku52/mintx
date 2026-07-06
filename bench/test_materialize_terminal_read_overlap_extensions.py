@@ -4754,6 +4754,63 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "0")
             self.assertEqual(summary_row["min_existing_extension_mate_source_kmers"], "1")
 
+    def test_terminal_overlap_stitch_is_existing_extension_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">terminal_overlap_stitch_1\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nCCCCGGGG\n+\n########\n"
+            )
+            right.write_text(
+                "@read1/2\nTTTTTTTT\n+\n########\n"
+                "@read2/2\nTTTTTTTT\n+\n########\n"
+            )
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--min-existing-extension-mate-source-kmers",
+                    "1",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["materialization_ready"], "false")
+            self.assertEqual(
+                row["materialize_reason"],
+                "existing_extension_mate_source_anchor",
+            )
+            self.assertEqual(row["source_existing_terminal_read_overlap_extension"], "true")
+            self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
+
     def test_existing_extension_pair_supported_bypass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

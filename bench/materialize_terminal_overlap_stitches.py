@@ -46,6 +46,8 @@ OUTPUT_FIELDS = [
     "read_kmers",
     "read_supported_kmers",
     "read_support_fraction",
+    "source_target_records",
+    "source_terminal_sides",
     "materialized_record",
     "selection_reason",
     "stitch_sequence",
@@ -65,6 +67,8 @@ SUMMARY_FIELDS = [
     "selected_source_records_dropped",
     "contained_source_records_dropped",
     "contained_source_record_bases_dropped",
+    "selected_stitches_with_inherited_targets",
+    "selected_inherited_target_records",
     "preserved_source_records",
     "output_records",
     "output_bases",
@@ -320,7 +324,17 @@ def candidate_stitches(
             left = by_name[str(edge["left"])]
             right = by_name[str(edge["right"])]
             seq = left.seq.upper() + right.seq.upper()[int(edge["overlap"]) :]
-            rows.append(stitch_row([left.name, right.name], [edge], seq, component_kmers, read_support, args))
+            rows.append(
+                stitch_row(
+                    [left.name, right.name],
+                    [edge],
+                    seq,
+                    by_name,
+                    component_kmers,
+                    read_support,
+                    args,
+                )
+            )
         return rows
 
     for start in records:
@@ -338,7 +352,17 @@ def candidate_stitches(
             path_edges.append(edge)
             current = right.name
         if path_edges:
-            rows.append(stitch_row(names, path_edges, sequence, component_kmers, read_support, args))
+            rows.append(
+                stitch_row(
+                    names,
+                    path_edges,
+                    sequence,
+                    by_name,
+                    component_kmers,
+                    read_support,
+                    args,
+                )
+            )
     return rows
 
 
@@ -356,6 +380,7 @@ def stitch_row(
     names: list[str],
     edges: list[dict[str, object]],
     sequence: str,
+    by_name: dict[str, FastaRecord],
     component_kmers: set[str],
     read_support: Counter[str],
     args: argparse.Namespace,
@@ -396,6 +421,12 @@ def stitch_row(
         "read_kmers": str(metrics["read_kmers"]),
         "read_supported_kmers": str(metrics["read_supported_kmers"]),
         "read_support_fraction": format_float(metrics["read_support_fraction"]),
+        "source_target_records": ";".join(
+            shared_source_metadata_values(names, by_name, ("transcript", "transcripts"))
+        ),
+        "source_terminal_sides": ";".join(
+            shared_source_metadata_values(names, by_name, ("side", "terminal_side"))
+        ),
         "materialized_record": "",
         "selection_reason": "",
         "stitch_sequence": sequence,
@@ -487,6 +518,13 @@ def summary_row(
     selected_source_drops = selected_source_records_dropped(selected, args)
     contained_source_drops = contained_source_records_dropped(selected, components, args)
     by_name = {record.name: record for record in components}
+    inherited_targets = sorted(
+        {
+            target
+            for row in selected
+            for target in split_values(row.get("source_target_records", ""))
+        }
+    )
     return {
         "label": args.label,
         "input_records": str(len(components)),
@@ -503,6 +541,10 @@ def summary_row(
         "contained_source_record_bases_dropped": str(
             sum(len(by_name[name].seq) for name in contained_source_drops if name in by_name)
         ),
+        "selected_stitches_with_inherited_targets": str(
+            sum(bool(row.get("source_target_records", "")) for row in selected)
+        ),
+        "selected_inherited_target_records": ";".join(inherited_targets),
         "preserved_source_records": str(len(selected_preserved_source_records(selected, args))),
         "output_records": str(len(replay_records)),
         "output_bases": str(sum(len(record.seq) for record in replay_records)),
@@ -613,11 +655,13 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
         name = row.get("materialized_record", "")
         if not name:
             name = row.get("stitch_id", "terminal_overlap_stitch")
+        inherited_metadata = inherited_source_metadata_header(row)
         out.append(
             FastaRecord(
                 header=(
                     f"{name}"
                     f" sources={row.get('source_records', '')}"
+                    f"{inherited_metadata}"
                     f" overlap_profile={row.get('overlap_profile', '')}"
                     f" pair_thread_support_profile={row.get('pair_thread_support_profile', '')}"
                     f" len={len(row.get('stitch_sequence', ''))}"
@@ -627,6 +671,59 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             )
         )
     return out
+
+
+def inherited_source_metadata_header(row: dict[str, str]) -> str:
+    fields: list[str] = []
+    targets = row.get("source_target_records", "")
+    if targets:
+        fields.append(f"transcripts={sanitize_metadata_value(targets)}")
+    terminal_sides = row.get("source_terminal_sides", "")
+    if terminal_sides:
+        fields.append(f"terminal_side={sanitize_metadata_value(terminal_sides)}")
+    return (" " + " ".join(fields)) if fields else ""
+
+
+def shared_source_metadata_values(
+    names: list[str],
+    by_name: dict[str, FastaRecord],
+    fields: tuple[str, ...],
+) -> list[str]:
+    shared: set[str] | None = None
+    for name in names:
+        record = by_name.get(name)
+        if record is None:
+            return []
+        values = set()
+        metadata = fasta_header_metadata(record.header)
+        for field in fields:
+            values.update(split_values(metadata.get(field, "")))
+        values = {
+            value
+            for value in values
+            if value and value.lower() not in {"unknown", "none"}
+        }
+        if not values:
+            return []
+        shared = values if shared is None else shared & values
+        if not shared:
+            return []
+    return sorted(shared or set())
+
+
+def fasta_header_metadata(header: str) -> dict[str, str]:
+    metadata: dict[str, str] = {}
+    for token in header.split()[1:]:
+        if "=" not in token:
+            continue
+        key, value = token.split("=", 1)
+        if key:
+            metadata[key] = value
+    return metadata
+
+
+def sanitize_metadata_value(value: str) -> str:
+    return value.replace(" ", "_")
 
 
 def sequence_present(

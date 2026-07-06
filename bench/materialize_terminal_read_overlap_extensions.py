@@ -4578,7 +4578,9 @@ def count_mate_source_kmers(pair, read_name: str, source_sequence: str, k: int) 
 
 
 def existing_terminal_read_overlap_extension(record_name: str) -> bool:
-    return record_name.startswith("terminal_read_overlap_extension_")
+    return record_name.startswith(
+        "terminal_read_overlap_extension_"
+    ) or record_name.startswith("terminal_overlap_stitch_")
 
 
 def existing_extension_pair_supported_bypass_allowed(
