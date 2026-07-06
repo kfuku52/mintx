@@ -51,6 +51,79 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle416 adds an opt-in replay cleanup for terminal-overlap stitches.
+`bench/materialize_terminal_overlap_stitches.py` now accepts
+`--drop-contained-source-records`, which drops non-source component records whose
+sequence is fully contained in a selected stitch. The default behavior is
+unchanged; the cleanup only runs when explicitly enabled, and
+`--preserve-source-record` can still keep named component records in the replay
+FASTA.
+
+On the tiny Swiss-Prot replay smoke, Cycle416 starts from the Cycle415 replay,
+stitches `terminal_read_overlap_extension_4` and
+`terminal_read_overlap_extension_3` into one `1773` bp tx3 record, and drops
+three older non-source partial records that are fully contained in that stitch:
+`cycle371_partial_terminal_extension_2`,
+`cycle374_margin_partial_terminal_extension_1`, and
+`swissprot_candidate_replay_9`. The selected stitch has `0` component-novel
+k-mers and `1.0000` read k-mer support. Strict path exact/full and
+truth-contained recall remain `0.1250`, so this is not yet a full-recall win.
+The useful change is structural: tx3 hit contigs drop from `5` to `1`, assembly
+records drop from `12` to `8`, record inflation drops from `1.5000` to
+`1.0000`, precision stays `1.0000`, and uncontained/chimeric records stay `0`.
+
+The cycle-numbered performance table is
+`work/cycle416-contained-terminal-overlap-stitch-smoke/cycle416_performance_summary.tsv`.
+Cycle406 is the traceable 10-cycle baseline for this report; Cycle415 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | terminal_overlap_stitch_selected_rows | selected_stitch_bases | selected_added_bases | selected_source_records_dropped | contained_source_records_dropped | contained_source_record_bases_dropped | dropped_source_records | tx3_left_gap | tx3_right_gap | tx3_interval_cov | tx3_hit_contigs | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle406 | 406 | 10-cycle baseline | tiny Swiss-Prot unanchored tail-cap smoke | early branch-safe unanchored target-tail cap baseline | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9821 | 0.9818 | 0.9750 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9656 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 142 | 1 | 0.9212 | 5 | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle415 | 415 | previous cycle | tiny Swiss-Prot existing-extension branch-stopped tail smoke | short branch-stopped target tail on existing terminal-extension sources | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9807 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 | 0.9769 | 5 | 0.000000 | 0 | 0.010226 | 0.015428 | 0.000000 | yes |
+| Cycle416 | 416 | current cycle | tiny Swiss-Prot contained terminal-overlap stitch smoke | stitch terminal-overlap partials and drop older records contained in the selected stitch | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | 1 | 1773 | 566 | 2 | 3 | 1352 | 5 | 41 | 1 | 0.9769 | 1 | -0.500000 | -4 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle416 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_overlap_stitches.py \
+  bench/test_materialize_terminal_overlap_stitches.py
+python -m unittest bench.test_materialize_terminal_overlap_stitches
+python bench/materialize_terminal_overlap_stitches.py \
+  --component-fasta work/cycle415-existing-extension-branch-tail-smoke/mintx.existing_extension_branch_tail_left.replay.fa \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --label cycle416_contained_terminal_overlap_stitch \
+  --min-overlap-bases 40 \
+  --min-added-bases 20 \
+  --thread-k 25 \
+  --thread-window-bases 120 \
+  --min-pair-thread-support 0 \
+  --component-kmer-k 25 \
+  --read-kmer-support-k 25 \
+  --min-read-kmer-support-fraction 1 \
+  --max-selected-component-novel-kmers 0 \
+  --max-selected-stitches 0 \
+  --drop-source-records \
+  --drop-contained-source-records \
+  --out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.tsv \
+  --summary-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.summary.tsv \
+  --selected-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.selected.tsv \
+  --fasta-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.fa \
+  --drop-list-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.drop.tsv \
+  --replay-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.replay.fa
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.replay.fa \
+  --out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.per_transcript.tsv \
+  --per-record-out work/cycle416-contained-terminal-overlap-stitch-smoke/mintx.contained_terminal_overlap_stitch.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle415 adds an existing-extension-only recovery cap for branch-stopped
 read-derived terminal targets. `bench/materialize_terminal_read_overlap_extensions.py`
 now accepts

@@ -62,6 +62,9 @@ SUMMARY_FIELDS = [
     "selected_bases",
     "selected_added_bases",
     "dropped_source_records",
+    "selected_source_records_dropped",
+    "contained_source_records_dropped",
+    "contained_source_record_bases_dropped",
     "preserved_source_records",
     "output_records",
     "output_bases",
@@ -81,6 +84,7 @@ SUMMARY_FIELDS = [
     "max_selected_component_novel_kmers",
     "max_selected_stitches",
     "drop_source_records",
+    "drop_contained_source_records",
     "preserve_source_records",
     "component_fasta",
     "left_reads",
@@ -122,12 +126,21 @@ def main() -> int:
         help="replace source records in the replay FASTA with selected stitches",
     )
     parser.add_argument(
+        "--drop-contained-source-records",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=(
+            "also drop non-source component records whose sequence is fully "
+            "contained in a selected stitch"
+        ),
+    )
+    parser.add_argument(
         "--preserve-source-record",
         action="append",
         default=[],
         help=(
-            "when --drop-source-records is enabled, keep this selected source "
-            "record in the replay FASTA; may be repeated"
+            "when replay drops are enabled, keep this component record in the "
+            "replay FASTA; may be repeated"
         ),
     )
     parser.add_argument("--out", required=True, type=Path)
@@ -165,7 +178,7 @@ def main() -> int:
         )
         used_names.add(name)
 
-    drops = dropped_source_records(selected, args)
+    drops = dropped_source_records(selected, components, args)
     replay_records = [
         record for record in components if record.name not in drops
     ] + materialized_records(selected)
@@ -471,6 +484,9 @@ def summary_row(
     replay_records: list[FastaRecord],
     args: argparse.Namespace,
 ) -> dict[str, str]:
+    selected_source_drops = selected_source_records_dropped(selected, args)
+    contained_source_drops = contained_source_records_dropped(selected, components, args)
+    by_name = {record.name: record for record in components}
     return {
         "label": args.label,
         "input_records": str(len(components)),
@@ -482,6 +498,11 @@ def summary_row(
         "selected_bases": str(sum(len(row.get("stitch_sequence", "")) for row in selected)),
         "selected_added_bases": str(sum(parse_int(row.get("total_added_bases", "0")) for row in selected)),
         "dropped_source_records": str(len(drops)),
+        "selected_source_records_dropped": str(len(selected_source_drops)),
+        "contained_source_records_dropped": str(len(contained_source_drops)),
+        "contained_source_record_bases_dropped": str(
+            sum(len(by_name[name].seq) for name in contained_source_drops if name in by_name)
+        ),
         "preserved_source_records": str(len(selected_preserved_source_records(selected, args))),
         "output_records": str(len(replay_records)),
         "output_bases": str(sum(len(record.seq) for record in replay_records)),
@@ -503,6 +524,7 @@ def summary_row(
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
         "max_selected_stitches": str(args.max_selected_stitches),
         "drop_source_records": str(args.drop_source_records).lower(),
+        "drop_contained_source_records": str(args.drop_contained_source_records).lower(),
         "preserve_source_records": ";".join(sorted(set(args.preserve_source_record))),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
@@ -528,7 +550,10 @@ def selected_preserved_source_records(
     }
 
 
-def dropped_source_records(rows: list[dict[str, str]], args: argparse.Namespace) -> set[str]:
+def selected_source_records_dropped(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> set[str]:
     if not args.drop_source_records:
         return set()
     preserved = set(args.preserve_source_record)
@@ -538,6 +563,48 @@ def dropped_source_records(rows: list[dict[str, str]], args: argparse.Namespace)
         for name in split_values(row.get("source_records", ""))
         if name not in preserved
     }
+
+
+def contained_source_records_dropped(
+    rows: list[dict[str, str]],
+    components: list[FastaRecord],
+    args: argparse.Namespace,
+) -> set[str]:
+    if not args.drop_contained_source_records:
+        return set()
+    preserved = set(args.preserve_source_record)
+    selected_sources = {
+        name
+        for row in rows
+        for name in split_values(row.get("source_records", ""))
+    }
+    selected_sequences = [row.get("stitch_sequence", "").upper() for row in rows]
+    selected_reverse_complements = [reverse_complement(seq) for seq in selected_sequences]
+    drops: set[str] = set()
+    for record in components:
+        if record.name in preserved or record.name in selected_sources:
+            continue
+        seq = record.seq.upper()
+        if not seq:
+            continue
+        if any(seq in selected for selected in selected_sequences):
+            drops.add(record.name)
+            continue
+        if any(seq in selected for selected in selected_reverse_complements):
+            drops.add(record.name)
+    return drops
+
+
+def dropped_source_records(
+    rows: list[dict[str, str]],
+    components: list[FastaRecord],
+    args: argparse.Namespace,
+) -> set[str]:
+    return selected_source_records_dropped(rows, args) | contained_source_records_dropped(
+        rows,
+        components,
+        args,
+    )
 
 
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
