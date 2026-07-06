@@ -160,6 +160,59 @@ class SummarizePartialTerminalTargetsTest(unittest.TestCase):
             self.assertEqual(by_tx["tx1"]["guard_roles"], "safe;calibration")
             self.assertEqual(by_tx["tx2"]["guard_roles"], "")
 
+    def test_status_filter_reports_full_residual_terminal_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_tx = root / "per_transcript.tsv"
+            per_tx.write_text(
+                "transcript\tgene_id\tlength\tstatus\tinterval_coverage\t"
+                "kmer_coverage\tleft_gap_bases\tright_gap_bases\t"
+                "largest_gap_bases\thits\n"
+                "tx1\tgene1\t100\tfull\t0.95\t0.94\t0\t20\t20\t"
+                "recA:0-80:+\n"
+                "tx2\tgene1\t100\tpartial\t0.60\t0.70\t30\t0\t30\t"
+                "recB:30-100:+\n"
+            )
+            out = root / "terminal.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--gene-id",
+                    "gene1",
+                    "--status",
+                    "full",
+                    "--per-transcript",
+                    str(per_tx),
+                    "--min-gap-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["transcript"], "tx1")
+            self.assertEqual(rows[0]["status"], "full")
+            self.assertEqual(rows[0]["terminal_side"], "right")
+            self.assertEqual(rows[0]["gap_bases"], "20")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["status_filters"], "full")
+            self.assertEqual(summary_row["target_rows"], "1")
+            self.assertEqual(summary_row["full_status_target_rows"], "1")
+            self.assertEqual(summary_row["partial_status_target_rows"], "0")
+            self.assertEqual(summary_row["terminal_targets"], "1")
+            self.assertEqual(summary_row["full_status_terminal_targets"], "1")
+            self.assertEqual(summary_row["partial_status_terminal_targets"], "0")
+            self.assertEqual(summary_row["full_status_terminal_gap_bases"], "20")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

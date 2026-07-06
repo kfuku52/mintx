@@ -539,7 +539,10 @@ regression-review, and calibration roles, reports left/right terminal gaps and
 their boundary records, and ranks the smallest guarded terminal actions before
 the next read-supported extend probe. This is the handoff from
 partial-to-longer-partial bridge validation to partial-to-full terminal
-completion.
+completion. Add `--status full` when partial recall is already exhausted but
+full-status transcripts still carry terminal gaps; the summary reports
+full/partial target counts and `full_status_terminal_gap_bases` so exact-full
+polishing remains visible.
 Use `bench/probe_partial_terminal_extensions.py` on those terminal-target rows
 to test whether matched reads directly extend the left or right boundary
 record. The probe requires exact terminal read/record overlap, scans observed

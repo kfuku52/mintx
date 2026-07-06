@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit terminal extension targets from partial per-transcript rows."""
+"""Emit terminal extension targets from per-transcript rows."""
 
 from __future__ import annotations
 
@@ -38,14 +38,22 @@ SUMMARY_FIELDS = [
     "input_labels",
     "worklist_genes",
     "target_transcripts",
+    "status_filters",
     "rows_read",
     "target_rows",
+    "partial_status_target_rows",
+    "full_status_target_rows",
+    "other_status_target_rows",
     "terminal_targets",
+    "partial_status_terminal_targets",
+    "full_status_terminal_targets",
+    "other_status_terminal_targets",
     "left_terminal_targets",
     "right_terminal_targets",
     "safe_terminal_targets",
     "regression_review_terminal_targets",
     "calibration_terminal_targets",
+    "full_status_terminal_gap_bases",
     "min_gap_bases",
     "top_gene",
     "top_transcript",
@@ -92,6 +100,12 @@ def main() -> int:
     )
     parser.add_argument("--gene-id", action="append", default=[])
     parser.add_argument("--transcript", action="append", default=[])
+    parser.add_argument(
+        "--status",
+        action="append",
+        default=[],
+        help="restrict rows by per-transcript status, e.g. full or partial",
+    )
     parser.add_argument("--min-gap-bases", type=int, default=1)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", type=Path)
@@ -99,16 +113,16 @@ def main() -> int:
 
     targets = load_targets(args)
     rows_read = 0
-    target_rows = 0
+    target_rows: list[dict[str, str]] = []
     out_rows: list[dict[str, str]] = []
     labels: list[str] = []
     for label, path in labeled_paths(args.per_transcript):
         labels.append(label)
         for row in read_tsv(path):
             rows_read += 1
-            if not target_matches(row, targets):
+            if not target_matches(row, targets, args.status):
                 continue
-            target_rows += 1
+            target_rows.append(row)
             out_rows.extend(terminal_rows(label, row, targets, args.min_gap_bases))
 
     out_rows.sort(key=terminal_sort_key)
@@ -165,7 +179,13 @@ def labeled_paths(specs: list[str]) -> list[tuple[str, Path]]:
     return out
 
 
-def target_matches(row: dict[str, str], targets: dict[str, set[str]]) -> bool:
+def target_matches(
+    row: dict[str, str],
+    targets: dict[str, set[str]],
+    statuses: list[str],
+) -> bool:
+    if statuses and row.get("status", "") not in set(statuses):
+        return False
     transcripts = targets.get("transcripts", set())
     genes = targets.get("genes", set())
     if transcripts:
@@ -311,7 +331,7 @@ def summary_row(
     labels: list[str],
     targets: dict[str, set[str]],
     rows_read: int,
-    target_rows: int,
+    target_rows: list[dict[str, str]],
     out_rows: list[dict[str, str]],
     args: argparse.Namespace,
 ) -> dict[str, str]:
@@ -320,14 +340,36 @@ def summary_row(
         "input_labels": ";".join(labels),
         "worklist_genes": ";".join(sorted(targets.get("genes", set()))),
         "target_transcripts": ";".join(sorted(targets.get("transcripts", set()))),
+        "status_filters": ";".join(args.status),
         "rows_read": str(rows_read),
-        "target_rows": str(target_rows),
+        "target_rows": str(len(target_rows)),
+        "partial_status_target_rows": str(count_status(target_rows, "partial")),
+        "full_status_target_rows": str(count_status(target_rows, "full")),
+        "other_status_target_rows": str(
+            len(target_rows)
+            - count_status(target_rows, "partial")
+            - count_status(target_rows, "full")
+        ),
         "terminal_targets": str(len(out_rows)),
+        "partial_status_terminal_targets": str(count_status(out_rows, "partial")),
+        "full_status_terminal_targets": str(count_status(out_rows, "full")),
+        "other_status_terminal_targets": str(
+            len(out_rows)
+            - count_status(out_rows, "partial")
+            - count_status(out_rows, "full")
+        ),
         "left_terminal_targets": str(sum(row.get("terminal_side") == "left" for row in out_rows)),
         "right_terminal_targets": str(sum(row.get("terminal_side") == "right" for row in out_rows)),
         "safe_terminal_targets": str(count_role(out_rows, "safe")),
         "regression_review_terminal_targets": str(count_role(out_rows, "regression_review")),
         "calibration_terminal_targets": str(count_role(out_rows, "calibration")),
+        "full_status_terminal_gap_bases": str(
+            sum(
+                parse_int(row.get("gap_bases", "0"))
+                for row in out_rows
+                if row.get("status") == "full"
+            )
+        ),
         "min_gap_bases": str(args.min_gap_bases),
         "top_gene": top.get("gene_id", ""),
         "top_transcript": top.get("transcript", ""),
@@ -339,6 +381,10 @@ def summary_row(
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:
     return sum(role in row.get("guard_roles", "").split(";") for row in rows)
+
+
+def count_status(rows: list[dict[str, str]], status: str) -> int:
+    return sum(row.get("status") == status for row in rows)
 
 
 def terminal_sort_key(row: dict[str, str]) -> tuple[float, int, str, str, str]:
