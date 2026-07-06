@@ -127,6 +127,21 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(recommendation["threshold"], "0.900000")
             self.assertEqual(recommendation["truth_supported_recall"], "1.000000")
             self.assertEqual(recommendation["truth_uncontained_drop_rate"], "1.000000")
+            self.assertTrue(
+                recommendation["compare_variant"].startswith(
+                    "swissprot_replay_sample_top_query_cover_fraction_ge_0.900000"
+                )
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-as-assembly",
+                recommendation["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto",
+                recommendation["compare_arg"],
+            )
+            self.assertIn("--compare-variant", recommendation["compare_variant_arg"])
+            self.assertEqual(recommendation["panel_arg"], recommendation["compare_arg"])
 
     def test_joins_read_terminal_records_and_recommends_less_equal_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -246,6 +261,7 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             )
             self.assertEqual(recommendation["direction"], "<=")
             self.assertEqual(recommendation["threshold"], "12.000000")
+            self.assertIn("_le_12.000000", recommendation["compare_variant"])
 
     def test_joins_mate_chain_records_for_full_status_gate_audits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

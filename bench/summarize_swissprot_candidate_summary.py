@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
+import shlex
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -235,6 +237,10 @@ RECOMMENDATION_FIELDS = [
     "direction",
     "threshold",
     "filter_expression",
+    "compare_variant",
+    "compare_variant_arg",
+    "compare_arg",
+    "panel_arg",
     "truth_supported_total",
     "truth_supported_kept",
     "truth_supported_recall",
@@ -815,6 +821,13 @@ def recommend_gate_rows(
             reverse=True,
         )
         best = passing[0]
+        compare_arg = swissprot_replay_compare_arg()
+        compare_variant = swissprot_replay_compare_variant(
+            label,
+            best["field"],
+            best["direction"],
+            best["threshold"],
+        )
         out.append(
             {
                 "label": label,
@@ -827,6 +840,10 @@ def recommend_gate_rows(
                 "filter_expression": (
                     f"{best['field']}{best['direction']}{best['threshold']}"
                 ),
+                "compare_variant": compare_variant,
+                "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
+                "compare_arg": compare_arg,
+                "panel_arg": compare_arg,
                 "truth_supported_total": best["truth_supported_total"],
                 "truth_supported_kept": best["truth_supported_kept"],
                 "truth_supported_recall": best["truth_supported_recall"],
@@ -848,6 +865,61 @@ def empty_recommendation(label: str, source: str, reason: str) -> dict[str, str]
     row["recommended"] = "false"
     row["reason"] = reason
     return row
+
+
+def swissprot_replay_compare_arg() -> str:
+    return " ".join(
+        [
+            "--mintx-swissprot-candidate-replay",
+            "auto",
+            "--mintx-swissprot-candidate-replay-as-assembly",
+            "--mintx-swissprot-candidate-replay-drop-base-contained-by-selected",
+            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
+            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
+            "auto",
+        ]
+    )
+
+
+def swissprot_replay_compare_variant(
+    label: str,
+    field: str,
+    direction: str,
+    threshold: str,
+) -> str:
+    return "_".join(
+        [
+            "swissprot_replay",
+            safe_label(label),
+            safe_label(field),
+            direction_label(direction),
+            safe_label(threshold),
+        ]
+    )
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
+
+
+def direction_label(direction: str) -> str:
+    return {
+        ">=": "ge",
+        "<=": "le",
+        ">": "gt",
+        "<": "lt",
+        "=": "eq",
+        "==": "eq",
+    }.get(direction, safe_label(direction))
+
+
+def safe_label(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value or "").strip("._-") or "value"
 
 
 def parse_gate_field(raw_field: str) -> tuple[str, str]:

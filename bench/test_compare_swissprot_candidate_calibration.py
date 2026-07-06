@@ -361,6 +361,25 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 result["swissprot_candidate_calibration_recommended_filter_expression"],
                 "top_query_cover_fraction>=1.000000",
             )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-as-assembly",
+                result["swissprot_candidate_calibration_recommended_compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto",
+                result["swissprot_candidate_calibration_recommended_compare_arg"],
+            )
+            self.assertTrue(
+                result[
+                    "swissprot_candidate_calibration_recommended_compare_variant"
+                ].startswith("swissprot_replay_")
+            )
+            self.assertIn(
+                "--compare-variant",
+                result[
+                    "swissprot_candidate_calibration_recommended_compare_variant_arg"
+                ],
+            )
             self.assertTrue(
                 Path(result["swissprot_candidate_calibration_records"]).exists()
             )

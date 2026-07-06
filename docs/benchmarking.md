@@ -51,6 +51,75 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle431 makes Swiss-Prot candidate gate recommendations replay-ready for
+compare panels. `bench/summarize_swissprot_candidate_summary.py` now adds
+`compare_variant`, `compare_variant_arg`, `compare_arg`, and `panel_arg` to
+recommended gate rows. The generated compare argument enables Swiss-Prot
+candidate replay as the evaluated assembly, drops base records contained by
+selected replay candidates, and turns on auto stitch-audit recommendations via
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto`.
+`bench/compare.py` lifts those recommended compare/panel arguments into the
+normal Swiss-Prot calibration summary fields, so a panel summary can discover
+the replay variant without hand-written arguments.
+
+On the tiny Swiss-Prot smoke, the synthetic gate recommendation produces
+`swissprot_replay_sample_top_query_cover_fraction_ge_1.000000` and a populated
+`--compare-variant` argument. The headline assembly snapshot is byte-identical
+to Cycle430, so strict full recall remains `0.1250`, full+contained recall
+remains `1.0000`, mean transcript coverage remains `0.9923`, and precision
+remains `1.0000`. This is another control-path step, but it moves the auto
+stitch replay from one-off smoke commands toward broader candidate-panel
+execution.
+
+The cycle-numbered performance table is
+`work/cycle431-swissprot-replay-variant-plan-smoke/cycle431_performance_summary.tsv`.
+Cycle421 is the traceable 10-cycle baseline for this report; Cycle430 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | candidate_recommendation_status | recommended_compare_variant | recommended_compare_arg_present | recommended_compare_variant_arg_present | auto_stitch_compare_arg | headline_replay_identical_to_prev | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle421 | 421 | 10-cycle baseline | tiny Swiss-Prot protein linear-tail worklist smoke | summarize source-matched protein-supported linear unanchored tails blocked by the low-count floor | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle430 | 430 | previous cycle | tiny Swiss-Prot auto stitch-recommendation smoke | run a compare-local stitch probe, summarize audit recommendations, then replay with generated recommendations | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle431 | 431 | current cycle | tiny Swiss-Prot replay variant-plan smoke | emit replay-ready compare_arg and compare_variant_arg from Swiss-Prot candidate gate recommendations | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | true | swissprot_replay_sample_top_query_cover_fraction_ge_1.000000 | true | true | true | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle431 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_candidate_summary.py \
+  bench/test_summarize_swissprot_candidate_summary.py \
+  bench/compare.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest bench.test_summarize_swissprot_candidate_summary \
+  bench.test_compare_swissprot_candidate_calibration
+python bench/summarize_swissprot_candidate_summary.py \
+  sample=work/cycle431-swissprot-replay-variant-plan-smoke/candidate_summary.tsv \
+  --out work/cycle431-swissprot-replay-variant-plan-smoke/swissprot_candidate_summary.tsv \
+  --records-out work/cycle431-swissprot-replay-variant-plan-smoke/swissprot_candidate_records.tsv \
+  --gate-summary-out work/cycle431-swissprot-replay-variant-plan-smoke/swissprot_candidate_gates.tsv \
+  --gate-field top_query_cover_fraction \
+  --recommendation-out work/cycle431-swissprot-replay-variant-plan-smoke/swissprot_candidate_recommendations.tsv \
+  --per-record sample=work/cycle431-swissprot-replay-variant-plan-smoke/per_record.tsv \
+  --min-truth-supported-recall 1.0 \
+  --min-truth-uncontained-drop-rate 1.0 \
+  --min-truth-uncontained-total 1
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle431-swissprot-replay-variant-plan-smoke/mintx.swissprot_replay_variant_plan.replay.fa \
+  --out work/cycle431-swissprot-replay-variant-plan-smoke/mintx.swissprot_replay_variant_plan.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle431-swissprot-replay-variant-plan-smoke/mintx.swissprot_replay_variant_plan.per_transcript.tsv \
+  --per-record-out work/cycle431-swissprot-replay-variant-plan-smoke/mintx.swissprot_replay_variant_plan.per_record.tsv
+cmp -s work/cycle430-auto-stitch-recommendation-smoke/mintx.auto_stitch_recommendation.replay.fa \
+  work/cycle431-swissprot-replay-variant-plan-smoke/mintx.swissprot_replay_variant_plan.replay.fa
+python -m unittest bench.test_replay_swissprot_candidates \
+  bench.test_compare_swissprot_candidate_calibration \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_summarize_swissprot_stitch_audit
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle430 closes the loop between stitch-audit recommendation generation and
 application inside `bench/compare.py`. The
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations`
