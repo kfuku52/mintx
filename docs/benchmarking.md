@@ -51,6 +51,102 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle433 wires the Cycle432 Swiss-Prot replay recommendation aggregator into
+`bench/run_real_panel.py`. The runner now accepts
+`--swissprot-replay-recommendations-out` plus optional rank-1 recommendation and
+variant-plan outputs, group-by settings, calibration-status filtering, minimum
+run/input/evidence thresholds, and `--swissprot-replay-recommendations-require-recommendation`.
+After `panel_summary.tsv` is written, it records and optionally runs a
+`swissprot_replay_recommendations` post-panel stage that calls
+`bench/summarize_swissprot_replay_recommendations.py`. This does not silently
+enable Swiss-Prot calibration; panel runs should still request the per-compare
+Swiss-Prot calibration columns explicitly, for example through `--compare-extra`.
+
+On the Cycle433 smoke, `run_real_panel.py --dry-run` records a compare command
+with `--mintx-swissprot-candidate-summary-calibration auto` and a
+`swissprot_replay_recommendations` stage that writes aggregate, rank-1, and
+variant-plan outputs. Re-running that stage on a tiny synthetic Arabidopsis
+panel summary produces one recommended group (`species=arabidopsis`) with a
+replay-as-assembly `compare_arg` and auto stitch-audit recommendations. The
+headline assembly snapshot is byte-identical to Cycle432, so strict full recall
+remains `0.1250`, full+contained recall remains `1.0000`, mean transcript
+coverage remains `0.9923`, and precision remains `1.0000`. This is a runner
+handoff cycle: it lets Arabidopsis/yeast panels generate the next replay
+variant-plan artifact directly after the first panel run.
+
+The cycle-numbered performance table is
+`work/cycle433-swissprot-replay-runner-plan-smoke/cycle433_performance_summary.tsv`.
+Cycle423 is the traceable 10-cycle baseline for this report; Cycle432 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | runner_stage_recorded | runner_stage_status | compare_extra_swissprot_calibration | aggregate_recommended_groups | recommendation_rows | variant_plan_rows | variant_plan_recommended_rows | recommended_compare_arg_present | recommended_compare_variant_arg_present | auto_stitch_compare_arg | headline_replay_identical_to_prev | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle423 | 423 | 10-cycle baseline | tiny Swiss-Prot protein linear-tail review smoke | deduplicate source-matched protein linear-tail blockers and classify whether each candidate is ready for a future relaxed floor selector | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle432 | 432 | previous cycle | tiny Swiss-Prot replay panel-plan aggregation smoke | aggregate Swiss-Prot replay recommendations from panel summaries into rank-1 variant plans | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | species=arabidopsis | 2 | 2 | 1 | true | true | true | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle433 | 433 | current cycle | tiny Swiss-Prot replay runner-plan smoke | wire run_real_panel post-panel Swiss-Prot replay recommendations into rank-1 variant-plan generation | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | true | dry_run | true | species=arabidopsis | 1 | 1 | 1 | true | true | true | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle433 verification commands:
+
+```bash
+python -m py_compile bench/run_real_panel.py \
+  bench/test_run_real_panel.py \
+  bench/summarize_swissprot_replay_recommendations.py \
+  bench/test_summarize_swissprot_replay_recommendations.py
+python -m unittest \
+  bench.test_run_real_panel.RunRealPanelTest.test_swissprot_replay_recommendations_dry_run_records_panel_stage \
+  bench.test_summarize_swissprot_replay_recommendations
+python bench/run_real_panel.py \
+  --panel none \
+  --reference-tsv work/cycle433-swissprot-replay-runner-plan-smoke/refs.tsv \
+  --outdir work/cycle433-swissprot-replay-runner-plan-smoke/panel \
+  --scenario fresh:uniform:0 \
+  --seeds 7 \
+  --fragments 12 \
+  --tools mintx \
+  --compare-extra "--mintx-swissprot-candidate-summary-calibration auto" \
+  --swissprot-replay-recommendations-out work/cycle433-swissprot-replay-runner-plan-smoke/swissprot_replay.aggregate.tsv \
+  --swissprot-replay-recommendations-recommendation-out work/cycle433-swissprot-replay-runner-plan-smoke/swissprot_replay.rank1.tsv \
+  --swissprot-replay-recommendations-variant-plan-out work/cycle433-swissprot-replay-runner-plan-smoke/swissprot_replay.variant_plan.tsv \
+  --swissprot-replay-recommendations-group-by columns \
+  --swissprot-replay-recommendations-group-column species \
+  --swissprot-replay-recommendations-min-runs 2 \
+  --swissprot-replay-recommendations-min-input-rows 3 \
+  --swissprot-replay-recommendations-min-truth-supported-total 2 \
+  --swissprot-replay-recommendations-min-truth-supported-recall 0.95 \
+  --swissprot-replay-recommendations-min-truth-uncontained-dropped 1 \
+  --swissprot-replay-recommendations-min-truth-uncontained-drop-rate 0.5 \
+  --swissprot-replay-recommendations-require-recommendation \
+  --dry-run
+python bench/summarize_swissprot_replay_recommendations.py \
+  --summary panel=work/cycle433-swissprot-replay-runner-plan-smoke/panel/panel_summary.tsv \
+  --out work/cycle433-swissprot-replay-runner-plan-smoke/swissprot_replay.aggregate.tsv \
+  --tool mintx \
+  --require-calibration-status ok \
+  --group-by columns \
+  --min-runs 2 \
+  --min-input-rows 3 \
+  --min-truth-supported-total 2 \
+  --min-truth-supported-recall 0.95 \
+  --min-truth-uncontained-dropped 1 \
+  --min-truth-uncontained-drop-rate 0.5 \
+  --recommendation-out work/cycle433-swissprot-replay-runner-plan-smoke/swissprot_replay.rank1.tsv \
+  --variant-plan-out work/cycle433-swissprot-replay-runner-plan-smoke/swissprot_replay.variant_plan.tsv \
+  --group-column species \
+  --require-recommendation
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle433-swissprot-replay-runner-plan-smoke/mintx.swissprot_replay_runner_plan.replay.fa \
+  --out work/cycle433-swissprot-replay-runner-plan-smoke/mintx.swissprot_replay_runner_plan.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle433-swissprot-replay-runner-plan-smoke/mintx.swissprot_replay_runner_plan.per_transcript.tsv \
+  --per-record-out work/cycle433-swissprot-replay-runner-plan-smoke/mintx.swissprot_replay_runner_plan.per_record.tsv
+cmp -s work/cycle432-swissprot-replay-panel-plan-smoke/mintx.swissprot_replay_panel_plan.replay.fa \
+  work/cycle433-swissprot-replay-runner-plan-smoke/mintx.swissprot_replay_runner_plan.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle432 aggregates replay-ready Swiss-Prot gate recommendations across compare
 panel summaries. The new
 `bench/summarize_swissprot_replay_recommendations.py` script consumes either

@@ -40,6 +40,9 @@ BOUNDARY_JOIN_CANDIDATE_SWEEPS_SCRIPT = (
 POST_PREFIX_GRAFT_VARIANT_PLAN_SCRIPT = (
     SCRIPT_DIR / "write_post_prefix_graft_variant_plan.py"
 )
+SWISSPROT_REPLAY_RECOMMENDATIONS_SCRIPT = (
+    SCRIPT_DIR / "summarize_swissprot_replay_recommendations.py"
+)
 
 
 DEFAULT_VARIANT_DELTA_KEYS = ["panel_id", "scenario", "seed", "tool", "replicate"]
@@ -1138,6 +1141,85 @@ def main() -> int:
     )
     parser.add_argument("--variant-summary-include-all-numeric", action="store_true")
     parser.add_argument("--variant-summary-allow-incomplete-variants", action="store_true")
+    parser.add_argument(
+        "--swissprot-replay-recommendations-out",
+        type=Path,
+        help=(
+            "After panel_summary.tsv is written, aggregate replay-ready "
+            "Swiss-Prot candidate gate recommendations here."
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-recommendation-out",
+        type=Path,
+        help="Optional one-row-per-group rank-1 Swiss-Prot replay recommendations.",
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-variant-plan-out",
+        type=Path,
+        help="Optional replay-ready compare-variant plan for Swiss-Prot replay.",
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-tool",
+        default="mintx",
+        help="tool row filter forwarded to summarize_swissprot_replay_recommendations.py.",
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-require-calibration-status",
+        default="ok",
+        help=(
+            "required swissprot_candidate_calibration_status forwarded to "
+            "summarize_swissprot_replay_recommendations.py; empty disables"
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-group-column",
+        action="append",
+        default=[],
+        help=(
+            "summary column used when --swissprot-replay-recommendations-group-by "
+            "columns."
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-min-runs",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-min-input-rows",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-min-truth-supported-total",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-min-truth-supported-recall",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-min-truth-uncontained-dropped",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-min-truth-uncontained-drop-rate",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-require-recommendation",
+        action="store_true",
+    )
     parser.add_argument(
         "--partial-completion-plan-summary-out",
         type=Path,
@@ -2680,6 +2762,7 @@ def main() -> int:
         run_variant_summary(outdir, args, command_rows)
         run_variant_report_sum_groups(outdir, args, command_rows)
         run_variant_delta_compare_groups(outdir, args, command_rows)
+        run_swissprot_replay_recommendations(outdir, args, command_rows)
         run_partial_completion_plan_summary(outdir, args, command_rows)
         run_post_prefix_graft_variant_plan(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
@@ -2801,6 +2884,30 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--partial-completion-plan-summary-recommendation-out requires "
             "--partial-completion-plan-summary-out"
+        )
+    if (
+        args.swissprot_replay_recommendations_recommendation_out
+        and not args.swissprot_replay_recommendations_out
+    ):
+        parser.error(
+            "--swissprot-replay-recommendations-recommendation-out requires "
+            "--swissprot-replay-recommendations-out"
+        )
+    if (
+        args.swissprot_replay_recommendations_variant_plan_out
+        and not args.swissprot_replay_recommendations_out
+    ):
+        parser.error(
+            "--swissprot-replay-recommendations-variant-plan-out requires "
+            "--swissprot-replay-recommendations-out"
+        )
+    if (
+        args.swissprot_replay_recommendations_require_recommendation
+        and not args.swissprot_replay_recommendations_out
+    ):
+        parser.error(
+            "--swissprot-replay-recommendations-require-recommendation requires "
+            "--swissprot-replay-recommendations-out"
         )
     if (
         args.partial_completion_plan_summary_recommendation_in
@@ -4606,6 +4713,92 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
         cmd.append("--include-all-numeric")
     if args.variant_summary_allow_incomplete_variants:
         cmd.append("--allow-incomplete-variants")
+    return cmd
+
+
+def run_swissprot_replay_recommendations(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.swissprot_replay_recommendations_out:
+        return
+    cmd = build_swissprot_replay_recommendations_cmd(outdir, args)
+    skip = args.prepare_only or args.simulate_only
+    row = {
+        "stage": "swissprot_replay_recommendations",
+        "panel_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scenario": "",
+        "seed": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "Swiss-Prot replay recommendation aggregation failed: "
+            f"{args.swissprot_replay_recommendations_out}"
+        )
+
+
+def build_swissprot_replay_recommendations_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(SWISSPROT_REPLAY_RECOMMENDATIONS_SCRIPT),
+        "--summary",
+        f"panel={outdir / 'panel_summary.tsv'}",
+        "--out",
+        str(args.swissprot_replay_recommendations_out),
+        "--tool",
+        args.swissprot_replay_recommendations_tool,
+        "--require-calibration-status",
+        args.swissprot_replay_recommendations_require_calibration_status,
+        "--group-by",
+        args.swissprot_replay_recommendations_group_by,
+        "--min-runs",
+        f"{args.swissprot_replay_recommendations_min_runs:.12g}",
+        "--min-input-rows",
+        f"{args.swissprot_replay_recommendations_min_input_rows:.12g}",
+        "--min-truth-supported-total",
+        f"{args.swissprot_replay_recommendations_min_truth_supported_total:.12g}",
+        "--min-truth-supported-recall",
+        f"{args.swissprot_replay_recommendations_min_truth_supported_recall:.12g}",
+        "--min-truth-uncontained-dropped",
+        f"{args.swissprot_replay_recommendations_min_truth_uncontained_dropped:.12g}",
+        "--min-truth-uncontained-drop-rate",
+        f"{args.swissprot_replay_recommendations_min_truth_uncontained_drop_rate:.12g}",
+    ]
+    if args.swissprot_replay_recommendations_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(args.swissprot_replay_recommendations_recommendation_out),
+            ]
+        )
+    if args.swissprot_replay_recommendations_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(args.swissprot_replay_recommendations_variant_plan_out),
+            ]
+        )
+    for column in args.swissprot_replay_recommendations_group_column:
+        cmd.extend(["--group-column", column])
+    if args.swissprot_replay_recommendations_require_recommendation:
+        cmd.append("--require-recommendation")
     return cmd
 
 

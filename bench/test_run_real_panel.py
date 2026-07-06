@@ -567,6 +567,135 @@ class RunRealPanelTest(unittest.TestCase):
                 commands[-1]["command"],
             )
 
+    def test_swissprot_replay_recommendations_dry_run_records_panel_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--compare-extra",
+                    "--mintx-swissprot-candidate-summary-calibration auto",
+                    "--swissprot-replay-recommendations-out",
+                    str(outdir / "swissprot_replay.aggregate.tsv"),
+                    "--swissprot-replay-recommendations-recommendation-out",
+                    str(outdir / "swissprot_replay.rank1.tsv"),
+                    "--swissprot-replay-recommendations-variant-plan-out",
+                    str(outdir / "swissprot_replay.variant_plan.tsv"),
+                    "--swissprot-replay-recommendations-group-by",
+                    "columns",
+                    "--swissprot-replay-recommendations-group-column",
+                    "species",
+                    "--swissprot-replay-recommendations-min-runs",
+                    "2",
+                    "--swissprot-replay-recommendations-min-input-rows",
+                    "3",
+                    "--swissprot-replay-recommendations-min-truth-supported-total",
+                    "2",
+                    "--swissprot-replay-recommendations-min-truth-supported-recall",
+                    "0.95",
+                    "--swissprot-replay-recommendations-min-truth-uncontained-dropped",
+                    "1",
+                    "--swissprot-replay-recommendations-min-truth-uncontained-drop-rate",
+                    "0.5",
+                    "--swissprot-replay-recommendations-require-recommendation",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            compare_command = next(row for row in commands if row["stage"] == "compare")
+            self.assertIn(
+                "--mintx-swissprot-candidate-summary-calibration auto",
+                compare_command["command"],
+            )
+            swissprot_commands = [
+                row
+                for row in commands
+                if row["stage"] == "swissprot_replay_recommendations"
+            ]
+            self.assertEqual(len(swissprot_commands), 1)
+            self.assertEqual(swissprot_commands[0]["status"], "dry_run")
+            command = swissprot_commands[0]["command"]
+            self.assertIn("summarize_swissprot_replay_recommendations.py", command)
+            self.assertIn(
+                f"--summary panel={outdir / 'panel_summary.tsv'}",
+                command,
+            )
+            self.assertIn(
+                f"--out {outdir / 'swissprot_replay.aggregate.tsv'}",
+                command,
+            )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'swissprot_replay.rank1.tsv'}",
+                command,
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'swissprot_replay.variant_plan.tsv'}",
+                command,
+            )
+            self.assertIn("--tool mintx", command)
+            self.assertIn("--require-calibration-status ok", command)
+            self.assertIn("--group-by columns", command)
+            self.assertIn("--group-column species", command)
+            self.assertIn("--min-runs 2", command)
+            self.assertIn("--min-input-rows 3", command)
+            self.assertIn("--min-truth-supported-total 2", command)
+            self.assertIn("--min-truth-supported-recall 0.95", command)
+            self.assertIn("--min-truth-uncontained-dropped 1", command)
+            self.assertIn("--min-truth-uncontained-drop-rate 0.5", command)
+            self.assertIn("--require-recommendation", command)
+
     def test_compare_variants_dry_run_write_labeled_compare_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
