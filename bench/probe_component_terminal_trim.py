@@ -128,6 +128,7 @@ def main() -> int:
             "degraded-recall",
             "degraded-recall-aggressive",
             "degraded-recall-full-chase",
+            "degraded-recall-full-chase-noisy",
         ],
         default="large-degraded",
     )

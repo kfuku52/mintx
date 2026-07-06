@@ -574,6 +574,7 @@ def main() -> int:
             "degraded-recall",
             "degraded-recall-aggressive",
             "degraded-recall-full-chase",
+            "degraded-recall-full-chase-noisy",
         ],
         default="large-clean",
     )
@@ -743,6 +744,7 @@ def main() -> int:
             "degraded-recall",
             "degraded-recall-aggressive",
             "degraded-recall-full-chase",
+            "degraded-recall-full-chase-noisy",
         ],
         default="default",
         help="apply a MinTx component-path tuning preset",
@@ -964,6 +966,7 @@ def main() -> int:
             "degraded-prefix1-partial-shared-contained-source",
             "degraded-prefix1-partial-shared-prefix-shared-source",
             "degraded-prefix1-partial-shared-prefix-shared-increase-source",
+            "degraded-prefix1-partial-shared-prefix-shared-increase-source-loose",
             "degraded-prefix1-longest-contained-source",
             "degraded-prefix1-longest-terminal-contained-source",
         ],

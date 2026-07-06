@@ -1261,6 +1261,8 @@ pub enum ComponentPreset {
     DegradedRecallAggressive,
     /// Alias for the opt-in full-recall chase preset that tolerates noisier degraded-RNA candidates.
     DegradedRecallFullChase,
+    /// Extra opt-in full-recall chase preset that emits a broader/noisier candidate set.
+    DegradedRecallFullChaseNoisy,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -1306,6 +1308,8 @@ pub enum ReadTerminalExtendPreset {
     DegradedPrefix1PartialSharedPrefixSharedSource,
     /// Prefix-shared increase guarded version of degraded-prefix1-partial-shared-source.
     DegradedPrefix1PartialSharedPrefixSharedIncreaseSource,
+    /// Looser prefix-add cap for noisy full-chase recall search.
+    DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose,
     /// Contained-record guarded version of degraded-prefix1-longest-source.
     DegradedPrefix1LongestContainedSource,
     /// Contained-record guarded probe that also requires terminal path relation evidence.
@@ -3502,6 +3506,9 @@ fn apply_component_preset(args: &mut AssembleArgs) {
         ComponentPreset::DegradedRecallAggressive | ComponentPreset::DegradedRecallFullChase => {
             apply_degraded_recall_component_preset(args, true)
         }
+        ComponentPreset::DegradedRecallFullChaseNoisy => {
+            apply_degraded_recall_noisy_full_chase_component_preset(args)
+        }
     }
 }
 
@@ -3560,6 +3567,24 @@ fn apply_degraded_recall_component_preset(args: &mut AssembleArgs, aggressive: b
         args.component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction = 0.50;
         args.component_boundary_join_rescue_max_effect_min_end_fraction = 0.75;
     }
+}
+
+fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleArgs) {
+    apply_degraded_recall_component_preset(args, true);
+    args.min_len = 80;
+    args.component_paths_per_component = 8;
+    args.component_crossover_paths_per_component = 8;
+    args.component_internal_merge_max_patches = 12;
+    args.component_prefix_graft_max_patches = 24;
+    args.component_suffix_graft_max_patches = 24;
+    args.component_bubble_merge_max_patches = 12;
+    args.component_source_sink_selected_tail_replay_max_tail_bases = 240;
+    args.component_source_sink_selected_similar_promote_max_added_bases = 900;
+    args.component_read_terminal_extend_preset =
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
+    args.component_boundary_join_max_patches = 24;
+    args.component_boundary_join_max_join_novel_kmers = 16;
+    args.component_boundary_join_max_output_bases = 3000;
 }
 
 fn apply_component_exact_delete_prune_preset(args: &mut AssembleArgs) {
@@ -3927,6 +3952,36 @@ fn read_terminal_extend_preset_values(
                 singleton_require_source_local: false,
                 max_iters: 20,
                 max_add_per_side: 10,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_max_same_component_shared_fraction_increase: 0.05,
+                suffix_max_same_component_shared_fraction_increase: 0.0,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 0.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: false,
+                max_iters: 20,
+                max_add_per_side: 12,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -9952,6 +10007,7 @@ fn component_preset_name(preset: ComponentPreset) -> &'static str {
         ComponentPreset::DegradedRecall => "degraded-recall",
         ComponentPreset::DegradedRecallAggressive => "degraded-recall-aggressive",
         ComponentPreset::DegradedRecallFullChase => "degraded-recall-full-chase",
+        ComponentPreset::DegradedRecallFullChaseNoisy => "degraded-recall-full-chase-noisy",
     }
 }
 
@@ -9988,6 +10044,9 @@ fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'stati
         }
         ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource => {
             "degraded-prefix1-partial-shared-prefix-shared-increase-source"
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose => {
+            "degraded-prefix1-partial-shared-prefix-shared-increase-source-loose"
         }
         ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource => {
             "degraded-prefix1-longest-contained-source"
@@ -32112,6 +32171,12 @@ mod tests {
         );
         assert_eq!(
             read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose
+            ),
+            "degraded-prefix1-partial-shared-prefix-shared-increase-source-loose"
+        );
+        assert_eq!(
+            read_terminal_extend_preset_name(
                 ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource
             ),
             "degraded-prefix1-longest-contained-source"
@@ -32327,6 +32392,17 @@ mod tests {
                 prefix_min_contained_records: None,
                 suffix_min_contained_records: None,
             })
+        );
+        let mut loose_increase_expected = read_terminal_extend_preset_values(
+            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource,
+        )
+        .unwrap();
+        loose_increase_expected.max_add_per_side = 12;
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose
+            ),
+            Some(loose_increase_expected)
         );
         assert_eq!(
             read_terminal_extend_preset_values(
@@ -40171,6 +40247,59 @@ mod tests {
             assert_eq!(args.component_boundary_join_max_join_novel_kmers, 10);
             assert!(args.component_boundary_join_rescue_allow_graph_fill_free);
         }
+    }
+
+    #[test]
+    fn degraded_recall_full_chase_noisy_component_preset_is_separate() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+
+        let mut args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-o",
+                    "out.fa",
+                    "--component-preset",
+                    "degraded-recall-full-chase-noisy",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        apply_component_preset(&mut args);
+
+        assert_eq!(args.min_count, 2);
+        assert_eq!(args.min_len, 80);
+        assert_eq!(args.component_paths_per_component, 8);
+        assert_eq!(args.component_crossover_paths_per_component, 8);
+        assert_eq!(args.component_internal_merge_max_patches, 12);
+        assert_eq!(args.component_prefix_graft_max_patches, 24);
+        assert_eq!(args.component_suffix_graft_max_patches, 24);
+        assert_eq!(args.component_bubble_merge_max_patches, 12);
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_max_tail_bases,
+            240
+        );
+        assert_eq!(
+            args.component_source_sink_selected_similar_promote_max_added_bases,
+            900
+        );
+        assert_eq!(
+            args.component_read_terminal_extend_preset,
+            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose
+        );
+        assert_eq!(args.component_boundary_join_max_patches, 24);
+        assert_eq!(args.component_boundary_join_max_join_novel_kmers, 16);
+        assert_eq!(args.component_boundary_join_max_output_bases, 3000);
     }
 
     #[test]
