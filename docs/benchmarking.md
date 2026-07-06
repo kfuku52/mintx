@@ -51,6 +51,48 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle457 lowers the opt-in terminal read-k-mer extension default from `k=25` to
+`k=17` and widens the default cap from `40` to `80` bases per record side. The
+read-support floor remains `min_count=2`; a prototype with `min_count=1` raised
+k-mer recall but introduced uncontained/chimeric records, so the safer count
+floor stays in place. The compare harness fallback now emits the same defaults
+when terminal k-mer extension is requested without explicit k/cap overrides.
+
+On the Cycle457 tiny Swiss-Prot smoke, the shorter terminal k-mer setting added
+4,886 terminal bases before the post-extension restitch pass and emitted 46
+restitch records. The eval-safe gate still promoted the replay assembly with
+`precision=1.0000`, `uncontained=0`, and `path_chimeric_rate=0.0000`.
+`kmer_recall` rose from `0.9834` to `0.9868` and
+`mean_single_record_coverage` rose from `0.9118` to `0.9200`, while strict
+`path_full` and `truth_contained` remained `0.1250`. This recovers more terminal
+k-mer evidence and near-full single-record span, but still leaves the exact
+full-length containment bottleneck unsolved.
+
+The cycle-numbered performance table is
+`work/cycle457-shorter-terminal-kmer-smoke/cycle457_performance_summary.tsv`.
+Cycle447 is the traceable 10-cycle baseline for this report and Cycle456 is the
+direct previous cycle. Cycle447 predates the official saved single-record
+columns, so those cells remain `n/a`.
+
+| cycle | cycle_num | role | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | terminal_kmer_extend_k | terminal_kmer_extend_bases | terminal_kmer_restitch_records | delta_kmer_recall_vs_cycle456 | delta_mean_single_record_coverage_vs_cycle456 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle447 | 447 | 10-cycle baseline | 1.0000 | 0.0000 | 0.0000 | 0.9845 | n/a | n/a | 0.9710 | 1.0000 | 0 | 0.0000 | 36 | 13770 | n/a | n/a | n/a | n/a | n/a |
+| Cycle456 | 456 | previous cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9118 | 0.8750 | 0.9834 | 1.0000 | 0 | 0.0000 | 87 | 52676 | 25 | 2135 | 28 | 0.000000 | 0.000000 |
+| Cycle457 | 457 | current cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9200 | 0.8750 | 0.9868 | 1.0000 | 0 | 0.0000 | 105 | 67630 | 17 | 4886 | 46 | 0.003401 | 0.008196 |
+
+Cycle457 verification included:
+
+```bash
+python3 -m py_compile bench/materialize_read_terminal_mate_union_rescue.py bench/compare.py
+python3 -m unittest discover -s bench -p 'test_*.py'
+python3 bench/compare.py  # full Cycle456 smoke command with:
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-k 17 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-max-add-per-side 80
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle456 adds an opt-in post-extension exact-overlap stitch pass for the
 mate-union replay materializer. After optional terminal read-k-mer extension,
 `bench/materialize_read_terminal_mate_union_rescue.py` can now run

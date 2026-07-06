@@ -87,7 +87,8 @@ SUMMARY_FIELDS = [
     "appended_divergence_units_max",
 ]
 
-DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 40
+DEFAULT_TERMINAL_KMER_EXTEND_K = 17
+DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 80
 
 
 @dataclass
@@ -311,7 +312,7 @@ def main() -> int:
     parser.add_argument(
         "--terminal-kmer-extend-k",
         type=int,
-        default=25,
+        default=DEFAULT_TERMINAL_KMER_EXTEND_K,
         help="k-mer length for --terminal-kmer-extend-left/--terminal-kmer-extend-right",
     )
     parser.add_argument(

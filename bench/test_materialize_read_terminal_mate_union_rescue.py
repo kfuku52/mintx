@@ -562,7 +562,7 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">core|terminal_kmer_extend|k=4|min_count=2|", fasta)
             self.assertIn("TAAACCCG", fasta)
 
-    def test_terminal_kmer_extension_default_cap_is_forty(self) -> None:
+    def test_terminal_kmer_extension_defaults_use_shorter_k_and_wider_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             records = root / "records.tsv"
@@ -601,8 +601,6 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                     "--select-all-union-candidates",
                     "--terminal-kmer-extend-left",
                     str(reads),
-                    "--terminal-kmer-extend-k",
-                    "4",
                     "--terminal-kmer-extend-min-count",
                     "2",
                     "--out",
@@ -614,8 +612,9 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             )
 
             summary_row = read_tsv(summary)[0]
-            self.assertEqual(summary_row["terminal_kmer_extend_max_add_per_side"], "40")
-            self.assertEqual(summary_row["terminal_kmer_extend_total_bases"], "2")
+            self.assertEqual(summary_row["terminal_kmer_extend_k"], "17")
+            self.assertEqual(summary_row["terminal_kmer_extend_max_add_per_side"], "80")
+            self.assertEqual(summary_row["terminal_kmer_extend_total_bases"], "0")
 
     def test_can_restitch_after_terminal_kmer_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

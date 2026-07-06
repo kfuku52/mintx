@@ -31,7 +31,8 @@ READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS = [
     "low_relation_lt_0_75",
 ]
 
-DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 40
+DEFAULT_TERMINAL_KMER_EXTEND_K = 17
+DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 80
 
 
 def mintx_path_approx_overlap_candidates_tsv_args(
@@ -2327,7 +2328,7 @@ def main() -> int:
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-k",
         type=int,
-        default=25,
+        default=DEFAULT_TERMINAL_KMER_EXTEND_K,
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-count",
@@ -6030,7 +6031,7 @@ def run_read_terminal_mate_union_rescue_replay(
                     getattr(
                         args,
                         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k",
-                        25,
+                        DEFAULT_TERMINAL_KMER_EXTEND_K,
                     )
                 ),
                 "--terminal-kmer-extend-min-count",

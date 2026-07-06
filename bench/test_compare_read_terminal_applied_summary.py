@@ -463,7 +463,13 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 result[
                     "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side"
                 ],
-                "40",
+                "80",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k"
+                ],
+                "17",
             )
             self.assertEqual(
                 result[
@@ -502,7 +508,11 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertIn(
-                "--terminal-kmer-extend-max-add-per-side 40",
+                "--terminal-kmer-extend-k 17",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertIn(
+                "--terminal-kmer-extend-max-add-per-side 80",
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertIn(

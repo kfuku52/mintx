@@ -870,9 +870,10 @@ when exactly one predecessor/successor k-mer reaches
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-count`,
 and caps additions with
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-max-add-per-side`.
-The terminal k-mer extension cap defaults to `40` bases per side; lower it for
-stricter short-padding audits or raise it only when extra terminal sequence is
-acceptable.
+The terminal k-mer extension defaults to `k=17` and a cap of `80` bases per
+side; raise `k` or lower the cap for stricter short-padding audits, and use
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-count`
+to keep the read-support floor explicit.
 It is intended for short terminal padding after bridge/stitch materialization,
 not for ambiguous branch resolution. Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records`
