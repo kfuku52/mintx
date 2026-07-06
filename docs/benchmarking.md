@@ -51,6 +51,78 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle446 adds an explicit truth-evaluation safety gate for mate-union replay
+promotion. `bench/compare.py` now accepts
+`--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe`
+plus threshold knobs for minimum full+contained, mean-coverage, and k-mer-recall
+deltas, and maximum precision loss, uncontained-count increase, and
+path-chimeric-rate increase. With `eval-safe`, compare only switches the
+headline `assembly` to the replay FASTA after the replay has appended records,
+its sidecar evaluation succeeds, the baseline assembly evaluation succeeded,
+and every configured delta check passes. The decision and deltas are lifted into
+`summary.tsv` as
+`read_terminal_mate_union_rescue_replay_as_assembly_gate_status` and
+`read_terminal_mate_union_rescue_replay_as_assembly_delta_*`.
+
+On the Cycle446 tiny Swiss-Prot smoke, the eval-safe gate passes. The replay is
+promoted with `full_interval_or_truth_contained_recall` delta `+0.1250`, mean
+transcript coverage delta `+0.0302`, k-mer recall delta `+0.0035`, precision
+delta `+0.0013`, uncontained-count delta `-2`, and path-chimeric-rate delta
+`-0.0625`. The headline sequence metrics match Cycle445 because the same replay
+FASTA is being evaluated; the improvement is that a harmful replay would now be
+kept as a sidecar instead of being promoted into the official row.
+
+The cycle-numbered performance table is
+`work/cycle446-mate-union-eval-safe-as-assembly-smoke/cycle446_performance_summary.tsv`.
+Cycle436 is the traceable 10-cycle baseline for this report; Cycle445 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | eval_target | full_plus_contained | mean_cov | kmer_recall | precision | uncontained | records | bases | replay_gate | gate_status | replay_delta_full_plus | replay_delta_precision | replay_delta_uncontained | delta_full_plus_vs_cycle445 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle436 | 436 | 10-cycle baseline | final assembly | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 0 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle445 | 445 | previous cycle | official mate-union replay assembly | 1.0000 | 0.9845 | 0.9710 | 1.0000 | 0 | 36 | 13770 | materialized | passed_materialized | n/a | n/a | n/a | 0.000000 |
+| Cycle446 | 446 | current cycle | official eval-safe mate-union replay assembly | 1.0000 | 0.9845 | 0.9710 | 1.0000 | 0 | 36 | 13770 | eval-safe | passed_eval_safe | 0.1250 | 0.0013 | -2 | 0.000000 |
+
+Cycle446 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py \
+  bench/test_compare_read_terminal_applied_summary.py
+python3 -m unittest \
+  bench.test_compare_read_terminal_applied_summary \
+  bench.test_materialize_read_terminal_mate_union_rescue
+python3 bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle446-mate-union-eval-safe-as-assembly-smoke/compare_eval_safe_as_assembly \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase \
+  --mintx-component-read-terminal-mate-union-rescue-replay auto \
+  --mintx-component-read-terminal-mate-union-rescue-replay-select all-union-candidates \
+  --mintx-component-read-terminal-mate-union-rescue-replay-base-assembly primary-output \
+  --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly \
+  --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records 2 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records 0 \
+  --mintx-component-read-terminal-mate-union-min-overlap 4 \
+  --mintx-component-read-terminal-mate-union-alignment-mode anchor \
+  --mintx-component-read-terminal-mate-union-component-mate-scan all \
+  --mintx-component-read-terminal-mate-union-require-path-relation any \
+  --mintx-component-read-terminal-mate-union-fasta-include-contained \
+  --per-record-details
+```
+
 Cycle445 promotes the guarded read-terminal mate-union replay into the
 official compare surface when explicitly requested. `bench/compare.py` now
 accepts

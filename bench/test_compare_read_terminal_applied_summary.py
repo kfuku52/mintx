@@ -324,6 +324,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 ),
                 mintx_component_read_terminal_mate_union_rescue_replay_base_assembly="primary-output",
                 mintx_component_read_terminal_mate_union_rescue_replay_as_assembly=True,
+                mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate="eval-safe",
                 mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records=2,
@@ -333,6 +334,15 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 eval_k=3,
                 k=3,
             )
+            baseline_result = {
+                "eval_status": "ok",
+                "eval_full_interval_or_truth_contained_recall": "0.0",
+                "eval_mean_transcript_coverage": "0.0",
+                "eval_kmer_recall": "0.0",
+                "eval_kmer_precision": "0.0",
+                "eval_uncontained_contigs": "1",
+                "eval_path_chimeric_rate": "1.0",
+            }
             mate_union_result = {
                 "read_terminal_mate_union_records": str(records),
                 "read_terminal_mate_union_candidates": str(candidates),
@@ -344,6 +354,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 root,
                 assembly,
                 mate_union_result,
+                baseline_result,
             )
 
             self.assertEqual(
@@ -360,6 +371,18 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_as_assembly"],
                 "true",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+                ],
+                "passed_eval_safe",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_as_assembly_delta_full_plus"
+                ],
+                "1",
             )
             self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_selected_record_rows"],
@@ -398,6 +421,60 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             self.assertNotIn(">component_only", replay_fasta)
             self.assertIn(">mateunion_rescue|safe_new|", replay_fasta)
             self.assertNotIn("unsafe_new", replay_fasta)
+
+    def test_mate_union_replay_eval_safe_gate_rejects_precision_loss(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            replay = root / "replay.fa"
+            replay.write_text(">candidate\nACGT\n")
+            args = argparse.Namespace(
+                mintx_component_read_terminal_mate_union_rescue_replay_as_assembly=True,
+                mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate="eval-safe",
+                truth=str(root / "truth.fa"),
+            )
+            result = {
+                "read_terminal_mate_union_rescue_replay_status": "ok",
+                "read_terminal_mate_union_rescue_replay_appended_records": "1",
+                "read_terminal_mate_union_rescue_replay_eval_status": "ok",
+                "read_terminal_mate_union_rescue_replay_eval_full_interval_or_truth_contained_recall": "1.0",
+                "read_terminal_mate_union_rescue_replay_eval_mean_transcript_coverage": "1.0",
+                "read_terminal_mate_union_rescue_replay_eval_kmer_recall": "1.0",
+                "read_terminal_mate_union_rescue_replay_eval_kmer_precision": "0.9",
+                "read_terminal_mate_union_rescue_replay_eval_uncontained_contigs": "0",
+                "read_terminal_mate_union_rescue_replay_eval_path_chimeric_rate": "0.0",
+            }
+            baseline_result = {
+                "eval_status": "ok",
+                "eval_full_interval_or_truth_contained_recall": "0.5",
+                "eval_mean_transcript_coverage": "0.5",
+                "eval_kmer_recall": "0.5",
+                "eval_kmer_precision": "1.0",
+                "eval_uncontained_contigs": "0",
+                "eval_path_chimeric_rate": "0.0",
+            }
+
+            allowed = (
+                compare.read_terminal_mate_union_rescue_replay_as_assembly_allowed(
+                    args,
+                    result,
+                    baseline_result,
+                    replay,
+                )
+            )
+
+            self.assertFalse(allowed)
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+                ],
+                "failed_precision_delta",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_as_assembly_delta_precision"
+                ],
+                "-0.1",
+            )
 
     def test_summary_metrics_lift_guard_full_truth_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

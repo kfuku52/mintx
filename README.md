@@ -841,7 +841,12 @@ Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly` when a
 guarded replay that appended at least one record should become the official
 compare assembly; compare then refreshes `assembly_*`, reruns `eval_*`, and
-reruns read remapping when requested.
+reruns read remapping when requested. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe`
+on truth-labeled benchmarks to promote only when the replay evaluation preserves
+or improves full+contained recall, mean transcript coverage, k-mer recall,
+k-mer precision, uncontained count, and path-chimeric rate under the configured
+delta/loss thresholds.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

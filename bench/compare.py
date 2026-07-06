@@ -2129,6 +2129,52 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate",
+        choices=["materialized", "eval-safe"],
+        default="materialized",
+        help=(
+            "promotion gate for --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly; "
+            "eval-safe requires truth evaluation to preserve precision, "
+            "uncontained/chimeric counts, and partial/full recovery metrics"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-min-full-plus-delta",
+        type=float,
+        default=0.0,
+        help="minimum replay minus baseline full_interval_or_truth_contained_recall delta for eval-safe promotion",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-min-mean-coverage-delta",
+        type=float,
+        default=0.0,
+        help="minimum replay minus baseline mean_transcript_coverage delta for eval-safe promotion",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-min-kmer-recall-delta",
+        type=float,
+        default=0.0,
+        help="minimum replay minus baseline kmer_recall delta for eval-safe promotion",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-max-precision-loss",
+        type=float,
+        default=0.0,
+        help="maximum allowed baseline minus replay kmer_precision loss for eval-safe promotion",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-max-uncontained-increase",
+        type=float,
+        default=0.0,
+        help="maximum allowed replay minus baseline uncontained_contigs increase for eval-safe promotion",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-max-path-chimeric-rate-increase",
+        type=float,
+        default=0.0,
+        help="maximum allowed replay minus baseline path_chimeric_rate increase for eval-safe promotion",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-require-recommendation",
         action="store_true",
         help="fail rescue materialization when the mate-union recommendation has no recommended row",
@@ -2713,6 +2759,7 @@ def main() -> int:
                         run_dir,
                         assembly,
                         mate_union_summary,
+                        row,
                     )
                     assembly_override = mate_union_replay.pop("_assembly_override", "")
                     row.update(mate_union_replay)
@@ -5524,6 +5571,7 @@ def run_read_terminal_mate_union_rescue_replay(
     run_dir: Path,
     assembly_path: Path | None,
     mate_union_result: dict[str, str],
+    baseline_result: dict[str, object] | None = None,
 ) -> dict[str, str]:
     replay_path = mintx_component_read_terminal_mate_union_rescue_replay_path(
         getattr(args, "mintx_component_read_terminal_mate_union_rescue_replay", None),
@@ -5571,6 +5619,12 @@ def run_read_terminal_mate_union_rescue_replay(
         "read_terminal_mate_union_rescue_replay_status": "",
         "read_terminal_mate_union_rescue_replay": str(replay_path),
         "read_terminal_mate_union_rescue_replay_as_assembly": "false",
+        "read_terminal_mate_union_rescue_replay_as_assembly_gate": getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate",
+            "materialized",
+        ),
+        "read_terminal_mate_union_rescue_replay_as_assembly_gate_status": "",
         "read_terminal_mate_union_rescue_replay_base_assembly_mode": (
             base_assembly_mode
         ),
@@ -5757,22 +5811,199 @@ def run_read_terminal_mate_union_rescue_replay(
                 "read_terminal_mate_union_rescue_replay_eval_",
             )
         )
-    if (
-        getattr(
-            args,
-            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly",
-            False,
-        )
-        and result["read_terminal_mate_union_rescue_replay_status"] == "ok"
-        and parse_int_value(
-            result.get("read_terminal_mate_union_rescue_replay_appended_records", "0")
-        )
-        > 0
-        and replay_path.exists()
+    if read_terminal_mate_union_rescue_replay_as_assembly_allowed(
+        args,
+        result,
+        baseline_result,
+        replay_path,
     ):
         result["read_terminal_mate_union_rescue_replay_as_assembly"] = "true"
         result["_assembly_override"] = str(replay_path)
     return result
+
+
+def read_terminal_mate_union_rescue_replay_as_assembly_allowed(
+    args: argparse.Namespace,
+    result: dict[str, str],
+    baseline_result: dict[str, object] | None,
+    replay_path: Path,
+) -> bool:
+    if not getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly",
+        False,
+    ):
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "not_requested"
+        )
+        return False
+    if result.get("read_terminal_mate_union_rescue_replay_status") != "ok":
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "replay_not_ok"
+        )
+        return False
+    if (
+        parse_int_value(
+            result.get("read_terminal_mate_union_rescue_replay_appended_records", "0")
+        )
+        <= 0
+    ):
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "no_appended_records"
+        )
+        return False
+    if not replay_path.exists():
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "missing_replay_fasta"
+        )
+        return False
+
+    gate = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate",
+        "materialized",
+    )
+    result["read_terminal_mate_union_rescue_replay_as_assembly_gate"] = gate
+    if gate == "materialized":
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "passed_materialized"
+        )
+        return True
+    if gate != "eval-safe":
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            f"unknown_gate:{gate}"
+        )
+        return False
+    return read_terminal_mate_union_rescue_replay_eval_safe_gate(
+        args,
+        result,
+        baseline_result,
+    )
+
+
+def read_terminal_mate_union_rescue_replay_eval_safe_gate(
+    args: argparse.Namespace,
+    result: dict[str, str],
+    baseline_result: dict[str, object] | None,
+) -> bool:
+    if not getattr(args, "truth", None):
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "missing_truth"
+        )
+        return False
+    if result.get("read_terminal_mate_union_rescue_replay_eval_status") != "ok":
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "replay_eval_not_ok"
+        )
+        return False
+    if baseline_result is None or baseline_result.get("eval_status") != "ok":
+        result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+            "baseline_eval_not_ok"
+        )
+        return False
+
+    checks = [
+        (
+            "full_plus",
+            "eval_full_interval_or_truth_contained_recall",
+            "read_terminal_mate_union_rescue_replay_eval_full_interval_or_truth_contained_recall",
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_full_plus_delta",
+                0.0,
+            ),
+            None,
+        ),
+        (
+            "mean_coverage",
+            "eval_mean_transcript_coverage",
+            "read_terminal_mate_union_rescue_replay_eval_mean_transcript_coverage",
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_mean_coverage_delta",
+                0.0,
+            ),
+            None,
+        ),
+        (
+            "kmer_recall",
+            "eval_kmer_recall",
+            "read_terminal_mate_union_rescue_replay_eval_kmer_recall",
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_kmer_recall_delta",
+                0.0,
+            ),
+            None,
+        ),
+        (
+            "precision",
+            "eval_kmer_precision",
+            "read_terminal_mate_union_rescue_replay_eval_kmer_precision",
+            -getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss",
+                0.0,
+            ),
+            None,
+        ),
+        (
+            "uncontained",
+            "eval_uncontained_contigs",
+            "read_terminal_mate_union_rescue_replay_eval_uncontained_contigs",
+            None,
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase",
+                0.0,
+            ),
+        ),
+        (
+            "path_chimeric_rate",
+            "eval_path_chimeric_rate",
+            "read_terminal_mate_union_rescue_replay_eval_path_chimeric_rate",
+            None,
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase",
+                0.0,
+            ),
+        ),
+    ]
+    for label, baseline_key, replay_key, min_delta, max_delta in checks:
+        baseline_value = float_metric(baseline_result, baseline_key)
+        replay_value = float_metric(result, replay_key)
+        if baseline_value is None or replay_value is None:
+            result[
+                "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+            ] = f"missing_metric:{label}"
+            return False
+        delta = replay_value - baseline_value
+        result[
+            f"read_terminal_mate_union_rescue_replay_as_assembly_delta_{label}"
+        ] = format_number(delta)
+        if min_delta is not None and delta < float(min_delta):
+            result[
+                "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+            ] = f"failed_{label}_delta"
+            return False
+        if max_delta is not None and delta > float(max_delta):
+            result[
+                "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+            ] = f"failed_{label}_delta"
+            return False
+
+    result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
+        "passed_eval_safe"
+    )
+    return True
+
+
+def float_metric(values: dict[str, object], key: str) -> float | None:
+    value = values.get(key)
+    if not is_number(value):
+        return None
+    return float(value)
 
 
 def run_swissprot_read_terminal_candidate_annotation(
@@ -9712,6 +9943,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_status",
             "read_terminal_mate_union_rescue_replay",
             "read_terminal_mate_union_rescue_replay_as_assembly",
+            "read_terminal_mate_union_rescue_replay_as_assembly_gate",
+            "read_terminal_mate_union_rescue_replay_as_assembly_gate_status",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_full_plus",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_mean_coverage",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_kmer_recall",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_precision",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate",
             "read_terminal_mate_union_rescue_replay_base_assembly_mode",
             "read_terminal_mate_union_rescue_replay_base_assembly",
             "read_terminal_mate_union_rescue_replay_records",
