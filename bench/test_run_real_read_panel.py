@@ -864,6 +864,18 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "readterm_mate_union_recommendations.rank1.tsv"),
                     "--read-terminal-mate-union-recommendations-variant-plan-out",
                     str(outdir / "readterm_mate_union_recommendations.variant_plan.tsv"),
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-select",
+                    "all-union-candidates",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-base-assembly",
+                    "primary-output",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-as-assembly",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-as-assembly-gate",
+                    "eval-safe",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-component-records",
+                    "2",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
+                    "0",
                     "--read-terminal-mate-union-recommendations-group-by",
                     "columns",
                     "--read-terminal-mate-union-recommendations-group-column",
@@ -1715,6 +1727,31 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--variant-plan-out {outdir / 'readterm_mate_union_recommendations.variant_plan.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn("--variant-plan-rescue-replay", mate_union_recommendation_commands[0]["command"])
+            self.assertIn(
+                "--variant-plan-rescue-replay-select all-union-candidates",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-base-assembly primary-output",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-as-assembly",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-as-assembly-gate eval-safe",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-min-candidate-contains-component-records 2",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-min-candidate-contains-extra-component-records 0",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn("--tool mintx", mate_union_recommendation_commands[0]["command"])

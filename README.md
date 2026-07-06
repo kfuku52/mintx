@@ -846,7 +846,11 @@ reruns read remapping when requested. Add
 on truth-labeled benchmarks to promote only when the replay evaluation preserves
 or improves full+contained recall, mean transcript coverage, k-mer recall,
 k-mer precision, uncontained count, and path-chimeric rate under the configured
-delta/loss thresholds.
+delta/loss thresholds. Mate-union recommendation variant plans can emit the
+same safe replay recipe with `--variant-plan-rescue-replay` in
+`bench/summarize_read_terminal_mate_union_recommendations.py`; the semi-real and
+real-read panel runners forward it with
+`--read-terminal-mate-union-recommendations-variant-plan-rescue-replay*`.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

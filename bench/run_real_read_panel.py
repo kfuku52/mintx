@@ -1653,6 +1653,38 @@ def main() -> int:
         help="Optional replay-ready compare-variant plan for recommended mate-union diagnostics.",
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay",
+        action="store_true",
+        help="include guarded mate-union rescue replay flags in emitted compare variants.",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-select",
+        choices=["one-ended-branch-risk-rescue", "all-union-candidates"],
+        default="one-ended-branch-risk-rescue",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-base-assembly",
+        choices=["final", "primary-output", "component-paths"],
+        default="final",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-as-assembly",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-as-assembly-gate",
+        choices=["materialized", "eval-safe"],
+        default="materialized",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-component-records",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
+        type=float,
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-tool",
         default="mintx",
         help=(
@@ -5226,6 +5258,46 @@ def build_read_terminal_mate_union_recommendations_cmd(
                 str(args.read_terminal_mate_union_recommendations_variant_plan_out),
             ]
         )
+    if args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay:
+        cmd.extend(
+            [
+                "--variant-plan-rescue-replay",
+                "--variant-plan-rescue-replay-select",
+                args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_select,
+                "--variant-plan-rescue-replay-base-assembly",
+                args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_base_assembly,
+            ]
+        )
+        if (
+            args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_as_assembly
+        ):
+            cmd.extend(
+                [
+                    "--variant-plan-rescue-replay-as-assembly",
+                    "--variant-plan-rescue-replay-as-assembly-gate",
+                    args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_as_assembly_gate,
+                ]
+            )
+        if (
+            args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_min_candidate_contains_component_records
+            is not None
+        ):
+            cmd.extend(
+                [
+                    "--variant-plan-rescue-replay-min-candidate-contains-component-records",
+                    f"{args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_min_candidate_contains_component_records:.12g}",
+                ]
+            )
+        if (
+            args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_min_candidate_contains_extra_component_records
+            is not None
+        ):
+            cmd.extend(
+                [
+                    "--variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
+                    f"{args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_min_candidate_contains_extra_component_records:.12g}",
+                ]
+            )
     for column in args.read_terminal_mate_union_recommendations_group_column:
         cmd.extend(["--group-column", column])
     if (

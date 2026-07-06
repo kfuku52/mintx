@@ -272,6 +272,39 @@ def main() -> int:
         help="optional runner-ready compare-variant plan from rank-1 mate-union recommendations",
     )
     parser.add_argument(
+        "--variant-plan-rescue-replay",
+        action="store_true",
+        help="include guarded mate-union rescue replay flags in emitted compare_arg values",
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-select",
+        choices=["one-ended-branch-risk-rescue", "all-union-candidates"],
+        default="one-ended-branch-risk-rescue",
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-base-assembly",
+        choices=["final", "primary-output", "component-paths"],
+        default="final",
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-as-assembly",
+        action="store_true",
+        help="include --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly",
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-as-assembly-gate",
+        choices=["materialized", "eval-safe"],
+        default="materialized",
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-min-candidate-contains-component-records",
+        type=float,
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
+        type=float,
+    )
+    parser.add_argument(
         "--tool",
         default="mintx",
         help="summary row tool to include; empty keeps every summary row",
@@ -525,7 +558,7 @@ def summarize_group(
     }
     recommended_run_keys.discard("")
     rejected_run_keys = run_keys - recommended_run_keys
-    compare_arg = mate_union_compare_arg(mate_kind, alignment_mode)
+    compare_arg = mate_union_compare_arg(args, mate_kind, alignment_mode)
     compare_variant = mate_union_variant_label(
         group,
         mate_kind,
@@ -1372,7 +1405,11 @@ def summary_filter_group_next_stage(paths: list[Path], next_stage: str) -> str:
     return next_stage
 
 
-def mate_union_compare_arg(mate_kind: str, alignment_mode: str) -> str:
+def mate_union_compare_arg(
+    args: argparse.Namespace,
+    mate_kind: str,
+    alignment_mode: str,
+) -> str:
     tokens = ["--mintx-component-read-terminal-mate-union-summary", "auto"]
     component_scan = component_scan_from_mate_kind(mate_kind)
     if component_scan:
@@ -1391,6 +1428,45 @@ def mate_union_compare_arg(mate_kind: str, alignment_mode: str) -> str:
                 alignment_mode,
             ]
         )
+    if getattr(args, "variant_plan_rescue_replay", False):
+        tokens.extend(
+            [
+                "--mintx-component-read-terminal-mate-union-rescue-replay",
+                "auto",
+                "--mintx-component-read-terminal-mate-union-rescue-replay-select",
+                args.variant_plan_rescue_replay_select,
+                "--mintx-component-read-terminal-mate-union-rescue-replay-base-assembly",
+                args.variant_plan_rescue_replay_base_assembly,
+            ]
+        )
+        if args.variant_plan_rescue_replay_as_assembly:
+            tokens.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly",
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate",
+                    args.variant_plan_rescue_replay_as_assembly_gate,
+                ]
+            )
+        if (
+            args.variant_plan_rescue_replay_min_candidate_contains_component_records
+            is not None
+        ):
+            tokens.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records",
+                    f"{args.variant_plan_rescue_replay_min_candidate_contains_component_records:.12g}",
+                ]
+            )
+        if (
+            args.variant_plan_rescue_replay_min_candidate_contains_extra_component_records
+            is not None
+        ):
+            tokens.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records",
+                    f"{args.variant_plan_rescue_replay_min_candidate_contains_extra_component_records:.12g}",
+                ]
+            )
     return shlex.join(tokens)
 
 

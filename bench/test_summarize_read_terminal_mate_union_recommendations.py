@@ -643,6 +643,77 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                 aggregate[0]["compare_arg"],
             )
 
+    def test_variant_plan_can_emit_eval_safe_rescue_replay_args(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recommendations = root / "mate_union.tsv"
+            write_tsv(
+                recommendations,
+                [recommendation_row(mate_kind="component_all_scan")],
+            )
+            out = root / "aggregate.tsv"
+            rank1 = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--recommendation",
+                    str(recommendations),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(rank1),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--variant-plan-rescue-replay",
+                    "--variant-plan-rescue-replay-select",
+                    "all-union-candidates",
+                    "--variant-plan-rescue-replay-base-assembly",
+                    "primary-output",
+                    "--variant-plan-rescue-replay-as-assembly",
+                    "--variant-plan-rescue-replay-as-assembly-gate",
+                    "eval-safe",
+                    "--variant-plan-rescue-replay-min-candidate-contains-component-records",
+                    "2",
+                    "--variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
+                    "0",
+                ],
+                check=True,
+            )
+
+            plan = read_tsv(variant_plan)
+            compare_arg = plan[0]["compare_arg"]
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay auto",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-select all-union-candidates",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-base-assembly primary-output",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records 2",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records 0",
+                compare_arg,
+            )
+
     def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
