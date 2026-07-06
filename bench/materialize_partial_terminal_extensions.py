@@ -89,6 +89,7 @@ SUMMARY_FIELDS = [
     "filtered_branch_rows",
     "filtered_overlap_rows",
     "filtered_full_status_min_overlap_rows",
+    "filtered_full_status_nonpositive_margin_rows",
     "filtered_extension_bases_rows",
     "filtered_gap_closed_rows",
     "filtered_gap_closed_bases_rows",
@@ -192,6 +193,7 @@ SUMMARY_FIELDS = [
     "terminal_record_filters",
     "terminal_record_prefix_filters",
     "reject_full_status_min_overlap_candidates",
+    "reject_full_status_nonpositive_margin_candidates",
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
     "allow_exact_closed_read_kmer_safe_terminal_extension",
@@ -1474,6 +1476,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--reject-full-status-nonpositive-margin-candidates",
+        action="store_true",
+        help=(
+            "reject full-status terminal-polishing rows whose support or distant "
+            "support margin is not positive"
+        ),
+    )
+    parser.add_argument(
         "--max-candidate-extension-bases",
         type=int,
         default=-1,
@@ -2167,6 +2177,18 @@ def materialize(
                 )
             )
             continue
+        if full_status_nonpositive_margin_candidate(row, args):
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_full_status_nonpositive_margin",
+                    "reject_full_status_nonpositive_margin_candidates",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
+            continue
         if (
             args.max_candidate_extension_bases >= 0
             and candidate_extension_bases(row) > args.max_candidate_extension_bases
@@ -2800,6 +2822,20 @@ def full_status_min_overlap_candidate(
         and args.min_candidate_overlap_bases > 0
         and parse_int(row.get("overlap_bases", "0"))
         <= args.min_candidate_overlap_bases
+    )
+
+
+def full_status_nonpositive_margin_candidate(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        args.reject_full_status_nonpositive_margin_candidates
+        and row.get("target_status", "") == "full"
+        and (
+            candidate_support_margin(row) <= 0
+            or candidate_distant_support_margin(row) <= 0
+        )
     )
 
 
@@ -3954,6 +3990,9 @@ def summary_row(
         "filtered_full_status_min_overlap_rows": str(
             counts.get("filtered_full_status_min_overlap", 0)
         ),
+        "filtered_full_status_nonpositive_margin_rows": str(
+            counts.get("filtered_full_status_nonpositive_margin", 0)
+        ),
         "filtered_extension_bases_rows": str(counts.get("filtered_extension_bases", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "filtered_gap_closed_bases_rows": str(
@@ -4273,6 +4312,11 @@ def summary_row(
         "terminal_record_prefix_filters": ";".join(args.terminal_record_prefix),
         "reject_full_status_min_overlap_candidates": (
             "true" if args.reject_full_status_min_overlap_candidates else "false"
+        ),
+        "reject_full_status_nonpositive_margin_candidates": (
+            "true"
+            if args.reject_full_status_nonpositive_margin_candidates
+            else "false"
         ),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "allow_near_closed_read_kmer_safe": (

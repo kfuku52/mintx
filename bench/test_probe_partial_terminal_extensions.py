@@ -83,6 +83,8 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["positive_support_margin_rows"], "1")
             self.assertEqual(summary_row["full_status_candidate_rows"], "0")
             self.assertEqual(summary_row["full_status_positive_margin_rows"], "0")
+            self.assertEqual(summary_row["full_status_nonpositive_margin_rows"], "0")
+            self.assertEqual(summary_row["full_status_conflict_rows"], "0")
             self.assertEqual(summary_row["positive_distant_support_margin_rows"], "1")
             self.assertEqual(summary_row["positive_margin_rows"], "1")
             self.assertEqual(summary_row["gap_closed_rows"], "1")
@@ -171,6 +173,8 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "1")
             self.assertEqual(summary_row["full_status_candidate_rows"], "1")
             self.assertEqual(summary_row["full_status_positive_margin_rows"], "1")
+            self.assertEqual(summary_row["full_status_nonpositive_margin_rows"], "0")
+            self.assertEqual(summary_row["full_status_conflict_rows"], "0")
             self.assertEqual(
                 summary_row["full_status_positive_margin_min_anchor_overlap_rows"], "0"
             )
@@ -192,6 +196,63 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
                 summary_row["left_positive_margin_non_min_anchor_overlap_rows"], "0"
             )
             self.assertEqual(summary_row["top_overlap_bases"], "4")
+
+    def test_summary_reports_full_status_nonpositive_margin_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nAAAACCCC\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\t\tfull\tright\t4\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text(
+                "@r1\nCCCCGGGG\n+\n########\n"
+                "@r2\nCCCCTTTT\n+\n########\n"
+            )
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["target_status"], "full")
+            self.assertEqual(row["status"], "candidate")
+            self.assertEqual(row["support_margin"], "0")
+            self.assertEqual(row["distant_support_margin"], "0")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["full_status_candidate_rows"], "1")
+            self.assertEqual(summary_row["full_status_positive_margin_rows"], "0")
+            self.assertEqual(summary_row["full_status_nonpositive_margin_rows"], "1")
+            self.assertEqual(summary_row["full_status_conflict_rows"], "1")
 
     def test_recovers_left_terminal_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

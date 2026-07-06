@@ -106,6 +106,61 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 summary_row["reject_full_status_min_overlap_candidates"], "true"
             )
 
+    def test_rejects_full_status_nonpositive_margin_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\t"
+                "target_status\tstatus\tterminal_record\trecord_orientation\t"
+                "terminal_side\textension_sequence\textension_bases\t"
+                "gap_bases\tread_support\tsupport_margin\t"
+                "distant_support_margin\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tfull\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t10\t1\t0\t0\t6\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--no-require-safe",
+                    "--min-candidate-overlap-bases",
+                    "4",
+                    "--reject-full-status-nonpositive-margin-candidates",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1"])
+            self.assertEqual(
+                read_tsv(applied)[0]["status"],
+                "filtered_full_status_nonpositive_margin",
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["filtered_full_status_nonpositive_margin_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["reject_full_status_nonpositive_margin_candidates"],
+                "true",
+            )
+
     def test_near_closed_read_kmer_safe_candidate_can_bypass_safe_role(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -65,6 +65,8 @@ SUMMARY_FIELDS = [
     "selected_calibration_rows",
     "full_status_candidate_rows",
     "full_status_positive_margin_rows",
+    "full_status_nonpositive_margin_rows",
+    "full_status_conflict_rows",
     "full_status_positive_margin_min_anchor_overlap_rows",
     "full_status_positive_margin_non_min_anchor_overlap_rows",
     "positive_support_margin_rows",
@@ -691,6 +693,26 @@ def summary_row(
         "full_status_positive_margin_rows": str(
             sum(
                 row.get("target_status") == "full" and positive_margin(row)
+                for row in selected
+            )
+        ),
+        "full_status_nonpositive_margin_rows": str(
+            sum(
+                row.get("target_status") == "full"
+                and (
+                    parse_int(row.get("support_margin", "0")) <= 0
+                    or parse_int(row.get("distant_support_margin", "0")) <= 0
+                )
+                for row in selected
+            )
+        ),
+        "full_status_conflict_rows": str(
+            sum(
+                row.get("target_status") == "full"
+                and (
+                    parse_int(row.get("conflicting_read_count", "0")) > 0
+                    or parse_int(row.get("distant_conflicting_read_count", "0")) > 0
+                )
                 for row in selected
             )
         ),

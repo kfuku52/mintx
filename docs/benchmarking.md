@@ -51,6 +51,104 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle380 completes the first pass over the remaining full-status direct
+terminal read-overlap candidates by adding a second full-polishing guard.
+`bench/probe_partial_terminal_extensions.py` now reports
+`full_status_nonpositive_margin_rows` and `full_status_conflict_rows`, making
+zero-margin/conflicting full-status candidates visible before replay.
+`bench/materialize_partial_terminal_extensions.py` adds
+`--reject-full-status-nonpositive-margin-candidates`, a disabled-by-default
+guard that rejects `target_status=full` rows whose support margin or distant
+support margin is not positive.
+
+Starting from the guarded Cycle379 replay, the direct terminal extension probe
+still finds two full-status candidates. The tx3-left candidate is the
+Cycle379 min-overlap row. The tx8-right candidate has `read_support=1`,
+`conflicting_read_count=1`, `distant_conflicting_read_count=1`, and both
+support margins `0`. An unguarded diagnostic materialization of the tx8 row
+adds `36` bases but regresses the assembly: full+contained recall drops to
+`0.8750`, partial recall returns to `0.1250`, tx8 changes from `full` to
+`partial`, k-mer precision falls to `0.9974`, uncontained records rise to `1`,
+and `path_chimeric_rate` rises to `0.0769`. The official Cycle380 replay uses
+`--reject-full-status-nonpositive-margin-candidates` and rejects that row as
+`filtered_full_status_nonpositive_margin`.
+
+The official Cycle380 replay keeps full+contained recall at `1.0000`, partial
+recall at `0.0000`, interval_75 recall and precision at `1.0000`, and
+uncontained/chimeric records at `0`. Mean transcript coverage and k-mer recall
+remain at Cycle379 levels (`0.9717` and `0.9638`) because the only remaining
+right-terminal tx8 direct-overlap candidate is unsafe. The next useful step is
+not another direct read-overlap replay, but a paired/window or walk-derived
+candidate for tx8 that has positive margin evidence.
+
+The cycle-numbered performance table is
+`work/cycle380-full-residual-margin-smoke/cycle380_performance_summary.tsv`.
+Cycle370 is the traceable 10-cycle historical baseline for this report.
+Cycle379 and Cycle380 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | uncontained | chimeric | full-status gap bases | nonpositive-margin rows | filtered nonpositive rows | unguarded full+contained | unguarded uncontained | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 370 | Cycle370 | 10-cycle historical baseline | materialize read-kmer-safe terminal extensions from replay partial targets | 0.7500 | 0.2500 | 0.8750 | 0.9115 | 0.8659 | 1.0000 | 0 | 0.0000 | n/a | n/a | n/a | n/a | n/a | yes |
+| 379 | Cycle379 | direct previous cycle | guard full-status min-overlap terminal polishing candidates after unsafe tx3-left diagnostic | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 232 | n/a | 0 | n/a | n/a | yes |
+| 380 | Cycle380 | current cycle | guard full-status nonpositive-margin tx8 terminal polishing candidate after unsafe diagnostic | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 232 | 1 | 1 | 0.8750 | 1 | yes |
+
+Cycle380 verification commands:
+
+```bash
+python3 -m py_compile bench/probe_partial_terminal_extensions.py \
+  bench/materialize_partial_terminal_extensions.py \
+  bench/test_probe_partial_terminal_extensions.py \
+  bench/test_materialize_partial_terminal_extensions.py
+python3 -m unittest bench/test_probe_partial_terminal_extensions.py \
+  bench/test_materialize_partial_terminal_extensions.py
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle379-full-residual-left-smoke/mintx.post_cycle379_guarded_full_residual_terminal_targets.tsv \
+  --component-fasta work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.fa \
+  --label cycle379 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 80 --max-extension-bases 120 \
+  --out work/cycle380-full-residual-margin-smoke/mintx.post_cycle379_full_residual_terminal_extensions.tsv \
+  --summary-out work/cycle380-full-residual-margin-smoke/mintx.post_cycle379_full_residual_terminal_extensions.summary.tsv
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.fa \
+  --terminal-extensions work/cycle380-full-residual-margin-smoke/mintx.post_cycle379_full_residual_terminal_extensions.tsv \
+  --label cycle379 --candidate-id partial_terminal_extension_2 \
+  --side right --transcript tx8 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --no-require-safe --allow-read-kmer-safe --read-kmer-safety-k 25 \
+  --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 1 \
+  --min-candidate-support-margin 0 \
+  --min-candidate-distant-support-margin 0 \
+  --min-candidate-overlap-bases 26 \
+  --reject-full-status-nonpositive-margin-candidates \
+  --max-candidate-extension-bases 60 \
+  --min-candidate-gap-closed-fraction 0.40 \
+  --max-candidate-gap-overrun-bases 0 \
+  --max-candidate-gap-remaining-bases 60 \
+  --suppress-extended-terminal-records \
+  --record-prefix cycle380_guarded_full_residual_tx8_extension \
+  --out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.fa \
+  --applied-out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.applied.tsv \
+  --selected-out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.selected.tsv \
+  --summary-out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.fa \
+  --out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.per_transcript.tsv \
+  --per-record-out work/cycle380-full-residual-margin-smoke/mintx.guarded_full_residual_tx8_extension_replay.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle379 extends the full-residual terminal polishing audit. First,
 `bench/probe_partial_terminal_extensions.py` now carries the source
 per-transcript status forward as `target_status` and reports full-status
