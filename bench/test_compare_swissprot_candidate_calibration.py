@@ -23,6 +23,7 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                         "tool": "mintx",
                         "replicate": "1",
                         "status": "ok",
+                        "swissprot_candidate_replay_stitch_audit": "audit.tsv",
                         "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups": "9",
                         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups": "1",
                         "swissprot_candidate_replay_stitched_selected_right_outlier_records": "1",
@@ -55,6 +56,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                     "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases"
                 ],
                 "949",
+            )
+            self.assertEqual(
+                row["swissprot_candidate_replay_stitch_audit"],
+                "audit.tsv",
             )
 
     def test_calibration_request_auto_enables_summary_and_annotate(self) -> None:
@@ -361,6 +366,13 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertIn(
                 "--stitch-contained-base-flanks-right-window-max-bases 30",
                 replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-audit-out",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertTrue(
+                Path(replay_result["swissprot_candidate_replay_stitch_audit"]).exists()
             )
             self.assertEqual(
                 replay_result[

@@ -67,6 +67,34 @@ SELECTED_FIELDS = [
     "truth_class",
 ]
 
+AUDIT_FIELDS = [
+    "base_id",
+    "base_bases",
+    "candidate_records",
+    "left_records",
+    "right_records",
+    "left_record_ids",
+    "right_record_ids",
+    "left_bases",
+    "right_bases",
+    "chosen_left_bases",
+    "chosen_right_bases",
+    "right_min_bases",
+    "right_max_bases",
+    "requested_right_policy",
+    "effective_right_policy",
+    "right_window_min_bases",
+    "right_window_max_bases",
+    "stitched_record_id",
+    "stitched_bases",
+    "stitched_added_bases",
+    "replaced_records",
+    "replaced_record_ids",
+    "right_outlier_records",
+    "right_outlier_record_ids",
+    "right_outlier_record_bases",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -82,6 +110,10 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="replay FASTA output")
     parser.add_argument("--selected-out", help="selected candidate TSV output")
     parser.add_argument("--summary-out", help="single-row replay summary TSV output")
+    parser.add_argument(
+        "--stitch-contained-base-flanks-audit-out",
+        help="optional TSV of per-base stitch decisions",
+    )
     parser.add_argument(
         "--require-recommendation",
         action=argparse.BooleanOptionalAction,
@@ -275,21 +307,23 @@ def write_outputs(
             and not stitch_before_dedupe
         ),
     )
-    materialized, stitch_summary = stitch_selected_contained_base_flanks(
-        materialized,
-        base_records,
-        stitch=stitch_enabled,
-        right_policy=stitch_right_policy,
-        right_window_min_bases=getattr(
-            args,
-            "stitch_contained_base_flanks_right_window_min_bases",
-            0,
-        ),
-        right_window_max_bases=getattr(
-            args,
-            "stitch_contained_base_flanks_right_window_max_bases",
-            0,
-        ),
+    materialized, stitch_summary, stitch_audit_rows = (
+        stitch_selected_contained_base_flanks(
+            materialized,
+            base_records,
+            stitch=stitch_enabled,
+            right_policy=stitch_right_policy,
+            right_window_min_bases=getattr(
+                args,
+                "stitch_contained_base_flanks_right_window_min_bases",
+                0,
+            ),
+            right_window_max_bases=getattr(
+                args,
+                "stitch_contained_base_flanks_right_window_max_bases",
+                0,
+            ),
+        )
     )
     if stitch_before_dedupe and getattr(args, "dedupe_selected_contained", False):
         materialized, selected_drop_summary = materialize_selected_records(
@@ -332,6 +366,12 @@ def write_outputs(
         write_tsv(Path(args.selected_out), selected_rows, SELECTED_FIELDS)
     if args.summary_out:
         write_tsv(Path(args.summary_out), [summary], SUMMARY_FIELDS)
+    if getattr(args, "stitch_contained_base_flanks_audit_out", None):
+        write_tsv(
+            Path(args.stitch_contained_base_flanks_audit_out),
+            stitch_audit_rows,
+            AUDIT_FIELDS,
+        )
 
 
 def materialize_selected_records(
@@ -385,7 +425,7 @@ def stitch_selected_contained_base_flanks(
     right_policy: str = "longest",
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
-) -> tuple[list[dict[str, str]], dict[str, str]]:
+) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
     summary = {
         "stitched_selected_records": "0",
         "stitched_selected_bases": "0",
@@ -398,10 +438,11 @@ def stitch_selected_contained_base_flanks(
         "dropped_selected_stitched_bases": "0",
     }
     if not stitch:
-        return selected, summary
+        return selected, summary, []
 
     stitch_by_first_index: dict[int, dict[str, str]] = {}
     consumed_indexes: set[int] = set()
+    audit_rows: list[dict[str, str]] = []
     dropped_bases = 0
     stitched_bases = 0
     stitched_added_bases = 0
@@ -455,12 +496,28 @@ def stitch_selected_contained_base_flanks(
         )
         stitched_sequence = stitched_row["sequence"]
         stitched_bases += len(stitched_sequence)
-        stitched_added_bases += len(stitched_sequence) - max(
+        stitched_added = len(stitched_sequence) - max(
             len(sequence) for _index, _row, sequence in replaced
+        )
+        stitched_added_bases += stitched_added
+        audit_rows.append(
+            stitch_audit_row(
+                base_header,
+                base_sequence,
+                group,
+                stitched_row,
+                replaced,
+                right_outliers,
+                requested_right_policy=right_policy,
+                effective_right_policy=effective_right_policy,
+                right_window_min_bases=right_window_min_bases,
+                right_window_max_bases=right_window_max_bases,
+                stitched_added_bases=stitched_added,
+            )
         )
 
     if not stitch_by_first_index:
-        return selected, summary
+        return selected, summary, audit_rows
 
     out: list[dict[str, str]] = []
     for index, row in enumerate(selected):
@@ -490,7 +547,75 @@ def stitch_selected_contained_base_flanks(
             "dropped_selected_stitched_bases": str(dropped_bases),
         }
     )
-    return out, summary
+    return out, summary, audit_rows
+
+
+def stitch_audit_row(
+    base_header: str,
+    base_sequence: str,
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    stitched_row: dict[str, str],
+    replaced: list[tuple[int, dict[str, str], str]],
+    right_outliers: list[tuple[int, dict[str, str], str]],
+    *,
+    requested_right_policy: str,
+    effective_right_policy: str,
+    right_window_min_bases: int,
+    right_window_max_bases: int,
+    stitched_added_bases: int,
+) -> dict[str, str]:
+    left_entries = [
+        (row.get("record_id", ""), len(left))
+        for _index, row, _sequence, left, _right in group
+        if left
+    ]
+    right_entries = [
+        (row.get("record_id", ""), len(right))
+        for _index, row, _sequence, _left, right in group
+        if right
+    ]
+    right_lengths = [length for _record_id, length in right_entries]
+    stitched_sequence = stitched_row.get("sequence", "")
+    base_position = stitched_sequence.find(base_sequence)
+    chosen_left_bases = base_position if base_position >= 0 else 0
+    chosen_right_bases = (
+        len(stitched_sequence) - base_position - len(base_sequence)
+        if base_position >= 0
+        else 0
+    )
+    return {
+        "base_id": fasta_record_id(base_header),
+        "base_bases": str(len(base_sequence)),
+        "candidate_records": str(len(group)),
+        "left_records": str(len(left_entries)),
+        "right_records": str(len(right_entries)),
+        "left_record_ids": ",".join(record_id for record_id, _length in left_entries),
+        "right_record_ids": ",".join(record_id for record_id, _length in right_entries),
+        "left_bases": ",".join(str(length) for _record_id, length in left_entries),
+        "right_bases": ",".join(str(length) for _record_id, length in right_entries),
+        "chosen_left_bases": str(chosen_left_bases),
+        "chosen_right_bases": str(chosen_right_bases),
+        "right_min_bases": str(min(right_lengths)) if right_lengths else "0",
+        "right_max_bases": str(max(right_lengths)) if right_lengths else "0",
+        "requested_right_policy": requested_right_policy,
+        "effective_right_policy": effective_right_policy,
+        "right_window_min_bases": str(right_window_min_bases),
+        "right_window_max_bases": str(right_window_max_bases),
+        "stitched_record_id": stitched_row.get("record_id", ""),
+        "stitched_bases": str(len(stitched_sequence)),
+        "stitched_added_bases": str(stitched_added_bases),
+        "replaced_records": str(len(replaced)),
+        "replaced_record_ids": ",".join(
+            row.get("record_id", "") for _i, row, _s in replaced
+        ),
+        "right_outlier_records": str(len(right_outliers)),
+        "right_outlier_record_ids": ",".join(
+            row.get("record_id", "") for _i, row, _s in right_outliers
+        ),
+        "right_outlier_record_bases": str(
+            sum(len(sequence) for _i, _row, sequence in right_outliers)
+        ),
+    }
 
 
 def stitch_group_for_base(

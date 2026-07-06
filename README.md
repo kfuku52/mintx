@@ -133,7 +133,12 @@ thresholds. Replay summaries report how many stitch groups used the effective
 `longest` versus `shortest` right-flank policy and how many consumed right-side
 outlier records and record bases were dropped by the conservative shortest
 policy; `bench/compare.py` lifts those counters into `summary.tsv` so panel
-runs can audit stitch decisions alongside recall metrics. For benchmark
+runs can audit stitch decisions alongside recall metrics. The replay helper can
+also write `--stitch-contained-base-flanks-audit-out`, a per-base TSV with the
+chosen right policy, candidate flank lengths, replaced record IDs, and consumed
+right-outlier IDs; compare writes this as
+`mintx.swissprot_candidate_replay.stitch_audit.tsv` when replay stitching is
+enabled. For benchmark
 calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty

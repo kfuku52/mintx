@@ -5881,6 +5881,7 @@ def run_swissprot_candidate_replay(
     recommendation_path = Path(recommendation_raw) if recommendation_raw else None
     selected_path = run_dir / "mintx.swissprot_candidate_replay.selected.tsv"
     summary_path = run_dir / "mintx.swissprot_candidate_replay.summary.tsv"
+    stitch_audit_path = run_dir / "mintx.swissprot_candidate_replay.stitch_audit.tsv"
     log_path = run_dir / "mintx.swissprot_candidate_replay.log"
     result = {
         "swissprot_candidate_replay_status": "",
@@ -5890,6 +5891,7 @@ def run_swissprot_candidate_replay(
         "swissprot_candidate_replay_recommendations": str(recommendation_path or ""),
         "swissprot_candidate_replay_selected": str(selected_path),
         "swissprot_candidate_replay_summary": str(summary_path),
+        "swissprot_candidate_replay_stitch_audit": str(stitch_audit_path),
         "swissprot_candidate_replay_log": str(log_path),
         "swissprot_candidate_replay_command": "",
     }
@@ -5940,6 +5942,12 @@ def run_swissprot_candidate_replay(
         cmd.append("--drop-base-contained-by-selected")
     if getattr(args, "mintx_swissprot_candidate_replay_stitch_contained_base_flanks", False):
         cmd.append("--stitch-contained-base-flanks")
+        cmd.extend(
+            [
+                "--stitch-contained-base-flanks-audit-out",
+                str(stitch_audit_path),
+            ]
+        )
         right_policy = getattr(
             args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy",
@@ -8742,6 +8750,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_recommendations",
             "swissprot_candidate_replay_selected",
             "swissprot_candidate_replay_summary",
+            "swissprot_candidate_replay_stitch_audit",
             "swissprot_candidate_replay_recommendation_label",
             "swissprot_candidate_replay_recommendation_source",
             "swissprot_candidate_replay_recommendation_recommended",
@@ -10126,6 +10135,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay",
         "swissprot_candidate_replay_selected",
         "swissprot_candidate_replay_summary",
+        "swissprot_candidate_replay_stitch_audit",
         "swissprot_candidate_replay_recommendation_label",
         "swissprot_candidate_replay_recommendation_recommended",
         "swissprot_candidate_replay_filter_expression",

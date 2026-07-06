@@ -341,6 +341,7 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             replay = root / "replay.fa"
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
 
             subprocess.run(
                 [
@@ -360,6 +361,8 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
                     str(selected),
                     "--summary-out",
                     str(summary),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit),
                     "--stitch-contained-base-flanks",
                     "--stitch-contained-base-flanks-right-policy",
                     "shortest",
@@ -387,6 +390,16 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["stitched_selected_right_outlier_records"], "1")
             self.assertEqual(summary_row["dropped_selected_stitched_records"], "3")
             self.assertEqual(summary_row["dropped_base_contained_records"], "1")
+            audit_rows = read_tsv(audit)
+            self.assertEqual(len(audit_rows), 1)
+            self.assertEqual(audit_rows[0]["base_id"], "base1")
+            self.assertEqual(audit_rows[0]["effective_right_policy"], "shortest")
+            self.assertEqual(audit_rows[0]["chosen_left_bases"], "3")
+            self.assertEqual(audit_rows[0]["chosen_right_bases"], "2")
+            self.assertEqual(
+                audit_rows[0]["right_outlier_record_ids"],
+                "q_right_long",
+            )
 
     def test_shortest_if_window_only_shortens_bounded_right_groups(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -434,6 +447,7 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             replay = root / "replay.fa"
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
 
             subprocess.run(
                 [
@@ -453,6 +467,8 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
                     str(selected),
                     "--summary-out",
                     str(summary),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit),
                     "--stitch-contained-base-flanks",
                     "--stitch-contained-base-flanks-right-policy",
                     "shortest-if-window",
@@ -486,6 +502,23 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["stitched_selected_right_outlier_records"], "1")
             self.assertEqual(summary_row["dropped_selected_stitched_records"], "6")
+            audit_rows = read_tsv(audit)
+            self.assertEqual(
+                [row["base_id"] for row in audit_rows],
+                ["base_wide", "base_bounded"],
+            )
+            self.assertEqual(
+                [row["effective_right_policy"] for row in audit_rows],
+                ["longest", "shortest"],
+            )
+            self.assertEqual(
+                [row["chosen_right_bases"] for row in audit_rows],
+                ["5", "2"],
+            )
+            self.assertEqual(
+                audit_rows[1]["right_outlier_record_ids"],
+                "right_bounded_long",
+            )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
