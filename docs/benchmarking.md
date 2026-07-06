@@ -51,12 +51,46 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle474 carries the Cycle473 Swiss-Prot replay rank metadata into
+`next_replay.worklist.tsv`. Cycle473 selected `full-chase-noisy` when
+default/`full-chase`/`full-chase-noisy` had tied supported-recovery evidence,
+but the next-replay worklist row left `replay_rank_profile` and
+`replay_rank_priority` empty. Cycle474 preserves those fields so the
+run-real-panel handoff can audit why a noisy partial-to-full replay recipe was
+selected before it executes the next replay.
+
+The Cycle474 smoke output is
+`work/cycle474-replay-worklist-rank-profile-smoke/cycle474_performance_summary.tsv`.
+The synthetic panel summary again gives default, `full-chase`, and
+`full-chase-noisy` identical evidence. Both Cycle473 and Cycle474 select
+`swissprot_replay_full-chase-noisy_arabidopsis` as rank 1, but only Cycle474
+copies `full-chase-noisy` and priority `0` into
+`cycle474.next_replay.worklist.tsv`. Cycle464 is the traceable 10-cycle
+baseline, Cycle473 is the direct previous cycle, and Cycle474 inherits Cycle473
+assembly metrics because this cycle changes replay handoff metadata rather than
+the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | rank1_profile | worklist_rank_profile | worklist_rank_priority | worklist_profile_populated | worklist_priority_populated | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle464 | 464 | 10-cycle baseline | inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle473 | 473 | previous cycle | Swiss-Prot next replay worklist smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | full-chase-noisy |  |  | false | false | no |
+| Cycle474 | 474 | current cycle | Swiss-Prot next replay worklist smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | full-chase-noisy | full-chase-noisy | 0 | true | true | no |
+
+Cycle474 verification included:
+
+```bash
+python3 -m py_compile bench/summarize_swissprot_replay_recommendations.py bench/test_summarize_swissprot_replay_recommendations.py
+python3 -m unittest bench.test_summarize_swissprot_replay_recommendations
+python3 =(git show 21bb2b2:bench/summarize_swissprot_replay_recommendations.py) --summary panel=work/cycle474-replay-worklist-rank-profile-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle474-replay-worklist-rank-profile-smoke/cycle473.rank1.tsv --variant-plan-out work/cycle474-replay-worklist-rank-profile-smoke/cycle473.variant_plan.tsv --next-replay-worklist-out work/cycle474-replay-worklist-rank-profile-smoke/cycle473.next_replay.worklist.tsv --out work/cycle474-replay-worklist-rank-profile-smoke/cycle473.aggregate.tsv
+python3 bench/summarize_swissprot_replay_recommendations.py --summary panel=work/cycle474-replay-worklist-rank-profile-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle474-replay-worklist-rank-profile-smoke/cycle474.rank1.tsv --variant-plan-out work/cycle474-replay-worklist-rank-profile-smoke/cycle474.variant_plan.tsv --next-replay-worklist-out work/cycle474-replay-worklist-rank-profile-smoke/cycle474.next_replay.worklist.tsv --out work/cycle474-replay-worklist-rank-profile-smoke/cycle474.aggregate.tsv
+```
+
 Cycle473 changes Swiss-Prot replay recommendation aggregation so evidence ties
 prefer `full-chase-noisy`, then `full-chase`, then default replay. This does not
 loosen the supported-recovery floors or promote a noisy candidate over a safer
 candidate with better evidence; it only chooses the partial-to-full search lane
 when the truth-supported and uncontained-drop aggregate metrics are tied. The
-aggregate, recommendation, variant-plan, and worklist rows now expose
+aggregate, recommendation, and variant-plan rows expose
 `replay_rank_profile` and `replay_rank_priority`.
 
 The Cycle473 smoke output is

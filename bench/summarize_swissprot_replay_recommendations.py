@@ -499,6 +499,8 @@ def next_replay_worklist_rows(
                 "recommended": row.get("recommended", ""),
                 "compare_variant": compare_variant,
                 "required_report_sum": row.get("required_report_sum", ""),
+                "replay_rank_profile": row.get("replay_rank_profile", ""),
+                "replay_rank_priority": row.get("replay_rank_priority", ""),
                 "recommendation_rank": row.get("recommendation_rank", ""),
                 "recommendation_status": row.get("recommendation_status", ""),
                 "recommendation_score": row.get("recommendation_score", ""),

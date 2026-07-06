@@ -378,6 +378,8 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             rows = {row["group"]: row for row in read_tsv(worklist)}
             self.assertEqual(sorted(rows), ["species=arabidopsis", "species=yeast"])
             arabidopsis = rows["species=arabidopsis"]
+            self.assertEqual(arabidopsis["replay_rank_profile"], "default")
+            self.assertEqual(arabidopsis["replay_rank_priority"], "2")
             self.assertEqual(arabidopsis["next_replay_args_in"], str(recommendations))
             self.assertEqual(arabidopsis["next_replay_group_arg"], "species=arabidopsis")
             self.assertEqual(
