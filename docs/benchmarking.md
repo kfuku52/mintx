@@ -51,6 +51,52 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle460 adds an opt-in final exact-contained output prune to
+`bench/materialize_read_terminal_mate_union_rescue.py`, exposed in the compare
+harness as
+`--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records`.
+After all mate-union materialization, exact-overlap stitching, and terminal
+read-kmer extension steps, the materializer drops any output record whose
+sequence, in either orientation, is exactly contained in another output record.
+Equal-length duplicates keep the first record. The summary reports
+`contained_output_pruned_records` and `contained_output_pruned_bases`.
+
+On the Cycle460 tiny Swiss-Prot fixed-upstream smoke, the prune keeps all
+Cycle459 recall and safety metrics unchanged: `full_plus_contained=1.0000`,
+`mean_single_record_coverage=0.9799`, `single_record_full=1.0000`,
+`kmer_recall=0.9868`, `precision=1.0000`, `uncontained=0`, and
+`path_chimeric_rate=0.0000`. It prunes 96 exact-contained records totaling
+82,892 bases, reducing the replay assembly from 105 records / 92,608 bases to
+9 records / 9,716 bases. Strict `path_full` and `truth_contained` remain
+`0.1250`, so this is a redundancy/footprint improvement after full-span
+recovery rather than a strict full-recall conversion.
+
+The cycle-numbered performance table is
+`work/cycle460-contained-output-prune-smoke/cycle460_performance_summary.tsv`.
+Cycle450 is the traceable 10-cycle baseline for this report and Cycle459 is the
+direct previous cycle. The Cycle460 timing is a fixed-upstream
+materialize+evaluate smoke, so it is not directly comparable with the full
+compare smoke wall time and RSS in Cycle450.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | record_inflation | base_inflation | contained_output_pruned_records | contained_output_pruned_bases |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle450 | 450 | 10-cycle baseline | full compare smoke | 1.0000 | 0.0000 | 0.0000 | 0.9845 | 0.7069 | 0.1250 | 0.9710 | 1.0000 | 0 | 0.0000 | 38 | 15771 | n/a | n/a | n/a | n/a |
+| Cycle459 | 459 | previous cycle | fixed-upstream materialize+evaluate smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 105 | 92608 | 13.1250 | 10.9934 | 0 | 0 |
+| Cycle460 | 460 | current cycle | fixed-upstream materialize+evaluate smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | 1.1250 | 1.1534 | 96 | 82892 |
+
+Cycle460 verification included:
+
+```bash
+python3 -m py_compile bench/materialize_read_terminal_mate_union_rescue.py bench/compare.py
+python3 -m unittest bench.test_materialize_read_terminal_mate_union_rescue bench.test_compare_read_terminal_applied_summary
+python3 -m unittest discover -s bench -p 'test_*.py'
+python3 bench/materialize_read_terminal_mate_union_rescue.py  # Cycle458 upstream replay inputs plus --drop-contained-output-records
+python3 bench/evaluate_sim.py --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa --assembly work/cycle460-contained-output-prune-smoke/default_cap_pruned_replay/mintx.component_read_terminal_mate_union_rescue_replay.fa -k 25
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle459 raises the opt-in post-restitch terminal read-kmer extension cap from
 `120` to `480` bases per restitched-record side. The changed default is shared
 by `bench/materialize_read_terminal_mate_union_rescue.py` and the compare

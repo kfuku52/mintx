@@ -2368,6 +2368,15 @@ def main() -> int:
         default=DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records",
+        action="store_true",
+        help=(
+            "drop replay output records exactly contained in another output "
+            "record after all materialization, stitching, and terminal "
+            "extension steps"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -6102,6 +6111,12 @@ def run_read_terminal_mate_union_rescue_replay(
                 ),
             ]
         )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records",
+        False,
+    ):
+        cmd.append("--drop-contained-output-records")
 
     result["read_terminal_mate_union_rescue_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -10358,6 +10373,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_min_count",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_read_records",
+            "read_terminal_mate_union_rescue_replay_contained_output_pruned_records",
+            "read_terminal_mate_union_rescue_replay_contained_output_pruned_bases",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_input_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_read_terminal_input_stitched_exact_duplicate_candidates",

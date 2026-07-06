@@ -498,6 +498,18 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "480",
             )
             self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_contained_output_pruned_records"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_contained_output_pruned_bases"
+                ],
+                "0",
+            )
+            self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_eval_status"],
                 "ok",
             )

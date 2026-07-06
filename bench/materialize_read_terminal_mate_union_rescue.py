@@ -68,6 +68,8 @@ SUMMARY_FIELDS = [
     "terminal_kmer_restitch_extend_min_count",
     "terminal_kmer_restitch_extend_max_add_per_side",
     "terminal_kmer_restitch_extend_read_records",
+    "contained_output_pruned_records",
+    "contained_output_pruned_bases",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
     "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
@@ -368,6 +370,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-contained-output-records",
+        action="store_true",
+        help=(
+            "after all replay, stitch, and terminal-extension steps, drop output "
+            "records exactly contained in another retained output record in "
+            "either orientation"
+        ),
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -470,6 +481,7 @@ def main() -> int:
     stitched_duplicate_rows = 0
     assembly_stitched_duplicate_rows = 0
     terminal_kmer_restitched_duplicate_rows = 0
+    contained_output_pruned_records: list[tuple[str, str]] = []
     materialize_gate_rows = 0
     selected_sequence_keys: set[str] = set()
 
@@ -641,6 +653,11 @@ def main() -> int:
             )
         output_records.extend(terminal_kmer_restitched_records)
 
+    if args.drop_contained_output_records:
+        output_records, contained_output_pruned_records = drop_contained_records(
+            output_records
+        )
+
     write_fasta(Path(args.out), output_records)
     write_summary(
         Path(args.summary_out),
@@ -674,6 +691,7 @@ def main() -> int:
         stitched_duplicate_rows,
         assembly_stitched_duplicate_rows,
         terminal_kmer_restitched_duplicate_rows,
+        contained_output_pruned_records,
         missing_candidate_rows,
         empty_sequence_rows,
         materialize_gate_rows,
@@ -1082,6 +1100,37 @@ def terminal_kmer_extend_sequence(
     return extended, prefix, suffix
 
 
+def drop_contained_records(
+    records: list[tuple[str, str]]
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    kept: list[tuple[str, str]] = []
+    dropped: list[tuple[str, str]] = []
+    for idx, (name, sequence) in enumerate(records):
+        if contained_by_other_record(sequence, idx, records):
+            dropped.append((name, sequence))
+        else:
+            kept.append((name, sequence))
+    return kept, dropped
+
+
+def contained_by_other_record(
+    sequence: str, idx: int, records: list[tuple[str, str]]
+) -> bool:
+    reverse = revcomp(sequence)
+    for other_idx, (_, other_sequence) in enumerate(records):
+        if idx == other_idx or len(other_sequence) < len(sequence):
+            continue
+        if len(other_sequence) == len(sequence):
+            if other_idx < idx and (
+                other_sequence == sequence or other_sequence == reverse
+            ):
+                return True
+            continue
+        if sequence in other_sequence or reverse in other_sequence:
+            return True
+    return False
+
+
 def add_read_kmers(counts: Counter[str], sequence: str, k: int) -> None:
     if len(sequence) < k or any(base not in "ACGT" for base in sequence):
         return
@@ -1308,6 +1357,7 @@ def write_summary(
     stitched_duplicate_rows: int,
     assembly_stitched_duplicate_rows: int,
     terminal_kmer_restitched_duplicate_rows: int,
+    contained_output_pruned_records: list[tuple[str, str]],
     missing_candidate_rows: int,
     empty_sequence_rows: int,
     materialize_gate_rows: int,
@@ -1471,6 +1521,10 @@ def write_summary(
             str(terminal_kmer_restitch_extend_summary.read_records)
             if terminal_kmer_restitch_extend_summary.read_records
             else ""
+        ),
+        "contained_output_pruned_records": str(len(contained_output_pruned_records)),
+        "contained_output_pruned_bases": str(
+            sum(len(sequence) for _, sequence in contained_output_pruned_records)
         ),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_input_assembly_stitched_exact_duplicate_candidates": str(
