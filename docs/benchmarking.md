@@ -51,6 +51,66 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle441 tightens the aggressive Swiss-Prot full-chase replay preset by adding
+`--mintx-swissprot-candidate-replay-dedupe-selected-contained` to the
+`full-chase` and `full-chase-noisy` emitted `compare_arg` rows. The default
+Swiss-Prot replay preset is unchanged. This keeps the opt-in noisy
+partial-to-full chase available, but removes selected candidates that are
+contained inside other selected candidates before materialization, reducing the
+record inflation introduced by Cycle440's full-chase branch.
+
+On the Cycle441 tiny Swiss-Prot smoke, dedupe drops `10` selected candidates
+before materialization. The current replay keeps `full_plus_contained=1.0000`,
+`kmer_recall=0.9942`, and `precision=0.9907` relative to Cycle440 while
+reducing output from `51` to `49` records and from `21332` to `20827` bases.
+Strict `path_full` and `truth_contained` remain `0.0000`, and mean interval
+coverage falls from `0.9942` to `0.9871`, so this is a noise/inflation cleanup
+inside the aggressive mode rather than the final partial-to-full conversion.
+
+The cycle-numbered performance table is
+`work/cycle441-full-chase-dedupe-preset-smoke/cycle441_performance_summary.tsv`.
+Cycle431 is the traceable 10-cycle baseline for this report; Cycle440 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | replay_preset | dedupe_selected_contained | dropped_selected_contained_records | delta_records_vs_prev | delta_bases_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle431 | 431 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle440 | 440 | previous cycle | 0.0000 | 0.0000 | 1.0000 | 0.9942 | 0.9942 | 0.9907 | 51 | 21332 | full-chase | false | n/a | 0 | 0 | 0.000000 | 0.000000 | 0.000000 |
+| Cycle441 | 441 | current cycle | 0.0000 | 0.0000 | 1.0000 | 0.9871 | 0.9942 | 0.9907 | 49 | 20827 | full-chase | true | 10 | -2 | -505 | -0.007100 | 0.000000 | 0.000000 |
+
+Cycle441 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_candidate_summary.py \
+  bench/compare.py \
+  bench/test_summarize_swissprot_candidate_summary.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_compare_swissprot_candidate_calibration
+python bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle441-full-chase-dedupe-preset-smoke/compare_replay_full_chase_dedupe \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase
+python -m unittest bench.test_run_real_panel
+git diff --check
+cargo fmt --check
+cargo test --quiet
+```
+
 Cycle440 adds an explicit Swiss-Prot replay preset knob for the high-recall
 partial-to-full branch. `bench/summarize_swissprot_candidate_summary.py` now
 accepts `--replay-compare-preset default|full-chase|full-chase-noisy` and

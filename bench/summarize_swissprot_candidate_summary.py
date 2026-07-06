@@ -890,6 +890,7 @@ def swissprot_replay_compare_arg(replay_preset: str = "default") -> str:
     ]
     component_preset = swissprot_replay_component_preset(replay_preset)
     if component_preset:
+        tokens.append("--mintx-swissprot-candidate-replay-dedupe-selected-contained")
         tokens.extend(["--mintx-component-preset", component_preset])
     return " ".join(tokens)
 

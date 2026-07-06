@@ -180,6 +180,10 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 full_chase["compare_arg"],
             )
             self.assertIn(
+                "--mintx-swissprot-candidate-replay-dedupe-selected-contained",
+                full_chase["compare_arg"],
+            )
+            self.assertIn(
                 "--mintx-component-preset degraded-recall-full-chase",
                 full_chase["panel_arg"],
             )
