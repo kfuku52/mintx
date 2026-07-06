@@ -1136,6 +1136,14 @@ def main() -> int:
         help="Optional one-row-per-group top passing partial-completion recommendations.",
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-worklist-out",
+        type=Path,
+        help=(
+            "Optional compact TSV of recommended partial-completion follow-up "
+            "branch calibration/replay handoffs."
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-recommendation-in",
         type=Path,
         help=(
@@ -2853,6 +2861,17 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--partial-completion-plan-summary-recommendation-out requires "
             "--partial-completion-plan-summary-out"
         )
+    if args.partial_completion_plan_summary_next_branch_worklist_out:
+        if not args.partial_completion_plan_summary_out:
+            parser.error(
+                "--partial-completion-plan-summary-next-branch-worklist-out "
+                "requires --partial-completion-plan-summary-out"
+            )
+        if not args.partial_completion_plan_summary_recommendation_out:
+            parser.error(
+                "--partial-completion-plan-summary-next-branch-worklist-out "
+                "requires --partial-completion-plan-summary-recommendation-out"
+            )
     if (
         args.partial_completion_plan_summary_recommendation_in
         and not args.partial_completion_plan_summary_recommendation_in.exists()
@@ -4693,6 +4712,13 @@ def build_partial_completion_plan_summary_cmd(
             [
                 "--recommendation-out",
                 str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
+    if args.partial_completion_plan_summary_next_branch_worklist_out:
+        cmd.extend(
+            [
+                "--next-branch-worklist-out",
+                str(args.partial_completion_plan_summary_next_branch_worklist_out),
             ]
         )
     if args.partial_completion_plan_summary_recommendation_required_report_sum != "none":

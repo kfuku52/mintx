@@ -129,6 +129,39 @@ RECOMMENDATION_FIELDS = [
     "source_paths",
 ] + SUM_FIELDS + MEAN_FIELDS
 
+NEXT_BRANCH_WORKLIST_FIELDS = [
+    "group",
+    "recommended",
+    "recommendation_status",
+    "next_branch_worklist_status",
+    "completion_family",
+    "completion_bucket",
+    "primary_completion_action",
+    "missing_side",
+    "priority_rank",
+    "next_stage_priority_rank",
+    "next_replay_phase",
+    "next_replay_order",
+    "next_recommendation_stage",
+    "next_branch_aggregate_out",
+    "next_branch_rank1_recommendation_out",
+    "next_branch_variant_plan_out",
+    "next_branch_strict_delta_out",
+    "next_branch_recommendation_panel_args",
+    "next_branch_variant_plan_panel_args",
+    "next_branch_replay_panel_args",
+    "next_terminal_extend_calibration_panel_args",
+    "next_terminal_extend_calibration_replay_panel_args",
+    "next_post_prefix_graft_variant_plan_panel_args",
+    "next_post_prefix_graft_replay_panel_args",
+    "required_report_sum",
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+    "summary_filter_group_paths",
+    "source_paths",
+]
+
 FAMILY_PRIORITY = {
     "extend": 0,
     "extend_then_stitch": 1,
@@ -326,6 +359,14 @@ def main() -> int:
         "--recommendation-out",
         type=Path,
         help="optional one-row-per-group top passing partial-completion recommendation TSV",
+    )
+    parser.add_argument(
+        "--next-branch-worklist-out",
+        type=Path,
+        help=(
+            "optional compact TSV of recommended partial-completion follow-up "
+            "branch calibration/replay handoffs"
+        ),
     )
     parser.add_argument(
         "--recommendation-required-report-sum",
@@ -568,10 +609,22 @@ def main() -> int:
     aggregate = aggregate_plan_rows(rows, args.group_by, args.group_column)
     write_tsv(args.out, aggregate, aggregate_fieldnames(aggregate))
     recommendations: list[dict[str, str]] = []
-    if args.recommendation_out or args.require_recommendation:
+    if args.recommendation_out or args.require_recommendation or args.next_branch_worklist_out:
         recommendations = recommendation_rows(aggregate, args)
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendations, RECOMMENDATION_FIELDS)
+    if args.next_branch_worklist_out:
+        if not args.recommendation_out:
+            print(
+                "--next-branch-worklist-out requires --recommendation-out",
+                file=sys.stderr,
+            )
+            return 1
+        write_tsv(
+            args.next_branch_worklist_out,
+            next_branch_worklist_rows(recommendations),
+            NEXT_BRANCH_WORKLIST_FIELDS,
+        )
 
     if args.fail_on_missing and skipped:
         for message in skipped:
@@ -952,6 +1005,41 @@ def recommendation_row(
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
+
+
+def next_branch_worklist_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        if row.get("recommended", "").lower() != "true":
+            continue
+        if not row.get("next_recommendation_stage", ""):
+            continue
+        item = {field: row.get(field, "") for field in NEXT_BRANCH_WORKLIST_FIELDS}
+        item["next_branch_worklist_status"] = next_branch_worklist_status(row)
+        out.append(item)
+    out.sort(
+        key=lambda row: (
+            row.get("group", ""),
+            parse_float(row.get("next_replay_order", "")),
+            parse_float(row.get("next_stage_priority_rank", "")),
+            parse_float(row.get("priority_rank", "")),
+            row.get("next_recommendation_stage", ""),
+        )
+    )
+    return out
+
+
+def next_branch_worklist_status(row: dict[str, str]) -> str:
+    if row.get("next_branch_variant_plan_panel_args", "") and row.get(
+        "next_branch_replay_panel_args",
+        "",
+    ):
+        return "ready"
+    if row.get("next_terminal_extend_calibration_panel_args", ""):
+        return "calibration_ready"
+    if row.get("next_branch_recommendation_panel_args", ""):
+        return "recommendation_ready"
+    return "blocked_missing_branch_args"
 
 
 def rejected_recommendation_row(

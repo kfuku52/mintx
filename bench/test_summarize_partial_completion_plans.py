@@ -169,6 +169,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             out = root / "aggregate.tsv"
             per_run = root / "per_run.tsv"
             recommendations = root / "recommendations.tsv"
+            next_branch_worklist = root / "next_branch.worklist.tsv"
             post_prefix_base = (
                 "--mintx-component-read-terminal-extend "
                 "--mintx-component-read-terminal-extend-direction both"
@@ -200,6 +201,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     str(per_run),
                     "--recommendation-out",
                     str(recommendations),
+                    "--next-branch-worklist-out",
+                    str(next_branch_worklist),
                     "--recommendation-required-report-sum",
                     "next",
                     "--recommendation-required-eval-sum-delta",
@@ -350,6 +353,32 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             arabidopsis_recommendation = recommendation_by_group[
                 "species=arabidopsis,scenario=degraded"
             ]
+            worklist_rows = read_tsv(next_branch_worklist)
+            self.assertEqual(len(worklist_rows), 2)
+            worklist_by_group = {row["group"]: row for row in worklist_rows}
+            arabidopsis_worklist = worklist_by_group[
+                "species=arabidopsis,scenario=degraded"
+            ]
+            self.assertEqual(arabidopsis_worklist["recommended"], "true")
+            self.assertEqual(arabidopsis_worklist["next_branch_worklist_status"], "ready")
+            self.assertEqual(
+                arabidopsis_worklist["next_recommendation_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(arabidopsis_worklist["next_replay_phase"], "guarded_terminal_extend")
+            self.assertEqual(arabidopsis_worklist["next_replay_order"], "1")
+            self.assertEqual(
+                arabidopsis_worklist["next_branch_variant_plan_panel_args"],
+                arabidopsis_recommendation["next_branch_variant_plan_panel_args"],
+            )
+            self.assertEqual(
+                arabidopsis_worklist["next_branch_replay_panel_args"],
+                arabidopsis_recommendation["next_branch_replay_panel_args"],
+            )
+            self.assertEqual(
+                arabidopsis_worklist["summary_filter_group_paths"],
+                arabidopsis_worklist["source_paths"],
+            )
             self.assertEqual(arabidopsis_recommendation["recommended"], "true")
             self.assertEqual(
                 arabidopsis_recommendation["recommendation_status"], "recommended"

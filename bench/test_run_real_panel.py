@@ -1327,6 +1327,8 @@ class RunRealPanelTest(unittest.TestCase):
                     str(outdir / "partial_completion_plan_summary.per_run.tsv"),
                     "--partial-completion-plan-summary-recommendation-out",
                     str(outdir / "partial_completion_plan_summary.recommendations.tsv"),
+                    "--partial-completion-plan-summary-next-branch-worklist-out",
+                    str(outdir / "partial_completion_plan_summary.next_branch.worklist.tsv"),
                     "--partial-completion-plan-summary-recommendation-required-report-sum",
                     "next",
                     "--partial-completion-plan-summary-recommendation-required-eval-sum-delta",
@@ -1978,6 +1980,11 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--recommendation-out {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--next-branch-worklist-out "
+                f"{outdir / 'partial_completion_plan_summary.next_branch.worklist.tsv'}",
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(

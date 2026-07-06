@@ -220,6 +220,19 @@ Current implementation note: boundary-join patching is the first Rust promotion 
 
 Current implementation note: boundary-join candidate diagnostics now annotate every emitted candidate status with `boundary_join_effect` values measured against the pre-patch same-component records when `--component-boundary-join-candidates` is active: same-component record count, maximum exact shared bases/fraction, longest prefix and suffix support, and prefix/suffix span and overlap. These fields are diagnostic-only and are preserved by `bench/summarize_boundary_join_candidates.py --records-out`, so accepted, rescued, no-containment, selection-rejected, fit-rejected, duplicate, and existing-contained candidates can all be audited for partial-to-full effect.
 
+Current implementation note: partial-completion recommendation summaries can
+emit a compact next-branch worklist with
+`bench/summarize_partial_completion_plans.py --next-branch-worklist-out`. The
+worklist keeps only recommended rows with a concrete follow-up stage, excluding
+generic expand or collect-evidence rows that do not yet map to a replay branch.
+Each row carries the branch calibration args, replay args, replay phase/order,
+stage, gates, and source-plan provenance needed to run guarded terminal-extend
+or mate-union follow-ups without rereading the full recommendation TSV. Both
+panel runners forward the output path as
+`--partial-completion-plan-summary-next-branch-worklist-out`, so simulated and
+real-read panels can leave the next partial-to-full branch queue beside their
+ordinary partial summary and recommendation artifacts.
+
 Known MVP limitations:
 
 - the current graph is directed, not bidirected/canonical;

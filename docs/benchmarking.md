@@ -51,6 +51,46 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle484 adds a compact next-branch worklist for partial-completion
+recommendations. The partial summary already emitted many ready-to-copy
+handoff columns, but the next partial-to-full branch still required scanning
+the full recommendation TSV and ignoring rows with no executable follow-up
+stage. `bench/summarize_partial_completion_plans.py --next-branch-worklist-out`
+now writes only recommended rows that have a concrete branch stage, carrying
+branch calibration/replay args, replay phase/order, gates, and source-plan
+provenance. Both `run_real_panel.py` and `run_real_read_panel.py` forward this
+as `--partial-completion-plan-summary-next-branch-worklist-out`.
+
+The Cycle484 smoke output is
+`work/cycle484-partial-next-branch-worklist-smoke/cycle484_performance_summary.tsv`.
+Running the Cycle483 summarizer or runner with the new worklist flag fails with
+an unrecognized-argument error. The Cycle484 summarizer consumes the Cycle335
+partial-completion plan with `--recommendation-split-by-next-stage` and emits
+two ready worklist rows: `read_terminal_candidate_recommendations` and
+`read_terminal_mate_union_recommendations`. Rows without a concrete follow-up
+stage, such as low-coverage `expand` and no-hit evidence collection, are
+excluded from the queue. The Cycle484 runner dry-run records a
+partial-completion summary command containing `--next-branch-worklist-out`.
+Cycle474 is the traceable 10-cycle baseline, Cycle483 is the direct previous
+cycle, and Cycle484 inherits the fixed-upstream assembly metrics because this
+cycle changes partial-to-full branch queue generation rather than the default
+assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | partial_next_branch_worklist_status | runner_forwarded_worklist_arg | worklist_rows | ready_rows | replay_args_rows | stages | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle474 | 474 | 10-cycle baseline | Swiss-Prot next replay worklist smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle483 | 483 | previous cycle | Swiss-Prot compact worklist runner handoff + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | unsupported_unrecognized_argument | false | n/a | n/a | n/a | n/a | no |
+| Cycle484 | 484 | current cycle | partial-completion next-branch worklist smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | generated_ready | true | 2 | 2 | 2 | read_terminal_candidate_recommendations;read_terminal_mate_union_recommendations | no |
+
+Cycle484 verification included:
+
+```zsh
+python3 -m py_compile bench/summarize_partial_completion_plans.py bench/test_summarize_partial_completion_plans.py bench/run_real_panel.py bench/test_run_real_panel.py bench/run_real_read_panel.py bench/test_run_real_read_panel.py
+python3 -m unittest bench.test_summarize_partial_completion_plans.SummarizePartialCompletionPlansTest.test_aggregates_summary_plan_sidecars_by_columns bench.test_run_real_panel.RunRealPanelTest.test_partial_completion_plan_summary_auto_enables_recall_sidecars bench.test_run_real_read_panel.RunRealReadPanelTest.test_partial_completion_plan_summary_auto_enables_recall_sidecars
+python3 bench/summarize_partial_completion_plans.py --plan cycle335=work/readterm-partial-to-full-cycle335/cycle335_partial_completion_plan.tsv --out work/cycle484-partial-next-branch-worklist-smoke/cycle484.aggregate.tsv --recommendation-out work/cycle484-partial-next-branch-worklist-smoke/cycle484.recommendations.tsv --next-branch-worklist-out work/cycle484-partial-next-branch-worklist-smoke/cycle484.next_branch.worklist.tsv --recommendation-split-by-next-stage --recommendation-required-report-sum next --next-branch-min-runs 1 --next-branch-min-input-rows 1 --boundary-join-candidate-sweeps-base-compare-arg "--mintx-component-boundary-join-candidates auto" --min-runs 1 --min-input-rows 1 --min-transcripts 1
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle484-partial-next-branch-worklist-smoke/cycle484_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --partial-completion-plan-summary-out work/cycle484-partial-next-branch-worklist-smoke/cycle484_panel/partial_completion_plan_summary.tsv --partial-completion-plan-summary-recommendation-out work/cycle484-partial-next-branch-worklist-smoke/cycle484_panel/partial_completion_plan_summary.recommendations.tsv --partial-completion-plan-summary-next-branch-worklist-out work/cycle484-partial-next-branch-worklist-smoke/cycle484_panel/partial_completion_plan_summary.next_branch.worklist.tsv --partial-completion-plan-summary-recommendation-split-by-next-stage --partial-completion-plan-summary-next-branch-min-runs 1 --partial-completion-plan-summary-next-branch-min-input-rows 1 --dry-run
+```
+
 Cycle483 wires compact Swiss-Prot next-replay worklist generation through
 `run_real_panel.py`. Cycle482 added the summarizer-side
 `--next-replay-worklist-omit-panel-args`, but panel runs still needed a manual
