@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""Summarize Swiss-Prot candidate evidence against optional truth labels."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import statistics
+from collections import defaultdict
+from pathlib import Path
+
+
+TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
+TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
+PROTEIN_CLASSES = ["strong_unique", "ambiguous_top_hit", "discordant_hsps", "no_hit"]
+DEFAULT_STRATA_BY = [
+    "protein_guidance_class",
+    "top_hit_ambiguous",
+    "top_subject_monotonic",
+    "top_frame_consistent",
+    "truth_class",
+]
+DEFAULT_GATE_FIELDS = [
+    "top_bitscore",
+    "top_bitscore_margin",
+    "top_query_cover_fraction",
+    "top_query_span_nt",
+    "top_hsps",
+    "top_subject_span_aa",
+]
+
+CANDIDATE_INPUT_FIELDS = [
+    "label",
+    "query_id",
+    "query_len",
+    "evidence_path",
+    "hits",
+    "accessions",
+    "top_accession",
+    "top_subject",
+    "top_bitscore",
+    "second_bitscore",
+    "top_bitscore_margin",
+    "top_hit_ambiguous",
+    "top_hsps",
+    "top_query_span_nt",
+    "top_query_cover_fraction",
+    "top_subject_span_aa",
+    "top_subject_start",
+    "top_subject_end",
+    "top_subject_monotonic",
+    "top_frame",
+    "top_frame_consistent",
+    "protein_guidance_class",
+]
+
+RECORD_FIELDS = [
+    "run_label",
+    "source",
+    "candidate_label",
+    "record_id",
+    *[field for field in CANDIDATE_INPUT_FIELDS if field not in {"label", "query_id"}],
+    "truth_status",
+    "truth_class",
+    "truth_length",
+    "truth_kmer_precision",
+    "truth_novel_kmers",
+    "truth_best_truth_kmer_transcript",
+    "truth_best_truth_kmer_coverage",
+    "truth_best_truth_record_kmer_fraction",
+    "truth_uncontained_truth_kmer_supported",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "rows",
+    "records_with_hits",
+    "no_hit_records",
+    "strong_unique_records",
+    "ambiguous_top_hit_records",
+    "discordant_hsps_records",
+    "top_hit_ambiguous_records",
+    "top_subject_monotonic_records",
+    "top_frame_consistent_records",
+    "top_bitscore_min",
+    "top_bitscore_median",
+    "top_bitscore_max",
+    "top_bitscore_margin_min",
+    "top_bitscore_margin_median",
+    "top_bitscore_margin_max",
+    "top_query_cover_fraction_min",
+    "top_query_cover_fraction_median",
+    "top_query_cover_fraction_max",
+    "top_query_span_nt_min",
+    "top_query_span_nt_median",
+    "top_query_span_nt_max",
+    "truth_evaluated_records",
+    "truth_supported_records",
+    "truth_contained_records",
+    "contains_truth_records",
+    "truth_uncontained_records",
+    "truth_uncontained_truth_kmer_supported_records",
+    "strong_unique_truth_supported_records",
+    "strong_unique_truth_uncontained_records",
+    "ambiguous_top_hit_truth_supported_records",
+    "ambiguous_top_hit_truth_uncontained_records",
+    "discordant_hsps_truth_supported_records",
+    "discordant_hsps_truth_uncontained_records",
+    "no_hit_truth_supported_records",
+    "no_hit_truth_uncontained_records",
+]
+
+STRATA_STAT_FIELDS = [
+    "rows",
+    "records_with_hits",
+    "truth_evaluated_records",
+    "truth_supported_records",
+    "truth_uncontained_records",
+    "truth_uncontained_truth_kmer_supported_records",
+    "top_bitscore_median",
+    "top_bitscore_margin_median",
+    "top_query_cover_fraction_median",
+]
+
+GATE_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "field",
+    "direction",
+    "threshold",
+    "numeric_records",
+    "kept_records",
+    "truth_evaluated_records",
+    "truth_supported_total",
+    "truth_supported_kept",
+    "truth_supported_dropped",
+    "truth_supported_recall",
+    "truth_uncontained_total",
+    "truth_uncontained_kept",
+    "truth_uncontained_dropped",
+    "truth_uncontained_drop_rate",
+    "truth_uncontained_truth_kmer_supported_total",
+    "truth_uncontained_truth_kmer_supported_kept",
+    "truth_uncontained_truth_kmer_supported_dropped",
+]
+
+RECOMMENDATION_FIELDS = [
+    "label",
+    "source",
+    "recommended",
+    "reason",
+    "field",
+    "direction",
+    "threshold",
+    "filter_expression",
+    "truth_supported_total",
+    "truth_supported_kept",
+    "truth_supported_recall",
+    "truth_uncontained_total",
+    "truth_uncontained_dropped",
+    "truth_uncontained_drop_rate",
+    "truth_uncontained_truth_kmer_supported_dropped",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "inputs",
+        nargs="+",
+        help="Swiss-Prot candidate summary TSVs as LABEL=PATH or PATH",
+    )
+    parser.add_argument("--out", required=True, help="aggregate summary TSV")
+    parser.add_argument("--records-out", help="annotated per-record output TSV")
+    parser.add_argument("--strata-out", help="summary grouped by strata fields")
+    parser.add_argument(
+        "--strata-by",
+        action="append",
+        default=[],
+        help="field used for --strata-out; may be repeated",
+    )
+    parser.add_argument(
+        "--per-record",
+        action="append",
+        default=[],
+        help="truth per-record TSV from evaluate_sim.py as LABEL=PATH or PATH",
+    )
+    parser.add_argument("--gate-summary-out", help="numeric gate audit TSV")
+    parser.add_argument(
+        "--gate-field",
+        action="append",
+        default=[],
+        help="numeric field audited as FIELD>=threshold; may be repeated",
+    )
+    parser.add_argument("--recommendation-out", help="rank-1 recommended gate TSV")
+    parser.add_argument(
+        "--min-truth-supported-recall",
+        type=float,
+        default=1.0,
+        help="minimum truth-supported retention for recommendations",
+    )
+    parser.add_argument(
+        "--min-truth-uncontained-drop-rate",
+        type=float,
+        default=0.0,
+        help="minimum truth-uncontained drop rate for recommendations",
+    )
+    parser.add_argument(
+        "--min-truth-supported-total",
+        type=int,
+        default=1,
+        help="minimum truth-supported records required for recommendations",
+    )
+    parser.add_argument(
+        "--min-truth-uncontained-total",
+        type=int,
+        default=0,
+        help="minimum truth-uncontained records required for recommendations",
+    )
+    args = parser.parse_args()
+
+    rows: list[dict[str, str]] = []
+    grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for spec in args.inputs:
+        label, path = parse_input_spec(spec)
+        for row in read_candidate_summary(path, label):
+            rows.append(row)
+            grouped[label].append(row)
+
+    if args.per_record:
+        annotate_truth_records(rows, read_per_record_truth_specs(args.per_record))
+
+    write_tsv(Path(args.out), build_summary_rows(grouped), SUMMARY_FIELDS)
+    if args.records_out:
+        write_tsv(Path(args.records_out), rows, RECORD_FIELDS)
+    if args.strata_out:
+        strata_by = args.strata_by or DEFAULT_STRATA_BY
+        write_tsv(
+            Path(args.strata_out),
+            build_strata_rows(grouped, strata_by),
+            ["label", "source", *strata_by, *STRATA_STAT_FIELDS],
+        )
+    gate_rows: list[dict[str, str]] = []
+    if args.gate_summary_out or args.recommendation_out:
+        gate_rows = build_gate_summary_rows(grouped, args.gate_field or DEFAULT_GATE_FIELDS)
+    if args.gate_summary_out:
+        write_tsv(Path(args.gate_summary_out), gate_rows, GATE_SUMMARY_FIELDS)
+    if args.recommendation_out:
+        write_tsv(
+            Path(args.recommendation_out),
+            recommend_gate_rows(gate_rows, args),
+            RECOMMENDATION_FIELDS,
+        )
+    return 0
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def read_candidate_summary(path: Path, run_label: str) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    with path.open(newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            record = {
+                field: row.get(field, "")
+                for field in CANDIDATE_INPUT_FIELDS
+                if field not in {"label", "query_id"}
+            }
+            record["run_label"] = run_label
+            record["source"] = str(path)
+            record["candidate_label"] = row.get("label", "")
+            record["record_id"] = row.get("query_id", "")
+            record["truth_status"] = ""
+            record["truth_class"] = "unknown"
+            record["truth_length"] = ""
+            record["truth_kmer_precision"] = ""
+            record["truth_novel_kmers"] = ""
+            record["truth_best_truth_kmer_transcript"] = ""
+            record["truth_best_truth_kmer_coverage"] = ""
+            record["truth_best_truth_record_kmer_fraction"] = ""
+            record["truth_uncontained_truth_kmer_supported"] = ""
+            rows.append(record)
+    return rows
+
+
+def read_per_record_truth_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("record", "")
+                if not record_id:
+                    continue
+                label_index[(label, record_id)] = row
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return label_index, record_index
+
+
+def annotate_truth_records(
+    rows: list[dict[str, str]],
+    truth_rows: tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]],
+) -> None:
+    label_index, record_index = truth_rows
+    for row in rows:
+        record_id = row["record_id"]
+        truth = label_index.get((row["run_label"], record_id))
+        if truth is None:
+            truth = label_index.get((row["candidate_label"], record_id))
+        if truth is None:
+            truth = record_index.get(record_id)
+        if truth is None:
+            continue
+        truth_status = truth.get("status", "")
+        row["truth_status"] = truth_status
+        row["truth_class"] = truth_class(truth_status)
+        row["truth_length"] = truth.get("length", "")
+        row["truth_kmer_precision"] = truth.get("truth_kmer_precision", "")
+        row["truth_novel_kmers"] = truth.get("novel_kmers", "")
+        row["truth_best_truth_kmer_transcript"] = truth.get(
+            "best_truth_kmer_transcript", ""
+        )
+        row["truth_best_truth_kmer_coverage"] = truth.get(
+            "best_truth_kmer_coverage", ""
+        )
+        row["truth_best_truth_record_kmer_fraction"] = truth.get(
+            "best_truth_record_kmer_fraction", ""
+        )
+        row["truth_uncontained_truth_kmer_supported"] = truth.get(
+            "uncontained_truth_kmer_supported", ""
+        )
+
+
+def build_summary_rows(
+    grouped: dict[str, list[dict[str, str]]]
+) -> list[dict[str, str]]:
+    return [summarize_group(label, rows) for label, rows in sorted(grouped.items())]
+
+
+def summarize_group(label: str, rows: list[dict[str, str]]) -> dict[str, str]:
+    summary = {
+        field: "0"
+        for field in SUMMARY_FIELDS
+        if field not in {"label", "source"}
+    }
+    summary["label"] = label
+    summary["source"] = ";".join(sorted({row["source"] for row in rows}))
+    summary["rows"] = str(len(rows))
+    summary["records_with_hits"] = str(sum(1 for row in rows if int_value(row, "hits") > 0))
+    summary["no_hit_records"] = str(
+        sum(1 for row in rows if row.get("protein_guidance_class") == "no_hit")
+    )
+    for protein_class in PROTEIN_CLASSES:
+        summary[f"{protein_class}_records"] = str(
+            sum(1 for row in rows if row.get("protein_guidance_class") == protein_class)
+        )
+        summary[f"{protein_class}_truth_supported_records"] = str(
+            sum(
+                1
+                for row in rows
+                if row.get("protein_guidance_class") == protein_class
+                and row.get("truth_class") == "truth_supported"
+            )
+        )
+        summary[f"{protein_class}_truth_uncontained_records"] = str(
+            sum(
+                1
+                for row in rows
+                if row.get("protein_guidance_class") == protein_class
+                and row.get("truth_class") == "truth_uncontained"
+            )
+        )
+    summary["top_hit_ambiguous_records"] = str(
+        sum(1 for row in rows if parse_bool(row.get("top_hit_ambiguous", "")))
+    )
+    summary["top_subject_monotonic_records"] = str(
+        sum(1 for row in rows if parse_bool(row.get("top_subject_monotonic", "")))
+    )
+    summary["top_frame_consistent_records"] = str(
+        sum(1 for row in rows if parse_bool(row.get("top_frame_consistent", "")))
+    )
+    for field in [
+        "top_bitscore",
+        "top_bitscore_margin",
+        "top_query_cover_fraction",
+        "top_query_span_nt",
+    ]:
+        min_value, median_value, max_value = numeric_summary(row.get(field, "") for row in rows)
+        summary[f"{field}_min"] = min_value
+        summary[f"{field}_median"] = median_value
+        summary[f"{field}_max"] = max_value
+    add_truth_counts(summary, rows)
+    return summary
+
+
+def add_truth_counts(row: dict[str, str], rows: list[dict[str, str]]) -> None:
+    row["truth_evaluated_records"] = str(sum(1 for value in rows if value["truth_status"]))
+    row["truth_supported_records"] = str(
+        sum(1 for value in rows if value["truth_class"] == "truth_supported")
+    )
+    row["truth_contained_records"] = str(
+        sum(1 for value in rows if value["truth_status"] == "truth_contained")
+    )
+    row["contains_truth_records"] = str(
+        sum(1 for value in rows if value["truth_status"] == "contains_truth")
+    )
+    row["truth_uncontained_records"] = str(
+        sum(1 for value in rows if value["truth_class"] == "truth_uncontained")
+    )
+    row["truth_uncontained_truth_kmer_supported_records"] = str(
+        sum(
+            1
+            for value in rows
+            if value["truth_class"] == "truth_uncontained"
+            and parse_bool(value.get("truth_uncontained_truth_kmer_supported", ""))
+        )
+    )
+
+
+def build_strata_rows(
+    grouped: dict[str, list[dict[str, str]]], strata_by: list[str]
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for label, rows in sorted(grouped.items()):
+        strata: dict[tuple[str, ...], list[dict[str, str]]] = defaultdict(list)
+        for row in rows:
+            strata[tuple(row.get(field, "") for field in strata_by)].append(row)
+        for key, key_rows in sorted(strata.items()):
+            out_row = {
+                "label": label,
+                "source": ";".join(sorted({row["source"] for row in key_rows})),
+            }
+            for field, value in zip(strata_by, key):
+                out_row[field] = value
+            out_row.update(strata_stats(key_rows))
+            out.append(out_row)
+    return out
+
+
+def strata_stats(rows: list[dict[str, str]]) -> dict[str, str]:
+    out = {
+        "rows": str(len(rows)),
+        "records_with_hits": str(sum(1 for row in rows if int_value(row, "hits") > 0)),
+        "truth_evaluated_records": str(sum(1 for row in rows if row["truth_status"])),
+        "truth_supported_records": str(
+            sum(1 for row in rows if row["truth_class"] == "truth_supported")
+        ),
+        "truth_uncontained_records": str(
+            sum(1 for row in rows if row["truth_class"] == "truth_uncontained")
+        ),
+        "truth_uncontained_truth_kmer_supported_records": str(
+            sum(
+                1
+                for row in rows
+                if row["truth_class"] == "truth_uncontained"
+                and parse_bool(row.get("truth_uncontained_truth_kmer_supported", ""))
+            )
+        ),
+    }
+    for field in ["top_bitscore", "top_bitscore_margin", "top_query_cover_fraction"]:
+        _, median_value, _ = numeric_summary(row.get(field, "") for row in rows)
+        out[f"{field}_median"] = median_value
+    return out
+
+
+def build_gate_summary_rows(
+    grouped: dict[str, list[dict[str, str]]], gate_fields: list[str]
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for label, rows in sorted(grouped.items()):
+        source = ";".join(sorted({row["source"] for row in rows}))
+        for field in gate_fields:
+            numeric_rows = [
+                (row, value)
+                for row in rows
+                for value in [parse_float(row.get(field, ""))]
+                if value is not None
+            ]
+            thresholds = sorted({value for _, value in numeric_rows})
+            for threshold in thresholds:
+                kept = [row for row, value in numeric_rows if value >= threshold]
+                out.append(
+                    gate_summary_row(
+                        label,
+                        source,
+                        field,
+                        threshold,
+                        [row for row, _ in numeric_rows],
+                        kept,
+                    )
+                )
+    return out
+
+
+def gate_summary_row(
+    label: str,
+    source: str,
+    field: str,
+    threshold: float,
+    numeric_rows: list[dict[str, str]],
+    kept: list[dict[str, str]],
+) -> dict[str, str]:
+    kept_ids = {id(row) for row in kept}
+    supported = [row for row in numeric_rows if row["truth_class"] == "truth_supported"]
+    uncontained = [row for row in numeric_rows if row["truth_class"] == "truth_uncontained"]
+    uncontained_kmer = [
+        row
+        for row in uncontained
+        if parse_bool(row.get("truth_uncontained_truth_kmer_supported", ""))
+    ]
+    supported_kept = sum(1 for row in supported if id(row) in kept_ids)
+    uncontained_kept = sum(1 for row in uncontained if id(row) in kept_ids)
+    uncontained_kmer_kept = sum(1 for row in uncontained_kmer if id(row) in kept_ids)
+    return {
+        "label": label,
+        "source": source,
+        "field": field,
+        "direction": ">=",
+        "threshold": format_float(threshold),
+        "numeric_records": str(len(numeric_rows)),
+        "kept_records": str(len(kept)),
+        "truth_evaluated_records": str(sum(1 for row in numeric_rows if row["truth_status"])),
+        "truth_supported_total": str(len(supported)),
+        "truth_supported_kept": str(supported_kept),
+        "truth_supported_dropped": str(len(supported) - supported_kept),
+        "truth_supported_recall": format_float(ratio(supported_kept, len(supported))),
+        "truth_uncontained_total": str(len(uncontained)),
+        "truth_uncontained_kept": str(uncontained_kept),
+        "truth_uncontained_dropped": str(len(uncontained) - uncontained_kept),
+        "truth_uncontained_drop_rate": format_float(
+            ratio(len(uncontained) - uncontained_kept, len(uncontained))
+        ),
+        "truth_uncontained_truth_kmer_supported_total": str(len(uncontained_kmer)),
+        "truth_uncontained_truth_kmer_supported_kept": str(uncontained_kmer_kept),
+        "truth_uncontained_truth_kmer_supported_dropped": str(
+            len(uncontained_kmer) - uncontained_kmer_kept
+        ),
+    }
+
+
+def recommend_gate_rows(
+    gate_rows: list[dict[str, str]], args: argparse.Namespace
+) -> list[dict[str, str]]:
+    grouped: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in gate_rows:
+        grouped[(row["label"], row["source"])].append(row)
+    out: list[dict[str, str]] = []
+    for (label, source), rows in sorted(grouped.items()):
+        passing = [
+            row
+            for row in rows
+            if int(row["truth_supported_total"]) >= args.min_truth_supported_total
+            and int(row["truth_uncontained_total"]) >= args.min_truth_uncontained_total
+            and float(row["truth_supported_recall"]) >= args.min_truth_supported_recall
+            and float(row["truth_uncontained_drop_rate"])
+            >= args.min_truth_uncontained_drop_rate
+        ]
+        if not passing:
+            out.append(empty_recommendation(label, source, "no gate passed recommendation floors"))
+            continue
+        passing.sort(
+            key=lambda row: (
+                int(row["truth_uncontained_dropped"]),
+                float(row["truth_uncontained_drop_rate"]),
+                int(row["truth_uncontained_truth_kmer_supported_dropped"]),
+                float(row["truth_supported_recall"]),
+                -int(row["kept_records"]),
+                row["field"],
+                float(row["threshold"]),
+            ),
+            reverse=True,
+        )
+        best = passing[0]
+        out.append(
+            {
+                "label": label,
+                "source": source,
+                "recommended": "true",
+                "reason": "passed recommendation floors",
+                "field": best["field"],
+                "direction": best["direction"],
+                "threshold": best["threshold"],
+                "filter_expression": (
+                    f"{best['field']}{best['direction']}{best['threshold']}"
+                ),
+                "truth_supported_total": best["truth_supported_total"],
+                "truth_supported_kept": best["truth_supported_kept"],
+                "truth_supported_recall": best["truth_supported_recall"],
+                "truth_uncontained_total": best["truth_uncontained_total"],
+                "truth_uncontained_dropped": best["truth_uncontained_dropped"],
+                "truth_uncontained_drop_rate": best["truth_uncontained_drop_rate"],
+                "truth_uncontained_truth_kmer_supported_dropped": best[
+                    "truth_uncontained_truth_kmer_supported_dropped"
+                ],
+            }
+        )
+    return out
+
+
+def empty_recommendation(label: str, source: str, reason: str) -> dict[str, str]:
+    row = {field: "" for field in RECOMMENDATION_FIELDS}
+    row["label"] = label
+    row["source"] = source
+    row["recommended"] = "false"
+    row["reason"] = reason
+    return row
+
+
+def truth_class(status: str) -> str:
+    if status in TRUTH_SUPPORTED_STATUSES:
+        return "truth_supported"
+    if status in TRUTH_UNCONTAINED_STATUSES:
+        return "truth_uncontained"
+    if not status:
+        return "unknown"
+    return status
+
+
+def numeric_summary(values: object) -> tuple[str, str, str]:
+    numeric = [value for raw in values for value in [parse_float(raw)] if value is not None]
+    if not numeric:
+        return ("0.000000", "0.000000", "0.000000")
+    return (
+        format_float(min(numeric)),
+        format_float(statistics.median(numeric)),
+        format_float(max(numeric)),
+    )
+
+
+def int_value(row: dict[str, str], field: str) -> int:
+    try:
+        return int(float(row.get(field, "") or "0"))
+    except ValueError:
+        return 0
+
+
+def parse_float(value: str) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_bool(value: str) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes", "y"}
+
+
+def ratio(numerator: int, denominator: int) -> float:
+    return numerator / denominator if denominator else 0.0
+
+
+def format_float(value: float) -> str:
+    return f"{value:.6f}"
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t", extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

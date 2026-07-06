@@ -67,6 +67,14 @@ protein coordinates, and a `protein_guidance_class` for later rank/rescue
 calibration. `--swissprot-top-hit-min-bitscore-margin` controls the ambiguity
 margin.
 
+Use `bench/summarize_swissprot_candidate_summary.py` to join those candidate
+summary rows with `bench/evaluate_sim.py --per-record-out` labels, write
+truth-annotated record/strata summaries, audit numeric gates such as
+`top_query_cover_fraction>=...`, and emit a rank-1 recommendation that retains
+truth-supported candidates while dropping truth-uncontained candidates. This is
+the calibration step before any protein-guided candidate can affect assembly
+selection.
+
 Isoform stress data with shared exons:
 
 ```bash

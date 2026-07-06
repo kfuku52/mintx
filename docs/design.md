@@ -79,7 +79,11 @@ top-hit margin, ambiguity flag, query/protein span, same-accession coordinate
 monotonicity, frame consistency, and a coarse `protein_guidance_class`. This
 keeps protein evidence structured enough for future `rank` and `rescue` modes
 while requiring candidate truth-label calibration before protein-guided joins
-are allowed to affect output.
+are allowed to affect output. `bench/summarize_swissprot_candidate_summary.py`
+performs that calibration join for simulated truth: it combines the candidate
+summary with per-record truth labels, emits strata/gate audits, and keeps any
+future protein-guided selector tied to measured truth-supported retention and
+truth-uncontained rejection rather than raw BLASTX score alone.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

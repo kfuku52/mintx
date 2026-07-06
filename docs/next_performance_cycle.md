@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 352 adds the calibration layer that turns Swiss-Prot candidate evidence
+  into a truth-audited gate proposal. `bench/summarize_swissprot_candidate_summary.py`
+  reads `*.swissprot.candidates.tsv`, optionally joins `evaluate_sim.py
+  --per-record-out`, writes truth-annotated record and strata TSVs, audits
+  numeric gates, and emits a rank-1 recommendation. This still does not change
+  assembly output; it makes the next protein-guided `rank`/`rescue` step
+  testable against truth-supported versus truth-uncontained candidate labels.
+
+  The aligned quality smoke reran the Cycle351 tiny 8-transcript comparison
+  with the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle352
+  FASTA is byte-identical to Cycle351. The Swiss-Prot calibration smoke
+  summarized the Cycle351 local candidate summary (`1` row, `1` hit,
+  `strong_unique`). The synthetic truth-join unit test verifies that
+  `top_query_cover_fraction>=0.9` can retain `1/1` truth-supported candidate
+  while dropping `2/2` truth-uncontained candidates, including the
+  truth-kmer-supported uncontained row.
+
+  | cycle | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | protein_summary_rows | calibration_recommendation | output_changed |
+  | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+  | Cycle342 | 10 cycles ago | focused partial-to-full artifact | target-added stitch guard | 0.0067 | 0.6633 | 0.0633 | 0.2511 | 0.1322 | 1.0000 | 0 | 0.0000 | 439 | 131176 | n/a | n/a | no recall change |
+  | Cycle351 | 1 cycle ago | tiny truth/candidate smoke | candidate Swiss-Prot summary | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 1 | n/a | no |
+  | Cycle352 | current | tiny truth/candidate smoke | Swiss-Prot summary calibration | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 1 | synthetic truth gate passed | no |
+
+  The next pass should wire this calibration output into the compare/panel
+  sidecar workflow for real candidate FASTAs, then add an explicitly opt-in
+  protein-guided `rank`/`rescue` prototype that can be replayed only when the
+  recommended gate preserves truth-supported candidates and rejects labeled
+  unsafe/uncontained rows.
+
 - Cycle 351 turns Swiss-Prot candidate sidecars into a compact candidate
   evidence summary. `--swissprot-candidate-summary PATH` writes one row per
   candidate FASTA record, grouping DIAMOND BLASTX HSPs by Swiss-Prot accession

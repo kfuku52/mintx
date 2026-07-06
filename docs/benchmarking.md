@@ -51,6 +51,51 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle352 adds the Swiss-Prot candidate calibration bridge. The new
+`bench/summarize_swissprot_candidate_summary.py` reads one or more
+`*.swissprot.candidates.tsv` files, optionally joins `evaluate_sim.py
+--per-record-out` truth labels, writes truth-annotated records and strata
+summaries, audits numeric gates, and emits a rank-1 gate recommendation. The
+recommendation is deliberately not a native selector yet; it is the safety
+audit needed before protein-guided rank/rescue can alter component-path output.
+
+The aligned quality smoke reran the Cycle351 tiny 8-transcript comparison with
+the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle352 FASTA is
+byte-identical to Cycle351. The Swiss-Prot calibration smoke summarized the
+Cycle351 local candidate summary (`1` row, `1` hit, `strong_unique`). The
+synthetic truth-join unit test verifies that `top_query_cover_fraction>=0.9`
+can retain `1/1` truth-supported candidate while dropping `2/2`
+truth-uncontained candidates, including the truth-kmer-supported uncontained
+row.
+
+| cycle | relation | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | protein summary rows | calibration recommendation | output changed |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Cycle342 | 10 cycles ago | focused partial-to-full artifact | target-added stitch guard | 0.0067 | 0.6633 | 0.0633 | 0.2511 | 0.1322 | 1.0000 | 0 | 0.0000 | 439 | 131176 | n/a | n/a | n/a | n/a | no recall change |
+| Cycle351 | 1 cycle ago | tiny truth/candidate smoke | candidate Swiss-Prot summary | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.251 | 11.9 | 1 | n/a | no |
+| Cycle352 | current | tiny truth/candidate smoke | Swiss-Prot summary calibration | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.236 | 11.9 | 1 | synthetic truth gate passed | no |
+
+Cycle352 verification commands:
+
+```bash
+python3 -m unittest bench/test_summarize_swissprot_candidate_summary.py \
+  bench/test_summarize_read_terminal_candidates.py
+python3 bench/summarize_swissprot_candidate_summary.py \
+  sample=work/swissprot-summary-cycle351-hit/candidate_summary.tsv \
+  --out work/swissprot-calibration-cycle352/summary.tsv \
+  --records-out work/swissprot-calibration-cycle352/records.tsv \
+  --strata-out work/swissprot-calibration-cycle352/strata.tsv \
+  --gate-summary-out work/swissprot-calibration-cycle352/gates.tsv \
+  --gate-field top_query_cover_fraction \
+  --recommendation-out work/swissprot-calibration-cycle352/recommendations.tsv
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle352-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right --threads 1
+cmp -s work/cycle351-compare-aligned/mintx.fa work/cycle352-compare-aligned/mintx.fa
+cargo test
+```
+
 Cycle351 converts Swiss-Prot candidate sidecars into a compact, per-record
 protein-evidence summary. `--swissprot-candidate-summary PATH` controls the
 summary output path, while `--swissprot-top-hit-min-bitscore-margin` controls
