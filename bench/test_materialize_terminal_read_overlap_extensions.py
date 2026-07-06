@@ -1356,6 +1356,123 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(context_floor_summary_row["selected_rows"], "0")
 
+    def test_existing_extension_cap_stopped_tail_cap_is_source_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCGTA\n+\n######\n")
+            right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
+
+            def run(component_text: str, stem: str) -> tuple[dict[str, str], dict[str, str]]:
+                component = root / f"{stem}.fa"
+                component.write_text(component_text)
+                out = root / f"{stem}.tsv"
+                summary = root / f"{stem}.summary.tsv"
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(SCRIPT),
+                        "--component-fasta",
+                        str(component),
+                        "--left",
+                        str(left),
+                        "--right",
+                        str(right),
+                        "--side",
+                        "right",
+                        "--allow-terminal-target-tail-completion",
+                        "--derive-terminal-targets-from-read-kmers",
+                        "--derived-terminal-target-record",
+                        "target1",
+                        "--max-terminal-target-tail-bases",
+                        "2",
+                        "--max-unanchored-terminal-target-tail-bases",
+                        "1",
+                        "--max-existing-extension-cap-stopped-unanchored-terminal-target-tail-bases",
+                        "2",
+                        "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count",
+                        "1",
+                        "--min-cap-stopped-unanchored-terminal-target-context-kmers",
+                        "2",
+                        "--min-derived-terminal-target-tail-bases",
+                        "2",
+                        "--min-derived-terminal-target-tail-kmer-count",
+                        "1",
+                        "--min-terminal-target-tail-read-support-fraction",
+                        "1",
+                        "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                        "0",
+                        "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                        "0",
+                        "--component-novel-pair-support-threshold",
+                        "1",
+                        "--min-overlap-bases",
+                        "8",
+                        "--component-kmer-k",
+                        "4",
+                        "--read-kmer-support-k",
+                        "4",
+                        "--out",
+                        str(out),
+                        "--summary-out",
+                        str(summary),
+                    ],
+                    check=True,
+                )
+                row = [
+                    candidate
+                    for candidate in read_tsv(out)
+                    if candidate["status"] == "terminal_target_tail_completion_candidate"
+                ][0]
+                return row, read_tsv(summary)[0]
+
+            ordinary_row, ordinary_summary = run(
+                ">source transcript=target1\nAAAACCCC\n",
+                "ordinary_source",
+            )
+            self.assertEqual(
+                ordinary_row["materialize_reason"],
+                "unanchored_terminal_target_tail_too_long",
+            )
+            self.assertEqual(
+                ordinary_row["source_existing_terminal_read_overlap_extension"],
+                "false",
+            )
+            self.assertEqual(ordinary_summary["selected_rows"], "0")
+
+            existing_row, existing_summary = run(
+                ">terminal_read_overlap_extension_1 transcript=target1\nAAAACCCC\n",
+                "existing_source",
+            )
+            self.assertEqual(
+                existing_row["materialize_reason"],
+                "terminal_target_tail_completion",
+            )
+            self.assertEqual(
+                existing_row["source_existing_terminal_read_overlap_extension"],
+                "true",
+            )
+            self.assertEqual(
+                existing_summary[
+                    "max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                existing_summary[
+                    "selected_existing_extension_cap_stopped_unanchored_terminal_target_tail_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                existing_summary[
+                    "selected_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(existing_summary["selected_rows"], "1")
+
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

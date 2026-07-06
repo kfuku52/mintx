@@ -51,6 +51,61 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle412 narrows recursive cap-stopped terminal walks to sources that have
+already been materialized as terminal read-overlap extensions.
+`bench/materialize_terminal_read_overlap_extensions.py` now accepts
+`--max-existing-extension-cap-stopped-unanchored-terminal-target-tail-bases`,
+which can widen the ordinary unanchored cap only when the source record name is
+`terminal_read_overlap_extension_*`, the read-derived target stopped with
+`max_tail_bases`, and the Cycle411 cap-stopped count/context floors pass. This
+keeps the generic cap-stopped knob short while allowing an explicit second-hop
+terminal walk on a previously selected terminal extension.
+
+On the tiny Swiss-Prot replay smoke, Cycle412 starts from the Cycle411 replay
+and runs the left-side read-derived terminal-target pass with
+`--max-terminal-target-tail-bases 12`,
+`--max-unanchored-terminal-target-tail-bases 2`,
+`--max-existing-extension-cap-stopped-unanchored-terminal-target-tail-bases 12`,
+`--min-cap-stopped-unanchored-terminal-target-tail-kmer-count 1`, and
+`--min-cap-stopped-unanchored-terminal-target-context-kmers 12`, while leaving
+the generic `--max-cap-stopped-unanchored-terminal-target-tail-bases` disabled.
+It selects one recursive tx3 target-tail completion:
+`terminal_read_overlap_extension_4 -> terminal_read_overlap_extension_6`,
+adding another `12` left-terminal bases. The tx3 left gap drops from `130` bp
+to `118` bp, tx3 interval coverage rises from `0.927824` to `0.934435`, mean
+transcript coverage rises from `0.986190` to `0.987016`, and k-mer recall rises
+from `0.979592` to `0.981050`. Precision stays `1.0000`, uncontained contigs
+stay `0`, and path exact/full/truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle412-existing-extension-tail-smoke/cycle412_performance_summary.tsv`.
+Cycle402 is the traceable 10-cycle baseline for this report; Cycle411 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | max_unanchored_tail_bases | max_cap_stopped_unanchored_tail_bases | max_existing_extension_cap_stopped_unanchored_tail_bases | min_cap_stopped_tail_kmer_count | min_cap_stopped_tail_context_kmers | min_derived_tail_kmer_count | selected_terminal_target_tail_rows | selected_terminal_target_tail_bases | selected_cap_stopped_tail_rows | selected_cap_stopped_tail_bases | selected_existing_extension_tail_rows | selected_existing_extension_tail_bases | selected_tail_transcripts | tx3_left_gap | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle402 | 402 | 10-cycle baseline | tiny Swiss-Prot promoted confirmation bookkeeping smoke | write source/target confirmation summary rows for promoted zero-novel read-overlap evidence without changing replay FASTA | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.6250 | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 142 | n/a | n/a | n/a | yes |
+| Cycle411 | 411 | previous cycle | tiny Swiss-Prot cap-stopped context-tail smoke | require a cap-stopped tail-context k-mer floor before accepting longer unanchored cap-stopped tails, selecting tx3 +12 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9862 | 0.9859 | 0.9796 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9718 | 2 | 12 | n/a | 1 | 12 | 1 | 1 | 12 | 1 | 12 | n/a | n/a | tx3 | 130 | n/a | n/a | n/a | yes |
+| Cycle412 | 412 | current cycle | tiny Swiss-Prot existing-extension cap-stopped tail smoke | use the existing-terminal-extension-only cap-stopped tail cap to extend tx3 another 12 bp without widening the generic cap | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9870 | 0.9868 | 0.9810 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9730 | 2 | 0 | 12 | 1 | 12 | 1 | 1 | 12 | 0 | 0 | 1 | 12 | tx3 | 118 | 0.000826 | 0.001458 | 0.0000 | yes |
+
+Cycle412 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle412-existing-extension-tail-smoke/mintx.existing_extension_tail_left.replay.fa \
+  --out work/cycle412-existing-extension-tail-smoke/mintx.existing_extension_tail_left.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle412-existing-extension-tail-smoke/mintx.existing_extension_tail_left.per_transcript.tsv \
+  --per-record-out work/cycle412-existing-extension-tail-smoke/mintx.existing_extension_tail_left.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle411 tightens the Cycle410 cap-stopped unanchored tail override for longer
 left/right terminal pushes. `bench/materialize_terminal_read_overlap_extensions.py`
 now accepts `--min-cap-stopped-unanchored-terminal-target-context-kmers`, which
