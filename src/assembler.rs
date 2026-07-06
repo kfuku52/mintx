@@ -12,6 +12,8 @@ use clap::{Args, ValueEnum};
 use crate::dna;
 use crate::fastx;
 
+const READ_TERMINAL_LOCAL_PREFIX_TRIM_MIN_ADD_CAP: usize = 11;
+
 #[derive(Args, Debug, Clone)]
 pub struct AssembleArgs {
     /// Left/single-end FASTA/FASTQ file. Gzip is supported when the suffix is .gz.
@@ -17748,6 +17750,84 @@ fn trim_weak_terminal_path_sequence_records(
     (records, stats)
 }
 
+fn trim_weak_read_terminal_extension_overhangs(
+    records: Vec<PathSequenceRecord>,
+    before_records: &[PathSequenceRecord],
+    solid: &SolidKmers,
+    k: usize,
+    min_len: usize,
+    scan_kmers: usize,
+    min_run: usize,
+    max_count: u32,
+    max_trim_bases: usize,
+) -> (Vec<PathSequenceRecord>, PathSequenceTerminalTrimStats) {
+    if k == 0 || scan_kmers == 0 || min_run == 0 || records.len() != before_records.len() {
+        return (records, PathSequenceTerminalTrimStats::default());
+    }
+    let mut stats = PathSequenceTerminalTrimStats::default();
+    let records = records
+        .into_iter()
+        .zip(before_records.iter())
+        .map(|(mut record, before)| {
+            let (added_prefix, added_suffix) = read_terminal_added_bases_from_path(&record.path);
+            if added_prefix == 0 && added_suffix == 0 {
+                return record;
+            }
+            if record.seq.len()
+                != before
+                    .seq
+                    .len()
+                    .saturating_add(added_prefix)
+                    .saturating_add(added_suffix)
+                || record
+                    .seq
+                    .get(added_prefix..added_prefix.saturating_add(before.seq.len()))
+                    != Some(before.seq.as_slice())
+            {
+                return record;
+            }
+            let original_len = record.seq.len();
+            let mut trimmed = false;
+            if added_prefix > 0 {
+                if let Some(start) = weak_terminal_prefix_trim_start(
+                    &record.seq,
+                    solid,
+                    k,
+                    min_len,
+                    scan_kmers,
+                    min_run,
+                    max_count,
+                    max_trim_bases,
+                ) {
+                    if start <= added_prefix {
+                        record.seq.drain(..start);
+                        trimmed = true;
+                    }
+                }
+            }
+            if trimmed {
+                stats.trimmed_paths += 1;
+                stats.trimmed_bases += original_len.saturating_sub(record.seq.len());
+            }
+            record
+        })
+        .collect();
+    (records, stats)
+}
+
+fn read_terminal_added_bases_from_path(path: &str) -> (usize, usize) {
+    let mut added_prefix = 0_usize;
+    let mut added_suffix = 0_usize;
+    for field in path.split('|') {
+        if let Some(value) = field.strip_prefix("read_terminal_prefix=") {
+            added_prefix = value.parse().unwrap_or(0);
+        } else if let Some(value) = field.strip_prefix("read_terminal_suffix=") {
+            added_suffix = value.parse().unwrap_or(0);
+        }
+    }
+    (added_prefix, added_suffix)
+}
+
 fn weak_terminal_trim_cut(
     seq: &[u8],
     solid: &SolidKmers,
@@ -30317,6 +30397,14 @@ fn write_component_paths(
         || config.read_terminal_applied_path.is_some()
     {
         let step_start = Instant::now();
+        let trim_added_prefix_overhangs = config.terminal_trim_weak_kmers
+            && config.read_terminal_extend_max_add_per_side
+                >= READ_TERMINAL_LOCAL_PREFIX_TRIM_MIN_ADD_CAP;
+        let pre_read_terminal_records = if trim_added_prefix_overhangs {
+            Some(records.clone())
+        } else {
+            None
+        };
         let (extended, extend_stats) = extend_path_sequence_prefixes_with_reads(
             records,
             ReadTerminalExtendConfig {
@@ -30371,6 +30459,24 @@ fn write_component_paths(
         )?;
         records = extended;
         read_terminal_extend_stats = extend_stats;
+        if let Some(pre_read_terminal_records) = pre_read_terminal_records {
+            let (trimmed, trim_stats) = trim_weak_read_terminal_extension_overhangs(
+                records,
+                &pre_read_terminal_records,
+                solid,
+                k,
+                config.min_len,
+                config.terminal_trim_scan_kmers,
+                config.terminal_trim_min_run,
+                config.terminal_trim_max_count,
+                config.terminal_trim_max_bases,
+            );
+            records = trimmed;
+            terminal_trimmed_paths =
+                terminal_trimmed_paths.saturating_add(trim_stats.trimmed_paths);
+            terminal_trimmed_bases =
+                terminal_trimmed_bases.saturating_add(trim_stats.trimmed_bases);
+        }
         write_timings.read_terminal_extend_ms = elapsed_ms(step_start);
     }
     if config.read_terminal_post_prefix_graft_max_patches > 0
@@ -34764,6 +34870,91 @@ mod tests {
                 trimmed_bases: seq.len() - (expected_suffix_cut - weak_prefix_kmers),
             }
         );
+    }
+
+    #[test]
+    fn trim_weak_read_terminal_extension_overhangs_trims_added_prefix_only() {
+        let k = 7;
+        let seq = b"TCGGTTATCTTCGGATACTGTATAGTCCCACCTGGTGATCCTAT";
+        let added_prefix = 3;
+        let entries = seq
+            .windows(k)
+            .enumerate()
+            .map(|(idx, kmer)| {
+                (
+                    canonical_kmer_code(kmer).unwrap(),
+                    if idx < added_prefix { 1 } else { 7 },
+                )
+            })
+            .collect::<Vec<_>>();
+        let solid = SolidKmers::from_unsorted(entries);
+        let before = test_path_sequence_record(0, &seq[added_prefix..], "before");
+        let record = test_path_sequence_record(
+            0,
+            seq,
+            &format!("before|read_terminal_prefix={added_prefix}"),
+        );
+
+        let (records, stats) = trim_weak_read_terminal_extension_overhangs(
+            vec![record],
+            &[before],
+            &solid,
+            k,
+            20,
+            10,
+            2,
+            2,
+            32,
+        );
+
+        assert_eq!(records[0].seq, seq[added_prefix..]);
+        assert_eq!(
+            stats,
+            PathSequenceTerminalTrimStats {
+                trimmed_paths: 1,
+                trimmed_bases: added_prefix,
+            }
+        );
+    }
+
+    #[test]
+    fn trim_weak_read_terminal_extension_overhangs_keeps_existing_prefix_bases() {
+        let k = 7;
+        let seq = b"TCGGTTATCTTCGGATACTGTATAGTCCCACCTGGTGATCCTAT";
+        let weak_prefix_kmers = 3;
+        let added_prefix = 2;
+        let entries = seq
+            .windows(k)
+            .enumerate()
+            .map(|(idx, kmer)| {
+                (
+                    canonical_kmer_code(kmer).unwrap(),
+                    if idx < weak_prefix_kmers { 1 } else { 7 },
+                )
+            })
+            .collect::<Vec<_>>();
+        let solid = SolidKmers::from_unsorted(entries);
+        let before = test_path_sequence_record(0, &seq[added_prefix..], "before");
+        let record = test_path_sequence_record(
+            0,
+            seq,
+            &format!("before|read_terminal_prefix={added_prefix}"),
+        );
+
+        let (records, stats) = trim_weak_read_terminal_extension_overhangs(
+            vec![record],
+            &[before],
+            &solid,
+            k,
+            20,
+            10,
+            2,
+            2,
+            32,
+        );
+
+        assert_eq!(records[0].seq, seq);
+        assert_eq!(stats, PathSequenceTerminalTrimStats::default());
     }
 
     #[test]

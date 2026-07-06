@@ -51,6 +51,40 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle348 adds a gated local prefix cleanup after read-terminal extension. The
+cleanup is deliberately narrower than the rejected Cycle347 broad post-trim: it
+only runs when the read-terminal prefix cap is above the Cycle346/Cycle347 safe
+cap (`max_add_per_side >= 11`, currently the noisy full-chase loose preset),
+verifies that the original sequence is still exactly embedded after the added
+prefix, and trims only a weak terminal run wholly inside the newly added prefix.
+Suffix additions and normal `degraded-recall-full-chase` runs are not touched.
+
+This fixes the main noisy-regression example: yeast `YOL144W_mRNA` was full in
+Cycle347 normal full-chase, missing in Cycle347 noisy because of a short weak
+read-terminal prefix overhang, and full again in Cycle348 noisy. The yeast
+`YOR082C_mRNA` noisy full conversion remains full, while the Arabidopsis noisy
+partial gains from Cycle347 are preserved. The net noisy quick-panel effect is
+partial interval recall `0.2800 -> 0.2900`, mean transcript coverage
+`0.7473 -> 0.7562`, uncontained contigs `17.5 -> 17.0`, and novel-uncontained
+contigs `8.5 -> 8.0`, with full+contained unchanged at `0.6200`.
+
+| cycle | benchmark | dataset/preset | full+contained | partial interval | full-kmer/kmer recall | mean transcript coverage | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle338 | focused partial-to-full artifact, not same panel | prototype replay mean | 0.0067 | 0.6633 | 0.1306 | 0.2495 | 1.0000 | 0 | n/a | n/a | n/a |
+| Cycle347 | quick degraded seed1 panel | full-chase mean | 0.6200 | 0.2600 | 0.7600 | 0.7373 | 0.9959 | 18.0 | 10.5 | 1.9610 | 58.8 |
+| Cycle348 | quick degraded seed1 panel | full-chase mean | 0.6200 | 0.2600 | 0.7600 | 0.7373 | 0.9959 | 18.0 | 10.5 | 1.9565 | 55.1 |
+| Cycle347 | quick degraded seed1 panel | full-chase-noisy mean | 0.6200 | 0.2800 | 0.7600 | 0.7473 | 0.9971 | 17.5 | 8.5 | 2.4900 | 57.9 |
+| Cycle348 | quick degraded seed1 panel | full-chase-noisy mean | 0.6200 | 0.2900 | 0.7600 | 0.7562 | 0.9972 | 17.0 | 8.0 | 2.4145 | 58.1 |
+
+Per-dataset Cycle348 values are:
+
+| cycle | dataset | preset | full+contained | partial interval | mean transcript coverage | full-kmer recall | kmer precision | uncontained | novel uncontained | records | bases | mean largest gap | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle348 | Arabidopsis | degraded-recall-full-chase | 0.48 | 0.32 | 0.6225 | 0.84 | 0.9958 | 21 | 11 | 84 | 76120 | 675.58 | 3.326 | 55.8 |
+| Cycle348 | Arabidopsis | degraded-recall-full-chase-noisy | 0.48 | 0.38 | 0.6451 | 0.86 | 0.9966 | 21 | 9 | 89 | 79385 | 634.72 | 4.098 | 59.9 |
+| Cycle348 | yeast | degraded-recall-full-chase | 0.76 | 0.20 | 0.8521 | 0.68 | 0.9960 | 15 | 10 | 99 | 55684 | 120.72 | 0.587 | 54.4 |
+| Cycle348 | yeast | degraded-recall-full-chase-noisy | 0.76 | 0.20 | 0.8673 | 0.66 | 0.9977 | 13 | 7 | 101 | 56190 | 117.16 | 0.731 | 56.3 |
+
 Cycle347 adds `--component-preset degraded-recall-full-chase-noisy` as an
 explicit "accept more suspicious candidates to chase completion" option. The
 default `degraded-recall-full-chase` path is restored to the Cycle346 safe read
