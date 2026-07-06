@@ -124,6 +124,89 @@ class BuildTerminalTargetTailCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["ready_rows"], "1")
             self.assertEqual(summary_row["output_fasta_records"], "1")
 
+            source_mismatch_records = root / "source_mismatch.tsv"
+            source_mismatch_records.write_text(
+                "query_id\thits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "other_source\t1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+            source_mismatch_out = root / "source_mismatch.tsv.out"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--source-record",
+                    "source",
+                    "--target-record",
+                    "target1",
+                    "--side",
+                    "right",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--max-tail-bases",
+                    "2",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--terminal-target-protein-records",
+                    f"mismatch={source_mismatch_records}",
+                    "--out",
+                    str(source_mismatch_out),
+                ],
+                check=True,
+            )
+            source_mismatch_row = read_tsv(source_mismatch_out)[0]
+            self.assertEqual(
+                source_mismatch_row["status"],
+                "terminal_target_protein_support",
+            )
+            self.assertEqual(source_mismatch_row["protein_source_matched"], "false")
+
+            source_match_records = root / "source_match.tsv"
+            source_match_records.write_text(
+                "query_id\thits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "source\t1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+            source_match_out = root / "source_match.tsv.out"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--source-record",
+                    "source",
+                    "--target-record",
+                    "target1",
+                    "--side",
+                    "right",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--max-tail-bases",
+                    "2",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--terminal-target-protein-records",
+                    f"match={source_match_records}",
+                    "--out",
+                    str(source_match_out),
+                ],
+                check=True,
+            )
+            source_match_row = read_tsv(source_match_out)[0]
+            self.assertEqual(source_match_row["status"], "ready")
+            self.assertEqual(source_match_row["protein_source_matched"], "true")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

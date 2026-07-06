@@ -773,6 +773,146 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["selected_rows"], "1")
 
+            source_mismatch_records = root / "source_mismatch.tsv"
+            source_mismatch_records.write_text(
+                "query_id\thits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "other_source\t1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+            source_mismatch_out = root / "source_mismatch.out.tsv"
+            source_mismatch_summary = root / "source_mismatch.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(target),
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--terminal-target-protein-records",
+                    f"mismatch={source_mismatch_records}",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(source_mismatch_out),
+                    "--summary-out",
+                    str(source_mismatch_summary),
+                ],
+                check=True,
+            )
+            source_mismatch_row = [
+                row
+                for row in read_tsv(source_mismatch_out)
+                if row["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(
+                source_mismatch_row["materialize_reason"],
+                "terminal_target_protein_support",
+            )
+            self.assertEqual(
+                source_mismatch_row["terminal_target_protein_source_matched"],
+                "false",
+            )
+            self.assertEqual(source_mismatch_row["selected"], "false")
+            source_mismatch_summary_row = read_tsv(source_mismatch_summary)[0]
+            self.assertEqual(
+                source_mismatch_summary_row[
+                    "require_terminal_target_protein_source_match"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                source_mismatch_summary_row[
+                    "terminal_target_tail_protein_source_matched_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(source_mismatch_summary_row["selected_rows"], "0")
+
+            source_match_records = root / "source_match.tsv"
+            source_match_records.write_text(
+                "query_id\thits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "source\t1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+            source_match_out = root / "source_match.out.tsv"
+            source_match_summary = root / "source_match.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(target),
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--terminal-target-protein-records",
+                    f"match={source_match_records}",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(source_match_out),
+                    "--summary-out",
+                    str(source_match_summary),
+                ],
+                check=True,
+            )
+            source_match_row = [
+                row
+                for row in read_tsv(source_match_out)
+                if row["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(
+                source_match_row["materialize_reason"],
+                "terminal_target_tail_completion",
+            )
+            self.assertEqual(
+                source_match_row["terminal_target_protein_source_matched"],
+                "true",
+            )
+            self.assertEqual(source_match_row["selected"], "true")
+
     def test_can_derive_terminal_target_tail_from_read_kmers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

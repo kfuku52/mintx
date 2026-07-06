@@ -51,6 +51,59 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle419 adds a source-matched Swiss-Prot gate for terminal-target protein
+support. `bench/materialize_terminal_read_overlap_extensions.py` and
+`bench/build_terminal_target_tail_candidates.py` now accept
+`--require-terminal-target-protein-source-match`; when this option is enabled,
+protein evidence must name the candidate source record through fields such as
+`query_id`, `record_id`, `output_id`, or `source_record` before it can satisfy
+`--require-terminal-target-protein-support`. The output/audit TSVs report
+whether each terminal-target protein row is source-matched and which source
+records were named by the protein evidence.
+
+On the tiny Swiss-Prot smoke, Cycle419 supplies source-matched tx6 evidence for
+`terminal_read_overlap_extension_2` and enables the new source-match gate. The
+three tx6 terminal-tail candidates are now explicitly protein-supported and
+source-matched, but they still fail the Cycle418 low-count linear-tail floor
+(`read_derived_min_kmer_count=1`, required `2`). Replay output is byte-identical
+to Cycle418. Strict path full and truth-contained recall remain `0.1250`,
+full+contained recall remains `1.0000`, mean coverage remains `0.992319`,
+precision remains `1.0000`, and uncontained/chimeric records remain `0`.
+
+The cycle-numbered performance table is
+`work/cycle419-source-matched-protein-tail-smoke/cycle419_performance_summary.tsv`.
+Cycle409 is the traceable 10-cycle baseline for this report; Cycle418 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | require_protein_source_match | protein_supported_targets | protein_supported_rows | protein_source_matched_rows | linear_tail_rows | selected_linear_tail_rows | rejected_low_count_linear_tail_rows | selected_tail_rows | selected_tail_bases | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | replay_identical_to_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle409 | 409 | 10-cycle baseline | tiny Swiss-Prot supported linear tail smoke | require min-count support before using the linear unanchored read-derived target-tail cap, selecting tx4 +18 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9847 | 0.9845 | 0.9775 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9701 | n/a | n/a | n/a | n/a | n/a | 1 | n/a | 1 | 18 | 142 | 5 | 8 | 0.9879 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle418 | 418 | previous cycle | tiny Swiss-Prot linear-tail floor smoke | default linear unanchored tail floor rejects low-count tx6 false tail while preserving precision | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | false | 0 | 0 | 0 | 3 | 0 | 3 | 0 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | n/a | yes |
+| Cycle419 | 419 | current cycle | tiny Swiss-Prot source-matched protein tail smoke | require source-matched Swiss-Prot evidence for terminal-target protein support while retaining low-count tail rejection | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | true | 1 | 3 | 3 | 3 | 0 | 3 | 0 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+
+Cycle419 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/build_terminal_target_tail_candidates.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py \
+  bench/test_build_terminal_target_tail_candidates.py
+python -m unittest bench.test_build_terminal_target_tail_candidates \
+  bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle419-source-matched-protein-tail-smoke/mintx.source_matched_protein_tail.replay.fa \
+  --out work/cycle419-source-matched-protein-tail-smoke/mintx.source_matched_protein_tail.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle419-source-matched-protein-tail-smoke/mintx.source_matched_protein_tail.per_transcript.tsv \
+  --per-record-out work/cycle419-source-matched-protein-tail-smoke/mintx.source_matched_protein_tail.per_record.tsv
+cmp -s work/cycle418-linear-tail-floor-smoke/mintx.linear_tail_floor.replay.fa \
+  work/cycle419-source-matched-protein-tail-smoke/mintx.source_matched_protein_tail.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle418 makes the linear unanchored read-derived target-tail cap safer. The
 default `--min-linear-unanchored-terminal-target-tail-kmer-count` is now `2`
 instead of `0`, so enabling `--max-linear-unanchored-terminal-target-tail-bases`

@@ -13,6 +13,7 @@ from materialize_terminal_read_overlap_extensions import (
     build_terminal_target_protein_support,
     format_float,
     parse_bool,
+    terminal_target_protein_support_for_record,
 )
 from probe_partial_terminal_walk_extensions import FastaRecord
 
@@ -37,6 +38,8 @@ OUTPUT_FIELDS = [
     "protein_full_status_records",
     "protein_strong_unique_records",
     "protein_max_query_cover_fraction",
+    "protein_source_matched",
+    "protein_source_records",
     "target_sequence",
 ]
 
@@ -51,6 +54,7 @@ SUMMARY_FIELDS = [
     "read_kmer_support_k",
     "min_tail_kmer_count",
     "require_terminal_target_protein_support",
+    "require_terminal_target_protein_source_match",
     "require_terminal_target_protein_full_status",
     "require_terminal_target_protein_strong_unique",
     "min_terminal_target_protein_top_query_cover_fraction",
@@ -85,6 +89,10 @@ def main() -> int:
         metavar="LABEL=PATH",
     )
     parser.add_argument("--require-terminal-target-protein-support", action="store_true")
+    parser.add_argument(
+        "--require-terminal-target-protein-source-match",
+        action="store_true",
+    )
     parser.add_argument("--require-terminal-target-protein-full-status", action="store_true")
     parser.add_argument("--require-terminal-target-protein-strong-unique", action="store_true")
     parser.add_argument(
@@ -139,6 +147,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--require-terminal-target-protein-support requires "
             "--terminal-target-protein-records"
         )
+    if (
+        args.require_terminal_target_protein_source_match
+        and not args.terminal_target_protein_records
+    ):
+        parser.error(
+            "--require-terminal-target-protein-source-match requires "
+            "--terminal-target-protein-records"
+        )
     if not 0 <= args.min_terminal_target_protein_top_query_cover_fraction <= 1:
         parser.error(
             "--min-terminal-target-protein-top-query-cover-fraction must be in [0, 1]"
@@ -171,7 +187,12 @@ def target_tail_row(
     protein_support_by_target: dict[str, dict[str, str]],
     args: argparse.Namespace,
 ) -> dict[str, str]:
-    support = protein_support_by_target.get(args.target_record, {})
+    support = terminal_target_protein_support_for_record(
+        protein_support_by_target,
+        args.target_record,
+        record,
+        args,
+    )
     protein_supported = parse_bool(support.get("supported", "false"))
     tail, stop_reason, steps = walk_tail(record.seq, read_kmer_counts, args)
     context_kmers = tail_context_kmers(record.seq, tail, args)
@@ -211,6 +232,8 @@ def target_tail_row(
         "protein_full_status_records": support.get("full_status_records", "0"),
         "protein_strong_unique_records": support.get("strong_unique_records", "0"),
         "protein_max_query_cover_fraction": support.get("max_query_cover_fraction", "0"),
+        "protein_source_matched": support.get("source_matched", "false"),
+        "protein_source_records": support.get("source_records", ""),
         "target_sequence": target_sequence,
     }
 
@@ -290,6 +313,9 @@ def summary_row(
         "min_tail_kmer_count": str(args.min_tail_kmer_count),
         "require_terminal_target_protein_support": str(
             args.require_terminal_target_protein_support
+        ).lower(),
+        "require_terminal_target_protein_source_match": str(
+            args.require_terminal_target_protein_source_match
         ).lower(),
         "require_terminal_target_protein_full_status": str(
             args.require_terminal_target_protein_full_status

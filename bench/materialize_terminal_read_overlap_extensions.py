@@ -73,6 +73,8 @@ OUTPUT_FIELDS = [
     "terminal_target_protein_full_status_records",
     "terminal_target_protein_strong_unique_records",
     "terminal_target_protein_max_query_cover_fraction",
+    "terminal_target_protein_source_matched",
+    "terminal_target_protein_source_records",
     "terminal_target_derived_from_reads",
     "terminal_target_derived_tail_bases",
     "terminal_target_derived_stop_reason",
@@ -119,6 +121,8 @@ DERIVED_TARGET_AUDIT_FIELDS = [
     "target_protein_full_status_records",
     "target_protein_strong_unique_records",
     "target_protein_max_query_cover_fraction",
+    "target_protein_source_matched",
+    "target_protein_source_records",
     "tail_bases",
     "tail_sequence",
     "tail_stop_reason",
@@ -458,6 +462,7 @@ SUMMARY_FIELDS = [
     "min_terminal_target_tail_chain_mate_source_kmers",
     "terminal_target_protein_record_specs",
     "require_terminal_target_protein_support",
+    "require_terminal_target_protein_source_match",
     "require_terminal_target_protein_full_status",
     "require_terminal_target_protein_strong_unique",
     "min_terminal_target_protein_top_query_cover_fraction",
@@ -489,6 +494,7 @@ SUMMARY_FIELDS = [
     "terminal_target_tail_candidate_rows",
     "terminal_target_tail_ready_rows",
     "terminal_target_tail_protein_supported_rows",
+    "terminal_target_tail_protein_source_matched_rows",
     "selected_terminal_target_tail_completion_rows",
     "selected_terminal_target_tail_completion_bases",
     "selected_cap_stopped_unanchored_terminal_target_tail_rows",
@@ -826,6 +832,14 @@ def main() -> int:
         help=(
             "require --terminal-target-protein-records evidence before selecting "
             "a terminal-target tail completion"
+        ),
+    )
+    parser.add_argument(
+        "--require-terminal-target-protein-source-match",
+        action="store_true",
+        help=(
+            "when terminal-target protein support is required, only count protein "
+            "records whose query/source record id matches the candidate source"
         ),
     )
     parser.add_argument(
@@ -1737,6 +1751,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--require-terminal-target-protein-support requires "
             "--terminal-target-protein-records"
         )
+    if (
+        args.require_terminal_target_protein_source_match
+        and not args.terminal_target_protein_records
+    ):
+        parser.error(
+            "--require-terminal-target-protein-source-match requires "
+            "--terminal-target-protein-records"
+        )
     if not 0 <= args.min_terminal_target_protein_top_query_cover_fraction <= 1:
         parser.error(
             "--min-terminal-target-protein-top-query-cover-fraction must be in [0, 1]"
@@ -1819,6 +1841,7 @@ def build_terminal_target_protein_support(
                         "strong_unique_records": 0,
                         "max_query_cover_fraction": 0.0,
                         "labels": set(),
+                        "source_records": set(),
                     },
                 )
                 support["records"] = int(support["records"]) + 1
@@ -1837,6 +1860,9 @@ def build_terminal_target_protein_support(
                 labels = support["labels"]
                 if isinstance(labels, set):
                     labels.add(label)
+                source_records = support["source_records"]
+                if isinstance(source_records, set):
+                    source_records.update(terminal_target_protein_source_ids(row))
 
     out: dict[str, dict[str, str]] = {}
     for target, support in by_target.items():
@@ -1850,6 +1876,11 @@ def build_terminal_target_protein_support(
                 float(support["max_query_cover_fraction"])
             ),
             "labels": ";".join(sorted(labels)) if isinstance(labels, set) else "",
+            "source_records": ";".join(
+                sorted(support.get("source_records", set()))
+            )
+            if isinstance(support.get("source_records", set()), set)
+            else "",
         }
     return out
 
@@ -1906,6 +1937,67 @@ def terminal_target_ids_from_protein_row(row: dict[str, str]) -> set[str]:
         for value in ids
         if value and value.lower() not in {"unknown", "none"}
     }
+
+
+def terminal_target_protein_source_ids(row: dict[str, str]) -> set[str]:
+    ids: set[str] = set()
+    for field in (
+        "query_id",
+        "record_id",
+        "output_id",
+        "source_record",
+        "materialized_record",
+        "terminal_record",
+        "candidate_record",
+        "candidate_id",
+        "terminal_source",
+        "source_id",
+    ):
+        ids.update(split_multi_value(row.get(field, "")))
+    return {
+        value
+        for value in ids
+        if value and value.lower() not in {"unknown", "none"}
+    }
+
+
+def source_record_match_ids(record: FastaRecord) -> set[str]:
+    metadata = fasta_header_metadata(record.header)
+    ids = {record.name}
+    for field in (
+        "record_id",
+        "output_id",
+        "source_record",
+        "materialized_record",
+        "terminal_record",
+        "candidate_record",
+        "candidate_id",
+    ):
+        ids.update(split_multi_value(metadata.get(field, "")))
+    return {
+        value
+        for value in ids
+        if value and value.lower() not in {"unknown", "none"}
+    }
+
+
+def terminal_target_protein_support_for_record(
+    support_by_target: dict[str, dict[str, str]],
+    target: str,
+    record: FastaRecord,
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    support = dict(support_by_target.get(target, {}))
+    source_records = split_multi_value(support.get("source_records", ""))
+    source_matched = bool(source_records & source_record_match_ids(record))
+    support["source_matched"] = str(source_matched).lower()
+    if args.require_terminal_target_protein_source_match and not source_matched:
+        support["supported"] = "false"
+        support["records"] = "0"
+        support["full_status_records"] = "0"
+        support["strong_unique_records"] = "0"
+        support["max_query_cover_fraction"] = "0"
+    return support
 
 
 def apply_source_metadata_overlays(
@@ -2205,7 +2297,12 @@ def derived_terminal_target_records_for_source(
             target
             for target in targets
             if parse_bool(
-                terminal_target_protein_support.get(target, {}).get(
+                terminal_target_protein_support_for_record(
+                    terminal_target_protein_support,
+                    target,
+                    record,
+                    args,
+                ).get(
                     "supported",
                     "false",
                 )
@@ -2243,7 +2340,16 @@ def protein_supported_metadata_source_records(
             continue
         if any(
             parse_bool(
-                terminal_target_protein_support.get(target, {}).get(
+                (
+                    terminal_target_protein_support_for_record(
+                        terminal_target_protein_support,
+                        target,
+                        record,
+                        args,
+                    )
+                    if args is not None
+                    else terminal_target_protein_support.get(target, {})
+                ).get(
                     "supported",
                     "false",
                 )
@@ -2279,7 +2385,12 @@ def protein_supported_metadata_source_audit_rows(
             target
             for target in target_records
             if parse_bool(
-                terminal_target_protein_support.get(target, {}).get(
+                terminal_target_protein_support_for_record(
+                    terminal_target_protein_support,
+                    target,
+                    record,
+                    args,
+                ).get(
                     "supported",
                     "false",
                 )
@@ -2523,7 +2634,12 @@ def derived_terminal_target_audit_row(
     args: argparse.Namespace,
 ) -> dict[str, str]:
     source_targets = ";".join(source_metadata_terminal_target_records(record))
-    target_support = terminal_target_protein_support.get(target_record, {})
+    target_support = terminal_target_protein_support_for_record(
+        terminal_target_protein_support,
+        target_record,
+        record,
+        args,
+    )
     target_emitted = bool(info and info.get("target_emitted"))
     reject_reason = str(info.get("reject_reason", "")) if info else "no_target_record"
     return {
@@ -2563,6 +2679,8 @@ def derived_terminal_target_audit_row(
             "max_query_cover_fraction",
             "0",
         ),
+        "target_protein_source_matched": target_support.get("source_matched", "false"),
+        "target_protein_source_records": target_support.get("source_records", ""),
         "tail_bases": str(info.get("tail_bases", 0)) if info else "0",
         "tail_sequence": str(info.get("tail_sequence", "")) if info else "",
         "tail_stop_reason": str(info.get("tail_stop_reason", "")) if info else "",
@@ -3857,7 +3975,12 @@ def terminal_target_tail_rows(
                             side,
                             source_sequence,
                             target,
-                            terminal_target_protein_support.get(target.name, {}),
+                            terminal_target_protein_support_for_record(
+                                terminal_target_protein_support,
+                                target.name,
+                                record,
+                                args,
+                            ),
                             orientation,
                             offset,
                             tail,
@@ -4157,6 +4280,12 @@ def terminal_target_tail_row(
         "terminal_target_protein_max_query_cover_fraction": target_protein_support.get(
             "max_query_cover_fraction", "0"
         ),
+        "terminal_target_protein_source_matched": target_protein_support.get(
+            "source_matched", "false"
+        ),
+        "terminal_target_protein_source_records": target_protein_support.get(
+            "source_records", ""
+        ),
         "terminal_target_derived_from_reads": str(target_derived_from_reads).lower(),
         "terminal_target_derived_tail_bases": target_metadata.get("tail_bases", "0"),
         "terminal_target_derived_stop_reason": target_metadata.get(
@@ -4297,6 +4426,8 @@ def extension_row(
         "terminal_target_protein_full_status_records": "0",
         "terminal_target_protein_strong_unique_records": "0",
         "terminal_target_protein_max_query_cover_fraction": "0",
+        "terminal_target_protein_source_matched": "false",
+        "terminal_target_protein_source_records": "",
         "terminal_target_derived_from_reads": "false",
         "terminal_target_derived_tail_bases": "0",
         "terminal_target_derived_stop_reason": "",
@@ -5734,6 +5865,9 @@ def summary_row(
         "require_terminal_target_protein_support": str(
             args.require_terminal_target_protein_support
         ).lower(),
+        "require_terminal_target_protein_source_match": str(
+            args.require_terminal_target_protein_source_match
+        ).lower(),
         "require_terminal_target_protein_full_status": str(
             args.require_terminal_target_protein_full_status
         ).lower(),
@@ -5869,6 +6003,12 @@ def summary_row(
         "terminal_target_tail_protein_supported_rows": str(
             sum(
                 row.get("terminal_target_protein_supported") == "true"
+                for row in terminal_target_rows
+            )
+        ),
+        "terminal_target_tail_protein_source_matched_rows": str(
+            sum(
+                row.get("terminal_target_protein_source_matched") == "true"
                 for row in terminal_target_rows
             )
         ),
