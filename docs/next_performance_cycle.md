@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 354 adds the first replayable protein-guided candidate materialization
+  layer. `bench/replay_swissprot_candidates.py` reads the Cycle353 calibration
+  records and recommendation TSVs, applies the recommended numeric gate, and
+  writes a replay FASTA by appending selected Swiss-Prot-supported candidate
+  records to a base assembly. `bench/compare.py --mintx-swissprot-candidate-replay auto`
+  runs that step after calibration, records selected/output counts in
+  `summary.tsv`, and `--mintx-swissprot-candidate-replay-as-assembly` evaluates
+  the replay FASTA as MinTx only when at least one recommended candidate is
+  selected.
+
+  The aligned quality smoke reran the Cycle353 tiny 8-transcript comparison
+  with the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle354
+  FASTA is byte-identical to Cycle353. The compare-level replay smoke used the
+  local Swiss-Prot fixture and correctly stopped at
+  `swissprot_candidate_replay_status=no_recommendation`, because that candidate
+  was truth-uncontained. A synthetic unit fixture verifies the positive path:
+  `top_query_cover_fraction>=1.0` selects the truth-supported candidate, drops
+  the uncontained candidate, writes a replay FASTA, and returns an assembly
+  override.
+
+  The cycle-numbered performance table is
+  `work/cycle354-compare-aligned/cycle354_performance_summary.tsv`. Cycle344 is
+  included as the 10-cycle baseline but is a different quick Arabidopsis/yeast
+  aggressive-option panel, so only Cycle353 to Cycle354 is directly comparable.
+
+  | cycle | cycle_num | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | protein_replay | directly_comparable |
+  | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+  | Cycle344 | 344 | 10 cycles ago | quick degraded seed1 panel | aggressive novel10 mean | 0.6100 | 0.2300 | 0.7300 | 0.7263 | 0.8935 | 0.9958 | 19.0 | 0.2118 | 91.5 | 65958 | 1.8775 | 55.5 | n/a | no |
+  | Cycle353 | 353 | 1 cycle ago | tiny truth/candidate smoke | compare Swiss-Prot calibration plumbing | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.241 | 12.6 | calibration sidecar only | yes |
+  | Cycle354 | 354 | current | tiny truth/candidate smoke | Swiss-Prot gated candidate replay hook | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.235 | 12.5 | replay hook implemented; default off | yes |
+
+  The next pass should feed real source-sink, boundary, and read-terminal
+  candidate FASTAs through this replay hook on a multi-seed panel, then only
+  promote gates that improve full/contained or partial recall without raising
+  uncontained/chimeric output.
+
 - Cycle 353 integrates Swiss-Prot candidate calibration into the normal
   `bench/compare.py` workflow. Compare now forwards MinTx Swiss-Prot DB,
   DIAMOND, evidence, candidate FASTA, and candidate-summary options; requesting

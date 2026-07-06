@@ -51,6 +51,69 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle354 adds an opt-in Swiss-Prot-gated candidate replay layer. The new
+`bench/replay_swissprot_candidates.py` consumes the Cycle353 calibration
+records and recommendation TSVs, applies the recommended numeric protein gate,
+and writes a replay FASTA by appending selected candidate records to a base
+assembly. `bench/compare.py --mintx-swissprot-candidate-replay auto` now runs
+that materializer after calibration, records selected/output counts in
+`summary.tsv`, and `--mintx-swissprot-candidate-replay-as-assembly` evaluates
+the replay FASTA as the MinTx assembly only when at least one recommended
+candidate is selected. The default remains no-op unless explicitly requested.
+
+The aligned quality smoke reran the Cycle353 tiny 8-transcript comparison with
+the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle354 FASTA is
+byte-identical to Cycle353. A compare-level Swiss-Prot replay smoke used the
+Cycle353 local Swiss-Prot fixture and correctly stopped at
+`swissprot_candidate_replay_status=no_recommendation`, leaving the assembly
+unchanged while still writing the replay summary sidecar. Unit tests cover a
+positive synthetic recommendation where only the truth-supported candidate is
+appended and the replay FASTA becomes the assembly override.
+
+The cycle-numbered performance table is
+`work/cycle354-compare-aligned/cycle354_performance_summary.tsv`. Cycle344 is
+the required 10-cycle baseline, but it is a quick Arabidopsis/yeast
+aggressive-option panel and is not directly comparable to the tiny
+Cycle353/Cycle354 smoke.
+
+| cycle | relation | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | protein replay | directly comparable |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Cycle344 | 10 cycles ago | quick degraded seed1 panel | aggressive novel10 mean | 0.6100 | 0.2300 | 0.7300 | 0.7263 | 0.8935 | 0.9958 | 19.0 | 0.2118 | 91.5 | 65958 | 1.8775 | 55.5 | n/a | no |
+| Cycle353 | 1 cycle ago | tiny truth/candidate smoke | compare Swiss-Prot calibration plumbing | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.241 | 12.6 | calibration sidecar only | yes |
+| Cycle354 | current | tiny truth/candidate smoke | Swiss-Prot gated candidate replay hook | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.235 | 12.5 | replay hook implemented; default off | yes |
+
+Cycle354 verification commands:
+
+```bash
+python3 -m unittest bench/test_replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_summarize_swissprot_candidate_summary.py \
+  bench/test_compare_read_terminal_candidate_summary.py
+python3 bench/compare.py --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle354-swissprot-replay-smoke --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200 \
+  --mintx-swissprot-fasta work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --mintx-db-dir work/cycle354-swissprot-replay-smoke/db \
+  --mintx-swissprot-candidate-fasta manual=work/swissprot-summary-cycle351-hit/manual_candidates.fa \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-gate-field top_query_cover_fraction \
+  --mintx-swissprot-candidate-summary-min-truth-uncontained-total 0 \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle354-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200
+cmp -s work/cycle353-compare-aligned/mintx.fa work/cycle354-compare-aligned/mintx.fa
+cargo fmt --check
+cargo test
+```
+
 Cycle353 wires the Swiss-Prot candidate calibration step into the normal
 `bench/compare.py` MinTx workflow. The harness now forwards MinTx Swiss-Prot
 options (`--mintx-swissprot-guide`, `--mintx-db-dir`,

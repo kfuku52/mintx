@@ -82,6 +82,11 @@ Swiss-Prot inputs such as `--mintx-swissprot-fasta`,
 compare forwards the MinTx annotate options, evaluates reported candidate
 FASTAs against `--truth`, writes the calibration sidecar bundle, and lifts the
 status plus recommendation fields into `summary.tsv`.
+Add `--mintx-swissprot-candidate-replay auto` to materialize the recommended
+protein-gated candidates as a replay FASTA appended to the base assembly, and
+`--mintx-swissprot-candidate-replay-as-assembly` to evaluate that replay as the
+MinTx assembly. The replay remains opt-in and requires a positive calibration
+recommendation by default.
 
 Isoform stress data with shared exons:
 

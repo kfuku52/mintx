@@ -98,10 +98,24 @@ def mintx_swissprot_candidate_summary_calibration_path(
     return Path(value)
 
 
+def mintx_swissprot_candidate_replay_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.swissprot_candidate_replay.fa"
+    return Path(value)
+
+
 def mintx_swissprot_candidate_summary_calibration_requested(
     args: argparse.Namespace,
 ) -> bool:
     return bool(getattr(args, "mintx_swissprot_candidate_summary_calibration", None))
+
+
+def mintx_swissprot_candidate_replay_requested(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "mintx_swissprot_candidate_replay", None))
 
 
 def mintx_swissprot_candidate_summary_output_value(
@@ -111,6 +125,8 @@ def mintx_swissprot_candidate_summary_output_value(
     if value:
         return value
     if mintx_swissprot_candidate_summary_calibration_requested(args):
+        return "auto"
+    if mintx_swissprot_candidate_replay_requested(args):
         return "auto"
     return None
 
@@ -679,6 +695,26 @@ def main() -> int:
         type=int,
         default=0,
         help="minimum truth-uncontained records for Swiss-Prot gate recommendations",
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay",
+        nargs="?",
+        const="auto",
+        help=(
+            "write a replay FASTA by appending Swiss-Prot-gated candidate records; "
+            "auto uses mintx.swissprot_candidate_replay.fa"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-as-assembly",
+        action="store_true",
+        help="evaluate the Swiss-Prot candidate replay FASTA as the MinTx assembly",
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-require-recommendation",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="skip Swiss-Prot candidate replay unless calibration recommended a gate",
     )
     parser.add_argument(
         "--mintx-source-sink-terminal-tail-read-support-min-anchor",
@@ -2312,13 +2348,12 @@ def main() -> int:
                         assembly = Path(assembly_override)
                     candidate_summary = run_read_terminal_candidate_summary(args, run_dir)
                     row.update(candidate_summary)
-                    row.update(
-                        run_swissprot_candidate_summary_calibration(
-                            args,
-                            run_dir,
-                            row,
-                        )
+                    swissprot_calibration = run_swissprot_candidate_summary_calibration(
+                        args,
+                        run_dir,
+                        row,
                     )
+                    row.update(swissprot_calibration)
                     replay_result = run_read_terminal_support_rejected_replay(
                         args,
                         run_dir,
@@ -2337,6 +2372,20 @@ def main() -> int:
                     )
                     assembly_override = stitch_result.pop("_assembly_override", "")
                     row.update(stitch_result)
+                    if assembly_override:
+                        assembly = Path(assembly_override)
+                    swissprot_replay_result = run_swissprot_candidate_replay(
+                        args,
+                        run_dir,
+                        assembly,
+                        row,
+                        swissprot_calibration,
+                    )
+                    assembly_override = swissprot_replay_result.pop(
+                        "_assembly_override",
+                        "",
+                    )
+                    row.update(swissprot_replay_result)
                     if assembly_override:
                         assembly = Path(assembly_override)
                 if assembly is not None:
@@ -5519,6 +5568,125 @@ def safe_path_part(value: str) -> str:
     return safe or "candidate"
 
 
+def run_swissprot_candidate_replay(
+    args: argparse.Namespace,
+    run_dir: Path,
+    assembly_path: Path | None,
+    report_row: dict[str, object],
+    calibration_result: dict[str, str],
+) -> dict[str, str]:
+    replay_path = mintx_swissprot_candidate_replay_path(
+        getattr(args, "mintx_swissprot_candidate_replay", None),
+        run_dir,
+        "mintx",
+    )
+    if replay_path is None:
+        return {}
+
+    records_raw = calibration_result.get("swissprot_candidate_calibration_records", "")
+    recommendation_raw = calibration_result.get(
+        "swissprot_candidate_calibration_recommendations",
+        "",
+    )
+    records_path = Path(records_raw) if records_raw else None
+    recommendation_path = Path(recommendation_raw) if recommendation_raw else None
+    selected_path = run_dir / "mintx.swissprot_candidate_replay.selected.tsv"
+    summary_path = run_dir / "mintx.swissprot_candidate_replay.summary.tsv"
+    log_path = run_dir / "mintx.swissprot_candidate_replay.log"
+    result = {
+        "swissprot_candidate_replay_status": "",
+        "swissprot_candidate_replay": str(replay_path),
+        "swissprot_candidate_replay_base_assembly": str(assembly_path or ""),
+        "swissprot_candidate_replay_records": str(records_path or ""),
+        "swissprot_candidate_replay_recommendations": str(recommendation_path or ""),
+        "swissprot_candidate_replay_selected": str(selected_path),
+        "swissprot_candidate_replay_summary": str(summary_path),
+        "swissprot_candidate_replay_log": str(log_path),
+        "swissprot_candidate_replay_command": "",
+    }
+    if records_path is None or not records_path.exists():
+        result["swissprot_candidate_replay_status"] = "missing_records"
+        log_path.write_text(f"missing Swiss-Prot calibration records: {records_path}\n")
+        return result
+    if recommendation_path is None or not recommendation_path.exists():
+        result["swissprot_candidate_replay_status"] = "missing_recommendation"
+        log_path.write_text(
+            f"missing Swiss-Prot calibration recommendation: {recommendation_path}\n"
+        )
+        return result
+    if assembly_path is None or not assembly_path.exists():
+        result["swissprot_candidate_replay_status"] = "missing_base_assembly"
+        log_path.write_text(f"missing base assembly: {assembly_path}\n")
+        return result
+
+    candidate_specs = swissprot_candidate_fasta_specs(report_row, args)
+    if not candidate_specs:
+        result["swissprot_candidate_replay_status"] = "missing_candidate_fastas"
+        log_path.write_text("missing Swiss-Prot candidate FASTA specs\n")
+        return result
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("replay_swissprot_candidates.py")),
+        "--records",
+        str(records_path),
+        "--recommendation",
+        str(recommendation_path),
+        "--base-assembly",
+        str(assembly_path),
+        "--out",
+        str(replay_path),
+        "--selected-out",
+        str(selected_path),
+        "--summary-out",
+        str(summary_path),
+    ]
+    for label, path in candidate_specs:
+        cmd.extend(["--candidate-fasta", f"{label}={path}"])
+    if not getattr(args, "mintx_swissprot_candidate_replay_require_recommendation", True):
+        cmd.append("--no-require-recommendation")
+    result["swissprot_candidate_replay_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["swissprot_candidate_replay_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is None:
+        result["swissprot_candidate_replay_status"] = "missing_summary"
+        return result
+    result["swissprot_candidate_replay_status"] = summary_row.get("status", "")
+    result.update(prefix_keys(summary_row, "swissprot_candidate_replay_"))
+    if (
+        getattr(args, "mintx_swissprot_candidate_replay_as_assembly", False)
+        and result["swissprot_candidate_replay_status"] == "ok"
+        and parse_int_value(result.get("swissprot_candidate_replay_selected_records", "0")) > 0
+        and replay_path.exists()
+    ):
+        result["_assembly_override"] = str(replay_path)
+    return result
+
+
+def swissprot_candidate_fasta_specs(
+    report_row: dict[str, object],
+    args: argparse.Namespace,
+) -> list[tuple[str, Path]]:
+    specs = swissprot_candidate_query_specs(report_row)
+    if specs:
+        return specs
+    out: list[tuple[str, Path]] = []
+    for spec in getattr(args, "mintx_swissprot_candidate_fasta", []):
+        if "=" not in spec:
+            continue
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            out.append((label, Path(raw_path)))
+    return out
+
+
 def run_read_terminal_candidate_summary(
     args: argparse.Namespace,
     run_dir: Path,
@@ -8225,6 +8393,19 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_calibration_recommended_truth_supported_recall",
             "swissprot_candidate_calibration_recommended_truth_uncontained_dropped",
             "swissprot_candidate_calibration_recommended_truth_uncontained_drop_rate",
+            "swissprot_candidate_replay_status",
+            "swissprot_candidate_replay",
+            "swissprot_candidate_replay_base_assembly",
+            "swissprot_candidate_replay_records",
+            "swissprot_candidate_replay_recommendations",
+            "swissprot_candidate_replay_selected",
+            "swissprot_candidate_replay_summary",
+            "swissprot_candidate_replay_recommendation_recommended",
+            "swissprot_candidate_replay_filter_expression",
+            "swissprot_candidate_replay_selected_records",
+            "swissprot_candidate_replay_selected_bases",
+            "swissprot_candidate_replay_output_records",
+            "swissprot_candidate_replay_output_bases",
             "read_terminal_applied_summary_status",
             "read_terminal_applied_summary",
             "read_terminal_applied_summary_applied",
@@ -9287,6 +9468,15 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_calibration_recommended_truth_supported_recall",
         "swissprot_candidate_calibration_recommended_truth_uncontained_dropped",
         "swissprot_candidate_calibration_recommended_truth_uncontained_drop_rate",
+        "swissprot_candidate_replay_base_records",
+        "swissprot_candidate_replay_base_bases",
+        "swissprot_candidate_replay_calibration_records",
+        "swissprot_candidate_replay_candidate_records",
+        "swissprot_candidate_replay_numeric_records",
+        "swissprot_candidate_replay_selected_records",
+        "swissprot_candidate_replay_selected_bases",
+        "swissprot_candidate_replay_output_records",
+        "swissprot_candidate_replay_output_bases",
         "read_terminal_applied_summary_rows",
         "read_terminal_applied_summary_final_step_rows",
         "read_terminal_applied_summary_final_record_extension_bases_sum",
@@ -9551,6 +9741,12 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_calibration_recommended",
         "swissprot_candidate_calibration_recommended_reason",
         "swissprot_candidate_calibration_recommended_filter_expression",
+        "swissprot_candidate_replay_status",
+        "swissprot_candidate_replay",
+        "swissprot_candidate_replay_selected",
+        "swissprot_candidate_replay_summary",
+        "swissprot_candidate_replay_recommendation_recommended",
+        "swissprot_candidate_replay_filter_expression",
         "read_terminal_applied_summary_status",
         "read_terminal_applied_summary",
         "read_terminal_applied_summary_applied",

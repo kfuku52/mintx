@@ -128,6 +128,34 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertTrue(
                 Path(result["swissprot_candidate_calibration_records"]).exists()
             )
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            args.mintx_swissprot_candidate_replay = "auto"
+            args.mintx_swissprot_candidate_replay_as_assembly = True
+            args.mintx_swissprot_candidate_replay_require_recommendation = True
+            args.mintx_swissprot_candidate_fasta = []
+
+            replay_result = compare.run_swissprot_candidate_replay(
+                args,
+                root,
+                base,
+                report_row,
+                result,
+            )
+
+            self.assertEqual(replay_result["swissprot_candidate_replay_status"], "ok")
+            self.assertEqual(
+                replay_result["swissprot_candidate_replay_selected_records"],
+                "1",
+            )
+            self.assertEqual(
+                replay_result["swissprot_candidate_replay_filter_expression"],
+                "top_query_cover_fraction>=1.000000",
+            )
+            self.assertEqual(
+                replay_result["_assembly_override"],
+                str(root / "mintx.swissprot_candidate_replay.fa"),
+            )
 
 
 if __name__ == "__main__":
