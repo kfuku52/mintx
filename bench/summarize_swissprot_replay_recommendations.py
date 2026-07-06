@@ -31,6 +31,8 @@ NEXT_REPLAY_WORKLIST_FIELDS = [
     "recommended",
     "compare_variant",
     "required_report_sum",
+    "replay_rank_profile",
+    "replay_rank_priority",
     "recommendation_rank",
     "recommendation_status",
     "recommendation_score",
@@ -54,6 +56,8 @@ OUTPUT_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    "replay_rank_profile",
+    "replay_rank_priority",
     "filter_expression",
     "field",
     "direction",
@@ -319,6 +323,8 @@ def summarize_group(
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
         "required_report_sum": replay_required_report_sum(compare_arg),
+        "replay_rank_profile": replay_rank_profile(compare_variant, compare_arg),
+        "replay_rank_priority": str(replay_rank_priority(compare_variant, compare_arg)),
         "filter_expression": first_nonempty(rows, "filter_expression"),
         "field": first_nonempty(rows, "field"),
         "direction": first_nonempty(rows, "direction"),
@@ -632,7 +638,7 @@ def recommendation_score(totals: dict[str, float]) -> float:
 
 def aggregate_sort_key(
     row: dict[str, str],
-) -> tuple[str, int, int, float, float, float, int, str]:
+) -> tuple[str, int, int, float, float, float, int, int, str]:
     return (
         row.get("group", ""),
         0 if row.get("recommended") == "true" else 1,
@@ -640,6 +646,7 @@ def aggregate_sort_key(
         -parse_float(row.get("truth_uncontained_dropped", "")),
         -parse_float(row.get("truth_uncontained_drop_rate", "")),
         -parse_float(row.get("runs", "")),
+        parse_int(row.get("replay_rank_priority", "")),
         parse_int(row.get("input_rows", "")),
         row.get("compare_variant", ""),
     )
@@ -647,15 +654,33 @@ def aggregate_sort_key(
 
 def rank_sort_key(
     row: dict[str, str],
-) -> tuple[int, float, float, float, int, str]:
+) -> tuple[int, float, float, float, int, int, str]:
     return (
         0 if row.get("recommendation_status") == "passing_candidate" else 1,
         -parse_float(row.get("truth_uncontained_dropped", "")),
         -parse_float(row.get("truth_uncontained_drop_rate", "")),
         -parse_float(row.get("runs", "")),
+        parse_int(row.get("replay_rank_priority", "")),
         parse_int(row.get("input_rows", "")),
         row.get("compare_variant", ""),
     )
+
+
+def replay_rank_profile(compare_variant: str, compare_arg: str) -> str:
+    haystack = f"{compare_variant} {compare_arg}"
+    if "full-chase-noisy" in haystack or "degraded-recall-full-chase-noisy" in haystack:
+        return "full-chase-noisy"
+    if "full-chase" in haystack or "degraded-recall-full-chase" in haystack:
+        return "full-chase"
+    return "default"
+
+
+def replay_rank_priority(compare_variant: str, compare_arg: str) -> int:
+    return {
+        "full-chase-noisy": 0,
+        "full-chase": 1,
+        "default": 2,
+    }[replay_rank_profile(compare_variant, compare_arg)]
 
 
 def swissprot_replay_variant_label(group: str, rows: list[dict[str, str]]) -> str:

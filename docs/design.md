@@ -126,6 +126,12 @@ coordinate-gap setting from stitching an overlapping but reversed-domain pair
 while still allowing nested overlap evidence. Generated `full-chase-noisy`
 replay recommendations allow 1 aa of endpoint slack for this order guard, while
 default/manual and normal `full-chase` replay keep zero slack unless requested.
+Replay recommendation aggregation uses the same conservative-first evidence
+gates, but when default, `full-chase`, and `full-chase-noisy` have identical
+supported-recovery and uncontained-drop evidence it ranks `full-chase-noisy`
+first, then `full-chase`, then default. The rank profile and numeric priority
+are written to the aggregate/recommendation/worklist TSVs so this opt-in
+partial-to-full lane is auditable.
 The replay guard can also require each guarded row to carry a parseable non-zero
 Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
 BLASTX HSP frame evidence before a stitch is emitted without requiring the

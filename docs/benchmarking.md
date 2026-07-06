@@ -51,6 +51,42 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle473 changes Swiss-Prot replay recommendation aggregation so evidence ties
+prefer `full-chase-noisy`, then `full-chase`, then default replay. This does not
+loosen the supported-recovery floors or promote a noisy candidate over a safer
+candidate with better evidence; it only chooses the partial-to-full search lane
+when the truth-supported and uncontained-drop aggregate metrics are tied. The
+aggregate, recommendation, variant-plan, and worklist rows now expose
+`replay_rank_profile` and `replay_rank_priority`.
+
+The Cycle473 smoke output is
+`work/cycle473-replay-rank-noisy-tie-smoke/cycle473_performance_summary.tsv`.
+The synthetic panel summary gives default, `full-chase`, and
+`full-chase-noisy` identical evidence (`truth_supported_recall=1.0`,
+`truth_uncontained_dropped=2`, `truth_uncontained_drop_rate=0.666667`). The
+Cycle472 aggregator selects the default replay row as rank 1 through the old
+variant-name fallback. Cycle473 selects the `full-chase-noisy` row as rank 1,
+carrying both the full-chase-noisy component preset and the Cycle472 1-aa
+flank-order slack into the next replay worklist. Cycle463 is the traceable
+10-cycle baseline, Cycle472 is the direct previous cycle, and Cycle473 inherits
+Cycle472 assembly metrics because this cycle changes recommendation ranking
+rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | rank_input_profiles | rank1_profile | rank1_variant | rank1_has_noisy_preset | rank1_has_order_slack | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle463 | 463 | 10-cycle baseline | inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle472 | 472 | previous cycle | Swiss-Prot replay rank smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | default,full-chase,full-chase-noisy | default | swissprot_replay_arabidopsis | false | false | no |
+| Cycle473 | 473 | current cycle | Swiss-Prot replay rank smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | default,full-chase,full-chase-noisy | full-chase-noisy | swissprot_replay_full-chase-noisy_arabidopsis | true | true | no |
+
+Cycle473 verification included:
+
+```bash
+python3 -m py_compile bench/summarize_swissprot_replay_recommendations.py bench/test_summarize_swissprot_replay_recommendations.py
+python3 -m unittest bench.test_summarize_swissprot_replay_recommendations
+python3 =(git show 865407b:bench/summarize_swissprot_replay_recommendations.py) --summary panel=work/cycle473-replay-rank-noisy-tie-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle473-replay-rank-noisy-tie-smoke/cycle472.rank1.tsv --variant-plan-out work/cycle473-replay-rank-noisy-tie-smoke/cycle472.variant_plan.tsv --out work/cycle473-replay-rank-noisy-tie-smoke/cycle472.aggregate.tsv
+python3 bench/summarize_swissprot_replay_recommendations.py --summary panel=work/cycle473-replay-rank-noisy-tie-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle473-replay-rank-noisy-tie-smoke/cycle473.rank1.tsv --variant-plan-out work/cycle473-replay-rank-noisy-tie-smoke/cycle473.variant_plan.tsv --out work/cycle473-replay-rank-noisy-tie-smoke/cycle473.aggregate.tsv
+```
+
 Cycle472 adds a 1-aa flank-order endpoint slack to generated
 `full-chase-noisy` Swiss-Prot replay recommendations. Manual replay, default
 recommendations, and normal `full-chase` recommendations keep zero slack. This

@@ -203,6 +203,12 @@ jitter; default and `full-chase` recommendations, plus manual replay defaults,
 keep zero slack unless
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa`
 is supplied.
+When `bench/summarize_swissprot_replay_recommendations.py` aggregates replay
+recommendations across panel runs, ties on supported recovery evidence prefer
+`full-chase-noisy`, then `full-chase`, then default replay. The choice is
+reported as `replay_rank_profile`/`replay_rank_priority` so noisy
+partial-to-full candidates move into the next replay worklist only after their
+truth-supported and uncontained-drop evidence matches the safer profiles.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`
 adds a per-candidate frame guard: guarded flanks must have a parseable non-zero
 Swiss-Prot `top_frame` and `top_frame_consistent=true`. Generated replay

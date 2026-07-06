@@ -194,6 +194,109 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
                 plan["next_replay_panel_args"],
             )
 
+    def test_rank_tie_prefers_full_chase_noisy_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            full_chase_arg = (
+                "--mintx-swissprot-candidate-replay auto "
+                "--mintx-swissprot-candidate-replay-as-assembly "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks "
+                "--mintx-component-preset degraded-recall-full-chase"
+            )
+            noisy_arg = (
+                "--mintx-swissprot-candidate-replay auto "
+                "--mintx-swissprot-candidate-replay-as-assembly "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa 1 "
+                "--mintx-component-preset degraded-recall-full-chase-noisy"
+            )
+            default_arg = (
+                "--mintx-swissprot-candidate-replay auto "
+                "--mintx-swissprot-candidate-replay-as-assembly "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks"
+            )
+            default = summary_row(
+                species="arabidopsis",
+                run="1",
+                compare_arg=default_arg,
+                supported_total="2",
+                supported_kept="2",
+                uncontained_total="3",
+                uncontained_dropped="2",
+            )
+            full_chase = summary_row(
+                species="arabidopsis",
+                run="1",
+                compare_arg=full_chase_arg,
+                supported_total="2",
+                supported_kept="2",
+                uncontained_total="3",
+                uncontained_dropped="2",
+            )
+            noisy = summary_row(
+                species="arabidopsis",
+                run="1",
+                compare_arg=noisy_arg,
+                supported_total="2",
+                supported_kept="2",
+                uncontained_total="3",
+                uncontained_dropped="2",
+            )
+            default[
+                "swissprot_candidate_calibration_recommended_compare_variant"
+            ] = "swissprot_replay_arabidopsis"
+            full_chase[
+                "swissprot_candidate_calibration_recommended_compare_variant"
+            ] = "swissprot_replay_full-chase_arabidopsis"
+            noisy[
+                "swissprot_candidate_calibration_recommended_compare_variant"
+            ] = "swissprot_replay_full-chase-noisy_arabidopsis"
+            write_tsv(summary, [default, full_chase, noisy])
+            aggregate = root / "aggregate.tsv"
+            recommendations = root / "rank1.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--out",
+                    str(aggregate),
+                ],
+                check=True,
+            )
+
+            aggregate_rows = read_tsv(aggregate)
+            noisy_row = next(
+                row
+                for row in aggregate_rows
+                if row["replay_rank_profile"] == "full-chase-noisy"
+            )
+            full_chase_row = next(
+                row
+                for row in aggregate_rows
+                if row["replay_rank_profile"] == "full-chase"
+            )
+            default_row = next(
+                row
+                for row in aggregate_rows
+                if row["replay_rank_profile"] == "default"
+            )
+            self.assertEqual(noisy_row["recommended"], "true")
+            self.assertEqual(noisy_row["recommendation_rank"], "1")
+            self.assertEqual(noisy_row["replay_rank_priority"], "0")
+            self.assertEqual(full_chase_row["recommendation_rank"], "2")
+            self.assertEqual(default_row["recommendation_rank"], "3")
+            self.assertEqual(read_tsv(recommendations)[0]["compare_arg"], noisy_arg)
+
     def test_writes_grouped_next_replay_worklist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
