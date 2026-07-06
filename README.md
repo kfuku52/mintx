@@ -45,7 +45,8 @@ target/release/mintx assemble -1 reads_1.fq -2 reads_2.fq --revcomp-right \
   -o work/mintx.fa --report work/mintx.report.tsv \
   --swissprot-guide annotate \
   --swissprot-evidence-out work/mintx.swissprot.tsv \
-  --swissprot-candidate-fasta terminal_bridges=work/terminal_bridge_candidates.fa
+  --swissprot-candidate-fasta terminal_bridges=work/terminal_bridge_candidates.fa \
+  --swissprot-candidate-summary work/mintx.swissprot.candidates.tsv
 ```
 
 The default DB location is `MINTX_DB_DIR` when set, otherwise the XDG cache or
@@ -57,7 +58,14 @@ an existing FASTA. When `--component-boundary-join-candidates` or
 `--component-source-sink-candidates` writes a non-empty FASTA, annotate mode
 also writes a `.swissprot.tsv` sidecar for that candidate FASTA. Repeated
 `--swissprot-candidate-fasta LABEL=PATH` arguments can annotate additional
-bench-materialized candidate FASTAs with the same DB and DIAMOND run.
+bench-materialized candidate FASTAs with the same DB and DIAMOND run. When
+candidate annotations are present, MinTx also writes a compact candidate
+summary sidecar by default, or to `--swissprot-candidate-summary`. That TSV
+groups BLASTX HSPs by candidate record and UniProt accession, reporting top-hit
+ambiguity, bitscore margin, query/protein span, frame consistency, monotonic
+protein coordinates, and a `protein_guidance_class` for later rank/rescue
+calibration. `--swissprot-top-hit-min-bitscore-margin` controls the ambiguity
+margin.
 
 Isoform stress data with shared exons:
 

@@ -72,9 +72,14 @@ and repeated `--swissprot-candidate-fasta LABEL=PATH` arguments can attach the
 same evidence path to bench-materialized candidate surfaces. It does not change
 path selection, component patching, or FASTA content. The report records DB
 provenance, lock wait time, DIAMOND DB creation, primary and candidate evidence
-paths, and hit counts so future `rank` and `rescue` modes can be calibrated
-against candidate truth labels before protein-guided joins are allowed to
-affect output.
+paths, hit counts, and optional candidate-summary metrics. The candidate
+summary is one row per candidate FASTA record: BLASTX HSPs are grouped by
+Swiss-Prot accession, then reduced to top accession, second-best bitscore,
+top-hit margin, ambiguity flag, query/protein span, same-accession coordinate
+monotonicity, frame consistency, and a coarse `protein_guidance_class`. This
+keeps protein evidence structured enough for future `rank` and `rescue` modes
+while requiring candidate truth-label calibration before protein-guided joins
+are allowed to affect output.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

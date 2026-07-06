@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{copy, create_dir_all, remove_file, rename, symlink_metadata, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -19,6 +19,7 @@ const SWISSPROT_DB_PREFIX_NAME: &str = "uniprot_sprot";
 const DEFAULT_LOCK_TIMEOUT_SECS: u64 = 600;
 const DEFAULT_LOCK_POLL_MS: u64 = 500;
 const DEFAULT_LOCK_STALE_SECS: u64 = 21_600;
+pub const DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN: f64 = 5.0;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 pub enum SwissProtGuideMode {
@@ -150,6 +151,16 @@ pub struct SwissProtAnnotationStats {
     pub hits: usize,
     pub queries_with_hits: usize,
     pub candidate_annotations: Vec<SwissProtQueryAnnotationStats>,
+    pub candidate_summary: Option<SwissProtCandidateSummaryStats>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwissProtCandidateSummaryStats {
+    pub path: PathBuf,
+    pub records: usize,
+    pub records_with_hits: usize,
+    pub ambiguous_records: usize,
+    pub monotonic_records: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -175,6 +186,8 @@ pub struct SwissProtAnnotationOptions {
     pub diamond_threads: usize,
     pub evidence_out: Option<PathBuf>,
     pub candidate_queries: Vec<SwissProtQuery>,
+    pub candidate_summary_out: Option<PathBuf>,
+    pub top_hit_min_bitscore_margin: f64,
 }
 
 pub fn run_db(args: DbArgs) -> Result<()> {
@@ -393,6 +406,19 @@ pub fn annotate_output_with_swissprot(
             options.diamond_threads,
         )?);
     }
+    let candidate_summary =
+        if !candidate_annotations.is_empty() || options.candidate_summary_out.is_some() {
+            let summary_path = options
+                .candidate_summary_out
+                .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"));
+            Some(write_candidate_summary(
+                &summary_path,
+                &candidate_annotations,
+                options.top_hit_min_bitscore_margin,
+            )?)
+        } else {
+            None
+        };
 
     Ok(Some(SwissProtAnnotationStats {
         mode,
@@ -404,6 +430,7 @@ pub fn annotate_output_with_swissprot(
         hits: primary.hits,
         queries_with_hits: primary.queries_with_hits,
         candidate_annotations,
+        candidate_summary,
     }))
 }
 
@@ -765,6 +792,403 @@ fn summarize_diamond_outfmt6(path: &Path) -> Result<(usize, usize)> {
     Ok((hits, queries.len()))
 }
 
+fn write_candidate_summary(
+    path: &Path,
+    annotations: &[SwissProtQueryAnnotationStats],
+    top_hit_min_bitscore_margin: f64,
+) -> Result<SwissProtCandidateSummaryStats> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            create_dir_all(parent)
+                .with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+    }
+    let file =
+        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
+    let mut writer = std::io::BufWriter::new(file);
+    writeln!(
+        writer,
+        "label\tquery_id\tquery_len\tevidence_path\thits\taccessions\ttop_accession\ttop_subject\ttop_bitscore\tsecond_bitscore\ttop_bitscore_margin\ttop_hit_ambiguous\ttop_hsps\ttop_query_span_nt\ttop_query_cover_fraction\ttop_subject_span_aa\ttop_subject_start\ttop_subject_end\ttop_subject_monotonic\ttop_frame\ttop_frame_consistent\tprotein_guidance_class"
+    )?;
+    let mut stats = SwissProtCandidateSummaryStats {
+        path: path.to_path_buf(),
+        records: 0,
+        records_with_hits: 0,
+        ambiguous_records: 0,
+        monotonic_records: 0,
+    };
+    for annotation in annotations {
+        let lengths = fasta_query_lengths(&annotation.query_path)?;
+        let hits = read_diamond_hits(&annotation.evidence_path)?;
+        for (query_id, query_len) in lengths {
+            let summary = summarize_query_hits(
+                query_len,
+                hits.get(&query_id).map(Vec::as_slice).unwrap_or(&[]),
+                top_hit_min_bitscore_margin,
+            );
+            stats.records += 1;
+            if summary.hits > 0 {
+                stats.records_with_hits += 1;
+            }
+            if summary.top_hit_ambiguous {
+                stats.ambiguous_records += 1;
+            }
+            if summary.top_subject_monotonic {
+                stats.monotonic_records += 1;
+            }
+            writeln!(
+                writer,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                sanitize_tsv(&annotation.label),
+                sanitize_tsv(&query_id),
+                query_len,
+                annotation.evidence_path.display(),
+                summary.hits,
+                sanitize_tsv(&summary.accessions.join(",")),
+                sanitize_tsv(&summary.top_accession),
+                sanitize_tsv(&summary.top_subject),
+                summary.top_bitscore,
+                summary.second_bitscore,
+                summary.top_bitscore_margin,
+                summary.top_hit_ambiguous,
+                summary.top_hsps,
+                summary.top_query_span_nt,
+                summary.top_query_cover_fraction,
+                summary.top_subject_span_aa,
+                summary.top_subject_start,
+                summary.top_subject_end,
+                summary.top_subject_monotonic,
+                summary.top_frame,
+                summary.top_frame_consistent,
+                summary.protein_guidance_class
+            )?;
+        }
+    }
+    Ok(stats)
+}
+
+#[derive(Debug, Clone)]
+struct DiamondHit {
+    qseqid: String,
+    sseqid: String,
+    pident: f64,
+    length: usize,
+    qstart: usize,
+    qend: usize,
+    sstart: usize,
+    send: usize,
+    bitscore: f64,
+    qframe: i32,
+}
+
+#[derive(Debug)]
+struct QueryHitSummary {
+    hits: usize,
+    accessions: Vec<String>,
+    top_accession: String,
+    top_subject: String,
+    top_bitscore: f64,
+    second_bitscore: f64,
+    top_bitscore_margin: f64,
+    top_hit_ambiguous: bool,
+    top_hsps: usize,
+    top_query_span_nt: usize,
+    top_query_cover_fraction: f64,
+    top_subject_span_aa: usize,
+    top_subject_start: usize,
+    top_subject_end: usize,
+    top_subject_monotonic: bool,
+    top_frame: i32,
+    top_frame_consistent: bool,
+    protein_guidance_class: &'static str,
+}
+
+fn fasta_query_lengths(path: &Path) -> Result<Vec<(String, usize)>> {
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    let reader = BufReader::new(file);
+    let mut records = Vec::new();
+    let mut current_id: Option<String> = None;
+    let mut current_len = 0_usize;
+    for line in reader.lines() {
+        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
+        if let Some(rest) = line.strip_prefix('>') {
+            if let Some(id) = current_id.replace(
+                rest.split_whitespace()
+                    .next()
+                    .unwrap_or("record")
+                    .to_string(),
+            ) {
+                records.push((id, current_len));
+                current_len = 0;
+            }
+        } else {
+            current_len = current_len.saturating_add(line.trim().len());
+        }
+    }
+    if let Some(id) = current_id {
+        records.push((id, current_len));
+    }
+    Ok(records)
+}
+
+fn read_diamond_hits(path: &Path) -> Result<HashMap<String, Vec<DiamondHit>>> {
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    let reader = BufReader::new(file);
+    let mut hits: HashMap<String, Vec<DiamondHit>> = HashMap::new();
+    for (line_idx, line) in reader.lines().enumerate() {
+        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let hit = parse_diamond_hit(&line).with_context(|| {
+            format!(
+                "failed to parse DIAMOND outfmt6 line {} from {}",
+                line_idx + 1,
+                path.display()
+            )
+        })?;
+        hits.entry(hit.qseqid.clone()).or_default().push(hit);
+    }
+    Ok(hits)
+}
+
+fn parse_diamond_hit(line: &str) -> Result<DiamondHit> {
+    let fields = line.split('\t').collect::<Vec<_>>();
+    if fields.len() < 13 {
+        bail!("expected at least 13 DIAMOND columns, saw {}", fields.len());
+    }
+    Ok(DiamondHit {
+        qseqid: fields[0].to_string(),
+        sseqid: fields[1].to_string(),
+        pident: fields[2].parse().context("invalid pident")?,
+        length: fields[3].parse().context("invalid alignment length")?,
+        qstart: fields[6].parse().context("invalid qstart")?,
+        qend: fields[7].parse().context("invalid qend")?,
+        sstart: fields[8].parse().context("invalid sstart")?,
+        send: fields[9].parse().context("invalid send")?,
+        bitscore: fields[11].parse().context("invalid bitscore")?,
+        qframe: fields[12].parse().context("invalid qframe")?,
+    })
+}
+
+fn summarize_query_hits(
+    query_len: usize,
+    hits: &[DiamondHit],
+    top_hit_min_bitscore_margin: f64,
+) -> QueryHitSummary {
+    if hits.is_empty() {
+        return QueryHitSummary {
+            hits: 0,
+            accessions: Vec::new(),
+            top_accession: String::new(),
+            top_subject: String::new(),
+            top_bitscore: 0.0,
+            second_bitscore: 0.0,
+            top_bitscore_margin: 0.0,
+            top_hit_ambiguous: false,
+            top_hsps: 0,
+            top_query_span_nt: 0,
+            top_query_cover_fraction: 0.0,
+            top_subject_span_aa: 0,
+            top_subject_start: 0,
+            top_subject_end: 0,
+            top_subject_monotonic: false,
+            top_frame: 0,
+            top_frame_consistent: false,
+            protein_guidance_class: "no_hit",
+        };
+    }
+
+    let mut by_accession: HashMap<String, Vec<&DiamondHit>> = HashMap::new();
+    for hit in hits {
+        by_accession
+            .entry(swissprot_accession(&hit.sseqid))
+            .or_default()
+            .push(hit);
+    }
+    let mut accession_scores = by_accession
+        .iter()
+        .map(|(accession, accession_hits)| {
+            let best = accession_hits
+                .iter()
+                .map(|hit| hit.bitscore)
+                .fold(f64::NEG_INFINITY, f64::max);
+            (accession.clone(), best)
+        })
+        .collect::<Vec<_>>();
+    accession_scores.sort_by(|left, right| {
+        right
+            .1
+            .partial_cmp(&left.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    let top_accession = accession_scores
+        .first()
+        .map(|(accession, _)| accession.clone())
+        .unwrap_or_default();
+    let top_bitscore = accession_scores
+        .first()
+        .map(|(_, score)| *score)
+        .unwrap_or(0.0);
+    let second_bitscore = accession_scores
+        .get(1)
+        .map(|(_, score)| *score)
+        .unwrap_or(0.0);
+    let top_bitscore_margin = (top_bitscore - second_bitscore).max(0.0);
+    let top_hit_ambiguous =
+        accession_scores.len() > 1 && top_bitscore_margin < top_hit_min_bitscore_margin;
+    let mut accessions = accession_scores
+        .iter()
+        .map(|(accession, _)| accession.clone())
+        .collect::<Vec<_>>();
+    accessions.sort();
+
+    let top_hits = by_accession
+        .get(&top_accession)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let top_subject = top_hits
+        .iter()
+        .max_by(|left, right| {
+            left.bitscore
+                .partial_cmp(&right.bitscore)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    left.pident
+                        .partial_cmp(&right.pident)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .then_with(|| left.length.cmp(&right.length))
+        })
+        .map(|hit| hit.sseqid.clone())
+        .unwrap_or_default();
+    let (top_query_span_nt, top_query_cover_fraction) =
+        query_span_and_coverage(top_hits, query_len);
+    let (top_subject_start, top_subject_end, top_subject_span_aa) = subject_span(top_hits);
+    let top_subject_monotonic = subject_coords_monotonic(top_hits);
+    let top_frame = top_hits.first().map(|hit| hit.qframe).unwrap_or(0);
+    let top_frame_consistent =
+        !top_hits.is_empty() && top_hits.iter().all(|hit| hit.qframe == top_frame);
+    let protein_guidance_class = if top_hit_ambiguous {
+        "ambiguous_top_hit"
+    } else if top_subject_monotonic && top_frame_consistent {
+        "strong_unique"
+    } else {
+        "discordant_hsps"
+    };
+
+    QueryHitSummary {
+        hits: hits.len(),
+        accessions,
+        top_accession,
+        top_subject,
+        top_bitscore,
+        second_bitscore,
+        top_bitscore_margin,
+        top_hit_ambiguous,
+        top_hsps: top_hits.len(),
+        top_query_span_nt,
+        top_query_cover_fraction,
+        top_subject_span_aa,
+        top_subject_start,
+        top_subject_end,
+        top_subject_monotonic,
+        top_frame,
+        top_frame_consistent,
+        protein_guidance_class,
+    }
+}
+
+fn swissprot_accession(subject: &str) -> String {
+    let parts = subject.split('|').collect::<Vec<_>>();
+    if parts.len() >= 2 {
+        parts[1].to_string()
+    } else {
+        subject.to_string()
+    }
+}
+
+fn query_span_and_coverage(hits: &[&DiamondHit], query_len: usize) -> (usize, f64) {
+    if hits.is_empty() || query_len == 0 {
+        return (0, 0.0);
+    }
+    let mut intervals = hits
+        .iter()
+        .map(|hit| {
+            let start = hit.qstart.min(hit.qend);
+            let end = hit.qstart.max(hit.qend);
+            (start, end)
+        })
+        .collect::<Vec<_>>();
+    intervals.sort_unstable();
+    let mut covered = 0_usize;
+    let mut current: Option<(usize, usize)> = None;
+    for (start, end) in intervals {
+        let Some((cur_start, cur_end)) = current else {
+            current = Some((start, end));
+            continue;
+        };
+        if start <= cur_end.saturating_add(1) {
+            current = Some((cur_start, cur_end.max(end)));
+        } else {
+            covered = covered.saturating_add(cur_end.saturating_sub(cur_start).saturating_add(1));
+            current = Some((start, end));
+        }
+    }
+    if let Some((start, end)) = current {
+        covered = covered.saturating_add(end.saturating_sub(start).saturating_add(1));
+    }
+    (covered, covered as f64 / query_len as f64)
+}
+
+fn subject_span(hits: &[&DiamondHit]) -> (usize, usize, usize) {
+    if hits.is_empty() {
+        return (0, 0, 0);
+    }
+    let start = hits
+        .iter()
+        .map(|hit| hit.sstart.min(hit.send))
+        .min()
+        .unwrap_or(0);
+    let end = hits
+        .iter()
+        .map(|hit| hit.sstart.max(hit.send))
+        .max()
+        .unwrap_or(0);
+    (start, end, end.saturating_sub(start).saturating_add(1))
+}
+
+fn subject_coords_monotonic(hits: &[&DiamondHit]) -> bool {
+    if hits.len() <= 1 {
+        return !hits.is_empty();
+    }
+    let mut mids = hits
+        .iter()
+        .map(|hit| {
+            let q_mid = (hit.qstart.min(hit.qend) + hit.qstart.max(hit.qend)) as f64 / 2.0;
+            let subject_mid = (hit.sstart.min(hit.send) + hit.sstart.max(hit.send)) as f64 / 2.0;
+            (q_mid, subject_mid)
+        })
+        .collect::<Vec<_>>();
+    mids.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let nondecreasing = mids
+        .windows(2)
+        .all(|pair| pair[0].1 <= pair[1].1 + f64::EPSILON);
+    let nonincreasing = mids
+        .windows(2)
+        .all(|pair| pair[0].1 + f64::EPSILON >= pair[1].1);
+    nondecreasing || nonincreasing
+}
+
+fn sanitize_tsv(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
+}
+
 fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
     let file_name = path
         .file_name()
@@ -1045,5 +1469,81 @@ mod tests {
             sidecar_path(Path::new("/tmp/out.fa"), "swissprot.tsv"),
             PathBuf::from("/tmp/out.fa.swissprot.tsv")
         );
+    }
+
+    #[test]
+    fn candidate_summary_classifies_unique_ambiguous_and_no_hit_records() {
+        let temp = unique_temp_dir("swissprot_candidate_summary");
+        let query_path = temp.join("candidates.fa");
+        let evidence_path = temp.join("candidates.swissprot.tsv");
+        let summary_path = temp.join("summary.tsv");
+        {
+            let mut file = File::create(&query_path).unwrap();
+            writeln!(file, ">q1").unwrap();
+            writeln!(file, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
+            writeln!(file, ">q2").unwrap();
+            writeln!(
+                file,
+                "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+            )
+            .unwrap();
+            writeln!(file, ">q3").unwrap();
+            writeln!(file, "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG").unwrap();
+        }
+        {
+            let mut file = File::create(&evidence_path).unwrap();
+            writeln!(
+                file,
+                "q1\tsp|P11111|TOP\t99.0\t10\t0\t0\t1\t30\t1\t10\t1e-20\t60.0\t1"
+            )
+            .unwrap();
+            writeln!(
+                file,
+                "q1\tsp|P11111|TOP\t98.0\t10\t0\t0\t31\t60\t11\t20\t1e-18\t55.0\t1"
+            )
+            .unwrap();
+            writeln!(
+                file,
+                "q1\tsp|P22222|OTHER\t97.0\t10\t0\t0\t1\t30\t1\t10\t1e-10\t40.0\t1"
+            )
+            .unwrap();
+            writeln!(
+                file,
+                "q2\tsp|P33333|A\t96.0\t10\t0\t0\t1\t30\t1\t10\t1e-12\t50.0\t1"
+            )
+            .unwrap();
+            writeln!(
+                file,
+                "q2\tsp|P44444|B\t96.0\t10\t0\t0\t1\t30\t1\t10\t1e-12\t48.0\t1"
+            )
+            .unwrap();
+        }
+        let annotation = SwissProtQueryAnnotationStats {
+            label: "manual".to_string(),
+            query_path,
+            evidence_path,
+            hits: 5,
+            queries_with_hits: 2,
+        };
+
+        let stats = write_candidate_summary(
+            &summary_path,
+            &[annotation],
+            DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+        )
+        .unwrap();
+        assert_eq!(stats.records, 3);
+        assert_eq!(stats.records_with_hits, 2);
+        assert_eq!(stats.ambiguous_records, 1);
+        assert_eq!(stats.monotonic_records, 2);
+
+        let summary = std::fs::read_to_string(&summary_path).unwrap();
+        assert!(summary.contains("\tq1\t90\t"));
+        assert!(summary.contains("\tP11111\tsp|P11111|TOP\t60.000000\t40.000000\t20.000000\tfalse\t2\t60\t0.666667\t20\t1\t20\ttrue\t1\ttrue\tstrong_unique"));
+        assert!(summary.contains("\tq2\t60\t"));
+        assert!(summary.contains("\tP33333\tsp|P33333|A\t50.000000\t48.000000\t2.000000\ttrue\t1\t30\t0.500000\t10\t1\t10\ttrue\t1\ttrue\tambiguous_top_hit"));
+        assert!(summary.contains("\tq3\t50\t"));
+        assert!(summary.contains("\tno_hit"));
+        std::fs::remove_dir_all(temp).ok();
     }
 }

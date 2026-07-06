@@ -147,6 +147,14 @@ pub struct AssembleArgs {
     #[arg(long = "swissprot-candidate-fasta")]
     pub swissprot_candidate_fastas: Vec<String>,
 
+    /// Optional compact TSV summarizing Swiss-Prot evidence for candidate FASTA records.
+    #[arg(long)]
+    pub swissprot_candidate_summary: Option<PathBuf>,
+
+    /// Minimum top-hit bitscore margin used to mark candidate Swiss-Prot hits as unambiguous.
+    #[arg(long, default_value_t = swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN)]
+    pub swissprot_top_hit_min_bitscore_margin: f64,
+
     /// Maximum time to wait for another process holding a DB lock.
     #[arg(long, default_value_t = 600)]
     pub db_lock_timeout_secs: u64,
@@ -3520,6 +3528,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             diamond_threads: args.swissprot_diamond_threads,
             evidence_out: args.swissprot_evidence_out.clone(),
             candidate_queries: swissprot_candidate_queries(&args)?,
+            candidate_summary_out: args.swissprot_candidate_summary.clone(),
+            top_hit_min_bitscore_margin: args.swissprot_top_hit_min_bitscore_margin,
         },
     )?;
     phase_timings.swissprot_ms = elapsed_ms(phase_start);
@@ -5989,6 +5999,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_requested_extra_candidate_fastas\t{}",
             args.swissprot_candidate_fastas.len()
         )?;
+        writeln!(
+            writer,
+            "swissprot_top_hit_min_bitscore_margin\t{:.6}",
+            args.swissprot_top_hit_min_bitscore_margin
+        )?;
     }
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
@@ -6223,6 +6238,33 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_candidate_annotations\t{}",
             swissprot.candidate_annotations.len()
         )?;
+        if let Some(summary) = &swissprot.candidate_summary {
+            writeln!(
+                writer,
+                "swissprot_candidate_summary\t{}",
+                summary.path.display()
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_records\t{}",
+                summary.records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_records_with_hits\t{}",
+                summary.records_with_hits
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_ambiguous_records\t{}",
+                summary.ambiguous_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_monotonic_records\t{}",
+                summary.monotonic_records
+            )?;
+        }
         for (idx, candidate) in swissprot.candidate_annotations.iter().enumerate() {
             let metric_prefix = format!("swissprot_candidate_{}", idx + 1);
             writeln!(
@@ -45033,6 +45075,8 @@ mod tests {
             swissprot_diamond_threads: 1,
             swissprot_evidence_out: None,
             swissprot_candidate_fastas: Vec::new(),
+            swissprot_candidate_summary: None,
+            swissprot_top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,
@@ -45353,6 +45397,8 @@ mod tests {
             swissprot_diamond_threads: 1,
             swissprot_evidence_out: None,
             swissprot_candidate_fastas: Vec::new(),
+            swissprot_candidate_summary: None,
+            swissprot_top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,
@@ -45687,6 +45733,8 @@ mod tests {
             swissprot_diamond_threads: 1,
             swissprot_evidence_out: None,
             swissprot_candidate_fastas: Vec::new(),
+            swissprot_candidate_summary: None,
+            swissprot_top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,

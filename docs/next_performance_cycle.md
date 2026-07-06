@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 351 turns Swiss-Prot candidate sidecars into a compact candidate
+  evidence summary. `--swissprot-candidate-summary PATH` writes one row per
+  candidate FASTA record, grouping DIAMOND BLASTX HSPs by Swiss-Prot accession
+  and reporting top accession, top subject, top/second bitscores, bitscore
+  margin, top-hit ambiguity, query coverage, protein span, same-accession
+  monotonicity, frame consistency, and `protein_guidance_class`. The default
+  top-hit ambiguity margin is `5.0` bits and can be changed with
+  `--swissprot-top-hit-min-bitscore-margin`.
+
+  The aligned quality smoke reran the Cycle350 tiny 8-transcript comparison
+  with the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle351
+  FASTA is byte-identical to Cycle350. A local Swiss-Prot summary smoke emitted
+  `swissprot_candidate_summary_records=1`,
+  `swissprot_candidate_summary_records_with_hits=1`,
+  `swissprot_candidate_summary_ambiguous_records=0`, and
+  `swissprot_candidate_summary_monotonic_records=1` for one manual candidate.
+  This remains evidence-only: no protein-guided selector changes assembly
+  output yet.
+
+  | cycle | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | candidate_annotations | summary_records | summary_hits | output_changed |
+  | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | Cycle341 | 10 cycles ago | focused partial-to-full artifact | inspected chain-to-terminal stitch | 0.0067 | 0.6633 | 0.0633 | 0.2511 | 0.1322 | 1.0000 | 0 | 0.0000 | 439 | 131176 | n/a | n/a | n/a | yes |
+  | Cycle350 | 1 cycle ago | tiny truth/candidate smoke | candidate Swiss-Prot sidecars | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 1 | n/a | n/a | no |
+  | Cycle351 | current | tiny truth/candidate smoke | candidate Swiss-Prot summary | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 1 | 1 | 1 | no |
+
+  The next pass should join this protein summary to candidate truth labels and
+  existing boundary/source-sink candidate diagnostics, then calibrate a
+  conservative `rank`/`rescue` gate before any protein-guided join can affect
+  component-path output.
+
 - Cycle 350 moves Swiss-Prot support from primary-output annotation toward
   candidate-level calibration. `--swissprot-guide annotate` now annotates
   non-empty `--component-boundary-join-candidates` and
@@ -32,12 +62,9 @@ The local smoke dataset still shows the intended engineering profile:
   | Cycle349 | 1 cycle ago | tiny annotate smoke | primary Swiss-Prot sidecar | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 6 | 3646 | 0 | no |
   | Cycle350 | current | tiny truth/candidate smoke | candidate Swiss-Prot sidecars | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 1 | no |
 
-  The next pass should convert the candidate sidecars into a compact
-  candidate-evidence summary keyed by record ID and UniProt accession, with
-  same-accession continuity, monotonic protein coordinates, bit-score/coverage
-  improvement, and top-hit ambiguity flags. Only after that summary is
-  calibrated against truth labels should `rank` or `rescue` be allowed to alter
-  component-path output.
+  Cycle351 implements the compact candidate-evidence summary that this cycle
+  set up. Only after that summary is calibrated against truth labels should
+  `rank` or `rescue` be allowed to alter component-path output.
 
 - Cycle 349 adds the first Swiss-Prot-backed annotation path. This cycle does
   not change assembly selection: `--swissprot-guide annotate` resolves or

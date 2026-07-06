@@ -51,6 +51,49 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle351 converts Swiss-Prot candidate sidecars into a compact, per-record
+protein-evidence summary. `--swissprot-candidate-summary PATH` controls the
+summary output path, while `--swissprot-top-hit-min-bitscore-margin` controls
+when close competing accessions are marked ambiguous. Rows report the candidate
+record, query length, accession set, top accession/subject, top and second
+bitscores, margin, ambiguity, top-HSP count, query coverage, protein span,
+same-accession coordinate monotonicity, frame consistency, and
+`protein_guidance_class`. This is still evidence-only: Cycle351 does not let
+Swiss-Prot alter assembly selection.
+
+The aligned quality smoke reran the Cycle350 tiny 8-transcript comparison with
+the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle351 FASTA is
+byte-identical to Cycle350. The Swiss-Prot summary smoke used a local
+`file://` Swiss-Prot-style FASTA plus one manual candidate FASTA and produced
+`swissprot_candidate_summary_records=1`,
+`swissprot_candidate_summary_records_with_hits=1`,
+`swissprot_candidate_summary_ambiguous_records=0`, and
+`swissprot_candidate_summary_monotonic_records=1`.
+
+| cycle | relation | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | candidate annotations | summary records | summary hits | output changed |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Cycle341 | 10 cycles ago | focused partial-to-full artifact | inspected chain-to-terminal stitch | 0.0067 | 0.6633 | 0.0633 | 0.2511 | 0.1322 | 1.0000 | 0 | 0.0000 | 439 | 131176 | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle350 | 1 cycle ago | tiny truth/candidate smoke | candidate Swiss-Prot sidecars | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.367 | 12.0 | 1 | n/a | n/a | no |
+| Cycle351 | current | tiny truth/candidate smoke | candidate Swiss-Prot summary | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.251 | 11.9 | 1 | 1 | 1 | no |
+
+Cycle351 verification commands:
+
+```bash
+cargo fmt --check
+cargo check
+cargo test
+cargo build
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle351-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right --threads 1
+target/debug/mintx assemble ... --swissprot-guide annotate \
+  --swissprot-candidate-fasta manual=work/swissprot-summary-cycle351-hit/manual_candidates.fa \
+  --swissprot-candidate-summary work/swissprot-summary-cycle351-hit/candidate_summary.tsv
+cmp -s work/cycle350-compare/mintx.fa work/cycle351-compare-aligned/mintx.fa
+```
+
 Cycle350 extends the Swiss-Prot annotation path from primary-output-only
 evidence to candidate-level calibration. `--swissprot-guide annotate` now
 annotates non-empty `--component-boundary-join-candidates` and
