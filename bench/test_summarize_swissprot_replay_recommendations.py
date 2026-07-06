@@ -382,6 +382,11 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             rows = {row["group"]: row for row in read_tsv(worklist)}
             self.assertEqual(sorted(rows), ["species=arabidopsis", "species=yeast"])
             arabidopsis = rows["species=arabidopsis"]
+            self.assertIn("next_replay_panel_args", arabidopsis)
+            self.assertIn(
+                "--compare-variant-plan",
+                arabidopsis["next_replay_panel_args"],
+            )
             self.assertEqual(arabidopsis["replay_rank_profile"], "full-chase-noisy")
             self.assertEqual(arabidopsis["replay_rank_priority"], "0")
             self.assertEqual(arabidopsis["next_replay_args_in"], str(recommendations))
@@ -419,6 +424,52 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 rows["species=yeast"]["next_replay_group_arg"],
                 "species=yeast",
+            )
+
+            compact_worklist = root / "next_replay.compact.worklist.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--next-replay-worklist-out",
+                    str(compact_worklist),
+                    "--next-replay-worklist-omit-panel-args",
+                    "--min-runs",
+                    "2",
+                    "--out",
+                    str(aggregate),
+                ],
+                check=True,
+            )
+
+            with compact_worklist.open(newline="") as handle:
+                reader = csv.DictReader(handle, delimiter="\t")
+                compact_rows = {row["group"]: row for row in reader}
+                compact_fields = reader.fieldnames or []
+            compact_arabidopsis = compact_rows["species=arabidopsis"]
+            self.assertNotIn("next_replay_panel_args", compact_fields)
+            self.assertEqual(
+                compact_arabidopsis["next_replay_args_in"],
+                str(recommendations),
+            )
+            self.assertIn(
+                "--swissprot-replay-recommendations-next-replay-rank-profile "
+                "full-chase-noisy",
+                compact_arabidopsis["next_replay_runner_args"],
+            )
+            self.assertEqual(
+                compact_arabidopsis["next_replay_max_rank_priority_arg"],
+                "0",
             )
 
     def test_next_replay_worklist_requires_variant_plan(self) -> None:

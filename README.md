@@ -221,7 +221,9 @@ runner arguments, so a `full-chase-noisy` handoff can be replayed directly from
 row's args-in, group, rank filters, strict-delta path, and audit path before
 planning the replay. For direct worklist consumption, `next_replay_args_in` is
 the selection payload, so the worklist does not need to duplicate the long
-`next_replay_panel_args` field. Worklist-driven replays also preserve the
+`next_replay_panel_args` field. The summarizer can emit that compact producer
+format with `--next-replay-worklist-omit-panel-args`. Worklist-driven replays
+also preserve the
 selected worklist source path, line, group, compare variant, and rank metadata
 in the next-replay audit and `panel_commands.tsv`.
 When a next-replay TSV contains multiple recommended rows for the same group,

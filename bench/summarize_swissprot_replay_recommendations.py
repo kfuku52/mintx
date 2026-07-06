@@ -46,6 +46,10 @@ NEXT_REPLAY_WORKLIST_FIELDS = [
     "next_replay_panel_args",
 ]
 
+NEXT_REPLAY_WORKLIST_BULKY_FIELDS = {
+    "next_replay_panel_args",
+}
+
 OUTPUT_FIELDS = [
     "group",
     "recommended",
@@ -130,6 +134,14 @@ def main() -> int:
             "per recommended group"
         ),
     )
+    parser.add_argument(
+        "--next-replay-worklist-omit-panel-args",
+        action="store_true",
+        help=(
+            "omit bulky next_replay_panel_args from --next-replay-worklist-out; "
+            "direct run_real_panel.py worklist consumption uses next_replay_args_in"
+        ),
+    )
     parser.add_argument("--require-recommendation", action="store_true")
     args = parser.parse_args()
 
@@ -154,7 +166,7 @@ def main() -> int:
         write_tsv(
             args.next_replay_worklist_out,
             next_replay_worklist_rows(recommendation_rows, args),
-            NEXT_REPLAY_WORKLIST_FIELDS,
+            next_replay_worklist_fields(args),
         )
 
     missing = [row for row in recommendation_rows if row.get("recommended") != "true"]
@@ -523,6 +535,16 @@ def next_replay_worklist_rows(
         )
     out.sort(key=lambda row: (row.get("group", ""), row.get("compare_variant", "")))
     return out
+
+
+def next_replay_worklist_fields(args: argparse.Namespace) -> list[str]:
+    if not args.next_replay_worklist_omit_panel_args:
+        return list(NEXT_REPLAY_WORKLIST_FIELDS)
+    return [
+        field
+        for field in NEXT_REPLAY_WORKLIST_FIELDS
+        if field not in NEXT_REPLAY_WORKLIST_BULKY_FIELDS
+    ]
 
 
 def next_replay_rank_filter_tokens(row: dict[str, str]) -> list[str]:

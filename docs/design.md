@@ -142,9 +142,11 @@ be run directly while preserving the selected `full-chase-noisy` profile.
 selected row's args-in, group, rank, strict-delta, and audit fields before
 applying the replay plan. Direct worklist consumption selects on
 `next_replay_args_in`, so compact worklists can omit the duplicated
-`next_replay_panel_args` payload and still replay through the rank-1 TSV. The
-selected worklist row's source path, line, group, compare variant, and rank are
-preserved in both the next-replay audit and `panel_commands.tsv`.
+`next_replay_panel_args` payload and still replay through the rank-1 TSV.
+`bench/summarize_swissprot_replay_recommendations.py` emits that compact shape
+when `--next-replay-worklist-omit-panel-args` is set. The selected worklist
+row's source path, line, group, compare variant, and rank are preserved in both
+the next-replay audit and `panel_commands.tsv`.
 The replay guard can also require each guarded row to carry a parseable non-zero
 Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
 BLASTX HSP frame evidence before a stitch is emitted without requiring the
