@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 393 adds a source-level summary for the read-derived terminal-target
+  audit. `bench/materialize_terminal_read_overlap_extensions.py` now accepts
+  `--derived-terminal-target-audit-summary-out`, which collapses raw per-pass
+  audit rows into one row per source record. Each summary row reports pass
+  coverage, target IDs, emitted versus rejected counts, rejection classes,
+  maximum observed tail/context support, emitted tail sequences, and whether
+  that source ultimately contributed a selected read-overlap or target-tail
+  materialization.
+
+  The Cycle393 smoke reruns the Cycle392 tx8 metadata-seeded audit with the new
+  source summary sidecar. Materialization is unchanged: two read-overlap
+  extensions plus the 9 bp target-tail completion are selected, tx8 remains
+  gap-free, precision remains `1.0000`, and no uncontained or chimeric records
+  appear. The raw audit still has six emitted rows and zero rejected rows; the
+  new source summary compresses these to four sources, three of which connect
+  to selected materializations and none of which carry rejection evidence.
+
+  The cycle-numbered performance table is
+  `work/cycle393-read-derived-target-audit-summary-smoke/cycle393_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | audit_rows | audit_rejected | audit_summary_rows | selected_sources | selected_tail_rows | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 383 | Cycle383 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 10350 | n/a | n/a | n/a | n/a | n/a | 90 | yes |
+  | 392 | Cycle392 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 0 | n/a | n/a | 1 | 0 | yes |
+  | 393 | Cycle393 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 0 | 4 | 3 | 1 | 0 | yes |
+
+  Next, run this source-summary audit on a broader protein-supported residual
+  set and use the summary rows to choose exactly one guarded relaxation. The
+  desired diagnostic is a table of sources with nonzero terminal gaps, grouped
+  by rejection class and selected-source status, before allowing any new
+  full-chase materialization.
+
 - Cycle 392 adds a sidecar audit for the metadata-seeded read-derived
   terminal-target path. `bench/materialize_terminal_read_overlap_extensions.py`
   now accepts `--derived-terminal-target-audit-out`; when read-derived target

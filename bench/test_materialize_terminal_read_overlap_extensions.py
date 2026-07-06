@@ -788,6 +788,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "metadata.tsv"
             summary = root / "metadata.summary.tsv"
             audit = root / "metadata.audit.tsv"
+            audit_summary = root / "metadata.audit.summary.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -836,6 +837,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(summary),
                     "--derived-terminal-target-audit-out",
                     str(audit),
+                    "--derived-terminal-target-audit-summary-out",
+                    str(audit_summary),
                 ],
                 check=True,
             )
@@ -875,6 +878,14 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 summary_row["derived_terminal_target_audit_emitted_rows"],
                 "1",
             )
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_summary_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_summary_selected_sources"],
+                "1",
+            )
             self.assertEqual(summary_row["derived_terminal_target_tail_rows"], "1")
             self.assertEqual(summary_row["selected_rows"], "1")
             audit_row = read_tsv(audit)[0]
@@ -882,6 +893,12 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(audit_row["target_record"], "target1")
             self.assertEqual(audit_row["target_emitted"], "true")
             self.assertEqual(audit_row["reject_reason"], "emitted")
+            audit_summary_row = read_tsv(audit_summary)[0]
+            self.assertEqual(audit_summary_row["source_record"], "source")
+            self.assertEqual(audit_summary_row["target_records"], "target1")
+            self.assertEqual(audit_summary_row["emitted_rows"], "1")
+            self.assertEqual(audit_summary_row["rejected_rows"], "0")
+            self.assertEqual(audit_summary_row["selected_target_tail_rows"], "1")
 
     def test_read_derived_terminal_target_audit_reports_branch_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -902,6 +919,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "branch.tsv"
             summary = root / "branch.summary.tsv"
             audit = root / "branch.audit.tsv"
+            audit_summary = root / "branch.audit.summary.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -936,6 +954,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(summary),
                     "--derived-terminal-target-audit-out",
                     str(audit),
+                    "--derived-terminal-target-audit-summary-out",
+                    str(audit_summary),
                 ],
                 check=True,
             )
@@ -953,7 +973,16 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 summary_row["derived_terminal_target_audit_branch_rows"],
                 "1",
             )
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_summary_rejected_sources"],
+                "1",
+            )
             self.assertEqual(summary_row["derived_terminal_target_tail_rows"], "0")
+            audit_summary_row = read_tsv(audit_summary)[0]
+            self.assertEqual(audit_summary_row["source_record"], "source")
+            self.assertEqual(audit_summary_row["branch_rows"], "1")
+            self.assertEqual(audit_summary_row["reject_reasons"], "branch")
+            self.assertEqual(audit_summary_row["selected_rows"], "0")
 
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
