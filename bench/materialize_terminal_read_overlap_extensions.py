@@ -177,8 +177,11 @@ PROTEIN_METADATA_SOURCE_AUDIT_FIELDS = [
     "source_metadata_gap_remaining_bases",
     "min_protein_supported_metadata_source_gap_bases",
     "source_metadata_terminal_target_records",
+    "protein_target_supported_records",
+    "protein_source_matched_target_records",
     "protein_supported_target_records",
     "protein_supported",
+    "protein_source_mismatch",
     "gap_filter_passed",
     "side_filter_passed",
     "seed_selected",
@@ -392,6 +395,8 @@ SUMMARY_FIELDS = [
     "protein_supported_metadata_source_audit_gap_filter_failed_rows",
     "protein_supported_metadata_source_audit_side_filter_failed_rows",
     "protein_supported_metadata_source_audit_no_protein_rows",
+    "protein_supported_metadata_source_audit_source_matched_rows",
+    "protein_supported_metadata_source_audit_source_mismatch_rows",
     "audit_rejected_protein_supported_metadata_sources",
     "source_records_from_rejected_protein_supported_metadata_probes",
     "rejected_protein_supported_metadata_probe_source_records",
@@ -2381,21 +2386,45 @@ def protein_supported_metadata_source_audit_rows(
         target_records = source_metadata_terminal_target_records(record)
         if not target_records:
             continue
-        protein_supported_targets = [
+        target_level_protein_supported_targets = [
             target
             for target in target_records
             if parse_bool(
-                terminal_target_protein_support_for_record(
-                    terminal_target_protein_support,
-                    target,
-                    record,
-                    args,
-                ).get(
+                terminal_target_protein_support.get(target, {}).get(
                     "supported",
                     "false",
                 )
             )
         ]
+        target_support_for_record = {
+            target: terminal_target_protein_support_for_record(
+                terminal_target_protein_support,
+                target,
+                record,
+                args,
+            )
+            for target in target_records
+        }
+        protein_source_matched_targets = [
+            target
+            for target, support in target_support_for_record.items()
+            if support.get("source_matched") == "true"
+        ]
+        protein_supported_targets = [
+            target
+            for target in target_records
+            if parse_bool(
+                target_support_for_record[target].get(
+                    "supported",
+                    "false",
+                )
+            )
+        ]
+        protein_source_mismatch = (
+            args.require_terminal_target_protein_source_match
+            and bool(target_level_protein_supported_targets)
+            and not bool(protein_supported_targets)
+        )
         gap_filter_passed, side_filter_passed = source_metadata_gap_filter_status(
             record,
             args,
@@ -2408,6 +2437,7 @@ def protein_supported_metadata_source_audit_rows(
         )
         reject_reason = protein_supported_metadata_source_reject_reason(
             bool(protein_supported_targets),
+            protein_source_mismatch,
             gap_filter_passed,
             side_filter_passed,
             seed_selected,
@@ -2433,8 +2463,15 @@ def protein_supported_metadata_source_audit_rows(
                     args.min_protein_supported_metadata_source_gap_bases
                 ),
                 "source_metadata_terminal_target_records": ";".join(target_records),
+                "protein_target_supported_records": ";".join(
+                    target_level_protein_supported_targets
+                ),
+                "protein_source_matched_target_records": ";".join(
+                    protein_source_matched_targets
+                ),
                 "protein_supported_target_records": ";".join(protein_supported_targets),
                 "protein_supported": str(bool(protein_supported_targets)).lower(),
+                "protein_source_mismatch": str(protein_source_mismatch).lower(),
                 "gap_filter_passed": str(gap_filter_passed).lower(),
                 "side_filter_passed": str(side_filter_passed).lower(),
                 "seed_selected": str(seed_selected).lower(),
@@ -2446,6 +2483,7 @@ def protein_supported_metadata_source_audit_rows(
 
 def protein_supported_metadata_source_reject_reason(
     protein_supported: bool,
+    protein_source_mismatch: bool,
     gap_filter_passed: bool,
     side_filter_passed: bool,
     seed_selected: bool,
@@ -2456,6 +2494,8 @@ def protein_supported_metadata_source_reject_reason(
     if not args.source_records_from_protein_supported_metadata:
         return "seeding_disabled"
     if not protein_supported:
+        if protein_source_mismatch:
+            return "protein_source_mismatch"
         return "no_protein_supported_target"
     if not gap_filter_passed:
         return "gap_below_min"
@@ -5571,6 +5611,18 @@ def summary_row(
         "protein_supported_metadata_source_audit_no_protein_rows": str(
             sum(
                 row.get("protein_supported") != "true"
+                for row in protein_metadata_source_audit_rows
+            )
+        ),
+        "protein_supported_metadata_source_audit_source_matched_rows": str(
+            sum(
+                bool(row.get("protein_source_matched_target_records", ""))
+                for row in protein_metadata_source_audit_rows
+            )
+        ),
+        "protein_supported_metadata_source_audit_source_mismatch_rows": str(
+            sum(
+                row.get("protein_source_mismatch") == "true"
                 for row in protein_metadata_source_audit_rows
             )
         ),

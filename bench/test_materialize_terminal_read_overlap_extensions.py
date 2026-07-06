@@ -1817,6 +1817,145 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(audit_summary_row["rejected_rows"], "0")
             self.assertEqual(audit_summary_row["selected_target_tail_rows"], "1")
 
+    def test_protein_supported_metadata_source_seed_can_require_source_match(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">source transcript=target1\nAAAACCCC\n"
+                ">other transcript=target1\nTTTTAAAA\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCGG\n+\n#####\n"
+                "@read2/1\nAAACT\n+\n#####\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nTTTTAAAA\n+\n########\n"
+            )
+            protein_records = root / "protein.tsv"
+            protein_records.write_text(
+                "query_id\thits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "source\t1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+
+            out = root / "metadata.tsv"
+            summary = root / "metadata.summary.tsv"
+            source_audit = root / "metadata.source_audit.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--source-records-from-protein-supported-metadata",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--protein-supported-metadata-source-audit-out",
+                    str(source_audit),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["source_record_filters"], "source")
+            self.assertEqual(
+                summary_row["protein_supported_metadata_source_records"],
+                "source",
+            )
+            self.assertEqual(
+                summary_row["protein_supported_metadata_source_audit_rows"],
+                "2",
+            )
+            self.assertEqual(
+                summary_row[
+                    "protein_supported_metadata_source_audit_source_matched_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "protein_supported_metadata_source_audit_source_mismatch_rows"
+                ],
+                "1",
+            )
+
+            audit_rows = {row["source_record"]: row for row in read_tsv(source_audit)}
+            self.assertEqual(
+                audit_rows["source"]["protein_target_supported_records"],
+                "target1",
+            )
+            self.assertEqual(
+                audit_rows["source"]["protein_source_matched_target_records"],
+                "target1",
+            )
+            self.assertEqual(
+                audit_rows["source"]["protein_supported_target_records"],
+                "target1",
+            )
+            self.assertEqual(audit_rows["source"]["seed_selected"], "true")
+            self.assertEqual(audit_rows["source"]["reject_reason"], "selected")
+            self.assertEqual(
+                audit_rows["other"]["protein_target_supported_records"],
+                "target1",
+            )
+            self.assertEqual(
+                audit_rows["other"]["protein_source_matched_target_records"],
+                "",
+            )
+            self.assertEqual(
+                audit_rows["other"]["protein_supported_target_records"],
+                "",
+            )
+            self.assertEqual(audit_rows["other"]["protein_source_mismatch"], "true")
+            self.assertEqual(
+                audit_rows["other"]["reject_reason"],
+                "protein_source_mismatch",
+            )
+
     def test_protein_supported_metadata_source_seed_can_require_terminal_gap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
