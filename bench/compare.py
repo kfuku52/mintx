@@ -284,7 +284,7 @@ def mintx_component_read_terminal_applied_output_value(
         return value
     if getattr(args, "mintx_component_read_terminal_applied_summary", None):
         return "auto"
-    if getattr(args, "mintx_component_read_terminal_mate_union_summary", None):
+    if mintx_component_read_terminal_mate_union_summary_output_value(args):
         return "auto"
     return None
 
@@ -295,7 +295,7 @@ def mintx_component_read_terminal_applied_summary_output_value(
     value = getattr(args, "mintx_component_read_terminal_applied_summary", None)
     if value:
         return value
-    if getattr(args, "mintx_component_read_terminal_mate_union_summary", None):
+    if mintx_component_read_terminal_mate_union_summary_output_value(args):
         return "auto"
     return None
 
@@ -317,6 +317,35 @@ def mintx_component_read_terminal_mate_union_summary_path(
         return None
     if value == "auto":
         return outdir / f"{stem}.component_read_terminal_mate_union.summary.tsv"
+    return Path(value)
+
+
+def mintx_component_read_terminal_mate_union_rescue_replay_requested(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        getattr(args, "mintx_component_read_terminal_mate_union_rescue_replay", None)
+    )
+
+
+def mintx_component_read_terminal_mate_union_summary_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_read_terminal_mate_union_summary", None)
+    if value:
+        return value
+    if mintx_component_read_terminal_mate_union_rescue_replay_requested(args):
+        return "auto"
+    return None
+
+
+def mintx_component_read_terminal_mate_union_rescue_replay_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_mate_union_rescue_replay.fa"
     return Path(value)
 
 
@@ -2067,6 +2096,48 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay",
+        nargs="?",
+        const="auto",
+        help=(
+            "materialize guarded read-terminal mate-union rescue rows as a replay "
+            "FASTA; use auto for mintx.component_read_terminal_mate_union_rescue_replay.fa"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-select",
+        choices=["one-ended-branch-risk-rescue", "all-union-candidates"],
+        default="one-ended-branch-risk-rescue",
+        help="mate-union record selector passed to the rescue materializer",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-require-recommendation",
+        action="store_true",
+        help="fail rescue materialization when the mate-union recommendation has no recommended row",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-allow-exact-duplicates",
+        action="store_true",
+        help="append candidates even when their sequence is already present in the assembly",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum extra same-component records a mate-union candidate must "
+            "contain before it can be materialized"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-anchor-score",
+        type=float,
+        help=(
+            "minimum extra same-component anchor score a mate-union candidate "
+            "must carry before materialization"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -2649,11 +2720,18 @@ def main() -> int:
                         component_per_record_path,
                     )
                     row.update(applied_summary)
+                    mate_union_summary = run_read_terminal_mate_union_summary(
+                        args,
+                        run_dir,
+                        applied_summary,
+                    )
+                    row.update(mate_union_summary)
                     row.update(
-                        run_read_terminal_mate_union_summary(
+                        run_read_terminal_mate_union_rescue_replay(
                             args,
                             run_dir,
-                            applied_summary,
+                            assembly,
+                            mate_union_summary,
                         )
                     )
             row.update(assembly_efficiency_stats(row))
@@ -2743,7 +2821,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 *(
                     ["--component-paths", str(outdir / "mintx.component_paths.fa")]
                     if args.mintx_component_paths
-                    or getattr(args, "mintx_component_read_terminal_mate_union_summary", None)
+                    or mintx_component_read_terminal_mate_union_summary_output_value(args)
                     or mintx_component_source_sink_candidate_output_value(args)
                     or mintx_component_source_sink_candidate_records_output_value(args)
                     or mintx_component_read_terminal_support_rejected_replay_requested(args)
@@ -5273,7 +5351,7 @@ def run_read_terminal_mate_union_summary(
     applied_result: dict[str, str],
 ) -> dict[str, str]:
     summary_path = mintx_component_read_terminal_mate_union_summary_path(
-        getattr(args, "mintx_component_read_terminal_mate_union_summary", None),
+        mintx_component_read_terminal_mate_union_summary_output_value(args),
         run_dir,
         "mintx",
     )
@@ -5412,6 +5490,175 @@ def run_read_terminal_mate_union_summary(
     result["read_terminal_mate_union_summary_status"] = "ok"
     result.update(
         read_terminal_mate_union_summary_metrics(summary_path, recommendation_path)
+    )
+    return result
+
+
+def run_read_terminal_mate_union_rescue_replay(
+    args: argparse.Namespace,
+    run_dir: Path,
+    assembly_path: Path | None,
+    mate_union_result: dict[str, str],
+) -> dict[str, str]:
+    replay_path = mintx_component_read_terminal_mate_union_rescue_replay_path(
+        getattr(args, "mintx_component_read_terminal_mate_union_rescue_replay", None),
+        run_dir,
+        "mintx",
+    )
+    if replay_path is None:
+        return {}
+
+    records_raw = mate_union_result.get("read_terminal_mate_union_records", "")
+    records_path = Path(records_raw) if records_raw else None
+    candidates_raw = mate_union_result.get("read_terminal_mate_union_candidates", "")
+    candidates_path = Path(candidates_raw) if candidates_raw else None
+    recommendations_raw = mate_union_result.get(
+        "read_terminal_mate_union_recommendations", ""
+    )
+    recommendations_path = Path(recommendations_raw) if recommendations_raw else None
+    summary_path = (
+        run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.summary.tsv"
+    )
+    selected_records_path = (
+        run_dir
+        / "mintx.component_read_terminal_mate_union_rescue_replay.selected_records.tsv"
+    )
+    selected_candidates_path = (
+        run_dir
+        / "mintx.component_read_terminal_mate_union_rescue_replay.selected_candidates.tsv"
+    )
+    log_path = run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.log"
+    result = {
+        "read_terminal_mate_union_rescue_replay_status": "",
+        "read_terminal_mate_union_rescue_replay": str(replay_path),
+        "read_terminal_mate_union_rescue_replay_base_assembly": str(
+            assembly_path or ""
+        ),
+        "read_terminal_mate_union_rescue_replay_records": str(records_path or ""),
+        "read_terminal_mate_union_rescue_replay_candidates": str(
+            candidates_path or ""
+        ),
+        "read_terminal_mate_union_rescue_replay_recommendations": str(
+            recommendations_path or ""
+        ),
+        "read_terminal_mate_union_rescue_replay_summary": str(summary_path),
+        "read_terminal_mate_union_rescue_replay_selected_records": str(
+            selected_records_path
+        ),
+        "read_terminal_mate_union_rescue_replay_selected_candidates": str(
+            selected_candidates_path
+        ),
+        "read_terminal_mate_union_rescue_replay_log": str(log_path),
+        "read_terminal_mate_union_rescue_replay_command": "",
+    }
+    if assembly_path is None or not assembly_path.exists():
+        result["read_terminal_mate_union_rescue_replay_status"] = (
+            "missing_base_assembly"
+        )
+        log_path.write_text(f"missing base assembly: {assembly_path}\n")
+        return result
+    if records_path is None or not records_path.exists():
+        result["read_terminal_mate_union_rescue_replay_status"] = "missing_records"
+        log_path.write_text(f"missing mate-union records TSV: {records_path}\n")
+        return result
+    if candidates_path is None or not candidates_path.exists():
+        result["read_terminal_mate_union_rescue_replay_status"] = "missing_candidates"
+        log_path.write_text(f"missing mate-union candidate TSV: {candidates_path}\n")
+        return result
+    require_recommendation = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation",
+        False,
+    )
+    if require_recommendation and (
+        recommendations_path is None or not recommendations_path.exists()
+    ):
+        result["read_terminal_mate_union_rescue_replay_status"] = (
+            "missing_recommendation"
+        )
+        log_path.write_text(
+            f"missing mate-union recommendation TSV: {recommendations_path}\n"
+        )
+        return result
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("materialize_read_terminal_mate_union_rescue.py")),
+        "--records",
+        str(records_path),
+        "--candidates",
+        str(candidates_path),
+        "--assembly",
+        str(assembly_path),
+        "--out",
+        str(replay_path),
+        "--summary-out",
+        str(summary_path),
+        "--selected-records-out",
+        str(selected_records_path),
+        "--selected-candidates-out",
+        str(selected_candidates_path),
+    ]
+    if recommendations_path is not None and recommendations_path.exists():
+        cmd.extend(["--recommendation", str(recommendations_path)])
+    if require_recommendation:
+        cmd.append("--require-recommendation")
+    select_mode = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_select",
+        "one-ended-branch-risk-rescue",
+    )
+    if select_mode == "one-ended-branch-risk-rescue":
+        cmd.append("--select-one-ended-branch-risk-rescue")
+    elif select_mode == "all-union-candidates":
+        cmd.append("--select-all-union-candidates")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates",
+        False,
+    ):
+        cmd.append("--allow-exact-duplicates")
+    min_extra_records = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records",
+        None,
+    )
+    if min_extra_records is not None:
+        cmd.extend(
+            [
+                "--min-materialize-candidate-contains-extra-component-records",
+                f"{min_extra_records:.12g}",
+            ]
+        )
+    min_extra_anchor_score = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score",
+        None,
+    )
+    if min_extra_anchor_score is not None:
+        cmd.extend(
+            [
+                "--min-materialize-candidate-contains-extra-anchor-score",
+                f"{min_extra_anchor_score:.12g}",
+            ]
+        )
+
+    result["read_terminal_mate_union_rescue_replay_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_mate_union_rescue_replay_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is None:
+        result["read_terminal_mate_union_rescue_replay_status"] = "missing_summary"
+        return result
+    result["read_terminal_mate_union_rescue_replay_status"] = "ok"
+    result.update(
+        prefix_keys(summary_row, "read_terminal_mate_union_rescue_replay_")
     )
     return result
 
@@ -9281,6 +9528,30 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_summary_recommended_terminal_gap_improved",
             "read_terminal_mate_union_summary_recommended_candidate_contains_component_records_max",
             "read_terminal_mate_union_summary_recommended_candidate_contains_extra_component_records_max",
+            "read_terminal_mate_union_rescue_replay_status",
+            "read_terminal_mate_union_rescue_replay",
+            "read_terminal_mate_union_rescue_replay_base_assembly",
+            "read_terminal_mate_union_rescue_replay_records",
+            "read_terminal_mate_union_rescue_replay_candidates",
+            "read_terminal_mate_union_rescue_replay_recommendations",
+            "read_terminal_mate_union_rescue_replay_summary",
+            "read_terminal_mate_union_rescue_replay_selected_records",
+            "read_terminal_mate_union_rescue_replay_selected_candidates",
+            "read_terminal_mate_union_rescue_replay_selected_record_rows",
+            "read_terminal_mate_union_rescue_replay_selected_candidate_rows",
+            "read_terminal_mate_union_rescue_replay_selected_unique_candidate_sequences",
+            "read_terminal_mate_union_rescue_replay_input_assembly_records",
+            "read_terminal_mate_union_rescue_replay_input_assembly_bases",
+            "read_terminal_mate_union_rescue_replay_appended_records",
+            "read_terminal_mate_union_rescue_replay_appended_bases",
+            "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
+            "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates",
+            "read_terminal_mate_union_rescue_replay_replay_records",
+            "read_terminal_mate_union_rescue_replay_replay_bases",
+            "read_terminal_mate_union_rescue_replay_selected_candidate_truth_supported",
+            "read_terminal_mate_union_rescue_replay_selected_candidate_truth_uncontained",
+            "read_terminal_mate_union_rescue_replay_appended_candidate_truth_supported",
+            "read_terminal_mate_union_rescue_replay_appended_candidate_truth_uncontained",
             "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
             "report_component_path_read_terminal_post_prefix_graft_patch_paths",
             "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",

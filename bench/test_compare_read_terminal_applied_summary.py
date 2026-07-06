@@ -39,6 +39,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             mintx_component_read_terminal_applied=None,
             mintx_component_read_terminal_applied_summary=None,
             mintx_component_read_terminal_mate_union_summary="auto",
+            mintx_component_read_terminal_mate_union_rescue_replay=None,
         )
         self.assertEqual(
             compare.mintx_component_read_terminal_applied_output_value(
@@ -49,6 +50,28 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
         self.assertEqual(
             compare.mintx_component_read_terminal_applied_summary_output_value(
                 mate_union_args
+            ),
+            "auto",
+        )
+        replay_args = argparse.Namespace(
+            mintx_component_read_terminal_applied=None,
+            mintx_component_read_terminal_applied_summary=None,
+            mintx_component_read_terminal_mate_union_summary=None,
+            mintx_component_read_terminal_mate_union_rescue_replay="auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_mate_union_summary_output_value(
+                replay_args
+            ),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_applied_output_value(replay_args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_applied_summary_output_value(
+                replay_args
             ),
             "auto",
         )
@@ -254,6 +277,87 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                     / "mintx.component_read_terminal_mate_union_candidates.per_record.tsv"
                 ).exists()
             )
+
+    def test_run_read_terminal_mate_union_rescue_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "mintx.fa"
+            assembly.write_text(">existing\nAAAACCCC\n")
+            records = root / "mintx.component_read_terminal_mate_union.records.tsv"
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+                "safe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
+                "unchanged\ttruth_supported\ttruth_contained\t10\t1\t50\n"
+                "unsafe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t0\t0\n"
+            )
+            candidates = root / "mintx.component_read_terminal_mate_union_candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "safe_new\tGGGGTTTTAA\tanchor_union_candidate\n"
+                "unsafe_new\tTTTTAAAACC\tanchor_union_candidate\n"
+            )
+            recommendations = (
+                root / "mintx.component_read_terminal_mate_union.recommendations.tsv"
+            )
+            recommendations.write_text(
+                "recommended\tmate_kind\talignment_mode\tcandidate_status\n"
+                "true\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\n"
+            )
+            args = argparse.Namespace(
+                mintx_component_read_terminal_mate_union_rescue_replay="auto",
+                mintx_component_read_terminal_mate_union_rescue_replay_select=(
+                    "one-ended-branch-risk-rescue"
+                ),
+                mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation=True,
+                mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
+                mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records=1,
+                mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score=None,
+            )
+            mate_union_result = {
+                "read_terminal_mate_union_records": str(records),
+                "read_terminal_mate_union_candidates": str(candidates),
+                "read_terminal_mate_union_recommendations": str(recommendations),
+            }
+
+            result = compare.run_read_terminal_mate_union_rescue_replay(
+                args,
+                root,
+                assembly,
+                mate_union_result,
+            )
+
+            self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_status"], "ok"
+            )
+            self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_selected_record_rows"],
+                "2",
+            )
+            self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_appended_records"],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates"
+                ],
+                "1",
+            )
+            replay_fasta = (
+                root / "mintx.component_read_terminal_mate_union_rescue_replay.fa"
+            ).read_text()
+            self.assertIn(">existing", replay_fasta)
+            self.assertIn(">mateunion_rescue|safe_new|", replay_fasta)
+            self.assertNotIn("unsafe_new", replay_fasta)
 
     def test_summary_metrics_lift_guard_full_truth_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

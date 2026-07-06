@@ -51,6 +51,74 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle443 adds a guarded materialization path for read-terminal mate-union
+partial-to-full candidates. `bench/compare.py` now accepts
+`--mintx-component-read-terminal-mate-union-rescue-replay auto`, auto-enables
+the applied TSV/summary plus mate-union summary sidecars, and runs
+`bench/materialize_read_terminal_mate_union_rescue.py` from the same compare
+invocation. The replay FASTA is written as a sidecar along with selected record
+and candidate TSVs. By default, a materialized candidate must contain at least
+one extra same-component record beyond the source/mate pair
+(`--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records`
+set to `1`), which keeps the broad noisy mate-union candidate space from
+turning into uncontrolled contig append.
+
+On the Cycle443 tiny Swiss-Prot smoke, the broad mate-union scan finds `792`
+summary rows and `4` terminal-gap-improved candidate rows, but it also finds
+`7` terminal-gap-worsened rows, `731` novel uncontained candidate rows, and no
+candidate that contains an extra existing component record. The materializer
+therefore selects `272` all-union rows for audit and appends `0`; all selected
+rows fail the extra-component containment materialization gate. Headline
+assembly metrics are intentionally unchanged from Cycle442. This is a safety
+and plumbing cycle for non-protein partial-to-full replay, not a recall gain.
+
+The cycle-numbered performance table is
+`work/cycle443-mate-union-rescue-replay-smoke/cycle443_performance_summary.tsv`.
+Cycle433 is the traceable 10-cycle baseline for this report; Cycle442 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | swissprot_replay_status | mate_union_rows | mate_union_terminal_gap_improved | mate_union_terminal_gap_worsened | mate_union_extra_component_records_max | mate_union_recommended | mate_union_replay_selected_rows | mate_union_replay_appended_records | mate_union_replay_gate_skipped | delta_full_plus_contained_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle433 | 433 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle442 | 442 | previous cycle | 0.0000 | 0.0000 | 0.8750 | 0.9543 | 0.9674 | 0.9987 | 32 | 12659 | no_recommendation | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle443 | 443 | current cycle | 0.0000 | 0.0000 | 0.8750 | 0.9543 | 0.9674 | 0.9987 | 32 | 12659 | no_recommendation | 792 | 4 | 7 | 0 | false | 272 | 0 | 272 | 0.000000 | 0.000000 | 0.000000 |
+
+Cycle443 verification commands:
+
+```bash
+python -m py_compile bench/compare.py \
+  bench/test_compare_read_terminal_applied_summary.py \
+  bench/materialize_read_terminal_mate_union_rescue.py
+python -m unittest \
+  bench.test_compare_read_terminal_applied_summary \
+  bench.test_materialize_read_terminal_mate_union_rescue
+python bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle443-mate-union-rescue-replay-smoke/compare_full_chase_hit_gate_mate_union_replay \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase \
+  --mintx-component-read-terminal-mate-union-rescue-replay auto \
+  --mintx-component-read-terminal-mate-union-rescue-replay-select all-union-candidates \
+  --mintx-component-read-terminal-mate-union-min-overlap 4 \
+  --mintx-component-read-terminal-mate-union-alignment-mode anchor \
+  --mintx-component-read-terminal-mate-union-component-mate-scan all \
+  --mintx-component-read-terminal-mate-union-require-path-relation any \
+  --mintx-component-read-terminal-mate-union-fasta-include-contained \
+  --per-record-details
+```
+
 Cycle442 adds a protein-hit safety floor to aggressive Swiss-Prot replay
 recommendations. `bench/summarize_swissprot_candidate_summary.py` now records
 `kept_hit_records` for each numeric gate and requires at least one retained

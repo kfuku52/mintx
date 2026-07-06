@@ -822,6 +822,11 @@ floors such as `--min-runs`, `--min-recommended-runs`, and
 `--min-terminal-gap-improved` plus the existing no-worsening/novel-uncontained
 ceilings to identify source/mate bridge candidates that repeatedly close
 terminal gaps before any native stitch behavior is enabled.
+`bench/compare.py --mintx-component-read-terminal-mate-union-rescue-replay auto`
+turns those candidate rows into a guarded replay FASTA sidecar by invoking
+`bench/materialize_read_terminal_mate_union_rescue.py`; it auto-enables the
+needed applied/mate-union summaries and, by default, only materializes
+candidates that contain at least one extra same-component partial.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`
