@@ -573,6 +573,7 @@ def main() -> int:
             "large-degraded",
             "degraded-recall",
             "degraded-recall-aggressive",
+            "degraded-recall-full-chase",
         ],
         default="large-clean",
     )
@@ -741,6 +742,7 @@ def main() -> int:
             "large-degraded",
             "degraded-recall",
             "degraded-recall-aggressive",
+            "degraded-recall-full-chase",
         ],
         default="default",
         help="apply a MinTx component-path tuning preset",

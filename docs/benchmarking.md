@@ -51,6 +51,36 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle345 adds `--component-preset degraded-recall-full-chase` as an explicit
+alias for the current opt-in aggressive degraded-RNA recall mode. The alias is
+intended for runs where we deliberately accept somewhat noisier or suspicious
+contigs in order to chase full-length recovery, while keeping the conservative
+`degraded-recall` row separately reportable. The implementation deliberately
+does not add another relaxation yet: quick diagnostics showed that raising the
+aggressive minimum output length to `110` reduced full+contained recall
+(`0.48 -> 0.42` Arabidopsis, `0.74 -> 0.68` yeast), lowering the source/sink
+pair-consistency gate to `0.60` or `0.0` only increased novel-uncontained
+records without a full-recall gain, and evaluating the existing
+`open_terminal_bridge12_max30` read-terminal replay as the assembly reduced
+Arabidopsis full+contained recall to `0.42`.
+
+On the same quick degraded seed1 panel, `degraded-recall-full-chase` matches
+Cycle344 `degraded-recall-aggressive` assembly quality exactly, as expected for
+an alias, while preserving the explicit label in the MinTx report.
+
+| cycle | benchmark | dataset/preset | full+contained | partial interval | full-kmer/kmer recall | mean transcript coverage | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle335 | focused partial-to-full artifact, not same panel | Arabidopsis seed3 official | 0.0067 | 0.6600 | 0.1306 | 0.2483 | 1.0000 | 0 | n/a | n/a | n/a |
+| Cycle344 | quick degraded seed1 panel | aggressive mean | 0.6100 | 0.2300 | 0.7600 | 0.7263 | 0.9958 | 19.0 | 11.5 | 1.8775 | 55.5 |
+| Cycle345 | quick degraded seed1 panel | full-chase alias mean | 0.6100 | 0.2300 | 0.7600 | 0.7263 | 0.9958 | 19.0 | 11.5 | 1.9275 | 53.1 |
+
+Per-dataset Cycle345 values are:
+
+| cycle | dataset | preset | full+contained | full | contained | mean transcript coverage | full-kmer recall | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle345 | Arabidopsis | degraded-recall-full-chase | 0.48 | 0.48 | 0.00 | 0.6194 | 0.84 | 0.9957 | 22 | 12 | 3.291 | 58.5 |
+| Cycle345 | yeast | degraded-recall-full-chase | 0.74 | 0.74 | 0.02 | 0.8333 | 0.68 | 0.9958 | 16 | 11 | 0.564 | 47.7 |
+
 Cycle344 tightens the opt-in `degraded-recall-aggressive` boundary-join novel
 junction allowance from `40` to `10` k-mers. This keeps the Cycle343
 recall-search behavior but trims a clear noise source before broader panels are

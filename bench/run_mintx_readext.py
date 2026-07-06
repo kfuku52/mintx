@@ -18,6 +18,7 @@ COMPONENT_PRESETS = [
     "large-degraded",
     "degraded-recall",
     "degraded-recall-aggressive",
+    "degraded-recall-full-chase",
 ]
 
 

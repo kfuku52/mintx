@@ -22,8 +22,9 @@ The design bias is:
 
 The default CLI keeps that conservative bias. High-recall experiments that
 intentionally tolerate more ambiguous or novel-junction records should use an
-explicit preset, currently `--component-preset degraded-recall-aggressive`, so
-safe MinTx rows and recall-search rows remain separately reportable.
+explicit preset, currently `--component-preset degraded-recall-aggressive` or
+its clearer alias `--component-preset degraded-recall-full-chase`, so safe
+MinTx rows and recall-search rows remain separately reportable.
 
 ## Current MVP
 

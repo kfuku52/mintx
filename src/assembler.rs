@@ -1259,6 +1259,8 @@ pub enum ComponentPreset {
     DegradedRecall,
     /// Opt-in degraded-RNA recall preset that allows noisier bridge/source-sink rescue.
     DegradedRecallAggressive,
+    /// Alias for the opt-in full-recall chase preset that tolerates noisier degraded-RNA candidates.
+    DegradedRecallFullChase,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -3497,7 +3499,7 @@ fn apply_component_preset(args: &mut AssembleArgs) {
             apply_large_component_base_preset(args, 4);
         }
         ComponentPreset::DegradedRecall => apply_degraded_recall_component_preset(args, false),
-        ComponentPreset::DegradedRecallAggressive => {
+        ComponentPreset::DegradedRecallAggressive | ComponentPreset::DegradedRecallFullChase => {
             apply_degraded_recall_component_preset(args, true)
         }
     }
@@ -9949,6 +9951,7 @@ fn component_preset_name(preset: ComponentPreset) -> &'static str {
         ComponentPreset::LargeDegraded => "large-degraded",
         ComponentPreset::DegradedRecall => "degraded-recall",
         ComponentPreset::DegradedRecallAggressive => "degraded-recall-aggressive",
+        ComponentPreset::DegradedRecallFullChase => "degraded-recall-full-chase",
     }
 }
 
@@ -39986,63 +39989,66 @@ mod tests {
     }
 
     #[test]
-    fn degraded_recall_aggressive_component_preset_is_opt_in() {
+    fn degraded_recall_full_chase_component_presets_are_opt_in() {
         #[derive(clap::Parser)]
         struct TestCli {
             #[command(flatten)]
             args: AssembleArgs,
         }
 
-        let mut args = std::thread::Builder::new()
-            .stack_size(16 * 1024 * 1024)
-            .spawn(|| {
-                <TestCli as clap::Parser>::parse_from([
-                    "test",
-                    "-1",
-                    "reads.fq",
-                    "-o",
-                    "out.fa",
-                    "--component-preset",
-                    "degraded-recall-aggressive",
-                ])
-                .args
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        for preset in ["degraded-recall-aggressive", "degraded-recall-full-chase"] {
+            let mut args = std::thread::Builder::new()
+                .stack_size(16 * 1024 * 1024)
+                .spawn(move || {
+                    <TestCli as clap::Parser>::parse_from([
+                        "test",
+                        "-1",
+                        "reads.fq",
+                        "-o",
+                        "out.fa",
+                        "--component-preset",
+                        preset,
+                    ])
+                    .args
+                })
+                .unwrap()
+                .join()
+                .unwrap();
 
-        apply_component_preset(&mut args);
+            apply_component_preset(&mut args);
 
-        assert_eq!(args.min_count, 2);
-        assert_eq!(args.min_len, 100);
-        assert_eq!(args.component_paths_per_component, 6);
-        assert!(args.component_source_sink_rescue_pair_rejected);
-        assert!(args.component_source_sink_rescue_keep_terminal_overhang);
-        assert!(args.component_source_sink_rescue_restore_sequence);
-        assert_eq!(args.component_source_sink_rescue_min_bridge_support, 1);
-        assert_eq!(
-            args.component_source_sink_selected_tail_replay_min_bridge_sum,
-            1
-        );
-        assert_eq!(
-            args.component_source_sink_selected_tail_replay_max_tail_bases,
-            180
-        );
-        assert_eq!(
-            args.component_source_sink_selected_similar_promote_max_added_bases,
-            720
-        );
-        assert_eq!(
-            args.component_read_terminal_extend_preset,
-            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource
-        );
-        assert_eq!(args.component_boundary_join_max_patches, 16);
-        assert_eq!(
-            args.component_boundary_join_stage,
-            BoundaryJoinStage::PreContainment
-        );
-        assert_eq!(args.component_boundary_join_max_join_novel_kmers, 10);
-        assert!(args.component_boundary_join_rescue_allow_graph_fill_free);
+            assert_eq!(args.min_count, 2);
+            assert_eq!(args.min_len, 100);
+            assert_eq!(args.component_paths_per_component, 6);
+            assert!(args.component_source_sink_rescue_pair_rejected);
+            assert!(args.component_source_sink_rescue_keep_terminal_overhang);
+            assert!(args.component_source_sink_rescue_restore_sequence);
+            assert_eq!(args.component_source_sink_rescue_min_pair_fraction, 0.75);
+            assert_eq!(args.component_source_sink_rescue_min_bridge_support, 1);
+            assert_eq!(
+                args.component_source_sink_selected_tail_replay_min_bridge_sum,
+                1
+            );
+            assert_eq!(
+                args.component_source_sink_selected_tail_replay_max_tail_bases,
+                180
+            );
+            assert_eq!(
+                args.component_source_sink_selected_similar_promote_max_added_bases,
+                720
+            );
+            assert_eq!(
+                args.component_read_terminal_extend_preset,
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource
+            );
+            assert_eq!(args.component_boundary_join_max_patches, 16);
+            assert_eq!(
+                args.component_boundary_join_stage,
+                BoundaryJoinStage::PreContainment
+            );
+            assert_eq!(args.component_boundary_join_max_join_novel_kmers, 10);
+            assert!(args.component_boundary_join_rescue_allow_graph_fill_free);
+        }
     }
 
     #[test]
