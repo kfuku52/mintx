@@ -2213,6 +2213,15 @@ def main() -> int:
         help="minimum exact overlap for stitched mate-union candidates against assembly records",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-component-path-records",
+        action="store_true",
+        help=(
+            "when stitching replay-derived mate-union candidates to assembly "
+            "records, also consider mintx.component_paths.fa records as stitch "
+            "targets without copying them into the replay output"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records",
         type=float,
         default=1.0,
@@ -5784,6 +5793,13 @@ def run_read_terminal_mate_union_rescue_replay(
                 ),
             ]
         )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_component_path_records",
+        False,
+    ):
+        component_paths = run_dir / "mintx.component_paths.fa"
+        cmd.extend(["--stitch-appended-candidates-extra-assembly", str(component_paths)])
     min_component_records = getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records",
@@ -10037,6 +10053,10 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_stitched_candidate_bases",
             "read_terminal_mate_union_rescue_replay_stitched_candidate_overlap_min",
             "read_terminal_mate_union_rescue_replay_stitched_candidate_overlap_max",
+            "read_terminal_mate_union_rescue_replay_assembly_stitch_target_records",
+            "read_terminal_mate_union_rescue_replay_assembly_stitch_target_bases",
+            "read_terminal_mate_union_rescue_replay_assembly_stitch_extra_target_records",
+            "read_terminal_mate_union_rescue_replay_assembly_stitch_extra_target_bases",
             "read_terminal_mate_union_rescue_replay_assembly_stitched_records",
             "read_terminal_mate_union_rescue_replay_assembly_stitched_bases",
             "read_terminal_mate_union_rescue_replay_assembly_stitched_overlap_min",

@@ -327,6 +327,11 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate="eval-safe",
                 mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates=False,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap=3,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records=True,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records_min_overlap=3,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_component_path_records=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records=2,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records=0,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score=None,
@@ -394,6 +399,18 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             self.assertEqual(
                 result[
+                    "read_terminal_mate_union_rescue_replay_assembly_stitch_target_records"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_assembly_stitch_extra_target_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
                     "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates"
                 ],
                 "1",
@@ -408,6 +425,10 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--assembly {primary_assembly}",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertIn(
+                f"--stitch-appended-candidates-extra-assembly {assembly}",
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertEqual(

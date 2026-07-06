@@ -319,6 +319,14 @@ def main() -> int:
         default=25,
     )
     parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-appended-candidates-with-component-path-records",
+        action="store_true",
+        help=(
+            "include compare flags that use component-path records as additional "
+            "candidate-to-assembly stitch targets"
+        ),
+    )
+    parser.add_argument(
         "--variant-plan-rescue-replay-min-candidate-contains-component-records",
         type=float,
     )
@@ -1490,6 +1498,12 @@ def mate_union_compare_arg(
                         args.variant_plan_rescue_replay_stitch_appended_candidates_with_assembly_records_min_overlap
                     ),
                 ]
+            )
+        if (
+            args.variant_plan_rescue_replay_stitch_appended_candidates_with_component_path_records
+        ):
+            tokens.append(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-component-path-records"
             )
         if (
             args.variant_plan_rescue_replay_min_candidate_contains_component_records

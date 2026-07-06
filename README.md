@@ -852,6 +852,10 @@ to let those replay-derived candidates exact-overlap onto existing assembly
 records, checking both assembly orientations, and use the matching
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records-min-overlap`
 for the assembly-stitch overlap floor. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-component-path-records`
+when the replay base is a compact primary output but `mintx.component_paths.fa`
+still contains terminal bases that should be considered as stitch targets without
+copying the component-path records into the replay output. Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly` when a
 guarded replay that appended at least one record should become the official
 compare assembly; compare then refreshes `assembly_*`, reruns `eval_*`, and
@@ -869,6 +873,8 @@ The same variant-plan prefix can request appended-candidate stitching with
 `--variant-plan-rescue-replay-stitch-appended-candidates`, and assembly-record
 extension with
 `--variant-plan-rescue-replay-stitch-appended-candidates-with-assembly-records`.
+It can also request component-path stitch targets with
+`--variant-plan-rescue-replay-stitch-appended-candidates-with-component-path-records`.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

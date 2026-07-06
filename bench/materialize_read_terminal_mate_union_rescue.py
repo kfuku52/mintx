@@ -28,6 +28,10 @@ SUMMARY_FIELDS = [
     "stitched_candidate_bases",
     "stitched_candidate_overlap_min",
     "stitched_candidate_overlap_max",
+    "assembly_stitch_target_records",
+    "assembly_stitch_target_bases",
+    "assembly_stitch_extra_target_records",
+    "assembly_stitch_extra_target_bases",
     "assembly_stitched_records",
     "assembly_stitched_bases",
     "assembly_stitched_overlap_min",
@@ -151,6 +155,15 @@ def main() -> int:
         help="minimum exact overlap for --stitch-appended-candidates-with-assembly-records",
     )
     parser.add_argument(
+        "--stitch-appended-candidates-extra-assembly",
+        action="append",
+        default=[],
+        help=(
+            "additional FASTA whose records are considered as candidate-to-assembly "
+            "stitch targets but are not copied into the replay output"
+        ),
+    )
+    parser.add_argument(
         "--min-materialize-candidate-contains-component-records",
         type=float,
         help=(
@@ -220,6 +233,10 @@ def main() -> int:
     ]
 
     assembly_records = read_fasta(Path(args.assembly)) if args.assembly else []
+    extra_assembly_records = []
+    for extra_assembly in args.stitch_appended_candidates_extra_assembly:
+        extra_assembly_records.extend(read_fasta(Path(extra_assembly)))
+    assembly_stitch_target_records = assembly_records + extra_assembly_records
     seen_sequences = {sequence for _, sequence in assembly_records}
     output_records = list(assembly_records)
     annotated_records: list[dict[str, str]] = []
@@ -314,7 +331,7 @@ def main() -> int:
             assembly_stitched_duplicate_rows,
         ) = stitch_appended_candidates_with_assembly_records(
             stitched_records or appended_records,
-            assembly_records,
+            assembly_stitch_target_records,
             seen_sequences,
             record_prefix=args.record_prefix,
             min_overlap=(
@@ -334,6 +351,8 @@ def main() -> int:
         assembly_stitched_overlaps,
         selected_candidates,
         assembly_records,
+        extra_assembly_records,
+        assembly_stitch_target_records,
         output_records,
         annotated_records,
         duplicate_rows,
@@ -592,6 +611,8 @@ def write_summary(
     assembly_stitched_overlaps: list[int],
     selected_candidates: list[dict[str, str]],
     assembly_records: list[tuple[str, str]],
+    extra_assembly_records: list[tuple[str, str]],
+    assembly_stitch_target_records: list[tuple[str, str]],
     output_records: list[tuple[str, str]],
     annotated_records: list[dict[str, str]],
     duplicate_rows: int,
@@ -614,6 +635,14 @@ def write_summary(
         ),
         "input_assembly_records": str(len(assembly_records)),
         "input_assembly_bases": str(sum(len(sequence) for _, sequence in assembly_records)),
+        "assembly_stitch_target_records": str(len(assembly_stitch_target_records)),
+        "assembly_stitch_target_bases": str(
+            sum(len(sequence) for _, sequence in assembly_stitch_target_records)
+        ),
+        "assembly_stitch_extra_target_records": str(len(extra_assembly_records)),
+        "assembly_stitch_extra_target_bases": str(
+            sum(len(sequence) for _, sequence in extra_assembly_records)
+        ),
         "appended_records": str(len(appended_rows)),
         "appended_bases": str(sum_number(appended_rows, "candidate_bases")),
         "stitched_candidate_records": str(len(stitched_records)),

@@ -366,6 +366,82 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn("AAAACCCCGGGG", fasta)
             self.assertIn("AAAACCCCGGGGTTTT", fasta)
 
+    def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            extra_assembly = root / "component_paths.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+                "left\tcomponent_all_scan\tanchor\tanchor_union_candidate\t"
+                "disjoint\t0\t0\t0.2\tunchanged\ttruth_supported\t"
+                "truth_contained\t8\t2\t0\t0\n"
+                "right\tcomponent_all_scan\tanchor\tanchor_union_candidate\t"
+                "disjoint\t0\t0\t0.2\tunchanged\ttruth_supported\t"
+                "truth_contained\t8\t2\t0\t0\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "left\tAAAACCCC\tanchor_union_candidate\n"
+                "right\tCCCCGGGG\tanchor_union_candidate\n"
+            )
+            assembly.write_text(">existing\nTTTT\n")
+            extra_assembly.write_text(">tail\nGGGGTTTT\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--min-materialize-candidate-contains-component-records",
+                    "2",
+                    "--min-materialize-candidate-contains-extra-component-records",
+                    "0",
+                    "--stitch-appended-candidates",
+                    "--stitch-appended-candidates-min-overlap",
+                    "4",
+                    "--stitch-appended-candidates-with-assembly-records",
+                    "--stitch-appended-candidates-with-assembly-records-min-overlap",
+                    "4",
+                    "--stitch-appended-candidates-extra-assembly",
+                    str(extra_assembly),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["input_assembly_records"], "1")
+            self.assertEqual(summary_row["assembly_stitch_target_records"], "2")
+            self.assertEqual(summary_row["assembly_stitch_extra_target_records"], "1")
+            self.assertEqual(summary_row["assembly_stitched_records"], "1")
+            self.assertEqual(summary_row["assembly_stitched_bases"], "16")
+            fasta = out.read_text()
+            self.assertIn(">existing", fasta)
+            self.assertNotIn(">tail", fasta)
+            self.assertIn(">mateunion_rescue_assembly_stitch|", fasta)
+            self.assertIn("AAAACCCCGGGGTTTT", fasta)
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
