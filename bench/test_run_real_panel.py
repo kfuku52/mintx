@@ -897,6 +897,14 @@ class RunRealPanelTest(unittest.TestCase):
                 [row["compare_variant"] for row in compare_rows],
                 ["default", "swissprot_replay_arabidopsis"],
             )
+            self.assertEqual(
+                [row["swissprot_next_replay_rank_profile"] for row in compare_rows],
+                ["full-chase-noisy", "full-chase-noisy"],
+            )
+            self.assertEqual(
+                [row["swissprot_next_replay_rank_priority"] for row in compare_rows],
+                ["0", "0"],
+            )
             self.assertIn(
                 "--mintx-swissprot-candidate-replay auto",
                 compare_rows[1]["command"],
@@ -911,6 +919,15 @@ class RunRealPanelTest(unittest.TestCase):
                 "--summary-filter-group-compare-variant swissprot_replay_arabidopsis",
                 variant_delta["command"],
             )
+            self.assertEqual(
+                variant_delta["swissprot_next_replay_compare_variant"],
+                "swissprot_replay_arabidopsis",
+            )
+            self.assertEqual(
+                variant_delta["swissprot_next_replay_rank_profile"],
+                "full-chase-noisy",
+            )
+            self.assertEqual(variant_delta["swissprot_next_replay_rank_priority"], "0")
             self.assertIn(
                 "--require-new-report-sum "
                 "'swissprot_candidate_replay_materialized_selected_records>=1'",

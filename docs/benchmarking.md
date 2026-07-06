@@ -51,6 +51,41 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle476 annotates `panel_commands.tsv` with the selected Swiss-Prot
+next-replay rank metadata. Cycle475 preserved `replay_rank_profile` and
+`replay_rank_priority` in `swissprot_next_replay.audit.tsv`, but the dry-run
+command ledger still required opening the audit sidecar to see why
+`full-chase-noisy` had been selected. Cycle476 stores the selected
+`swissprot_next_replay_*` source, group, compare variant, rank profile, and rank
+priority on command rows after `--swissprot-replay-recommendations-next-replay-args-in`
+is applied.
+
+The Cycle476 smoke output is
+`work/cycle476-runner-command-rank-profile-smoke/cycle476_performance_summary.tsv`.
+The synthetic rank-1 row carries `replay_rank_profile=full-chase-noisy` and
+`replay_rank_priority=0`. Both Cycle475 and Cycle476 dry-run the same next
+replay handoff and emit two compare commands plus one variant-delta command.
+Only Cycle476 adds `swissprot_next_replay_rank_profile=full-chase-noisy` and
+`swissprot_next_replay_rank_priority=0` to those command rows. Cycle466 is the
+traceable 10-cycle baseline, Cycle475 is the direct previous cycle, and
+Cycle476 inherits Cycle475 assembly metrics because this cycle changes replay
+handoff command metadata rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | command_rank_field | compare_rows_with_rank | variant_delta_rows_with_rank | command_rank_profile | audit_rank_profile | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle466 | 466 | 10-cycle baseline | inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle475 | 475 | previous cycle | run_real_panel next replay dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | false | 0 | 0 |  | full-chase-noisy | no |
+| Cycle476 | 476 | current cycle | run_real_panel next replay dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | true | 2 | 1 | full-chase-noisy / 0 | full-chase-noisy | no |
+
+Cycle476 verification included:
+
+```bash
+python3 -m py_compile bench/run_real_panel.py bench/test_run_real_panel.py
+python3 -m unittest bench.test_run_real_panel
+python3 =(git show 562919b:bench/run_real_panel.py) --panel none --reference-tsv work/cycle476-runner-command-rank-profile-smoke/refs.tsv --outdir work/cycle476-runner-command-rank-profile-smoke/cycle475_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle476-runner-command-rank-profile-smoke/swissprot_replay.rank1.tsv --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle476-runner-command-rank-profile-smoke/cycle475_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle476-runner-command-rank-profile-smoke/cycle475_panel/swissprot_next_replay.audit.tsv --dry-run
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle476-runner-command-rank-profile-smoke/refs.tsv --outdir work/cycle476-runner-command-rank-profile-smoke/cycle476_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle476-runner-command-rank-profile-smoke/swissprot_replay.rank1.tsv --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle476-runner-command-rank-profile-smoke/cycle476_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle476-runner-command-rank-profile-smoke/cycle476_panel/swissprot_next_replay.audit.tsv --dry-run
+```
+
 Cycle475 carries Swiss-Prot replay rank metadata through the
 `run_real_panel.py` next-replay audit. Cycle474 preserved
 `replay_rank_profile` and `replay_rank_priority` in `next_replay.worklist.tsv`,

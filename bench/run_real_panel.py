@@ -2945,6 +2945,7 @@ def main() -> int:
         run_read_terminal_guard_effects(outdir, args, command_rows)
         run_variant_delta_validation(outdir, args, command_rows)
     finally:
+        annotate_swissprot_next_replay_command_rows(command_rows, args)
         write_tsv(outdir / "panel_commands.tsv", command_rows)
     print(outdir / "panel_summary.tsv")
     return 0
@@ -3677,11 +3678,42 @@ def apply_swissprot_next_replay_args(
     except ValueError as exc:
         parser.error(f"{path}: invalid next_replay_panel_args: {exc}")
     apply_swissprot_next_replay_tokens(parser, args, tokens, path)
+    args.swissprot_next_replay_command_metadata = swissprot_next_replay_command_metadata(
+        path,
+        line_no,
+        row,
+    )
     if args.swissprot_replay_recommendations_next_replay_audit_out:
         write_tsv(
             args.swissprot_replay_recommendations_next_replay_audit_out,
             [swissprot_next_replay_audit_row(path, line_no, row, tokens, args)],
         )
+
+
+def swissprot_next_replay_command_metadata(
+    source: Path,
+    line_no: int,
+    row: dict[str, str],
+) -> dict[str, str]:
+    return {
+        "swissprot_next_replay_source_path": str(source),
+        "swissprot_next_replay_source_line": str(line_no),
+        "swissprot_next_replay_group": row.get("group", ""),
+        "swissprot_next_replay_compare_variant": row.get("compare_variant", ""),
+        "swissprot_next_replay_rank_profile": row.get("replay_rank_profile", ""),
+        "swissprot_next_replay_rank_priority": row.get("replay_rank_priority", ""),
+    }
+
+
+def annotate_swissprot_next_replay_command_rows(
+    command_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> None:
+    metadata = getattr(args, "swissprot_next_replay_command_metadata", None)
+    if not metadata:
+        return
+    for row in command_rows:
+        row.update(metadata)
 
 
 def select_swissprot_next_replay_row(
