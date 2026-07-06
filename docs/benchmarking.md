@@ -51,6 +51,76 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle432 aggregates replay-ready Swiss-Prot gate recommendations across compare
+panel summaries. The new
+`bench/summarize_swissprot_replay_recommendations.py` script consumes either
+compare summary rows with lifted
+`swissprot_candidate_calibration_recommended_*` fields or direct recommendation
+TSVs, groups them by all rows, summary label, or selected summary columns, and
+writes aggregate, rank-1 recommendation, and variant-plan TSVs. Recommended
+variant-plan rows keep the replay `compare_arg` and `compare_variant_arg`; groups
+without a replayable recommendation are retained with blank compare fields so a
+panel runner can distinguish "no recommendation" from a missing group.
+
+On the tiny Swiss-Prot smoke, a synthetic panel summary with two Arabidopsis
+runs and one yeast no-recommendation row produces one recommended group
+(`species=arabidopsis`) and one empty variant-plan row (`species=yeast`). The
+recommended row keeps the Cycle431 replay-as-assembly argument, including auto
+stitch-audit recommendations. The headline assembly snapshot is byte-identical
+to Cycle431, so strict full recall remains `0.1250`, full+contained recall
+remains `1.0000`, mean transcript coverage remains `0.9923`, and precision
+remains `1.0000`. This cycle is still a control-path step, but it lets a broader
+Arabidopsis/yeast panel promote a consistent Swiss-Prot replay recipe without
+hand-selecting one run.
+
+The cycle-numbered performance table is
+`work/cycle432-swissprot-replay-panel-plan-smoke/cycle432_performance_summary.tsv`.
+Cycle422 is the traceable 10-cycle baseline for this report; Cycle431 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | aggregate_recommended_groups | recommendation_rows | variant_plan_rows | variant_plan_recommended_rows | variant_plan_empty_rows | recommended_compare_arg_present | recommended_compare_variant_arg_present | auto_stitch_compare_arg | headline_replay_identical_to_prev | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle422 | 422 | 10-cycle baseline | tiny Swiss-Prot protein linear-tail sidecar smoke | emit source-matched protein-supported low-count linear tail blockers as a reusable worklist sidecar | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle431 | 431 | previous cycle | tiny Swiss-Prot replay variant-plan smoke | emit replay-ready compare_arg and compare_variant_arg from Swiss-Prot candidate gate recommendations | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | true | true | true | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle432 | 432 | current cycle | tiny Swiss-Prot replay panel-plan aggregation smoke | aggregate Swiss-Prot replay recommendations from panel summaries into rank-1 variant plans | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | species=arabidopsis | 2 | 2 | 1 | 1 | true | true | true | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle432 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_replay_recommendations.py \
+  bench/test_summarize_swissprot_replay_recommendations.py \
+  bench/summarize_swissprot_candidate_summary.py \
+  bench/test_summarize_swissprot_candidate_summary.py \
+  bench/compare.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest bench.test_summarize_swissprot_replay_recommendations \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_compare_swissprot_candidate_calibration \
+  bench.test_replay_swissprot_candidates \
+  bench.test_summarize_swissprot_stitch_audit
+python bench/summarize_swissprot_replay_recommendations.py \
+  --summary panel=work/cycle432-swissprot-replay-panel-plan-smoke/panel_summary.tsv \
+  --group-by columns \
+  --group-column species \
+  --recommendation-out work/cycle432-swissprot-replay-panel-plan-smoke/swissprot_replay.recommendations.tsv \
+  --variant-plan-out work/cycle432-swissprot-replay-panel-plan-smoke/swissprot_replay.variant_plan.tsv \
+  --min-runs 2 \
+  --min-truth-uncontained-dropped 2 \
+  --out work/cycle432-swissprot-replay-panel-plan-smoke/swissprot_replay.aggregate.tsv
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle432-swissprot-replay-panel-plan-smoke/mintx.swissprot_replay_panel_plan.replay.fa \
+  --out work/cycle432-swissprot-replay-panel-plan-smoke/mintx.swissprot_replay_panel_plan.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle432-swissprot-replay-panel-plan-smoke/mintx.swissprot_replay_panel_plan.per_transcript.tsv \
+  --per-record-out work/cycle432-swissprot-replay-panel-plan-smoke/mintx.swissprot_replay_panel_plan.per_record.tsv
+cmp -s work/cycle431-swissprot-replay-variant-plan-smoke/mintx.swissprot_replay_variant_plan.replay.fa \
+  work/cycle432-swissprot-replay-panel-plan-smoke/mintx.swissprot_replay_panel_plan.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle431 makes Swiss-Prot candidate gate recommendations replay-ready for
 compare panels. `bench/summarize_swissprot_candidate_summary.py` now adds
 `compare_variant`, `compare_variant_arg`, `compare_arg`, and `panel_arg` to

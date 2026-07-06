@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Tests for summarize_swissprot_replay_recommendations.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_swissprot_replay_recommendations.py")
+
+
+class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
+    def test_aggregates_compare_summary_rows_into_variant_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            compare_arg = (
+                "--mintx-swissprot-candidate-replay auto "
+                "--mintx-swissprot-candidate-replay-as-assembly "
+                "--mintx-swissprot-candidate-replay-drop-base-contained-by-selected "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto"
+            )
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        species="arabidopsis",
+                        run="1",
+                        compare_arg=compare_arg,
+                        supported_total="2",
+                        supported_kept="2",
+                        uncontained_total="3",
+                        uncontained_dropped="2",
+                    ),
+                    summary_row(
+                        species="arabidopsis",
+                        run="2",
+                        compare_arg=compare_arg,
+                        supported_total="1",
+                        supported_kept="1",
+                        uncontained_total="2",
+                        uncontained_dropped="1",
+                    ),
+                    summary_row(
+                        species="yeast",
+                        run="1",
+                        compare_arg="",
+                        recommended="false",
+                        supported_total="0",
+                        supported_kept="0",
+                        uncontained_total="0",
+                        uncontained_dropped="0",
+                    ),
+                ],
+            )
+            aggregate = root / "aggregate.tsv"
+            recommendations = root / "recommendations.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--min-runs",
+                    "2",
+                    "--min-truth-uncontained-dropped",
+                    "2",
+                    "--out",
+                    str(aggregate),
+                ],
+                check=True,
+            )
+
+            aggregate_rows = read_tsv(aggregate)
+            self.assertEqual(len(aggregate_rows), 1)
+            row = aggregate_rows[0]
+            self.assertEqual(row["group"], "species=arabidopsis")
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["runs"], "2")
+            self.assertEqual(row["truth_supported_total"], "3")
+            self.assertEqual(row["truth_supported_recall"], "1.000000")
+            self.assertEqual(row["truth_uncontained_dropped"], "3")
+            self.assertEqual(row["truth_uncontained_drop_rate"], "0.600000")
+            self.assertIn("--mintx-swissprot-candidate-replay-as-assembly", row["compare_arg"])
+
+            recommendation_rows = {row["group"]: row for row in read_tsv(recommendations)}
+            self.assertEqual(recommendation_rows["species=arabidopsis"]["recommended"], "true")
+            self.assertEqual(recommendation_rows["species=yeast"]["recommended"], "false")
+
+            plan_rows = {row["group"]: row for row in read_tsv(variant_plan)}
+            self.assertIn("--compare-variant", plan_rows["species=arabidopsis"]["compare_variant_arg"])
+            self.assertEqual(plan_rows["species=yeast"]["compare_arg"], "")
+
+    def test_direct_recommendation_input_can_make_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recommendation = root / "recommendation.tsv"
+            write_tsv(
+                recommendation,
+                [
+                    {
+                        "recommended": "true",
+                        "field": "top_query_cover_fraction",
+                        "direction": ">=",
+                        "threshold": "1.000000",
+                        "filter_expression": "top_query_cover_fraction>=1.000000",
+                        "compare_variant": "swissprot_replay_manual",
+                        "compare_variant_arg": "",
+                        "compare_arg": "--mintx-swissprot-candidate-replay auto",
+                        "panel_arg": "--mintx-swissprot-candidate-replay auto",
+                        "truth_supported_total": "1",
+                        "truth_supported_kept": "1",
+                        "truth_supported_recall": "1.000000",
+                        "truth_uncontained_total": "1",
+                        "truth_uncontained_dropped": "1",
+                        "truth_uncontained_drop_rate": "1.000000",
+                        "truth_uncontained_truth_kmer_supported_dropped": "0",
+                    }
+                ],
+            )
+            out = root / "out.tsv"
+            variant_plan = root / "variant_plan.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--recommendation",
+                    f"direct={recommendation}",
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+            plan = read_tsv(variant_plan)[0]
+            self.assertEqual(plan["recommended"], "true")
+            self.assertEqual(plan["compare_variant"], "swissprot_replay_manual")
+            self.assertIn("--compare-variant", plan["compare_variant_arg"])
+
+
+def summary_row(
+    *,
+    species: str,
+    run: str,
+    compare_arg: str,
+    supported_total: str,
+    supported_kept: str,
+    uncontained_total: str,
+    uncontained_dropped: str,
+    recommended: str = "true",
+) -> dict[str, str]:
+    uncontained_drop_rate = (
+        f"{int(uncontained_dropped) / int(uncontained_total):.6f}"
+        if int(uncontained_total)
+        else ""
+    )
+    return {
+        "tool": "mintx",
+        "species": species,
+        "run": run,
+        "swissprot_candidate_calibration_status": "ok",
+        "swissprot_candidate_calibration_recommended": recommended,
+        "swissprot_candidate_calibration_recommended_field": "top_query_cover_fraction",
+        "swissprot_candidate_calibration_recommended_direction": ">=",
+        "swissprot_candidate_calibration_recommended_threshold": "1.000000",
+        "swissprot_candidate_calibration_recommended_filter_expression": (
+            "top_query_cover_fraction>=1.000000"
+        ),
+        "swissprot_candidate_calibration_recommended_compare_variant": (
+            f"swissprot_replay_{species}"
+        ),
+        "swissprot_candidate_calibration_recommended_compare_variant_arg": "",
+        "swissprot_candidate_calibration_recommended_compare_arg": compare_arg,
+        "swissprot_candidate_calibration_recommended_panel_arg": compare_arg,
+        "swissprot_candidate_calibration_recommended_truth_supported_total": supported_total,
+        "swissprot_candidate_calibration_recommended_truth_supported_kept": supported_kept,
+        "swissprot_candidate_calibration_recommended_truth_supported_recall": "1.000000",
+        "swissprot_candidate_calibration_recommended_truth_uncontained_total": uncontained_total,
+        "swissprot_candidate_calibration_recommended_truth_uncontained_dropped": (
+            uncontained_dropped
+        ),
+        "swissprot_candidate_calibration_recommended_truth_uncontained_drop_rate": (
+            uncontained_drop_rate
+        ),
+        "swissprot_candidate_calibration_recommended_truth_uncontained_truth_kmer_supported_dropped": "0",
+    }
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fields = sorted({key for row in rows for key in row})
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()
