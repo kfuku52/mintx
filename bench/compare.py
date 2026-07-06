@@ -750,6 +750,15 @@ def main() -> int:
         help="minimum truth-uncontained records for Swiss-Prot gate recommendations",
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-summary-replay-preset",
+        choices=["default", "full-chase", "full-chase-noisy"],
+        default="default",
+        help=(
+            "MinTx replay preset embedded in Swiss-Prot candidate-summary "
+            "recommendation compare_arg rows"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay",
         nargs="?",
         const="auto",
@@ -5667,6 +5676,8 @@ def swissprot_candidate_summary_calibration_command(
         str(args.mintx_swissprot_candidate_summary_min_truth_supported_total),
         "--min-truth-uncontained-total",
         str(args.mintx_swissprot_candidate_summary_min_truth_uncontained_total),
+        "--replay-compare-preset",
+        getattr(args, "mintx_swissprot_candidate_summary_replay_preset", "default"),
     ]
     for field in args.mintx_swissprot_candidate_summary_gate_field:
         cmd.extend(["--gate-field", field])

@@ -326,6 +326,16 @@ def main() -> int:
         default=0,
         help="minimum truth-uncontained records required for recommendations",
     )
+    parser.add_argument(
+        "--replay-compare-preset",
+        choices=["default", "full-chase", "full-chase-noisy"],
+        default="default",
+        help=(
+            "named MinTx replay preset included in emitted compare_arg rows; "
+            "full-chase variants add aggressive terminal rescue knobs while "
+            "leaving the gate ranking unchanged"
+        ),
+    )
     args = parser.parse_args()
 
     rows: list[dict[str, str]] = []
@@ -821,12 +831,13 @@ def recommend_gate_rows(
             reverse=True,
         )
         best = passing[0]
-        compare_arg = swissprot_replay_compare_arg()
+        compare_arg = swissprot_replay_compare_arg(args.replay_compare_preset)
         compare_variant = swissprot_replay_compare_variant(
             label,
             best["field"],
             best["direction"],
             best["threshold"],
+            args.replay_compare_preset,
         )
         out.append(
             {
@@ -867,18 +878,28 @@ def empty_recommendation(label: str, source: str, reason: str) -> dict[str, str]
     return row
 
 
-def swissprot_replay_compare_arg() -> str:
-    return " ".join(
-        [
-            "--mintx-swissprot-candidate-replay",
-            "auto",
-            "--mintx-swissprot-candidate-replay-as-assembly",
-            "--mintx-swissprot-candidate-replay-drop-base-contained-by-selected",
-            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
-            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
-            "auto",
-        ]
-    )
+def swissprot_replay_compare_arg(replay_preset: str = "default") -> str:
+    tokens = [
+        "--mintx-swissprot-candidate-replay",
+        "auto",
+        "--mintx-swissprot-candidate-replay-as-assembly",
+        "--mintx-swissprot-candidate-replay-drop-base-contained-by-selected",
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
+        "auto",
+    ]
+    component_preset = swissprot_replay_component_preset(replay_preset)
+    if component_preset:
+        tokens.extend(["--mintx-component-preset", component_preset])
+    return " ".join(tokens)
+
+
+def swissprot_replay_component_preset(replay_preset: str) -> str:
+    return {
+        "default": "",
+        "full-chase": "degraded-recall-full-chase",
+        "full-chase-noisy": "degraded-recall-full-chase-noisy",
+    }[replay_preset]
 
 
 def swissprot_replay_compare_variant(
@@ -886,16 +907,20 @@ def swissprot_replay_compare_variant(
     field: str,
     direction: str,
     threshold: str,
+    replay_preset: str = "default",
 ) -> str:
-    return "_".join(
+    parts = ["swissprot_replay"]
+    if replay_preset != "default":
+        parts.append(safe_label(replay_preset))
+    parts.extend(
         [
-            "swissprot_replay",
             safe_label(label),
             safe_label(field),
             direction_label(direction),
             safe_label(threshold),
         ]
     )
+    return "_".join(parts)
 
 
 def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:

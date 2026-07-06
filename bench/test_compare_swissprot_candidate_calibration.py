@@ -321,6 +321,7 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 mintx_swissprot_candidate_summary_min_truth_uncontained_drop_rate=1.0,
                 mintx_swissprot_candidate_summary_min_truth_supported_total=1,
                 mintx_swissprot_candidate_summary_min_truth_uncontained_total=1,
+                mintx_swissprot_candidate_summary_replay_preset="full-chase",
                 truth=str(truth),
                 eval_k=3,
                 k=3,
@@ -369,10 +370,18 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto",
                 result["swissprot_candidate_calibration_recommended_compare_arg"],
             )
+            self.assertIn(
+                "--mintx-component-preset degraded-recall-full-chase",
+                result["swissprot_candidate_calibration_recommended_compare_arg"],
+            )
+            self.assertIn(
+                "--replay-compare-preset full-chase",
+                result["swissprot_candidate_calibration_command"],
+            )
             self.assertTrue(
                 result[
                     "swissprot_candidate_calibration_recommended_compare_variant"
-                ].startswith("swissprot_replay_")
+                ].startswith("swissprot_replay_full-chase_")
             )
             self.assertIn(
                 "--compare-variant",

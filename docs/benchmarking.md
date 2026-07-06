@@ -51,6 +51,105 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle440 adds an explicit Swiss-Prot replay preset knob for the high-recall
+partial-to-full branch. `bench/summarize_swissprot_candidate_summary.py` now
+accepts `--replay-compare-preset default|full-chase|full-chase-noisy` and
+embeds the chosen MinTx component preset into emitted `compare_arg`,
+`panel_arg`, and `compare_variant_arg` rows. `bench/compare.py` forwards the
+same choice through
+`--mintx-swissprot-candidate-summary-replay-preset`, so a panel can keep the
+safe Swiss-Prot candidate gate but replay it with
+`--mintx-component-preset degraded-recall-full-chase` or
+`degraded-recall-full-chase-noisy` as a named compare variant. This is an
+opt-in noisy/full-chase path, not a default promotion.
+
+On the Cycle440 tiny Swiss-Prot smoke, the recommended variant is
+`swissprot_replay_full-chase_read_terminal_top_subject_span_aa_ge_0.000000`.
+Applying that replay as the assembly preserves partial-inclusive recovery
+(`full_plus_contained=1.0000`) and improves mean transcript coverage and k-mer
+recall versus Cycle439, but it loses the single strict full/truth-contained
+record and inflates output from `8` to `51` records with precision dropping to
+`0.9907`. Treat this as the aggressive "take suspicious contigs to chase full"
+mode requested for exploration, not as the current SOTA/default row.
+
+The cycle-numbered performance table is
+`work/cycle440-swissprot-full-chase-replay-preset-smoke/cycle440_performance_summary.tsv`.
+Cycle430 is the traceable 10-cycle baseline for this report; Cycle439 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | replay_preset | replay_status | replay_selected_records | replay_stitched_records | read_terminal_extended_paths | delta_path_full_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle430 | 430 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle439 | 439 | previous cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 |
+| Cycle440 | 440 | current cycle | 0.0000 | 0.0000 | 1.0000 | 0.9942 | 0.9942 | 0.9907 | 51 | 21332 | full-chase | ok | 72 | 13 | 12 | -0.125000 | 43 | 0.001900 | 0.003800 | -0.009300 |
+
+Cycle440 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_candidate_summary.py \
+  bench/compare.py \
+  bench/test_summarize_swissprot_candidate_summary.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_compare_swissprot_candidate_calibration
+python bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle440-swissprot-full-chase-replay-preset-smoke/compare_calibration \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase
+python bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle440-swissprot-full-chase-replay-preset-smoke/compare_replay_full_chase \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase
+python bench/run_real_panel.py \
+  --panel none \
+  --reference-tsv work/cycle434-swissprot-replay-handoff-smoke/refs.tsv \
+  --outdir work/cycle440-swissprot-full-chase-replay-preset-smoke/panel_dry_run \
+  --scenario fresh:uniform:0 \
+  --seeds 7 \
+  --fragments 12 \
+  --tools mintx \
+  --compare-extra '--mintx-swissprot-candidate-summary-calibration auto --mintx-swissprot-candidate-summary-replay-preset full-chase' \
+  --swissprot-replay-recommendations-out work/cycle440-swissprot-full-chase-replay-preset-smoke/swissprot_replay.aggregate.tsv \
+  --swissprot-replay-recommendations-recommendation-out work/cycle440-swissprot-full-chase-replay-preset-smoke/swissprot_replay.rank1.tsv \
+  --swissprot-replay-recommendations-variant-plan-out work/cycle440-swissprot-full-chase-replay-preset-smoke/swissprot_replay.variant_plan.tsv \
+  --swissprot-replay-recommendations-next-replay-worklist-out work/cycle440-swissprot-full-chase-replay-preset-smoke/swissprot_next_replay.worklist.tsv \
+  --swissprot-replay-recommendations-group-by columns \
+  --swissprot-replay-recommendations-group-column species \
+  --swissprot-replay-recommendations-min-runs 2 \
+  --swissprot-replay-recommendations-min-input-rows 3 \
+  --swissprot-replay-recommendations-min-truth-supported-total 2 \
+  --swissprot-replay-recommendations-min-truth-supported-recall 0.95 \
+  --swissprot-replay-recommendations-min-truth-uncontained-dropped 1 \
+  --swissprot-replay-recommendations-min-truth-uncontained-drop-rate 0.5 \
+  --swissprot-replay-recommendations-next-replay-baseline-variant default \
+  --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle440-swissprot-full-chase-replay-preset-smoke/swissprot_replay.strict_delta.tsv \
+  --swissprot-replay-recommendations-require-recommendation \
+  --dry-run
+python -m unittest bench.test_run_real_panel
+git diff --check
+cargo fmt --check
+cargo test --quiet
+```
+
 Cycle439 wires the grouped Swiss-Prot next-replay worklist into the panel
 runner. `bench/run_real_panel.py` now accepts
 `--swissprot-replay-recommendations-next-replay-worklist-out`, validates that

@@ -143,6 +143,47 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             self.assertIn("--compare-variant", recommendation["compare_variant_arg"])
             self.assertEqual(recommendation["panel_arg"], recommendation["compare_arg"])
 
+            full_chase_summary = root / "summary.full_chase.tsv"
+            full_chase_recommendations = root / "recommendations.full_chase.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={swissprot_summary}",
+                    "--out",
+                    str(full_chase_summary),
+                    "--recommendation-out",
+                    str(full_chase_recommendations),
+                    "--gate-field",
+                    "top_query_cover_fraction",
+                    "--per-record",
+                    f"sample={per_record}",
+                    "--min-truth-supported-recall",
+                    "1.0",
+                    "--min-truth-uncontained-drop-rate",
+                    "1.0",
+                    "--min-truth-uncontained-total",
+                    "2",
+                    "--replay-compare-preset",
+                    "full-chase",
+                ],
+                check=True,
+            )
+            full_chase = read_tsv(full_chase_recommendations)[0]
+            self.assertTrue(
+                full_chase["compare_variant"].startswith(
+                    "swissprot_replay_full-chase_sample_"
+                )
+            )
+            self.assertIn(
+                "--mintx-component-preset degraded-recall-full-chase",
+                full_chase["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-preset degraded-recall-full-chase",
+                full_chase["panel_arg"],
+            )
+
     def test_joins_read_terminal_records_and_recommends_less_equal_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
