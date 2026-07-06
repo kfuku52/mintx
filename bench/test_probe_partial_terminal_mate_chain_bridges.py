@@ -199,6 +199,66 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             )
         )
 
+    def test_annotates_swissprot_full_status_mate_chain_bridge_evidence(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            swissprot_protein_class=["strong_unique"],
+            swissprot_min_top_query_cover_fraction=0.9,
+        )
+        rows = [
+            {
+                "status": "no_local_walk",
+                "source_kind": "terminal",
+                "source_record": "terminalA",
+                "target_kind": "mate",
+                "target_record": "mate_full",
+            },
+            {
+                "status": "no_local_walk",
+                "source_kind": "terminal",
+                "source_record": "terminalA",
+                "target_kind": "mate",
+                "target_record": "mate_weak",
+            },
+        ]
+        records = {
+            "mate_full": {
+                "record_id": "mate_full",
+                "protein_guidance_class": "strong_unique",
+                "top_query_cover_fraction": "0.95",
+                "top_bitscore": "80.0",
+                "top_accession": "PCHAIN8",
+                "mate_chain_full_status": "true",
+            },
+            "mate_weak": {
+                "record_id": "mate_weak",
+                "protein_guidance_class": "strong_unique",
+                "top_query_cover_fraction": "0.50",
+                "top_bitscore": "20.0",
+                "top_accession": "PWEAK",
+                "mate_chain_full_status": "true",
+            },
+        }
+
+        BRIDGES.annotate_swissprot_bridge_evidence(rows, records, args)
+
+        self.assertEqual(
+            rows[0]["target_swissprot_protein_guidance_class"],
+            "strong_unique",
+        )
+        self.assertEqual(rows[0]["target_swissprot_mate_chain_full_status"], "true")
+        self.assertEqual(rows[0]["bridge_swissprot_protein_supported"], "true")
+        self.assertEqual(
+            rows[0]["bridge_swissprot_full_status_protein_supported"],
+            "true",
+        )
+        self.assertEqual(rows[1]["bridge_swissprot_protein_supported"], "false")
+        self.assertEqual(
+            rows[1]["bridge_swissprot_full_status_protein_supported"],
+            "false",
+        )
+
     def test_low_closure_high_novel_terminal_extension_filter_is_shape_specific(
         self,
     ) -> None:

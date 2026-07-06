@@ -40,6 +40,11 @@ BRIDGE_FIELDS = [
     "source_mate_status",
     "source_mate_source_candidate_count",
     "source_mate_min_overlap_bases",
+    "source_swissprot_protein_guidance_class",
+    "source_swissprot_top_query_cover_fraction",
+    "source_swissprot_top_bitscore",
+    "source_swissprot_top_accession",
+    "source_swissprot_mate_chain_full_status",
     "target_kind",
     "target_record",
     "target_component_record",
@@ -53,6 +58,13 @@ BRIDGE_FIELDS = [
     "target_mate_status",
     "target_mate_source_candidate_count",
     "target_mate_min_overlap_bases",
+    "target_swissprot_protein_guidance_class",
+    "target_swissprot_top_query_cover_fraction",
+    "target_swissprot_top_bitscore",
+    "target_swissprot_top_accession",
+    "target_swissprot_mate_chain_full_status",
+    "bridge_swissprot_protein_supported",
+    "bridge_swissprot_full_status_protein_supported",
     "source_target_seed_pair_support",
     "walk_k",
     "source_seed",
@@ -161,6 +173,11 @@ SUMMARY_FIELDS = [
     "terminal_segments",
     "mate_segments",
     "candidate_pairs",
+    "swissprot_bridge_evidence_rows",
+    "swissprot_protein_supported_rows",
+    "swissprot_full_status_protein_supported_rows",
+    "swissprot_no_local_walk_full_status_protein_supported_rows",
+    "swissprot_terminal_mate_full_status_protein_supported_rows",
     "ready_bridge_rows",
     "selection_candidate_rows",
     "selection_pass_rows",
@@ -481,6 +498,9 @@ SUMMARY_FIELDS = [
     "min_selected_tight_gap_pair_supported_mate_singleton_component_novel_pair_supported_kmers",
     "min_selected_tight_gap_pair_supported_mate_singleton_component_novel_pair_supported_fraction",
     "max_selected_component_novel_kmers",
+    "swissprot_candidate_records",
+    "swissprot_protein_classes",
+    "swissprot_min_top_query_cover_fraction",
     "terminal_pair_windows",
     "component_fasta",
     "mate_chains",
@@ -611,6 +631,30 @@ def main() -> int:
     parser.add_argument("--component-fasta", required=True, type=Path)
     parser.add_argument("--mate-chains", required=True, type=Path)
     parser.add_argument("--mate-chain-fasta", required=True, type=Path)
+    parser.add_argument(
+        "--swissprot-candidate-records",
+        action="append",
+        default=[],
+        help=(
+            "Swiss-Prot candidate calibration records TSV as LABEL=PATH or PATH; "
+            "record_id rows are joined to mate-chain source/target records"
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-protein-class",
+        action="append",
+        default=[],
+        help=(
+            "protein_guidance_class treated as protein-supported; repeatable. "
+            "Defaults to strong_unique"
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-min-top-query-cover-fraction",
+        type=float,
+        default=0.0,
+        help="minimum top-query coverage for bridge protein-supported counters",
+    )
     parser.add_argument(
         "--partial-to-full-selection-preset",
         choices=["none", *PARTIAL_TO_FULL_SELECTION_PRESETS],
@@ -2681,6 +2725,8 @@ def main() -> int:
         parser.error("--min-edge-count must be positive")
     if args.ready_min_path_edge_count <= 0:
         parser.error("--ready-min-path-edge-count must be positive")
+    if not 0 <= args.swissprot_min_top_query_cover_fraction <= 1:
+        parser.error("--swissprot-min-top-query-cover-fraction must be between 0 and 1")
     if args.fallback_no_local_walk_k is not None:
         if args.fallback_no_local_walk_k <= 0:
             parser.error("--fallback-no-local-walk-k must be positive")
@@ -3681,6 +3727,12 @@ def main() -> int:
         read_support_counts,
         component_evidence,
     )
+    if args.swissprot_candidate_records:
+        annotate_swissprot_bridge_evidence(
+            rows,
+            read_swissprot_candidate_record_specs(args.swissprot_candidate_records),
+            args,
+        )
 
     selected = select_materialization_rows(
         rows,
@@ -3763,6 +3815,108 @@ def filtered_mate_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> 
             continue
         out.append(row)
     return out
+
+
+def read_swissprot_candidate_record_specs(
+    specs: list[str],
+) -> dict[str, dict[str, str] | None]:
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        _label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("record_id", "")
+                if not record_id:
+                    continue
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return record_index
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def annotate_swissprot_bridge_evidence(
+    rows: list[dict[str, str]],
+    record_index: dict[str, dict[str, str] | None],
+    args: argparse.Namespace,
+) -> None:
+    for row in rows:
+        for side in ("source", "target"):
+            annotate_swissprot_bridge_endpoint(row, side, record_index)
+        row["bridge_swissprot_protein_supported"] = str(
+            endpoint_swissprot_supported(row, "source", args)
+            or endpoint_swissprot_supported(row, "target", args)
+        ).lower()
+        row["bridge_swissprot_full_status_protein_supported"] = str(
+            endpoint_full_status_swissprot_supported(row, "source", args)
+            or endpoint_full_status_swissprot_supported(row, "target", args)
+        ).lower()
+
+
+def annotate_swissprot_bridge_endpoint(
+    row: dict[str, str],
+    side: str,
+    record_index: dict[str, dict[str, str] | None],
+) -> None:
+    prefix = f"{side}_swissprot_"
+    annotation = record_index.get(row.get(f"{side}_record", ""))
+    if annotation is None:
+        for field in [
+            "protein_guidance_class",
+            "top_query_cover_fraction",
+            "top_bitscore",
+            "top_accession",
+            "mate_chain_full_status",
+        ]:
+            row[f"{prefix}{field}"] = ""
+        return
+    row[f"{prefix}protein_guidance_class"] = annotation.get(
+        "protein_guidance_class",
+        "",
+    )
+    row[f"{prefix}top_query_cover_fraction"] = annotation.get(
+        "top_query_cover_fraction",
+        "",
+    )
+    row[f"{prefix}top_bitscore"] = annotation.get("top_bitscore", "")
+    row[f"{prefix}top_accession"] = annotation.get("top_accession", "")
+    row[f"{prefix}mate_chain_full_status"] = annotation.get(
+        "mate_chain_full_status",
+        "",
+    )
+
+
+def endpoint_swissprot_supported(
+    row: dict[str, str],
+    side: str,
+    args: argparse.Namespace,
+) -> bool:
+    classes = set(args.swissprot_protein_class or ["strong_unique"])
+    return (
+        row.get(f"{side}_swissprot_protein_guidance_class", "") in classes
+        and parse_float(row.get(f"{side}_swissprot_top_query_cover_fraction", "0"))
+        >= args.swissprot_min_top_query_cover_fraction
+    )
+
+
+def endpoint_full_status_swissprot_supported(
+    row: dict[str, str],
+    side: str,
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        endpoint_swissprot_supported(row, side, args)
+        and row.get(f"{side}_swissprot_mate_chain_full_status", "").lower() == "true"
+    )
 
 
 def build_terminal_segments(
@@ -6466,6 +6620,44 @@ def summary_row(
         "terminal_segments": str(len(terminal_segments)),
         "mate_segments": str(len(mate_segments)),
         "candidate_pairs": str(len(rows)),
+        "swissprot_bridge_evidence_rows": str(
+            sum(
+                bool(
+                    row.get("source_swissprot_protein_guidance_class", "")
+                    or row.get("target_swissprot_protein_guidance_class", "")
+                )
+                for row in rows
+            )
+        ),
+        "swissprot_protein_supported_rows": str(
+            sum(parse_bool(row.get("bridge_swissprot_protein_supported", "")) for row in rows)
+        ),
+        "swissprot_full_status_protein_supported_rows": str(
+            sum(
+                parse_bool(
+                    row.get("bridge_swissprot_full_status_protein_supported", "")
+                )
+                for row in rows
+            )
+        ),
+        "swissprot_no_local_walk_full_status_protein_supported_rows": str(
+            sum(
+                row.get("status", "") == "no_local_walk"
+                and parse_bool(
+                    row.get("bridge_swissprot_full_status_protein_supported", "")
+                )
+                for row in rows
+            )
+        ),
+        "swissprot_terminal_mate_full_status_protein_supported_rows": str(
+            sum(
+                terminal_bridge_row(row)
+                and parse_bool(
+                    row.get("bridge_swissprot_full_status_protein_supported", "")
+                )
+                for row in rows
+            )
+        ),
         "ready_bridge_rows": str(
             len(ready_rows)
         ),
@@ -8348,6 +8540,13 @@ def summary_row(
             ""
             if args.max_selected_component_novel_kmers is None
             else str(args.max_selected_component_novel_kmers)
+        ),
+        "swissprot_candidate_records": ";".join(args.swissprot_candidate_records),
+        "swissprot_protein_classes": ";".join(
+            args.swissprot_protein_class or ["strong_unique"]
+        ),
+        "swissprot_min_top_query_cover_fraction": format_float(
+            args.swissprot_min_top_query_cover_fraction
         ),
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
@@ -11796,6 +11995,10 @@ def parse_float(raw: str) -> float:
         return float(raw)
     except (TypeError, ValueError):
         return 0.0
+
+
+def parse_bool(raw: str) -> bool:
+    return str(raw).strip().lower() in {"1", "true", "yes", "y"}
 
 
 def format_float(value: float) -> str:

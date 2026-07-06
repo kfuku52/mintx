@@ -84,6 +84,13 @@ source-candidate count, overlap, chain length, compaction, and
 `target_statuses` into the calibration records. Joined fields use the
 `mate_chain_` prefix, including `mate_chain_full_status` for full-status
 terminal-gap candidates.
+`bench/probe_partial_terminal_mate_chain_bridges.py` can then consume those
+records with `--swissprot-candidate-records LABEL=PATH`. It annotates bridge
+candidate source/target endpoints with `source_swissprot_*` and
+`target_swissprot_*` fields and reports protein-supported full-status
+no-local-walk counters. Use `--swissprot-protein-class` and
+`--swissprot-min-top-query-cover-fraction` to define the diagnostic
+protein-supported set before enabling any rescue policy.
 
 Use `bench/summarize_swissprot_candidate_summary.py` to join those candidate
 summary rows with `bench/evaluate_sim.py --per-record-out` labels, write

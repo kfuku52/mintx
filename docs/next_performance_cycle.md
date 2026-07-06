@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 383 threads the Cycle382 protein evidence into terminal/mate bridge
+  diagnostics. `bench/probe_partial_terminal_mate_chain_bridges.py` now accepts
+  `--swissprot-candidate-records LABEL=PATH`, joins Swiss-Prot candidate-record
+  evidence to source/target bridge endpoints, and emits
+  `source_swissprot_*`, `target_swissprot_*`,
+  `bridge_swissprot_protein_supported`, and
+  `bridge_swissprot_full_status_protein_supported` columns. The summary now
+  counts protein-supported full-status bridge candidates, including those still
+  blocked at `no_local_walk`.
+
+  The Cycle383 smoke reran the Cycle381 tx8 full-status bridge probe with the
+  Cycle382 Swiss-Prot records and `top_query_cover_fraction>=0.88` as the
+  protein-supported threshold. All 144 bridge candidate rows had endpoint
+  Swiss-Prot evidence, 140 were protein-supported full-status candidates, and
+  20 were terminal/mate candidates. Every protein-supported full-status row is
+  still `no_local_walk`, so no bridge was selected and assembly metrics remain
+  unchanged from Cycle382. This narrows the next rescue target: add a controlled
+  no-local-walk fallback only for terminal/mate rows with full-status,
+  strong-unique protein support and existing read-pair evidence.
+
+  The cycle-numbered performance table is
+  `work/cycle383-protein-bridge-evidence-smoke/cycle383_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | swissprot_bridge_rows | protein_supported_rows | full_status_protein_rows | protein_no_local_walk_rows | protein_terminal_mate_rows | ready_bridge_rows | selected_bridge_rows | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 373 | Cycle373 | 10-cycle historical baseline | tiny Swiss-Prot recursive terminal-extension smoke | tx8 fullization plus tx3 positive-margin extension | 0.8750 | 0.1250 | 0.8750 | 0.9404 | 0.9056 | 1.0000 | 0 | 0.0000 | 11 | 8543 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 382 | Cycle382 | direct previous cycle | tiny Swiss-Prot full-status mate-chain annotation smoke | mate-chain metadata joined into Swiss-Prot calibration | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | n/a | n/a | n/a | n/a | n/a | 0 | 0 | yes |
+  | 383 | Cycle383 | current cycle | tiny Swiss-Prot full-status bridge-evidence smoke | protein-supported full-status evidence joined into bridge candidates | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | 144 | 140 | 140 | 140 | 20 | 0 | 0 | yes |
+
+  Next, use those 20 protein-supported terminal/mate no-local-walk rows as the
+  only eligible surface for a fallback extension experiment. The first guard
+  should require full-status protein support, terminal exact-boundary pair
+  support, and nonzero source-target seed-pair support before any no-local-walk
+  fallback can materialize sequence.
+
 - Cycle 382 moves the Cycle381 full-status mate-chain evidence into the
   Swiss-Prot calibration layer. `bench/summarize_swissprot_candidate_summary.py`
   now accepts `--mate-chain-records LABEL=PATH`, joins mate-chain metadata by
