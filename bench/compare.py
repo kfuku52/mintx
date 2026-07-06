@@ -388,6 +388,43 @@ def mintx_component_boundary_join_candidate_output_value(args: argparse.Namespac
     return None
 
 
+def mintx_swissprot_open_read_terminal_flanks(args: argparse.Namespace) -> bool:
+    return bool(
+        getattr(args, "mintx_swissprot_candidate_replay_open_read_terminal_flanks", False)
+        and not getattr(args, "mintx_component_read_terminal_extend", False)
+    )
+
+
+def mintx_read_terminal_candidate_direction(args: argparse.Namespace) -> str:
+    if mintx_swissprot_open_read_terminal_flanks(args):
+        return "both"
+    return args.mintx_component_read_terminal_extend_direction
+
+
+def mintx_read_terminal_candidate_min_support(args: argparse.Namespace) -> int:
+    if mintx_swissprot_open_read_terminal_flanks(args):
+        return 1
+    return args.mintx_component_read_terminal_extend_min_support
+
+
+def mintx_read_terminal_candidate_suffix_min_support(args: argparse.Namespace) -> int:
+    if mintx_swissprot_open_read_terminal_flanks(args):
+        return 1
+    return args.mintx_component_read_terminal_extend_suffix_min_support
+
+
+def mintx_read_terminal_candidate_min_raw_kmer_count(args: argparse.Namespace) -> int:
+    if mintx_swissprot_open_read_terminal_flanks(args):
+        return 1
+    return args.mintx_component_read_terminal_extend_min_raw_kmer_count
+
+
+def mintx_read_terminal_candidate_min_novel_kmer_fraction(args: argparse.Namespace) -> float:
+    if mintx_swissprot_open_read_terminal_flanks(args):
+        return 0.0
+    return args.mintx_component_read_terminal_extend_min_novel_kmer_fraction
+
+
 def mintx_component_boundary_join_candidate_sweep_output_value(
     args: argparse.Namespace,
 ) -> str | None:
@@ -754,6 +791,15 @@ def main() -> int:
         help=(
             "stitch compatible left and right Swiss-Prot replay candidate flanks "
             "around the same contained base assembly record"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-open-read-terminal-flanks",
+        action="store_true",
+        help=(
+            "for candidate-only Swiss-Prot replay calibration, widen the auto "
+            "read-terminal candidate surface to both sides with support-1 and "
+            "no novelty floor so flank stitching can see complementary tails"
         ),
     )
     parser.add_argument(
@@ -2913,7 +2959,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-read-terminal-extend-k",
                 str(args.mintx_component_read_terminal_extend_k),
                 "--component-read-terminal-extend-direction",
-                args.mintx_component_read_terminal_extend_direction,
+                mintx_read_terminal_candidate_direction(args),
                 "--component-read-terminal-extend-select",
                 args.mintx_component_read_terminal_extend_select,
                 "--component-read-terminal-extend-min-anchor",
@@ -2921,13 +2967,13 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-read-terminal-extend-max-overlap",
                 str(args.mintx_component_read_terminal_extend_max_overlap),
                 "--component-read-terminal-extend-min-support",
-                str(args.mintx_component_read_terminal_extend_min_support),
+                str(mintx_read_terminal_candidate_min_support(args)),
                 "--component-read-terminal-extend-suffix-min-support",
-                str(args.mintx_component_read_terminal_extend_suffix_min_support),
+                str(mintx_read_terminal_candidate_suffix_min_support(args)),
                 "--component-read-terminal-extend-min-raw-kmer-count",
-                str(args.mintx_component_read_terminal_extend_min_raw_kmer_count),
+                str(mintx_read_terminal_candidate_min_raw_kmer_count(args)),
                 "--component-read-terminal-extend-min-novel-kmer-fraction",
-                str(args.mintx_component_read_terminal_extend_min_novel_kmer_fraction),
+                str(mintx_read_terminal_candidate_min_novel_kmer_fraction(args)),
                 "--component-read-terminal-extend-min-local-novel-kmer-fraction",
                 str(args.mintx_component_read_terminal_extend_min_local_novel_kmer_fraction),
                 "--component-read-terminal-extend-min-source-bridge-support-sum",

@@ -123,6 +123,42 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             compare.mintx_component_read_terminal_candidate_summary_output_value(args)
         )
 
+    def test_open_read_terminal_flanks_only_changes_candidate_only_scan(self) -> None:
+        args = argparse.Namespace(
+            mintx_swissprot_candidate_replay_open_read_terminal_flanks=True,
+            mintx_component_read_terminal_extend=False,
+            mintx_component_read_terminal_extend_direction="prefix",
+            mintx_component_read_terminal_extend_min_support=2,
+            mintx_component_read_terminal_extend_suffix_min_support=3,
+            mintx_component_read_terminal_extend_min_raw_kmer_count=2,
+            mintx_component_read_terminal_extend_min_novel_kmer_fraction=0.12,
+        )
+
+        self.assertTrue(compare.mintx_swissprot_open_read_terminal_flanks(args))
+        self.assertEqual(compare.mintx_read_terminal_candidate_direction(args), "both")
+        self.assertEqual(compare.mintx_read_terminal_candidate_min_support(args), 1)
+        self.assertEqual(
+            compare.mintx_read_terminal_candidate_suffix_min_support(args),
+            1,
+        )
+        self.assertEqual(
+            compare.mintx_read_terminal_candidate_min_raw_kmer_count(args),
+            1,
+        )
+        self.assertEqual(
+            compare.mintx_read_terminal_candidate_min_novel_kmer_fraction(args),
+            0.0,
+        )
+
+        args.mintx_component_read_terminal_extend = True
+        self.assertFalse(compare.mintx_swissprot_open_read_terminal_flanks(args))
+        self.assertEqual(compare.mintx_read_terminal_candidate_direction(args), "prefix")
+        self.assertEqual(compare.mintx_read_terminal_candidate_min_support(args), 2)
+        self.assertEqual(
+            compare.mintx_read_terminal_candidate_suffix_min_support(args),
+            3,
+        )
+
     def test_swissprot_sources_and_queries_include_posthoc_read_terminal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

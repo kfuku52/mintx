@@ -51,6 +51,81 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle359 adds an explicit compare profile for generating complementary
+read-terminal flanks for the Swiss-Prot replay stitcher. The new
+`--mintx-swissprot-candidate-replay-open-read-terminal-flanks` flag is
+candidate-only: when native `--mintx-component-read-terminal-extend` is not
+enabled, compare sends the read-terminal diagnostic scan to both sides with
+support `1`, suffix support `1`, raw k-mer count `1`, and novelty floor `0`.
+This keeps native assembly application strict while letting calibrated replay
+see both terminal flanks. Unit coverage verifies that the profile rewrites the
+candidate scan knobs only in this candidate-only mode.
+
+The default aligned quality smoke reran the Cycle358 tiny 8-transcript
+comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+Cycle359 default FASTA is byte-identical to Cycle358. The Swiss-Prot replay
+smoke used the open-flank profile, the Cycle358 contained-base stitcher, and a
+truth-calibrated `truth_kmer_precision>=1.000000` replay gate. The open scan
+produced 44 read-terminal candidates, including 43 truth-supported and one
+truth-uncontained row. Calibration dropped the uncontained row, materialized 10
+stitched candidates, and preserved precision `1.0`, uncontained contigs `0`,
+and chimeric rate `0.0`. Full+contained and partial recall remain flat at
+`0.7500` and `0.2500`, but mean transcript coverage improves
+`0.8683 -> 0.8943` and k-mer recall improves `0.8135 -> 0.8428`. This is still
+truth-assisted benchmark calibration, not a production protein-only gate, but
+it proves that complementary flank generation plus contained-base stitching can
+recover substantially more transcript sequence without output inflation.
+
+The cycle-numbered performance table is
+`work/cycle359-swissprot-open-flank-stitch-smoke/cycle359_performance_summary.tsv`.
+Cycle349 is the traceable historical baseline from the saved docs; its tiny
+annotate smoke did not report full/partial metrics and is not directly
+comparable to the Cycle358/Cycle359 Swiss-Prot replay rows.
+
+| cycle_num | cycle | role | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | selected | materialized | stitched | dropped contained | dropped stitched | dropped base | directly comparable |
+| ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 349 | Cycle349 | historical baseline, different tiny smoke | tiny annotate smoke | primary Swiss-Prot sidecar | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 6 | 3646 | n/a | n/a |  |  |  |  |  |  | no |
+| 358 | Cycle358 | direct previous cycle baseline | tiny Swiss-Prot auto read-terminal smoke | prefix-only contained-base stitcher enabled on compressed replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.444 | 15.0 | 22 | 10 | 0 | 12 | 0 | 10 | yes |
+| 359 | Cycle359 | current cycle | tiny Swiss-Prot auto read-terminal smoke | open both read-terminal flanks for calibrated contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | 10 | 7240 | 0.482 | 15.9 | 43 | 10 | 10 | 23 | 20 | 10 | yes |
+
+Cycle359 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py bench/replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_replay_swissprot_candidates.py
+python3 -m unittest bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_replay_swissprot_candidates.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+cargo fmt --check
+cargo test
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle359-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200
+cmp -s work/cycle358-compare-aligned/mintx.fa work/cycle359-compare-aligned/mintx.fa
+python3 bench/compare.py --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle359-swissprot-open-flank-stitch-smoke --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200 \
+  --mintx-swissprot-fasta work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --mintx-db-dir work/cycle359-swissprot-open-flank-stitch-smoke/db \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-gate-field top_query_cover_fraction \
+  --mintx-swissprot-candidate-summary-gate-field truth_kmer_precision \
+  --mintx-swissprot-candidate-summary-min-truth-uncontained-total 1 \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-open-read-terminal-flanks
+```
+
 Cycle358 adds the first protein-gated contained-base flank stitcher to the
 Swiss-Prot replay materializer. `bench/replay_swissprot_candidates.py
 --stitch-contained-base-flanks` groups retained selected candidates by base
