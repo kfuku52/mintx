@@ -285,6 +285,10 @@ PROMOTED_PROBE_CONFIRMATION_STITCH_FIELDS = [
     "confirmation_reads",
     "max_chain_mate_source_kmers",
     "min_read_support_fraction",
+    "drop_source_record",
+    "drop_partner_record",
+    "dropped_part_records",
+    "dropped_part_bases",
     "stitch_sequence",
 ]
 
@@ -407,6 +411,9 @@ SUMMARY_FIELDS = [
     "promoted_probe_source_stitch_bases",
     "promoted_probe_source_stitch_added_bases",
     "promoted_probe_source_stitch_confirmed_targets",
+    "drop_promoted_probe_confirmed_source_stitch_parts",
+    "promoted_probe_source_stitch_dropped_part_records",
+    "promoted_probe_source_stitch_dropped_part_bases",
     "allow_promoted_probe_kmer_redundant_read_overlap_extensions",
     "confirm_promoted_probe_kmer_redundant_read_overlap_extensions",
     "selected_promoted_probe_kmer_redundant_read_overlap_rows",
@@ -1079,6 +1086,14 @@ def main() -> int:
             "--stitch-promoted-probe-confirmed-sources"
         ),
     )
+    parser.add_argument(
+        "--drop-promoted-probe-confirmed-source-stitch-parts",
+        action="store_true",
+        help=(
+            "when a promoted confirmed-source stitch is selected, remove its "
+            "exact-contained source and partner records from the replay"
+        ),
+    )
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
@@ -1169,6 +1184,17 @@ def main() -> int:
     promoted_probe_stitch_records = promoted_probe_confirmation_stitch_records(
         promoted_probe_stitch_rows
     )
+    promoted_probe_stitch_dropped_part_records = (
+        promoted_probe_confirmation_stitch_part_records_to_drop(
+            promoted_probe_stitch_rows
+        )
+    )
+    if promoted_probe_stitch_dropped_part_records:
+        replay_records = [
+            record
+            for record in replay_records
+            if record.name not in promoted_probe_stitch_dropped_part_records
+        ]
     replay_records = replay_records + promoted_probe_stitch_records
     promoted_probe_gate_diagnostic_rows = promoted_probe_source_gate_diagnostic_rows(
         rows,
@@ -1521,6 +1547,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--stitch-promoted-probe-confirmed-sources requires "
             "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions"
+        )
+    if (
+        args.drop_promoted_probe_confirmed_source_stitch_parts
+        and not args.stitch_promoted_probe_confirmed_sources
+    ):
+        parser.error(
+            "--drop-promoted-probe-confirmed-source-stitch-parts requires "
+            "--stitch-promoted-probe-confirmed-sources"
         )
 
 
@@ -2661,6 +2695,14 @@ def promoted_probe_source_confirmation_stitch_rows(
                     used_names,
                     next_stitch_index,
                 )
+                if args.drop_promoted_probe_confirmed_source_stitch_parts:
+                    row["drop_source_record"] = "true"
+                    row["drop_partner_record"] = "true"
+                    row["dropped_part_records"] = "2"
+                    row["dropped_part_bases"] = str(
+                        parse_int(row.get("source_bases", "0"))
+                        + parse_int(row.get("partner_bases", "0"))
+                    )
                 used_names.add(row["materialized_record"])
                 selected_sequences.add(row.get("stitch_sequence", ""))
                 next_stitch_index += 1
@@ -2787,6 +2829,10 @@ def promoted_probe_confirmation_stitch_report_row(
         "confirmation_reads": confirmation.get("read_name", ""),
         "max_chain_mate_source_kmers": confirmation.get("chain_mate_source_kmers", ""),
         "min_read_support_fraction": confirmation.get("read_support_fraction", ""),
+        "drop_source_record": "false",
+        "drop_partner_record": "false",
+        "dropped_part_records": "0",
+        "dropped_part_bases": "0",
         "stitch_sequence": stitched_sequence,
     }
 
@@ -2811,6 +2857,24 @@ def promoted_probe_confirmation_stitch_records(
         for row in rows
         if row.get("selected") == "true" and row.get("stitch_sequence", "")
     ]
+
+
+def promoted_probe_confirmation_stitch_part_records_to_drop(
+    rows: list[dict[str, str]],
+) -> dict[str, int]:
+    dropped: dict[str, int] = {}
+    for row in rows:
+        if row.get("selected") != "true":
+            continue
+        if row.get("drop_source_record") == "true":
+            source = row.get("source_record", "")
+            if source:
+                dropped[source] = parse_int(row.get("source_bases", "0"))
+        if row.get("drop_partner_record") == "true":
+            partner = row.get("partner_record", "")
+            if partner:
+                dropped[partner] = parse_int(row.get("partner_bases", "0"))
+    return dropped
 
 
 def promoted_probe_confirmation_stitch_header(row: dict[str, str]) -> str:
@@ -4404,6 +4468,11 @@ def summary_row(
         for row in selected_promoted_probe_stitch_rows
         for target in split_multi_value(row.get("shared_target_records", ""))
     }
+    promoted_probe_stitch_dropped_part_records = (
+        promoted_probe_confirmation_stitch_part_records_to_drop(
+            promoted_probe_stitch_rows
+        )
+    )
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -4828,6 +4897,15 @@ def summary_row(
         ),
         "promoted_probe_source_stitch_confirmed_targets": str(
             len(promoted_probe_stitch_targets)
+        ),
+        "drop_promoted_probe_confirmed_source_stitch_parts": str(
+            args.drop_promoted_probe_confirmed_source_stitch_parts
+        ).lower(),
+        "promoted_probe_source_stitch_dropped_part_records": str(
+            len(promoted_probe_stitch_dropped_part_records)
+        ),
+        "promoted_probe_source_stitch_dropped_part_bases": str(
+            sum(promoted_probe_stitch_dropped_part_records.values())
         ),
         "allow_promoted_probe_kmer_redundant_read_overlap_extensions": str(
             args.allow_promoted_probe_kmer_redundant_read_overlap_extensions

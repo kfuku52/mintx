@@ -51,6 +51,56 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle404 adds the replacement side of the Cycle403 promoted-confirmed-source
+stitch. `bench/materialize_terminal_read_overlap_extensions.py` now accepts
+`--drop-promoted-probe-confirmed-source-stitch-parts`, which removes the
+selected stitch's exact-contained source and partner records from the replay
+after appending the stitched full record. The option is disabled by default and
+requires `--stitch-promoted-probe-confirmed-sources`; stitch sidecars mark
+`drop_source_record`, `drop_partner_record`, `dropped_part_records`, and
+`dropped_part_bases`, while the main summary reports aggregate dropped part
+records and bases.
+
+On the tiny Swiss-Prot tx8 smoke, Cycle404 keeps the Cycle403 single-record
+full recovery (`path_exact_recall`, `path_full_recall`, and
+`truth_contained_in_assembly_recall` all `0.1250`) while dropping the two
+partial pieces that are exact-contained in
+`promoted_probe_confirmed_source_stitch_1`. Output records move from Cycle403
+`14` to `12`, output bases from `11562` to `9654`, and record inflation from
+`1.7500` to `1.5000`. K-mer precision remains `1.0000`, uncontained contigs
+remain `0`, and chimeric rate remains `0.0000`.
+
+The cycle-numbered performance table is
+`work/cycle404-promoted-confirmed-source-stitch-drop-smoke/cycle404_performance_summary.tsv`.
+Cycle394 is the traceable 10-cycle historical baseline for this report.
+Cycle403 and Cycle404 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | path exact | path full | truth contained | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | uncontained | record inflation | records | bases | stitch rows | dropped part records | dropped part bases | tx8 gap |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 394 | Cycle394 | 10-cycle historical baseline | seed protein-supported metadata sources only when compatible terminal gap_remaining_bases is nonzero | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 1.6250 | 13 | 10440 | n/a | n/a | n/a | 0 |
+| 403 | Cycle403 | direct previous cycle | append same-target exact-overlap stitches from promoted confirmation evidence to convert tx8 into a single full record | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 1.7500 | 14 | 11562 | 1 | n/a | n/a | 0 |
+| 404 | Cycle404 | current cycle | drop exact-contained stitch parts after promoted confirmed-source stitch to preserve single-record full recovery while reducing inflation | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 1.5000 | 12 | 9654 | 1 | 2 | 1908 | 0 |
+
+Cycle404 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle404-promoted-confirmed-source-stitch-drop-smoke/mintx.promoted_confirmed_source_stitch_drop.replay.fa \
+  --out work/cycle404-promoted-confirmed-source-stitch-drop-smoke/mintx.promoted_confirmed_source_stitch_drop.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle404-promoted-confirmed-source-stitch-drop-smoke/mintx.promoted_confirmed_source_stitch_drop.per_transcript.tsv \
+  --per-record-out work/cycle404-promoted-confirmed-source-stitch-drop-smoke/mintx.promoted_confirmed_source_stitch_drop.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle403 turns the Cycle402 promoted-confirmation bookkeeping into an opt-in
 materialization step. `bench/materialize_terminal_read_overlap_extensions.py`
 now accepts `--stitch-promoted-probe-confirmed-sources`, which looks at
