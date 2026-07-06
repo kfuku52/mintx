@@ -17,6 +17,7 @@ OUTPUT_FIELDS = [
     "gene_id",
     "transcripts",
     "guard_roles",
+    "target_statuses",
     "source_candidate_ids",
     "source_candidate_count",
     "overlap_profile",
@@ -35,6 +36,7 @@ SUMMARY_FIELDS = [
     "selected_chain_rows",
     "unchained_rows",
     "output_records",
+    "full_status_output_records",
     "source_bases",
     "output_bases",
     "compacted_bases",
@@ -200,6 +202,9 @@ def materialized_rows(
                     for role in row.get("guard_roles", "").split(";")
                     if role
                 ),
+                "target_statuses": join_ordered(
+                    row.get("target_statuses", "") for row in source_rows
+                ),
                 "source_candidate_ids": ";".join(path),
                 "source_candidate_count": str(len(path)),
                 "overlap_profile": ";".join(str(overlap) for overlap in overlaps),
@@ -248,6 +253,9 @@ def summary_row(
         "selected_chain_rows": str(sum(row.get("status") == "chained" for row in output_rows)),
         "unchained_rows": str(sum(row.get("status") == "unchained" for row in output_rows)),
         "output_records": str(len(output_rows)),
+        "full_status_output_records": str(
+            sum("full" in row.get("target_statuses", "").split(";") for row in output_rows)
+        ),
         "source_bases": str(source_bases),
         "output_bases": str(output_bases),
         "compacted_bases": str(source_bases - output_bases),
@@ -333,6 +341,7 @@ def write_fasta(path: Path, rows: list[dict[str, str]]) -> None:
                 f" status={row.get('status', '')}"
                 f" source_candidate_ids={row.get('source_candidate_ids', '')}"
                 f" overlap_profile={row.get('overlap_profile', '')}"
+                f" target_statuses={row.get('target_statuses', '')}"
                 f" transcripts={row.get('transcripts', '')}"
             )
             handle.write(f">{header}\n")

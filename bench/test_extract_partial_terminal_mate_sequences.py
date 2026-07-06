@@ -20,9 +20,9 @@ class ExtractPartialTerminalMateSequencesTest(unittest.TestCase):
             root = Path(tmp)
             windows = root / "windows.tsv"
             windows.write_text(
-                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\ttarget_status\tstatus\t"
                 "terminal_side\tboundary_kmer\tpair_support\n"
-                "pw1\tseedA\tgene1\ttx1\tsafe;calibration\t"
+                "pw1\tseedA\tgene1\ttx1\tsafe;calibration\tfull\t"
                 "terminal_pair_window_candidate\tleft\tAAAAC\t2\n"
             )
             left = root / "left.fq"
@@ -71,14 +71,17 @@ class ExtractPartialTerminalMateSequencesTest(unittest.TestCase):
             self.assertNotIn("TTTAAAACGG", {row["mate_sequence"] for row in rows})
             self.assertEqual({row["transcripts"] for row in rows}, {"tx1"})
             self.assertEqual({row["guard_roles"] for row in rows}, {"safe;calibration"})
+            self.assertEqual({row["target_statuses"] for row in rows}, {"full"})
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["candidate_rows"], "2")
+            self.assertEqual(summary_row["full_status_candidate_rows"], "2")
             self.assertEqual(summary_row["safe_candidate_rows"], "2")
             self.assertEqual(summary_row["source_pair_count"], "2")
 
             fasta_rows = read_fasta(fasta)
             self.assertEqual(len(fasta_rows), 2)
+            self.assertIn("target_statuses=full", fasta_rows[0][0])
 
     def test_rejects_groups_without_safe_rows_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

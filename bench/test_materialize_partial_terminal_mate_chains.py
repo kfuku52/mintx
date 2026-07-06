@@ -20,12 +20,12 @@ class MaterializePartialTerminalMateChainsTest(unittest.TestCase):
             root = Path(tmp)
             candidates = root / "mates.tsv"
             candidates.write_text(
-                "candidate_id\tlabel\tgene_id\ttranscripts\tguard_roles\tstatus\t"
+                "candidate_id\tlabel\tgene_id\ttranscripts\tguard_roles\ttarget_statuses\tstatus\t"
                 "mate_sequence\n"
-                "m1\tseedA\tgene1\ttx1\tsafe\tmate_sequence_candidate\tAAAACCCC\n"
-                "m2\tseedA\tgene1\ttx1\tcalibration\tmate_sequence_candidate\tCCCCGGGG\n"
-                "m3\tseedA\tgene1\ttx1\tregression_review\tmate_sequence_candidate\tGGGGTTTT\n"
-                "m4\tseedA\tgene1\ttx2\tsafe\tmate_sequence_candidate\tACACACAC\n"
+                "m1\tseedA\tgene1\ttx1\tsafe\tfull\tmate_sequence_candidate\tAAAACCCC\n"
+                "m2\tseedA\tgene1\ttx1\tcalibration\tfull\tmate_sequence_candidate\tCCCCGGGG\n"
+                "m3\tseedA\tgene1\ttx1\tregression_review\tpartial\tmate_sequence_candidate\tGGGGTTTT\n"
+                "m4\tseedA\tgene1\ttx2\tsafe\tpartial\tmate_sequence_candidate\tACACACAC\n"
             )
             fasta = root / "mates.fa"
             fasta.write_text(
@@ -65,6 +65,7 @@ class MaterializePartialTerminalMateChainsTest(unittest.TestCase):
             self.assertEqual(rows[0]["chain_bases"], "16")
             self.assertEqual(rows[0]["compacted_bases"], "8")
             self.assertEqual(rows[0]["guard_roles"], "safe;calibration;regression_review")
+            self.assertEqual(rows[0]["target_statuses"], "full;partial")
             self.assertEqual(rows[1]["source_candidate_ids"], "m4")
 
             summary_row = read_tsv(summary)[0]
@@ -73,9 +74,11 @@ class MaterializePartialTerminalMateChainsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_chain_rows"], "1")
             self.assertEqual(summary_row["unchained_rows"], "1")
             self.assertEqual(summary_row["output_records"], "2")
+            self.assertEqual(summary_row["full_status_output_records"], "1")
 
             fasta_rows = read_fasta(chain_fasta)
             self.assertEqual(fasta_rows[0][1], "AAAACCCCGGGGTTTT")
+            self.assertIn("target_statuses=full;partial", fasta_rows[0][0])
             self.assertEqual(fasta_rows[1][1], "ACACACAC")
 
     def test_ignores_non_candidate_rows(self) -> None:

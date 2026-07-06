@@ -22,10 +22,10 @@ class ProbePartialTerminalPairWindowsTest(unittest.TestCase):
             component.write_text(">rec1 len=8\nAAAACCCC\n")
             targets = root / "targets.tsv"
             targets.write_text(
-                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "label\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\tgap_bases\t"
                 "terminal_record\trecord_orientation\tterminal_action\t"
                 "interval_coverage\tkmer_coverage\n"
-                "seedA\tgene1\ttx1\tsafe;calibration\tleft\t10\t"
+                "seedA\tgene1\ttx1\tsafe;calibration\tfull\tleft\t10\t"
                 "rec1\t+\tleft_terminal_extend\t0.7\t0.8\n"
             )
             left = root / "left.fq"
@@ -67,6 +67,7 @@ class ProbePartialTerminalPairWindowsTest(unittest.TestCase):
 
             rows = read_tsv(out)
             self.assertEqual(rows[0]["status"], "terminal_pair_window_candidate")
+            self.assertEqual(rows[0]["target_status"], "full")
             self.assertEqual(rows[0]["terminal_side"], "left")
             self.assertEqual(rows[0]["terminal_anchor_offset"], "0")
             self.assertEqual(rows[0]["boundary_kmer"], "AAAA")
@@ -76,9 +77,13 @@ class ProbePartialTerminalPairWindowsTest(unittest.TestCase):
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["terminal_pair_window_candidate_rows"], "1")
+            self.assertEqual(summary_row["full_status_target_rows"], "1")
+            self.assertEqual(summary_row["full_status_eligible_rows"], "1")
+            self.assertEqual(summary_row["full_status_terminal_pair_window_candidate_rows"], "1")
             self.assertEqual(summary_row["safe_terminal_pair_window_candidate_rows"], "1")
             self.assertEqual(summary_row["left_terminal_pair_window_candidate_rows"], "1")
             self.assertEqual(summary_row["exact_boundary_pair_supported_rows"], "1")
+            self.assertEqual(summary_row["full_status_exact_boundary_pair_supported_rows"], "1")
 
     def test_reports_right_window_only_pair_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -213,6 +218,8 @@ class ProbePartialTerminalPairWindowsTest(unittest.TestCase):
             self.assertEqual(rows[0]["exact_boundary_pair_support"], "1")
             self.assertEqual(rows[0]["window_pair_support_gain"], "0")
             self.assertIn("CCCC", rows[0]["pair_support_profile"])
+            profile_entries = rows[0]["pair_support_profile"].split(";")
+            self.assertEqual(len(profile_entries), len(set(profile_entries)))
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["prefer_exact_boundary"], "true")

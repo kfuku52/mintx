@@ -72,6 +72,12 @@ protein coordinates, and a `protein_guidance_class` for later rank/rescue
 calibration. `--swissprot-top-hit-min-bitscore-margin` controls the ambiguity
 margin.
 
+Terminal pair-window diagnostics preserve the originating terminal target state
+as `target_status`; mate-sequence and mate-chain candidate TSV/FASTA outputs
+carry the joined `target_statuses` lineage. This lets protein-guided
+calibration focus on candidates derived from residual full-status terminal gaps
+without mixing them with ordinary partial targets.
+
 Use `bench/summarize_swissprot_candidate_summary.py` to join those candidate
 summary rows with `bench/evaluate_sim.py --per-record-out` labels, write
 truth-annotated record/strata summaries, audit numeric gates such as

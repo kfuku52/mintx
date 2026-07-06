@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 381 keeps the Swiss-Prot/protein-guided fullization path diagnostic but
+  makes the residual full-status evidence traceable across the read-pair
+  surfaces. `bench/probe_partial_terminal_pair_windows.py` now preserves the
+  original terminal target `status` as `target_status` and reports full-status
+  pair-window counts. `bench/extract_partial_terminal_mate_sequences.py` and
+  `bench/materialize_partial_terminal_mate_chains.py` propagate that lineage as
+  `target_statuses`, including FASTA headers, so later Swiss-Prot/DIAMOND
+  candidate ranking can isolate candidates generated from already-full but
+  terminal-gap-bearing transcripts.
+
+  The Cycle381 smoke reran the Cycle380 guarded full-residual assembly and
+  probed the two remaining full-status terminal targets. Both had terminal
+  pair-window support and exact-boundary pair support. The tx8 right target
+  exposed 11 mate sequences and one 132 bp mate chain, but the current
+  mate-chain bridge selector still materialized no bridge, so assembly metrics
+  remain unchanged from Cycle380. This is a plumbing/evidence cycle rather than
+  a recall-gain cycle.
+
+  The cycle-numbered performance table is
+  `work/cycle381-full-residual-pair-window-smoke/cycle381_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | full_status_terminal_targets | full_status_pair_windows | full_status_exact_boundary_pairs | full_status_mate_sequences | full_status_mate_chains | ready_bridge_rows | selected_bridge_rows | tx8_pair_support | tx8_top_mate_chain_bases | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 371 | Cycle371 | 10-cycle historical baseline | tiny Swiss-Prot recursive terminal-extension smoke | recursive read-kmer-safe terminal replay | 0.7500 | 0.2500 | 0.8750 | 0.9235 | 0.8830 | 1.0000 | 0 | 0.0000 | 11 | 8357 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 380 | Cycle380 | direct previous cycle | tiny Swiss-Prot guarded full-residual terminal replay smoke | guard full-status nonpositive-margin terminal polishing | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | 2 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 381 | Cycle381 | current cycle | tiny Swiss-Prot guarded full-residual pair-window smoke | status-aware pair-window/mate-chain evidence for protein-guided fullization | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | 2 | 2 | 2 | 11 | 6 | 0 | 0 | 11 | 132 | yes |
+
+  Next, use the preserved `target_status` lineage to annotate only the
+  full-status terminal mate-chain FASTAs with Swiss-Prot and rank candidate
+  extensions before loosening the bridge selector. The tx8 right target now has
+  read-pair evidence, but no accepted local bridge; this is the best immediate
+  protein-guided gating target.
+
 - Cycle 363 refines Cycle362's conservative right-flank stitcher with a bounded
   window policy. `--stitch-contained-base-flanks-right-policy
   shortest-if-window` uses the shortest right flank only when the group's

@@ -27,6 +27,7 @@ WINDOW_FIELDS = [
     "gene_id",
     "transcript",
     "guard_roles",
+    "target_status",
     "status",
     "terminal_action",
     "terminal_side",
@@ -53,14 +54,19 @@ SUMMARY_FIELDS = [
     "missing_record_rows",
     "unsupported_orientation_rows",
     "seed_too_short_rows",
+    "full_status_target_rows",
+    "full_status_eligible_rows",
     "terminal_pair_window_candidate_rows",
+    "full_status_terminal_pair_window_candidate_rows",
     "safe_terminal_pair_window_candidate_rows",
     "regression_review_terminal_pair_window_candidate_rows",
     "calibration_terminal_pair_window_candidate_rows",
     "left_terminal_pair_window_candidate_rows",
     "right_terminal_pair_window_candidate_rows",
     "exact_boundary_pair_supported_rows",
+    "full_status_exact_boundary_pair_supported_rows",
     "window_only_pair_supported_rows",
+    "full_status_window_only_pair_supported_rows",
     "unsupported_rows",
     "top_gene",
     "top_transcript",
@@ -287,6 +293,7 @@ def result_row(
         "gene_id": row.get("gene_id", ""),
         "transcript": row.get("transcript", ""),
         "guard_roles": row.get("guard_roles", ""),
+        "target_status": row.get("status", ""),
         "status": status,
         "terminal_action": row.get("terminal_action", ""),
         "terminal_side": row.get("terminal_side", ""),
@@ -351,6 +358,10 @@ def summary_row(
     args: argparse.Namespace,
 ) -> dict[str, str]:
     candidates = [row for row in rows if row.get("status") == "terminal_pair_window_candidate"]
+    full_rows = [row for row in rows if row.get("target_status") == "full"]
+    full_candidates = [
+        row for row in candidates if row.get("target_status") == "full"
+    ]
     top = candidates[0] if candidates else {}
     return {
         "label": args.label or unique_join(row.get("label", "") for row in targets),
@@ -364,7 +375,19 @@ def summary_row(
         "missing_record_rows": str(counters.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counters.get("unsupported_orientation", 0)),
         "seed_too_short_rows": str(counters.get("seed_too_short", 0)),
+        "full_status_target_rows": str(
+            sum(row.get("status") == "full" for row in targets)
+        ),
+        "full_status_eligible_rows": str(
+            sum(
+                row.get("target_status") == "full"
+                and row.get("status")
+                not in {"missing_record", "unsupported_orientation", "seed_too_short"}
+                for row in rows
+            )
+        ),
         "terminal_pair_window_candidate_rows": str(len(candidates)),
+        "full_status_terminal_pair_window_candidate_rows": str(len(full_candidates)),
         "safe_terminal_pair_window_candidate_rows": str(count_role(candidates, "safe")),
         "regression_review_terminal_pair_window_candidate_rows": str(
             count_role(candidates, "regression_review")
@@ -381,9 +404,23 @@ def summary_row(
         "exact_boundary_pair_supported_rows": str(
             sum(parse_int(row.get("exact_boundary_pair_support", "0")) > 0 for row in rows)
         ),
+        "full_status_exact_boundary_pair_supported_rows": str(
+            sum(
+                parse_int(row.get("exact_boundary_pair_support", "0")) > 0
+                for row in full_rows
+            )
+        ),
         "window_only_pair_supported_rows": str(
             sum(
                 row.get("status") == "terminal_pair_window_candidate"
+                and parse_int(row.get("exact_boundary_pair_support", "0")) == 0
+                for row in rows
+            )
+        ),
+        "full_status_window_only_pair_supported_rows": str(
+            sum(
+                row.get("status") == "terminal_pair_window_candidate"
+                and row.get("target_status") == "full"
                 and parse_int(row.get("exact_boundary_pair_support", "0")) == 0
                 for row in rows
             )

@@ -16,6 +16,7 @@ CANDIDATE_FIELDS = [
     "gene_id",
     "transcripts",
     "guard_roles",
+    "target_statuses",
     "status",
     "terminal_sides",
     "boundary_kmers",
@@ -35,6 +36,7 @@ SUMMARY_FIELDS = [
     "selected_pair_window_rows",
     "rejected_no_safe_groups",
     "candidate_rows",
+    "full_status_candidate_rows",
     "safe_candidate_rows",
     "regression_review_candidate_rows",
     "calibration_candidate_rows",
@@ -176,6 +178,7 @@ def candidate_row(item: dict[str, object], args: argparse.Namespace) -> dict[str
             for role in row.get("guard_roles", "").split(";")
             if role
         ),
+        "target_statuses": join_ordered(row.get("target_status", "") for row in rows),
         "status": "mate_sequence_candidate",
         "terminal_sides": join_ordered(row.get("terminal_side", "") for row in rows),
         "boundary_kmers": join_ordered(row.get("boundary_kmer", "") for row in rows),
@@ -209,6 +212,9 @@ def summary_row(
         "selected_pair_window_rows": str(sum(len(group) for group in selected_groups.values())),
         "rejected_no_safe_groups": str(rejected_no_safe),
         "candidate_rows": str(len(candidates)),
+        "full_status_candidate_rows": str(
+            sum("full" in row.get("target_statuses", "").split(";") for row in candidates)
+        ),
         "safe_candidate_rows": str(count_selected_role(candidates, "safe")),
         "regression_review_candidate_rows": str(
             count_selected_role(candidates, "regression_review")
@@ -320,6 +326,7 @@ def write_fasta(path: Path, rows: list[dict[str, str]]) -> None:
                 f" label={row.get('label', '')}"
                 f" gene_id={row.get('gene_id', '')}"
                 f" transcripts={row.get('transcripts', '')}"
+                f" target_statuses={row.get('target_statuses', '')}"
                 f" terminal_sides={row.get('terminal_sides', '')}"
                 f" source_pair_window_rows={row.get('source_pair_window_rows', '')}"
             )
