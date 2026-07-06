@@ -51,6 +51,27 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle344 tightens the opt-in `degraded-recall-aggressive` boundary-join novel
+junction allowance from `40` to `10` k-mers. This keeps the Cycle343
+recall-search behavior but trims a clear noise source before broader panels are
+run. On the same quick degraded seed1 Arabidopsis/yeast panel, full+contained
+recall and full-kmer recall are unchanged versus Cycle343 while Arabidopsis
+novel-kmer uncontained records drop `14 -> 12`, mean transcript coverage rises
+`0.5929 -> 0.6194`, and mean largest gap improves `708.34 -> 682.52`.
+
+| cycle | benchmark | dataset/preset | full+contained | full-kmer recall | mean transcript coverage | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle334 | focused partial-to-full artifact, not same panel | Arabidopsis seed3 official | 0.0067 | 0.1305 | 0.2483 | 1.0000 | 0 | 0 | n/a | n/a |
+| Cycle343 | quick degraded seed1 panel | aggressive mean | 0.6100 | 0.7600 | 0.7131 | 0.9956 | 20.0 | 12.5 | 2.0395 | 53.6 |
+| Cycle344 | quick degraded seed1 panel | aggressive mean | 0.6100 | 0.7600 | 0.7263 | 0.9958 | 19.0 | 11.5 | 1.8775 | 55.5 |
+
+Per-dataset Cycle344 values are:
+
+| cycle | dataset | preset | full+contained | full | contained | mean transcript coverage | full-kmer recall | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle344 | Arabidopsis | degraded-recall-aggressive | 0.48 | 0.48 | 0.00 | 0.6194 | 0.84 | 0.9957 | 22 | 12 | 3.202 | 56.1 |
+| Cycle344 | yeast | degraded-recall-aggressive | 0.74 | 0.74 | 0.02 | 0.8333 | 0.68 | 0.9958 | 16 | 11 | 0.553 | 54.9 |
+
 Cycle343 adds the opt-in `--component-preset degraded-recall-aggressive`
 profile for users who want a Trinity/rnaSPAdes-like recall-search mode that is
 allowed to emit noisier candidates. The default `degraded-recall` and

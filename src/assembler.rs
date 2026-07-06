@@ -3547,7 +3547,7 @@ fn apply_degraded_recall_component_preset(args: &mut AssembleArgs, aggressive: b
         args.component_boundary_join_min_suffix_bases = 80;
         args.component_boundary_join_min_output_bases = 250;
         args.component_boundary_join_max_output_bases = 2400;
-        args.component_boundary_join_max_join_novel_kmers = 40;
+        args.component_boundary_join_max_join_novel_kmers = 10;
         args.component_boundary_join_min_local_fit_improvement = 0.0;
         args.component_boundary_join_min_pair_consistency_fraction = 0.80;
         args.component_boundary_join_min_long_pair_fraction = 0.0;
@@ -40041,7 +40041,7 @@ mod tests {
             args.component_boundary_join_stage,
             BoundaryJoinStage::PreContainment
         );
-        assert_eq!(args.component_boundary_join_max_join_novel_kmers, 40);
+        assert_eq!(args.component_boundary_join_max_join_novel_kmers, 10);
         assert!(args.component_boundary_join_rescue_allow_graph_fill_free);
     }
 
