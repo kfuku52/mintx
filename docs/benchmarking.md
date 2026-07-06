@@ -51,6 +51,61 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle410 adds a narrower aggressive short-tail option for the partial-to-full
+terminal path. `bench/materialize_terminal_read_overlap_extensions.py` now
+accepts `--max-cap-stopped-unanchored-terminal-target-tail-bases` plus
+`--min-cap-stopped-unanchored-terminal-target-tail-kmer-count`. The option only
+widens the ordinary unanchored read-derived target-tail cap when the derived
+walk stopped because `--max-terminal-target-tail-bases` was reached, so these
+short partial extensions are reported separately from naturally linear
+`no_next_kmer` tails. This keeps the default conservative profile unchanged
+while making tiny cap-truncated terminal pushes explicit and summary-counted.
+
+On the tiny Swiss-Prot replay smoke, Cycle410 starts from the Cycle409 replay
+and runs the right-side read-derived terminal-target pass with
+`--max-terminal-target-tail-bases 3`,
+`--max-unanchored-terminal-target-tail-bases 2`,
+`--max-cap-stopped-unanchored-terminal-target-tail-bases 3`, and
+`--min-cap-stopped-unanchored-terminal-target-tail-kmer-count 1`. It selects
+two target-tail completions: tx6 gets a `3` bp cap-stopped tail
+(`swissprot_candidate_replay_2 -> terminal_read_overlap_extension_2`), and tx4
+gets a further `2` bp no-next-kmer tail
+(`terminal_read_overlap_extension_4 -> terminal_read_overlap_extension_5`).
+The tx6 right gap drops from `8` bp to `5` bp, the tx4 right gap drops from
+`3` bp to `1` bp, mean transcript coverage rises from `0.984734` to
+`0.985363`, and k-mer recall rises from `0.977527` to `0.978134`. Precision
+stays `1.0000`, uncontained contigs stay `0`, and path exact/full/
+truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle410-cap-stopped-tail-smoke/cycle410_performance_summary.tsv`.
+Cycle400 is the traceable 10-cycle baseline for this report; Cycle409 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | max_unanchored_tail_bases | max_linear_unanchored_tail_bases | max_cap_stopped_unanchored_tail_bases | min_cap_stopped_tail_kmer_count | min_derived_tail_kmer_count | selected_terminal_target_tail_rows | selected_terminal_target_tail_bases | selected_cap_stopped_tail_rows | selected_cap_stopped_tail_bases | selected_tail_transcripts | tx4_right_gap | tx6_right_gap | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle400 | 400 | 10-cycle baseline | tiny Swiss-Prot promoted k-mer-redundant read-overlap smoke | select strongly anchored zero-novel read-overlap extensions only from protein-probe-promoted sources | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.6250 | 13 | 10492 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 24 | 8 | n/a | n/a | n/a | yes |
+| Cycle409 | 409 | previous cycle | tiny Swiss-Prot supported linear tail smoke | require min-count support before using the linear unanchored read-derived target-tail cap, selecting tx4 +18 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9847 | 0.9845 | 0.9775 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9701 | 3 | 18 | n/a | n/a | 2 | 1 | 18 | n/a | n/a | tx4 | 3 | 8 | n/a | n/a | n/a | yes |
+| Cycle410 | 410 | current cycle | tiny Swiss-Prot cap-stopped short-tail smoke | opt in bounded cap-stopped read-derived terminal-target tails, selecting tx6 +3 bp and tx4 +2 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9854 | 0.9851 | 0.9781 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9706 | 2 | 0 | 3 | 1 | 1 | 2 | 5 | 1 | 3 | tx6;tx4 | 1 | 5 | 0.000630 | 0.000607 | 0.0000 | yes |
+
+Cycle410 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle410-cap-stopped-tail-smoke/mintx.cap_stopped_tail_right.replay.fa \
+  --out work/cycle410-cap-stopped-tail-smoke/mintx.cap_stopped_tail_right.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle410-cap-stopped-tail-smoke/mintx.cap_stopped_tail_right.per_transcript.tsv \
+  --per-record-out work/cycle410-cap-stopped-tail-smoke/mintx.cap_stopped_tail_right.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle409 tightens the Cycle408 aggressive linear-tail knob so it can be used
 as a safer partial-recovery gate. `bench/materialize_terminal_read_overlap_extensions.py`
 now accepts `--min-linear-unanchored-terminal-target-tail-kmer-count`, which

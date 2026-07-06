@@ -434,6 +434,8 @@ SUMMARY_FIELDS = [
     "max_unanchored_terminal_target_tail_bases",
     "max_linear_unanchored_terminal_target_tail_bases",
     "min_linear_unanchored_terminal_target_tail_kmer_count",
+    "max_cap_stopped_unanchored_terminal_target_tail_bases",
+    "min_cap_stopped_unanchored_terminal_target_tail_kmer_count",
     "terminal_target_tail_component_novel_pair_support_threshold",
     "min_terminal_target_tail_read_support_fraction",
     "min_terminal_target_tail_component_novel_pair_supported_kmers",
@@ -474,6 +476,8 @@ SUMMARY_FIELDS = [
     "terminal_target_tail_protein_supported_rows",
     "selected_terminal_target_tail_completion_rows",
     "selected_terminal_target_tail_completion_bases",
+    "selected_cap_stopped_unanchored_terminal_target_tail_rows",
+    "selected_cap_stopped_unanchored_terminal_target_tail_bases",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -670,6 +674,26 @@ def main() -> int:
         default=0,
         help=(
             "minimum per-step read-kmer count required before the linear "
+            "unanchored terminal target tail cap can override the ordinary "
+            "unanchored cap; 0 disables this extra floor"
+        ),
+    )
+    parser.add_argument(
+        "--max-cap-stopped-unanchored-terminal-target-tail-bases",
+        type=int,
+        default=0,
+        help=(
+            "larger cap for short unanchored read-derived terminal target tails "
+            "that stop only because --max-terminal-target-tail-bases was reached; "
+            "0 disables this override"
+        ),
+    )
+    parser.add_argument(
+        "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count",
+        type=int,
+        default=0,
+        help=(
+            "minimum per-step read-kmer count required before the cap-stopped "
             "unanchored terminal target tail cap can override the ordinary "
             "unanchored cap; 0 disables this extra floor"
         ),
@@ -1553,6 +1577,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if args.min_linear_unanchored_terminal_target_tail_kmer_count < 0:
         parser.error(
             "--min-linear-unanchored-terminal-target-tail-kmer-count must be "
+            "non-negative"
+        )
+    if args.max_cap_stopped_unanchored_terminal_target_tail_bases < 0:
+        parser.error(
+            "--max-cap-stopped-unanchored-terminal-target-tail-bases must be "
+            "non-negative"
+        )
+    if args.min_cap_stopped_unanchored_terminal_target_tail_kmer_count < 0:
+        parser.error(
+            "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count must be "
             "non-negative"
         )
     if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
@@ -3821,18 +3855,31 @@ def terminal_target_tail_row(
         existing_record, existing_orientation, existing_offset_int = existing_sequence_match
         existing_offset = str(existing_offset_int)
     unanchored_tail_cap = args.max_unanchored_terminal_target_tail_bases
-    if (
-        target_derived_from_reads
-        and chain_mate_source <= 0
-        and args.max_linear_unanchored_terminal_target_tail_bases > 0
-        and target_metadata.get("read_derived_stop_reason", "") == "no_next_kmer"
-        and parse_int(target_metadata.get("read_derived_min_kmer_count", "0"))
-        >= args.min_linear_unanchored_terminal_target_tail_kmer_count
-    ):
-        unanchored_tail_cap = max(
-            unanchored_tail_cap,
-            args.max_linear_unanchored_terminal_target_tail_bases,
-        )
+    read_derived_stop_reason = target_metadata.get("read_derived_stop_reason", "")
+    read_derived_min_kmer_count = parse_int(
+        target_metadata.get("read_derived_min_kmer_count", "0")
+    )
+    if target_derived_from_reads and chain_mate_source <= 0:
+        if (
+            args.max_linear_unanchored_terminal_target_tail_bases > 0
+            and read_derived_stop_reason == "no_next_kmer"
+            and read_derived_min_kmer_count
+            >= args.min_linear_unanchored_terminal_target_tail_kmer_count
+        ):
+            unanchored_tail_cap = max(
+                unanchored_tail_cap,
+                args.max_linear_unanchored_terminal_target_tail_bases,
+            )
+        if (
+            args.max_cap_stopped_unanchored_terminal_target_tail_bases > 0
+            and read_derived_stop_reason == "max_tail_bases"
+            and read_derived_min_kmer_count
+            >= args.min_cap_stopped_unanchored_terminal_target_tail_kmer_count
+        ):
+            unanchored_tail_cap = max(
+                unanchored_tail_cap,
+                args.max_cap_stopped_unanchored_terminal_target_tail_bases,
+            )
 
     ready = False
     reason = "unsupported_gate"
@@ -4727,6 +4774,26 @@ def terminal_target_tail_completion_selection(row: dict[str, str]) -> bool:
     }
 
 
+def cap_stopped_unanchored_tail_override_applies(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    ordinary_cap = args.max_unanchored_terminal_target_tail_bases
+    return (
+        args.max_cap_stopped_unanchored_terminal_target_tail_bases > 0
+        and row.get("terminal_target_derived_stop_reason") == "max_tail_bases"
+        and parse_int(row.get("chain_mate_source_kmers", "0")) <= 0
+        and parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        >= args.min_cap_stopped_unanchored_terminal_target_tail_kmer_count
+        and parse_int(row.get("terminal_target_tail_bases", "0"))
+        <= args.max_cap_stopped_unanchored_terminal_target_tail_bases
+        and (
+            ordinary_cap <= 0
+            or parse_int(row.get("terminal_target_tail_bases", "0")) > ordinary_cap
+        )
+    )
+
+
 def next_materialized_name(used: set[str], start_index: int) -> str:
     index = start_index
     while True:
@@ -4773,6 +4840,11 @@ def summary_row(
         row
         for row in selected_terminal_target_rows
         if row.get("terminal_target_derived_from_reads") == "true"
+    ]
+    selected_cap_stopped_unanchored_terminal_target_rows = [
+        row
+        for row in selected_derived_terminal_target_rows
+        if cap_stopped_unanchored_tail_override_applies(row, args)
     ]
     selected_promoted_probe_kmer_redundant_rows = [
         row
@@ -5305,6 +5377,12 @@ def summary_row(
         "min_linear_unanchored_terminal_target_tail_kmer_count": str(
             args.min_linear_unanchored_terminal_target_tail_kmer_count
         ),
+        "max_cap_stopped_unanchored_terminal_target_tail_bases": str(
+            args.max_cap_stopped_unanchored_terminal_target_tail_bases
+        ),
+        "min_cap_stopped_unanchored_terminal_target_tail_kmer_count": str(
+            args.min_cap_stopped_unanchored_terminal_target_tail_kmer_count
+        ),
         "terminal_target_tail_component_novel_pair_support_threshold": str(
             args.terminal_target_tail_component_novel_pair_support_threshold
         ),
@@ -5473,6 +5551,15 @@ def summary_row(
             sum(
                 parse_int(row.get("extension_bases", "0"))
                 for row in selected_terminal_target_rows
+            )
+        ),
+        "selected_cap_stopped_unanchored_terminal_target_tail_rows": str(
+            len(selected_cap_stopped_unanchored_terminal_target_rows)
+        ),
+        "selected_cap_stopped_unanchored_terminal_target_tail_bases": str(
+            sum(
+                parse_int(row.get("extension_bases", "0"))
+                for row in selected_cap_stopped_unanchored_terminal_target_rows
             )
         ),
         "component_fasta": str(args.component_fasta),

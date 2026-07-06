@@ -1098,6 +1098,183 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(floor_summary_row["selected_rows"], "0")
 
+    def test_cap_stopped_read_derived_terminal_target_tail_is_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source transcript=target1\nAAAACCCC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCGTA\n+\n######\n")
+            right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
+
+            blocked_out = root / "cap_stopped_blocked.tsv"
+            blocked_summary = root / "cap_stopped_blocked.summary.tsv"
+            blocked_audit = root / "cap_stopped_blocked.audit.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "1",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(blocked_out),
+                    "--summary-out",
+                    str(blocked_summary),
+                    "--derived-terminal-target-audit-out",
+                    str(blocked_audit),
+                ],
+                check=True,
+            )
+
+            blocked_row = [
+                candidate
+                for candidate in read_tsv(blocked_out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(blocked_row["terminal_target_tail_bases"], "2")
+            self.assertEqual(
+                blocked_row["terminal_target_derived_stop_reason"],
+                "max_tail_bases",
+            )
+            self.assertEqual(
+                blocked_row["materialize_reason"],
+                "unanchored_terminal_target_tail_too_long",
+            )
+            self.assertEqual(blocked_row["selected"], "false")
+            blocked_summary_row = read_tsv(blocked_summary)[0]
+            self.assertEqual(
+                blocked_summary_row[
+                    "max_cap_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "0",
+            )
+            self.assertEqual(blocked_summary_row["selected_rows"], "0")
+            blocked_audit_row = read_tsv(blocked_audit)[0]
+            self.assertEqual(blocked_audit_row["target_emitted"], "true")
+            self.assertEqual(blocked_audit_row["tail_stop_reason"], "max_tail_bases")
+
+            accepted_out = root / "cap_stopped_accepted.tsv"
+            accepted_summary = root / "cap_stopped_accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "1",
+                    "--max-cap-stopped-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_row = [
+                candidate
+                for candidate in read_tsv(accepted_out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(
+                accepted_row["materialize_reason"],
+                "terminal_target_tail_completion",
+            )
+            self.assertEqual(accepted_row["selected"], "true")
+            accepted_summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(
+                accepted_summary_row[
+                    "max_cap_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                accepted_summary_row[
+                    "min_cap_stopped_unanchored_terminal_target_tail_kmer_count"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                accepted_summary_row[
+                    "selected_cap_stopped_unanchored_terminal_target_tail_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                accepted_summary_row[
+                    "selected_cap_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(accepted_summary_row["selected_rows"], "1")
+
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
