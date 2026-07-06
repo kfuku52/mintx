@@ -375,6 +375,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 result["swissprot_candidate_calibration_recommended_compare_arg"],
             )
             self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-compatible-protein-coordinates",
+                result["swissprot_candidate_calibration_recommended_compare_arg"],
+            )
+            self.assertIn(
                 "--mintx-component-preset degraded-recall-full-chase",
                 result["swissprot_candidate_calibration_recommended_compare_arg"],
             )
@@ -412,6 +416,12 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks = True
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_same_top_accession = (
                 True
+            )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_compatible_protein_coordinates = (
+                True
+            )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_protein_coordinate_max_gap_aa = (
+                2
             )
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy = (
                 "shortest-if-window"
@@ -482,12 +492,26 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 "--stitch-contained-base-flanks-require-same-top-accession",
                 replay_result["swissprot_candidate_replay_command"],
             )
+            self.assertIn(
+                "--stitch-contained-base-flanks-require-compatible-protein-coordinates",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-protein-coordinate-max-gap-aa 2",
+                replay_result["swissprot_candidate_replay_command"],
+            )
             self.assertTrue(
                 Path(replay_result["swissprot_candidate_replay_stitch_audit"]).exists()
             )
             self.assertEqual(
                 replay_result[
                     "swissprot_candidate_replay_stitched_selected_same_top_accession_required"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required"
                 ],
                 "true",
             )

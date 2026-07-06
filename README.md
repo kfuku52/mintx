@@ -175,6 +175,12 @@ adds a protein-consistency guard: contained-base flank stitching is allowed only
 when all selected flank candidates around the base share one non-empty
 Swiss-Prot `top_accession`. The gate is included in generated Swiss-Prot replay
 compare recommendations and remains opt-in for manual replay runs.
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-compatible-protein-coordinates`
+adds the next guard: selected flanks must share that accession and their
+Swiss-Prot protein coordinate spans must overlap or fall within the configured
+amino-acid gap. Generated Swiss-Prot replay compare recommendations include
+this coordinate guard as well, so distant same-protein hits are blocked before
+they can create a stitched transcript.
 `bench/summarize_swissprot_replay_partial_targets.py` then joins replay
 `selected.tsv` records back to `summarize_recall_failures.py --opportunity-out`
 partial targets, showing which stitched replay records still need terminal

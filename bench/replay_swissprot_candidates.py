@@ -43,6 +43,9 @@ SUMMARY_FIELDS = [
     "stitched_selected_right_outlier_record_bases",
     "stitched_selected_same_top_accession_required",
     "stitched_selected_same_top_accession_rejected_groups",
+    "stitched_selected_protein_coordinate_guard_required",
+    "stitched_selected_protein_coordinate_max_gap_aa",
+    "stitched_selected_protein_coordinate_rejected_groups",
     "stitch_contained_base_flanks_recommendations",
     "stitch_contained_base_flanks_recommendation_status",
     "stitch_contained_base_flanks_recommendation_applied_sides",
@@ -77,7 +80,14 @@ SELECTED_FIELDS = [
     "top_subject",
     "top_bitscore",
     "top_bitscore_margin",
+    "top_query_span_nt",
     "top_query_cover_fraction",
+    "top_subject_span_aa",
+    "top_subject_start",
+    "top_subject_end",
+    "top_subject_monotonic",
+    "top_frame",
+    "top_frame_consistent",
     "truth_status",
     "truth_class",
     "read_terminal_side",
@@ -116,6 +126,11 @@ AUDIT_FIELDS = [
     "same_top_accession_required",
     "same_top_accession",
     "top_accessions",
+    "protein_coordinate_guard_required",
+    "protein_coordinate_compatible",
+    "protein_coordinate_max_gap_aa",
+    "protein_coordinate_gap_aa",
+    "protein_coordinate_intervals",
     "stitched_record_id",
     "stitched_bases",
     "stitched_added_bases",
@@ -184,6 +199,24 @@ def main() -> int:
         help=(
             "only stitch contained-base flanks when every selected flank "
             "candidate in the group has the same non-empty Swiss-Prot top_accession"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-require-compatible-protein-coordinates",
+        action="store_true",
+        help=(
+            "only stitch contained-base flanks when selected flank candidates "
+            "share one Swiss-Prot accession and their protein coordinate spans "
+            "overlap or are within --stitch-contained-base-flanks-protein-coordinate-max-gap-aa"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-protein-coordinate-max-gap-aa",
+        type=int,
+        default=0,
+        help=(
+            "maximum amino-acid gap allowed between selected flank protein "
+            "coordinate spans when --stitch-contained-base-flanks-require-compatible-protein-coordinates is enabled"
         ),
     )
     parser.add_argument(
@@ -442,6 +475,16 @@ def write_outputs(
                 "stitch_contained_base_flanks_require_same_top_accession",
                 False,
             ),
+            require_compatible_protein_coordinates=getattr(
+                args,
+                "stitch_contained_base_flanks_require_compatible_protein_coordinates",
+                False,
+            ),
+            protein_coordinate_max_gap_aa=getattr(
+                args,
+                "stitch_contained_base_flanks_protein_coordinate_max_gap_aa",
+                0,
+            ),
         )
     )
     if stitch_before_dedupe and getattr(args, "dedupe_selected_contained", False):
@@ -607,6 +650,8 @@ def stitch_selected_contained_base_flanks(
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
     require_same_top_accession: bool = False,
+    require_compatible_protein_coordinates: bool = False,
+    protein_coordinate_max_gap_aa: int = 0,
 ) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
     summary = {
         "stitched_selected_records": "0",
@@ -624,6 +669,13 @@ def stitch_selected_contained_base_flanks(
             bool(require_same_top_accession)
         ).lower(),
         "stitched_selected_same_top_accession_rejected_groups": "0",
+        "stitched_selected_protein_coordinate_guard_required": str(
+            bool(require_compatible_protein_coordinates)
+        ).lower(),
+        "stitched_selected_protein_coordinate_max_gap_aa": str(
+            protein_coordinate_max_gap_aa
+        ),
+        "stitched_selected_protein_coordinate_rejected_groups": "0",
         "dropped_selected_stitched_records": "0",
         "dropped_selected_stitched_bases": "0",
     }
@@ -645,6 +697,7 @@ def stitch_selected_contained_base_flanks(
     right_outlier_records = 0
     right_outlier_record_bases = 0
     same_accession_rejected_groups = 0
+    protein_coordinate_rejected_groups = 0
 
     for base_header, base_sequence in base_records:
         if not base_sequence:
@@ -667,6 +720,14 @@ def stitch_selected_contained_base_flanks(
             if not same_top_accession:
                 same_accession_rejected_groups += 1
                 continue
+        if require_compatible_protein_coordinates and stitch_group_has_both_flanks(group):
+            protein_compatible, _details = stitch_group_protein_coordinate_status(
+                group,
+                protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+            )
+            if not protein_compatible:
+                protein_coordinate_rejected_groups += 1
+                continue
         stitched = stitch_group_for_base(
             base_header,
             base_sequence,
@@ -678,6 +739,8 @@ def stitch_selected_contained_base_flanks(
             right_window_min_bases=right_window_min_bases,
             right_window_max_bases=right_window_max_bases,
             require_same_top_accession=require_same_top_accession,
+            require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+            protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
         )
         if stitched is None:
             continue
@@ -735,11 +798,16 @@ def stitch_selected_contained_base_flanks(
                 right_window_max_bases=right_window_max_bases,
                 stitched_added_bases=stitched_added,
                 require_same_top_accession=require_same_top_accession,
+                require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+                protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
             )
         )
 
     summary["stitched_selected_same_top_accession_rejected_groups"] = str(
         same_accession_rejected_groups
+    )
+    summary["stitched_selected_protein_coordinate_rejected_groups"] = str(
+        protein_coordinate_rejected_groups
     )
     if not stitch_by_first_index:
         return selected, summary, audit_rows
@@ -781,6 +849,9 @@ def stitch_selected_contained_base_flanks(
             "stitched_selected_same_top_accession_rejected_groups": str(
                 same_accession_rejected_groups
             ),
+            "stitched_selected_protein_coordinate_rejected_groups": str(
+                protein_coordinate_rejected_groups
+            ),
             "dropped_selected_stitched_records": str(len(consumed_indexes)),
             "dropped_selected_stitched_bases": str(dropped_bases),
         }
@@ -807,6 +878,8 @@ def stitch_audit_row(
     right_window_max_bases: int,
     stitched_added_bases: int,
     require_same_top_accession: bool,
+    require_compatible_protein_coordinates: bool,
+    protein_coordinate_max_gap_aa: int,
 ) -> dict[str, str]:
     left_entries = [
         (row.get("record_id", ""), len(left))
@@ -829,6 +902,10 @@ def stitch_audit_row(
         else 0
     )
     same_top_accession, top_accessions = stitch_group_top_accession_status(group)
+    protein_compatible, protein_coordinate_details = stitch_group_protein_coordinate_status(
+        group,
+        protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+    )
     return {
         "base_id": fasta_record_id(base_header),
         "base_bases": str(len(base_sequence)),
@@ -856,6 +933,18 @@ def stitch_audit_row(
         "same_top_accession_required": str(bool(require_same_top_accession)).lower(),
         "same_top_accession": str(same_top_accession).lower(),
         "top_accessions": ",".join(top_accessions),
+        "protein_coordinate_guard_required": str(
+            bool(require_compatible_protein_coordinates)
+        ).lower(),
+        "protein_coordinate_compatible": str(protein_compatible).lower(),
+        "protein_coordinate_max_gap_aa": str(protein_coordinate_max_gap_aa),
+        "protein_coordinate_gap_aa": str(
+            protein_coordinate_details.get("max_gap_aa", "")
+        ),
+        "protein_coordinate_intervals": protein_coordinate_details.get(
+            "intervals",
+            "",
+        ),
         "stitched_record_id": stitched_row.get("record_id", ""),
         "stitched_bases": str(len(stitched_sequence)),
         "stitched_added_bases": str(stitched_added_bases),
@@ -892,6 +981,8 @@ def stitch_group_for_base(
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
     require_same_top_accession: bool = False,
+    require_compatible_protein_coordinates: bool = False,
+    protein_coordinate_max_gap_aa: int = 0,
 ) -> tuple[
     int,
     dict[str, str],
@@ -918,6 +1009,13 @@ def stitch_group_for_base(
     if require_same_top_accession:
         same_top_accession, _top_accessions = stitch_group_top_accession_status(group)
         if not same_top_accession:
+            return None
+    if require_compatible_protein_coordinates:
+        protein_compatible, _details = stitch_group_protein_coordinate_status(
+            group,
+            protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        )
+        if not protein_compatible:
             return None
     effective_left_policy = effective_stitch_flank_policy(
         left_policy,
@@ -1045,6 +1143,58 @@ def stitch_group_top_accession_status(
         row.get("top_accession", "").strip() for row in flank_rows
     )
     return same_top_accession, accessions
+
+
+def stitch_group_protein_coordinate_status(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    *,
+    protein_coordinate_max_gap_aa: int = 0,
+) -> tuple[bool, dict[str, str]]:
+    same_accession, accessions = stitch_group_top_accession_status(group)
+    intervals: list[tuple[int, int, str]] = []
+    for _index, row, _sequence, left, right in group:
+        if not (left or right):
+            continue
+        start = parse_int_optional(row.get("top_subject_start", ""))
+        end = parse_int_optional(row.get("top_subject_end", ""))
+        if start is None or end is None or start < 1 or end < 1:
+            return False, {
+                "accessions": ",".join(accessions),
+                "intervals": format_protein_intervals(intervals),
+                "max_gap_aa": "",
+            }
+        if not parse_bool(row.get("top_subject_monotonic", "true")):
+            return False, {
+                "accessions": ",".join(accessions),
+                "intervals": format_protein_intervals(intervals),
+                "max_gap_aa": "",
+            }
+        intervals.append((min(start, end), max(start, end), row.get("record_id", "")))
+    if not same_accession or not intervals:
+        return False, {
+            "accessions": ",".join(accessions),
+            "intervals": format_protein_intervals(intervals),
+            "max_gap_aa": "",
+        }
+    intervals.sort()
+    max_gap = 0
+    current_end = intervals[0][1]
+    for start, end, _record_id in intervals[1:]:
+        max_gap = max(max_gap, max(0, start - current_end - 1))
+        current_end = max(current_end, end)
+    compatible = max_gap <= max(0, protein_coordinate_max_gap_aa)
+    return compatible, {
+        "accessions": ",".join(accessions),
+        "intervals": format_protein_intervals(intervals),
+        "max_gap_aa": str(max_gap),
+    }
+
+
+def format_protein_intervals(intervals: list[tuple[int, int, str]]) -> str:
+    return ",".join(
+        f"{record_id}:{start}-{end}" if record_id else f"{start}-{end}"
+        for start, end, record_id in intervals
+    )
 
 
 def effective_stitch_flank_policy(

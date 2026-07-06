@@ -51,6 +51,41 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle464 adds a stricter protein-coordinate guard to Swiss-Prot contained-base
+replay stitching. The replay helper accepts
+`--stitch-contained-base-flanks-require-compatible-protein-coordinates` and an
+optional `--stitch-contained-base-flanks-protein-coordinate-max-gap-aa`; the
+compare harness exposes the same behavior through the
+`--mintx-swissprot-candidate-replay-*` prefix. When enabled, selected flank
+candidates must share one non-empty Swiss-Prot `top_accession`, carry parseable
+protein coordinate spans, and have intervals that overlap or are separated by
+no more than the configured amino-acid gap. Generated Swiss-Prot replay compare
+recommendations now include this guard, so same-protein but distant-domain
+flanks are rejected before a partial-to-full stitch is materialized.
+
+The Cycle464 smoke output is
+`work/cycle464-swissprot-coordinate-stitch-smoke/cycle464_performance_summary.tsv`.
+The synthetic replay smoke creates one same-accession pair with overlapping
+protein coordinates and one same-accession pair with a 29-aa coordinate gap.
+The overlapping pair stitches and the distant pair is rejected. Cycle454 is the
+traceable 10-cycle baseline, Cycle463 is the direct previous cycle, and Cycle464
+inherits Cycle463 assembly metrics because this cycle changes protein-guided
+replay selection rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | same_accession_stitched | coordinate_guard | coordinate_stitched | coordinate_rejected | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle454 | 454 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.8886 | 0.8750 | 0.9828 | 1.0000 | 59 | 33005 | n/a | n/a | n/a | n/a | n/a |
+| Cycle463 | 463 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 1 | n/a | n/a | n/a | n/a |
+| Cycle464 | 464 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 1 | true | 1 | 1 | no |
+
+Cycle464 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_compare_swissprot_candidate_calibration bench.test_summarize_swissprot_candidate_summary
+python3 bench/replay_swissprot_candidates.py --records work/cycle464-swissprot-coordinate-stitch-smoke/records.tsv --recommendation work/cycle464-swissprot-coordinate-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle464-swissprot-coordinate-stitch-smoke/candidates.fa --base-assembly work/cycle464-swissprot-coordinate-stitch-smoke/base.fa --out work/cycle464-swissprot-coordinate-stitch-smoke/replay.protein_coord_guard.fa --selected-out work/cycle464-swissprot-coordinate-stitch-smoke/replay.protein_coord_guard.selected.tsv --summary-out work/cycle464-swissprot-coordinate-stitch-smoke/replay.protein_coord_guard.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle464-swissprot-coordinate-stitch-smoke/replay.protein_coord_guard.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-compatible-protein-coordinates --drop-base-contained-by-selected
+```
+
 Cycle463 adds a protein-consistency guard to Swiss-Prot contained-base replay
 stitching. The replay helper accepts
 `--stitch-contained-base-flanks-require-same-top-accession`, and the compare
