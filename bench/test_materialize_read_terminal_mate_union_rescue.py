@@ -496,6 +496,72 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertNotIn("TTTTAAAA", fasta)
             self.assertNotIn("AAAAGGGG", fasta)
 
+    def test_can_extend_output_records_with_unique_terminal_read_kmers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            assembly.write_text(">core\nAAACCC\n")
+            reads.write_text(
+                "@r1\nTAAACCCG\n+\nIIIIIIII\n"
+                "@r2\nTAAACCCG\n+\nIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--terminal-kmer-extend-left",
+                    str(reads),
+                    "--terminal-kmer-extend-k",
+                    "4",
+                    "--terminal-kmer-extend-min-count",
+                    "2",
+                    "--terminal-kmer-extend-max-add-per-side",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["terminal_kmer_extend_records"], "1")
+            self.assertEqual(summary_row["terminal_kmer_extend_prefix_bases"], "1")
+            self.assertEqual(summary_row["terminal_kmer_extend_suffix_bases"], "1")
+            self.assertEqual(summary_row["terminal_kmer_extend_total_bases"], "2")
+            self.assertEqual(summary_row["terminal_kmer_extend_k"], "4")
+            self.assertEqual(summary_row["terminal_kmer_extend_min_count"], "2")
+            self.assertEqual(summary_row["terminal_kmer_extend_max_add_per_side"], "1")
+            self.assertEqual(summary_row["terminal_kmer_extend_read_records"], "2")
+            fasta = out.read_text()
+            self.assertIn(">core|terminal_kmer_extend|k=4|min_count=2|", fasta)
+            self.assertIn("TAAACCCG", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

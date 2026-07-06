@@ -2315,6 +2315,29 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-output-records",
+        action="store_true",
+        help=(
+            "after mate-union replay stitching, extend output record termini "
+            "with unique read k-mer predecessors/successors"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-k",
+        type=int,
+        default=25,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-count",
+        type=int,
+        default=2,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-max-add-per-side",
+        type=int,
+        default=10,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -5974,6 +5997,43 @@ def run_read_terminal_mate_union_rescue_replay(
             [
                 "--min-materialize-candidate-contains-extra-anchor-score",
                 f"{min_extra_anchor_score:.12g}",
+            ]
+        )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records",
+        False,
+    ):
+        if getattr(args, "left", ""):
+            cmd.extend(["--terminal-kmer-extend-left", str(args.left)])
+        if getattr(args, "right", ""):
+            cmd.extend(["--terminal-kmer-extend-right", str(args.right)])
+        cmd.extend(
+            [
+                "--terminal-kmer-extend-k",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k",
+                        25,
+                    )
+                ),
+                "--terminal-kmer-extend-min-count",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_count",
+                        2,
+                    )
+                ),
+                "--terminal-kmer-extend-max-add-per-side",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
+                        10,
+                    )
+                ),
             ]
         )
 
@@ -10211,6 +10271,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_assembly_stitched_bases",
             "read_terminal_mate_union_rescue_replay_assembly_stitched_overlap_min",
             "read_terminal_mate_union_rescue_replay_assembly_stitched_overlap_max",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_prefix_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_suffix_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_total_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_count",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_read_records",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_input_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_read_terminal_input_stitched_exact_duplicate_candidates",

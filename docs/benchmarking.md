@@ -51,6 +51,52 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle454 adds an opt-in unique read-k-mer terminal extension pass to the
+mate-union replay materializer. After all replay/stitch records are assembled,
+`bench/materialize_read_terminal_mate_union_rescue.py` can build read k-mer
+counts from `--terminal-kmer-extend-left/--terminal-kmer-extend-right` FASTQs
+and extend each output record one base at a time only when exactly one
+predecessor or successor k-mer reaches the configured count floor. The compare
+flag is
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-output-records`;
+the Cycle454 smoke used `k=25`, `min_count=2`, and `max_add_per_side=10`.
+
+On the Cycle454 tiny Swiss-Prot smoke, terminal k-mer extension changed 40
+replay output records and added 566 total terminal bases. The eval-safe gate
+promoted the replay assembly with no precision loss:
+`kmer_recall` rose from `0.9745` to `0.9828`, `mean_single_record_coverage`
+from `0.8872` to `0.8886`, and `mean_cov` from `0.9885` to `0.9886`, while
+`precision=1.0000`, `uncontained=0`, and `path_chimeric_rate=0.0000` were
+unchanged. Strict `path_full` and `truth_contained` remained `0.1250`, so the
+remaining strict-full gap is not solved by short unique-kmer terminal padding
+alone.
+
+The cycle-numbered performance table is
+`work/cycle454-terminal-kmer-extend-smoke/cycle454_performance_summary.tsv`.
+Cycle444 is the traceable 10-cycle baseline for this report, using the
+opt-in primary-output mate-union replay row saved in that cycle; Cycle453 is
+the direct previous cycle.
+
+| cycle | cycle_num | role | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_75 | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | terminal_kmer_extend_bases | delta_kmer_recall_vs_cycle453 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle444 | 444 | 10-cycle baseline | 1.0000 | 0.0000 | 0.0000 | 0.9845 | n/a | n/a | n/a | 0.9710 | 1.0000 | 0 | 0.0000 | 36 | 13770 | n/a | n/a |
+| Cycle453 | 453 | previous cycle | 1.0000 | 0.1250 | 0.1250 | 0.9885 | 0.8872 | 0.8750 | 0.8750 | 0.9745 | 1.0000 | 0 | 0.0000 | 59 | 32439 | n/a | n/a |
+| Cycle454 | 454 | current cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.8886 | 0.8750 | 0.8750 | 0.9828 | 1.0000 | 0 | 0.0000 | 59 | 33005 | 566 | 0.008300 |
+
+Cycle454 verification included:
+
+```bash
+python3 -m py_compile bench/materialize_read_terminal_mate_union_rescue.py bench/compare.py
+python3 -m unittest \
+  bench.test_materialize_read_terminal_mate_union_rescue \
+  bench.test_compare_read_terminal_applied_summary
+python3 bench/compare.py  # full Cycle453 smoke command plus:
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-output-records \
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-k 25 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-count 2 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-max-add-per-side 10
+```
+
 Cycle453 adds an opt-in guarded read-terminal candidate stitch surface for the
 mate-union replay materializer. `bench/materialize_read_terminal_mate_union_rescue.py`
 now accepts `--stitch-input-assembly-read-terminal-candidates RECORDS.tsv`,

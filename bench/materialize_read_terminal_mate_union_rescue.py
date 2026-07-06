@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from summarize_read_terminal_mate_union_candidates import (
@@ -46,6 +47,14 @@ SUMMARY_FIELDS = [
     "assembly_stitched_bases",
     "assembly_stitched_overlap_min",
     "assembly_stitched_overlap_max",
+    "terminal_kmer_extend_records",
+    "terminal_kmer_extend_prefix_bases",
+    "terminal_kmer_extend_suffix_bases",
+    "terminal_kmer_extend_total_bases",
+    "terminal_kmer_extend_k",
+    "terminal_kmer_extend_min_count",
+    "terminal_kmer_extend_max_add_per_side",
+    "terminal_kmer_extend_read_records",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
     "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
@@ -71,6 +80,21 @@ SUMMARY_FIELDS = [
     "appended_coverage_worsened",
     "appended_divergence_units_max",
 ]
+
+
+@dataclass
+class TerminalKmerExtensionSummary:
+    records: int = 0
+    prefix_bases: int = 0
+    suffix_bases: int = 0
+    read_records: int = 0
+    k: int = 0
+    min_count: int = 0
+    max_add_per_side: int = 0
+
+    @property
+    def total_bases(self) -> int:
+        return self.prefix_bases + self.suffix_bases
 
 
 def main() -> int:
@@ -259,6 +283,42 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--terminal-kmer-extend-left",
+        action="append",
+        default=[],
+        help=(
+            "FASTQ used to build read k-mer counts for an opt-in unique terminal "
+            "extension pass over replay output records; may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kmer-extend-right",
+        action="append",
+        default=[],
+        help=(
+            "FASTQ used to build read k-mer counts for an opt-in unique terminal "
+            "extension pass over replay output records; may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kmer-extend-k",
+        type=int,
+        default=25,
+        help="k-mer length for --terminal-kmer-extend-left/--terminal-kmer-extend-right",
+    )
+    parser.add_argument(
+        "--terminal-kmer-extend-min-count",
+        type=int,
+        default=2,
+        help="minimum read k-mer count for each unique terminal extension step",
+    )
+    parser.add_argument(
+        "--terminal-kmer-extend-max-add-per-side",
+        type=int,
+        default=10,
+        help="maximum bases added per record side by terminal k-mer extension",
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -276,6 +336,15 @@ def main() -> int:
         raise SystemExit(
             "--stitch-appended-candidates-with-assembly-records-min-overlap must be positive"
         )
+    if args.terminal_kmer_extend_left or args.terminal_kmer_extend_right:
+        if args.terminal_kmer_extend_k < 2:
+            raise SystemExit("--terminal-kmer-extend-k must be at least 2")
+        if args.terminal_kmer_extend_min_count < 1:
+            raise SystemExit("--terminal-kmer-extend-min-count must be positive")
+        if args.terminal_kmer_extend_max_add_per_side < 1:
+            raise SystemExit(
+                "--terminal-kmer-extend-max-add-per-side must be positive"
+            )
 
     records = read_tsv(Path(args.records))
     candidates = read_tsv(Path(args.candidates))
@@ -328,6 +397,7 @@ def main() -> int:
     stitched_overlaps: list[int] = []
     assembly_stitched_records: list[tuple[str, str]] = []
     assembly_stitched_overlaps: list[int] = []
+    terminal_kmer_extend_summary = TerminalKmerExtensionSummary()
     missing_candidate_rows = 0
     empty_sequence_rows = 0
     duplicate_rows = 0
@@ -468,6 +538,16 @@ def main() -> int:
         )
         output_records.extend(assembly_stitched_records)
 
+    if args.terminal_kmer_extend_left or args.terminal_kmer_extend_right:
+        output_records, terminal_kmer_extend_summary = terminal_kmer_extend_records(
+            output_records,
+            [Path(path) for path in args.terminal_kmer_extend_left],
+            [Path(path) for path in args.terminal_kmer_extend_right],
+            k=args.terminal_kmer_extend_k,
+            min_count=args.terminal_kmer_extend_min_count,
+            max_add_per_side=args.terminal_kmer_extend_max_add_per_side,
+        )
+
     write_fasta(Path(args.out), output_records)
     write_summary(
         Path(args.summary_out),
@@ -482,6 +562,7 @@ def main() -> int:
         stitched_overlaps,
         assembly_stitched_records,
         assembly_stitched_overlaps,
+        terminal_kmer_extend_summary,
         selected_candidates,
         assembly_records,
         extra_assembly_records,
@@ -771,6 +852,103 @@ def stitch_appended_candidates_with_assembly_records(
     return stitched_records, stitched_overlaps, duplicate_rows
 
 
+def terminal_kmer_extend_records(
+    records: list[tuple[str, str]],
+    left_fastqs: list[Path],
+    right_fastqs: list[Path],
+    *,
+    k: int,
+    min_count: int,
+    max_add_per_side: int,
+) -> tuple[list[tuple[str, str]], TerminalKmerExtensionSummary]:
+    counts: Counter[str] = Counter()
+    read_records = 0
+    for path in left_fastqs + right_fastqs:
+        for read in read_fastq_sequences(path):
+            read_records += 1
+            add_read_kmers(counts, read, k)
+            add_read_kmers(counts, revcomp(read), k)
+    summary = TerminalKmerExtensionSummary(
+        read_records=read_records,
+        k=k,
+        min_count=min_count,
+        max_add_per_side=max_add_per_side,
+    )
+    extended: list[tuple[str, str]] = []
+    for name, sequence in records:
+        new_sequence, prefix, suffix = terminal_kmer_extend_sequence(
+            sequence,
+            counts,
+            k=k,
+            min_count=min_count,
+            max_add_per_side=max_add_per_side,
+        )
+        if new_sequence == sequence:
+            extended.append((name, sequence))
+            continue
+        summary.records += 1
+        summary.prefix_bases += len(prefix)
+        summary.suffix_bases += len(suffix)
+        extended.append(
+            (
+                terminal_kmer_extended_record_name(
+                    name,
+                    k=k,
+                    min_count=min_count,
+                    prefix_bases=len(prefix),
+                    suffix_bases=len(suffix),
+                ),
+                new_sequence,
+            )
+        )
+    return extended, summary
+
+
+def terminal_kmer_extend_sequence(
+    sequence: str,
+    counts: Counter[str],
+    *,
+    k: int,
+    min_count: int,
+    max_add_per_side: int,
+) -> tuple[str, str, str]:
+    if len(sequence) < k - 1:
+        return sequence, "", ""
+    extended = sequence
+    prefix = ""
+    suffix = ""
+    for _ in range(max_add_per_side):
+        context = extended[: k - 1]
+        options = [
+            base
+            for base in "ACGT"
+            if counts.get(base + context, 0) >= min_count
+        ]
+        if len(options) != 1:
+            break
+        prefix = options[0] + prefix
+        extended = options[0] + extended
+    for _ in range(max_add_per_side):
+        context = extended[-(k - 1) :]
+        options = [
+            base
+            for base in "ACGT"
+            if counts.get(context + base, 0) >= min_count
+        ]
+        if len(options) != 1:
+            break
+        suffix += options[0]
+        extended += options[0]
+    return extended, prefix, suffix
+
+
+def add_read_kmers(counts: Counter[str], sequence: str, k: int) -> None:
+    if len(sequence) < k or any(base not in "ACGT" for base in sequence):
+        return
+    for start in range(0, len(sequence) - k + 1):
+        counts[sequence[start : start + k]] += 1
+
+
 def best_exact_stitch(
     left: str, right: str, min_overlap: int, *, require_extension: bool = False
 ) -> tuple[int, str, str]:
@@ -919,6 +1097,26 @@ def safe_name(name: str) -> str:
     return name.split()[0].replace("|", "_")
 
 
+def terminal_kmer_extended_record_name(
+    name: str,
+    *,
+    k: int,
+    min_count: int,
+    prefix_bases: int,
+    suffix_bases: int,
+) -> str:
+    return "|".join(
+        [
+            safe_name(name),
+            "terminal_kmer_extend",
+            f"k={k}",
+            f"min_count={min_count}",
+            f"prefix={prefix_bases}",
+            f"suffix={suffix_bases}",
+        ]
+    )
+
+
 def write_summary(
     path: Path,
     selected_rows: list[dict[str, str]],
@@ -932,6 +1130,7 @@ def write_summary(
     stitched_overlaps: list[int],
     assembly_stitched_records: list[tuple[str, str]],
     assembly_stitched_overlaps: list[int],
+    terminal_kmer_extend_summary: TerminalKmerExtensionSummary,
     selected_candidates: list[dict[str, str]],
     assembly_records: list[tuple[str, str]],
     extra_assembly_records: list[tuple[str, str]],
@@ -1025,6 +1224,36 @@ def write_summary(
         ),
         "assembly_stitched_overlap_max": (
             str(max(assembly_stitched_overlaps)) if assembly_stitched_overlaps else ""
+        ),
+        "terminal_kmer_extend_records": str(terminal_kmer_extend_summary.records),
+        "terminal_kmer_extend_prefix_bases": str(
+            terminal_kmer_extend_summary.prefix_bases
+        ),
+        "terminal_kmer_extend_suffix_bases": str(
+            terminal_kmer_extend_summary.suffix_bases
+        ),
+        "terminal_kmer_extend_total_bases": str(
+            terminal_kmer_extend_summary.total_bases
+        ),
+        "terminal_kmer_extend_k": (
+            str(terminal_kmer_extend_summary.k)
+            if terminal_kmer_extend_summary.k
+            else ""
+        ),
+        "terminal_kmer_extend_min_count": (
+            str(terminal_kmer_extend_summary.min_count)
+            if terminal_kmer_extend_summary.min_count
+            else ""
+        ),
+        "terminal_kmer_extend_max_add_per_side": (
+            str(terminal_kmer_extend_summary.max_add_per_side)
+            if terminal_kmer_extend_summary.max_add_per_side
+            else ""
+        ),
+        "terminal_kmer_extend_read_records": (
+            str(terminal_kmer_extend_summary.read_records)
+            if terminal_kmer_extend_summary.read_records
+            else ""
         ),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_input_assembly_stitched_exact_duplicate_candidates": str(
@@ -1165,6 +1394,19 @@ def read_fasta(path: Path) -> list[tuple[str, str]]:
     if name:
         records.append((name, "".join(parts).upper()))
     return records
+
+
+def read_fastq_sequences(path: Path):
+    with path.open() as handle:
+        while True:
+            header = handle.readline()
+            if not header:
+                break
+            sequence = handle.readline().strip().upper()
+            handle.readline()
+            handle.readline()
+            if sequence:
+                yield sequence
 
 
 def write_fasta(path: Path, records: list[tuple[str, str]]) -> None:

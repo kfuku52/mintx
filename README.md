@@ -863,6 +863,15 @@ or
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum`.
 The selected read-terminal sequences are not appended directly; only exact
 overlap stitch products that pass the replay gate are emitted. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-output-records`
+to run a final unique read-k-mer terminal extension pass over the replay output.
+This pass builds k-mer counts from the compare FASTQs, extends a record end only
+when exactly one predecessor/successor k-mer reaches
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-count`,
+and caps additions with
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-max-add-per-side`.
+It is intended for short terminal padding after bridge/stitch materialization,
+not for ambiguous branch resolution. Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
 to let those replay-derived candidates exact-overlap onto existing assembly
 records, checking both assembly orientations, and use the matching
