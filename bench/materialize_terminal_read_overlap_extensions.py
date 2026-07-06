@@ -181,6 +181,28 @@ PROTEIN_METADATA_SOURCE_AUDIT_FIELDS = [
     "reject_reason",
 ]
 
+PROMOTED_PROBE_SELECTION_SUMMARY_FIELDS = [
+    "label",
+    "source_record",
+    "candidate_rows",
+    "ready_rows",
+    "selected_rows",
+    "unselected_rows",
+    "read_overlap_rows",
+    "target_tail_rows",
+    "ready_read_overlap_rows",
+    "ready_target_tail_rows",
+    "selected_read_overlap_rows",
+    "selected_target_tail_rows",
+    "unselected_reasons",
+    "max_extension_bases",
+    "max_component_novel_kmers",
+    "max_component_novel_pair_supported_kmers",
+    "max_component_novel_pair_supported_fraction",
+    "max_chain_mate_source_kmers",
+    "max_terminal_context_read_support_fraction",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -273,6 +295,13 @@ SUMMARY_FIELDS = [
     "rejected_protein_supported_metadata_probe_emitted_rows",
     "rejected_protein_supported_metadata_probe_rejected_rows",
     "rejected_protein_supported_metadata_probe_promoted_source_records",
+    "promoted_probe_source_selection_summary_out",
+    "promoted_probe_source_selection_summary_sources",
+    "promoted_probe_source_selection_summary_candidate_rows",
+    "promoted_probe_source_selection_summary_ready_rows",
+    "promoted_probe_source_selection_summary_selected_rows",
+    "promoted_probe_source_selection_summary_unselected_rows",
+    "promoted_probe_source_selection_summary_unselected_reasons",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -898,6 +927,7 @@ def main() -> int:
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--derived-terminal-target-audit-out", type=Path)
     parser.add_argument("--derived-terminal-target-audit-summary-out", type=Path)
+    parser.add_argument("--promoted-probe-source-selection-summary-out", type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
@@ -974,6 +1004,9 @@ def main() -> int:
         pass_bases,
         args,
     )
+    promoted_probe_selection_summary_rows = (
+        promoted_probe_source_selection_summary_rows(rows, selected, args)
+    )
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
     if args.selected_out:
@@ -1000,6 +1033,12 @@ def main() -> int:
             derived_target_audit_summary_rows,
             DERIVED_TARGET_AUDIT_SUMMARY_FIELDS,
         )
+    if args.promoted_probe_source_selection_summary_out:
+        write_tsv(
+            args.promoted_probe_source_selection_summary_out,
+            promoted_probe_selection_summary_rows,
+            PROMOTED_PROBE_SELECTION_SUMMARY_FIELDS,
+        )
     if args.fasta_out:
         write_fasta_records(args.fasta_out, materialized_records(selected))
     if args.replay_out:
@@ -1015,6 +1054,7 @@ def main() -> int:
                 pass_bases,
                 terminal_target_protein_support,
                 protein_metadata_source_audit_rows,
+                promoted_probe_selection_summary_rows,
                 derived_target_audit_rows,
                 derived_target_audit_summary_rows,
                 args,
@@ -1981,6 +2021,165 @@ def derived_terminal_target_audit_summary_rows(
                 "selected_target_tail_rows": str(len(selected_target_tail_rows)),
                 "selected_extension_bases": str(
                     sum(parse_int(row.get("extension_bases", "0")) for row in selected)
+                ),
+            }
+        )
+    return summaries
+
+
+def promoted_probe_source_selection_summary_rows(
+    rows: list[dict[str, str]],
+    selected_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    promoted_sources = sorted(
+        getattr(
+            args,
+            "rejected_protein_supported_metadata_probe_promoted_source_records",
+            [],
+        )
+    )
+    if not promoted_sources:
+        return []
+
+    selected_by_source: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in selected_rows:
+        selected_by_source[row.get("source_record", "")].append(row)
+
+    rows_by_source: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        if row.get("source_record", "") in promoted_sources:
+            rows_by_source[row.get("source_record", "")].append(row)
+
+    summaries: list[dict[str, str]] = []
+    for source in promoted_sources:
+        source_rows = rows_by_source.get(source, [])
+        selected = selected_by_source.get(source, [])
+        unselected = [row for row in source_rows if row.get("selected") != "true"]
+        reason_counts = Counter(
+            row.get("materialize_reason", "") for row in unselected
+        )
+        reason_summary = ";".join(
+            f"{reason}:{reason_counts[reason]}"
+            for reason in sorted(reason_counts)
+            if reason
+        )
+        read_overlap_rows = [
+            row
+            for row in source_rows
+            if row.get("status") == "terminal_read_overlap_extension_candidate"
+        ]
+        target_tail_rows = [
+            row
+            for row in source_rows
+            if row.get("status") == "terminal_target_tail_completion_candidate"
+        ]
+        ready_rows = [
+            row for row in source_rows if row.get("materialization_ready") == "true"
+        ]
+        ready_read_overlap_rows = [
+            row
+            for row in read_overlap_rows
+            if row.get("materialization_ready") == "true"
+        ]
+        ready_target_tail_rows = [
+            row
+            for row in target_tail_rows
+            if row.get("materialization_ready") == "true"
+        ]
+        selected_read_overlap_rows = [
+            row
+            for row in selected
+            if row.get("materialize_reason") == "read_overlap_terminal_extension"
+        ]
+        selected_target_tail_rows = [
+            row
+            for row in selected
+            if row.get("materialize_reason") == "terminal_target_tail_completion"
+        ]
+        summaries.append(
+            {
+                "label": args.label or "",
+                "source_record": source,
+                "candidate_rows": str(len(source_rows)),
+                "ready_rows": str(len(ready_rows)),
+                "selected_rows": str(len(selected)),
+                "unselected_rows": str(len(unselected)),
+                "read_overlap_rows": str(len(read_overlap_rows)),
+                "target_tail_rows": str(len(target_tail_rows)),
+                "ready_read_overlap_rows": str(len(ready_read_overlap_rows)),
+                "ready_target_tail_rows": str(len(ready_target_tail_rows)),
+                "selected_read_overlap_rows": str(len(selected_read_overlap_rows)),
+                "selected_target_tail_rows": str(len(selected_target_tail_rows)),
+                "unselected_reasons": reason_summary,
+                "max_extension_bases": str(
+                    max(
+                        (
+                            parse_int(row.get("extension_bases", "0"))
+                            for row in source_rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_component_novel_kmers": str(
+                    max(
+                        (
+                            parse_int(row.get("component_novel_kmers", "0"))
+                            for row in source_rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_component_novel_pair_supported_kmers": str(
+                    max(
+                        (
+                            parse_int(
+                                row.get(
+                                    "component_novel_pair_supported_kmers",
+                                    "0",
+                                )
+                            )
+                            for row in source_rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_component_novel_pair_supported_fraction": format_float(
+                    max(
+                        (
+                            parse_float(
+                                row.get(
+                                    "component_novel_pair_supported_fraction",
+                                    "0",
+                                )
+                            )
+                            for row in source_rows
+                        ),
+                        default=0.0,
+                    )
+                ),
+                "max_chain_mate_source_kmers": str(
+                    max(
+                        (
+                            parse_int(row.get("chain_mate_source_kmers", "0"))
+                            for row in source_rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_terminal_context_read_support_fraction": format_float(
+                    max(
+                        (
+                            parse_float(
+                                row.get(
+                                    "terminal_context_read_support_fraction",
+                                    "0",
+                                )
+                            )
+                            for row in source_rows
+                        ),
+                        default=0.0,
+                    )
                 ),
             }
         )
@@ -3283,6 +3482,7 @@ def summary_row(
     pass_bases: list[int],
     terminal_target_protein_support: dict[str, dict[str, str]],
     protein_metadata_source_audit_rows: list[dict[str, str]],
+    promoted_probe_selection_summary_rows: list[dict[str, str]],
     derived_target_audit_rows: list[dict[str, str]],
     derived_target_audit_summary_rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -3604,6 +3804,48 @@ def summary_row(
                 args,
                 "rejected_protein_supported_metadata_probe_promoted_source_records",
                 [],
+            )
+        ),
+        "promoted_probe_source_selection_summary_out": str(
+            args.promoted_probe_source_selection_summary_out or ""
+        ),
+        "promoted_probe_source_selection_summary_sources": str(
+            len(promoted_probe_selection_summary_rows)
+        ),
+        "promoted_probe_source_selection_summary_candidate_rows": str(
+            sum(
+                parse_int(row.get("candidate_rows", "0"))
+                for row in promoted_probe_selection_summary_rows
+            )
+        ),
+        "promoted_probe_source_selection_summary_ready_rows": str(
+            sum(
+                parse_int(row.get("ready_rows", "0"))
+                for row in promoted_probe_selection_summary_rows
+            )
+        ),
+        "promoted_probe_source_selection_summary_selected_rows": str(
+            sum(
+                parse_int(row.get("selected_rows", "0"))
+                for row in promoted_probe_selection_summary_rows
+            )
+        ),
+        "promoted_probe_source_selection_summary_unselected_rows": str(
+            sum(
+                parse_int(row.get("unselected_rows", "0"))
+                for row in promoted_probe_selection_summary_rows
+            )
+        ),
+        "promoted_probe_source_selection_summary_unselected_reasons": ";".join(
+            sorted(
+                {
+                    reason
+                    for row in promoted_probe_selection_summary_rows
+                    for reason in split_multi_value(
+                        row.get("unselected_reasons", "")
+                    )
+                    if reason
+                }
             )
         ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),

@@ -1099,6 +1099,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             promoted_summary = root / "promoted.summary.tsv"
             promoted_source_audit = root / "promoted.source_audit.tsv"
             promoted_audit = root / "promoted.audit.tsv"
+            promoted_selection_summary = root / "promoted.selection_summary.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -1153,6 +1154,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(promoted_source_audit),
                     "--derived-terminal-target-audit-out",
                     str(promoted_audit),
+                    "--promoted-probe-source-selection-summary-out",
+                    str(promoted_selection_summary),
                 ],
                 check=True,
             )
@@ -1179,6 +1182,12 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ],
                 "closed",
             )
+            self.assertEqual(
+                promoted_summary_row[
+                    "promoted_probe_source_selection_summary_sources"
+                ],
+                "1",
+            )
             promoted_audit_rows = {
                 row["source_record"]: row for row in read_tsv(promoted_audit)
             }
@@ -1190,6 +1199,25 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 promoted_audit_rows["closed"]["source_metadata_seed_probe"],
                 "true",
             )
+            promoted_selection_row = read_tsv(promoted_selection_summary)[0]
+            self.assertEqual(promoted_selection_row["source_record"], "closed")
+            self.assertEqual(
+                promoted_summary_row[
+                    "promoted_probe_source_selection_summary_candidate_rows"
+                ],
+                promoted_selection_row["candidate_rows"],
+            )
+            self.assertGreaterEqual(
+                int(promoted_selection_row["candidate_rows"]),
+                1,
+            )
+            self.assertEqual(promoted_selection_row["ready_rows"], "0")
+            self.assertEqual(promoted_selection_row["selected_rows"], "0")
+            self.assertGreaterEqual(
+                int(promoted_selection_row["unselected_rows"]),
+                1,
+            )
+            self.assertTrue(promoted_selection_row["unselected_reasons"])
 
     def test_read_derived_terminal_target_audit_reports_branch_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

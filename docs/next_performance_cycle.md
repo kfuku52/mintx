@@ -6,6 +6,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 398 adds a promoted-probe source selection summary. The materializer
+  now accepts `--promoted-probe-source-selection-summary-out`, which emits one
+  row per source promoted by
+  `--source-records-from-rejected-protein-supported-metadata-probes`. Each row
+  reports candidate, ready, selected, and unselected row counts, read-overlap
+  versus target-tail rows, rejection reasons with counts, and max support
+  signals such as extension length, component-novel k-mers, pair-supported
+  k-mers, chain mate/source k-mers, and terminal context read support.
+
+  The Cycle398 smoke reruns the Cycle397 guarded promotion with the new
+  selection summary sidecar. Replay output is unchanged: full+contained recall
+  remains `1.0000`, mean coverage remains `0.9817`, k-mer recall remains
+  `0.9747`, precision remains `1.0000`, and tx8 remains gap-free. The promoted
+  source `cycle373_margin_partial_terminal_extension_1` now has an explicit
+  selection report: 15 candidate rows, 0 ready rows, 0 selected rows, and 15
+  unselected rows. The rejection split is
+  `no_component_novel_kmers:9`, `component_novel_pair_support_fraction:3`, and
+  `short_extension:3`, showing that the blocker is candidate gating rather than
+  selector duplicate suppression.
+
+  The cycle-numbered performance table is
+  `work/cycle398-promoted-probe-selection-summary-smoke/cycle398_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | promoted_sources | promoted_candidates | promoted_ready | promoted_selected | promoted_unselected_reasons | selected_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | --- |
+  | 388 | Cycle388 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | n/a | n/a | n/a | n/a | n/a | 90 | 0 | yes |
+  | 397 | Cycle397 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | cycle373_margin_partial_terminal_extension_1 | n/a | n/a | n/a | n/a | 90 | 0 | yes |
+  | 398 | Cycle398 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | cycle373_margin_partial_terminal_extension_1 | 15 | 0 | 0 | component_novel_pair_support_fraction:3;no_component_novel_kmers:9;short_extension:3 | 90 | 0 | yes |
+
+  Next, add a narrowly guarded diagnostic for promoted sources with
+  `no_component_novel_kmers` or low pair-supported novelty: distinguish
+  redundant contained paths from candidate paths that could safely be used for
+  source absorption or full-gap confirmation.
+
 - Cycle 397 turns the Cycle396 rejected-source probe into an opt-in guarded
   source-filter relaxation. `bench/materialize_terminal_read_overlap_extensions.py`
   now accepts
@@ -36,10 +70,9 @@ The local smoke dataset still shows the intended engineering profile:
   | 396 | Cycle396 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | cycle372_margin_partial_terminal_extension_3 | n/a | 3 | 3 | 90 | 0 | yes |
   | 397 | Cycle397 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | cycle372_margin_partial_terminal_extension_3;cycle373_margin_partial_terminal_extension_1 | cycle373_margin_partial_terminal_extension_1 | 5 | 3 | 90 | 0 | yes |
 
-  Next, apply this guarded source-promotion path to a broader residual surface
-  and add a selector-level report that explains why promoted sources are not
-  selected, starting with duplicate source/read/sequence and contained-path
-  rejection classes.
+  Cycle398 then added a promoted-source selection summary that shows this
+  promoted source is blocked by candidate gates, not selector duplicates.
+
 
 - Cycle 396 adds an audit-only probe for protein-supported metadata sources
   rejected by the source-seed gap/side filters. The materializer now accepts
