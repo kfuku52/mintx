@@ -39,6 +39,11 @@ TARGET_FIELDS = [
     "hit_read_terminal_prefix_trimmed_extension_bases",
     "hit_read_terminal_suffix_trimmed_extension_bases",
     "hit_protein_guidance_classes",
+    "hit_materialized_terminal_records",
+    "hit_materialized_chain_depths",
+    "hit_extension_bases",
+    "hit_gap_remaining_bases",
+    "hit_read_kmer_safety_statuses",
 ]
 
 TERMINAL_TARGET_FIELDS = [
@@ -77,6 +82,9 @@ SUMMARY_FIELDS = [
     "missing_sequence_transcripts",
     "unique_hit_records",
     "stitched_hit_records",
+    "materialized_hit_records",
+    "read_kmer_safe_materialized_hit_records",
+    "max_hit_materialized_chain_depth",
     "total_uncovered_bases",
     "total_terminal_gap_bases",
     "total_internal_gap_bases",
@@ -105,9 +113,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    selected_by_output = {
-        row.get("output_id", ""): row for row in read_tsv(Path(args.selected))
-    }
+    selected_by_output = index_selected_rows(read_tsv(Path(args.selected)))
     target_rows = [
         annotate_target(row, selected_by_output)
         for row in read_tsv(Path(args.opportunity))
@@ -156,7 +162,7 @@ def annotate_target(
         "covered_intervals": row.get("covered_intervals", ""),
         "hits": row.get("hits", ""),
         "hit_output_ids": ",".join(output_ids),
-        "hit_selected_record_ids": join_selected_field(selected_rows, "record_id"),
+        "hit_selected_record_ids": join_selected_record_ids(selected_rows),
         "hit_sequence_bases": join_selected_field(selected_rows, "sequence_bases"),
         "hit_truth_statuses": join_selected_field(selected_rows, "truth_status"),
         "hit_read_terminal_source_mean_covs": join_selected_field(
@@ -175,7 +181,40 @@ def annotate_target(
             selected_rows,
             "protein_guidance_class",
         ),
+        "hit_materialized_terminal_records": join_selected_field(
+            selected_rows,
+            "terminal_record",
+        ),
+        "hit_materialized_chain_depths": join_selected_field(
+            selected_rows,
+            "terminal_materialized_chain_depth",
+        ),
+        "hit_extension_bases": join_selected_field(selected_rows, "extension_bases"),
+        "hit_gap_remaining_bases": join_selected_field(
+            selected_rows,
+            "gap_remaining_bases",
+        ),
+        "hit_read_kmer_safety_statuses": join_selected_field(
+            selected_rows,
+            "read_kmer_safety_status",
+        ),
     }
+
+
+def index_selected_rows(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+    by_output = {}
+    for row in rows:
+        for key_field in (
+            "output_id",
+            "output_record_name",
+            "applied_id",
+            "record_id",
+            "candidate_id",
+        ):
+            key = row.get(key_field, "")
+            if key and key not in by_output:
+                by_output[key] = row
+    return by_output
 
 
 def terminal_target_rows(row: dict[str, str]) -> list[dict[str, str]]:
@@ -293,7 +332,21 @@ def parse_hit_output_ids(hits: str) -> list[str]:
 
 
 def join_selected_field(rows: list[dict[str, str]], field: str) -> str:
-    return ",".join(row.get(field, "") for row in rows)
+    return ",".join(row.get(field) or "" for row in rows)
+
+
+def join_selected_record_ids(rows: list[dict[str, str]]) -> str:
+    return ",".join(selected_record_id(row) for row in rows)
+
+
+def selected_record_id(row: dict[str, str]) -> str:
+    return (
+        row.get("record_id", "")
+        or row.get("output_record_name", "")
+        or row.get("applied_id", "")
+        or row.get("output_id", "")
+        or row.get("candidate_id", "")
+    )
 
 
 def summarize_targets(rows: list[dict[str, str]]) -> dict[str, str]:
@@ -308,6 +361,34 @@ def summarize_targets(rows: list[dict[str, str]]) -> dict[str, str]:
         for record_id in split_list(row.get("hit_selected_record_ids", ""))
         if record_id.startswith("stitch_")
     }
+    materialized_hit_records = [
+        record_id
+        for row in rows
+        for record_id, depth in zip(
+            split_with_empties(row.get("hit_selected_record_ids", "")),
+            split_with_empties(row.get("hit_materialized_chain_depths", "")),
+        )
+        if record_id and depth
+    ]
+    read_kmer_safe_materialized_hits = [
+        record_id
+        for row in rows
+        for record_id, safety in zip(
+            split_with_empties(row.get("hit_selected_record_ids", "")),
+            split_with_empties(row.get("hit_read_kmer_safety_statuses", "")),
+        )
+        if record_id and safety == "pass"
+    ]
+    max_chain_depth = max(
+        (
+            parse_int(depth)
+            for row in rows
+            for depth in split_with_empties(
+                row.get("hit_materialized_chain_depths", "")
+            )
+        ),
+        default=0,
+    )
     return {
         "targets": str(len(rows)),
         "high_coverage_partial_transcripts": str(
@@ -337,6 +418,11 @@ def summarize_targets(rows: list[dict[str, str]]) -> dict[str, str]:
         ),
         "unique_hit_records": str(len(unique_hits)),
         "stitched_hit_records": str(len(stitched_hits)),
+        "materialized_hit_records": str(len(set(materialized_hit_records))),
+        "read_kmer_safe_materialized_hit_records": str(
+            len(set(read_kmer_safe_materialized_hits))
+        ),
+        "max_hit_materialized_chain_depth": str(max_chain_depth),
         "total_uncovered_bases": str(
             sum(parse_int(row.get("uncovered_bases", "")) for row in rows)
         ),
@@ -359,6 +445,10 @@ def summarize_targets(rows: list[dict[str, str]]) -> dict[str, str]:
 
 def split_list(value: str) -> list[str]:
     return [item for item in value.split(",") if item]
+
+
+def split_with_empties(value: str) -> list[str]:
+    return value.split(",") if value else []
 
 
 def parse_int(value: str | None) -> int:

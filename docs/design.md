@@ -105,7 +105,12 @@ records that still block full transcript recovery. Its optional
 `--terminal-targets-out` sidecar writes those unresolved replay records in the
 same schema consumed by the partial-terminal extension probe, preserving
 transcript/gene IDs, terminal side, truth interval coordinates, record
-orientation, gap size, and a deterministic priority score.
+orientation, gap size, and a deterministic priority score. When the selected
+sidecar comes from terminal-extension materialization rather than Swiss-Prot
+replay, the join indexes `output_record_name` and `applied_id` as hit IDs and
+keeps the source terminal record, source-chain depth, extension length,
+remaining gap, and read-kmer safety status. That keeps second-hop terminal
+extension candidates auditable without rebuilding a bespoke TSV.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

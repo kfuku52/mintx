@@ -155,7 +155,10 @@ extension, terminal-then-stitch, or internal bridge work. With
 `bench/probe_partial_terminal_extensions.py`-compatible queue keyed by the
 left/right terminal record, observed truth interval, and gap size, so a replay
 partial target can be carried directly into read-backed terminal extension
-materialization. For benchmark
+materialization. The join also understands materializer `selected.tsv` rows
+keyed by `output_record_name`/`applied_id`, preserving terminal source,
+source-chain depth, extension length, residual gap, and read-kmer safety status
+for recursive partial-terminal replay audits. For benchmark
 calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty

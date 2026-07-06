@@ -32,7 +32,7 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
                 "case1\ttxB\tpartial\tterminal_extend_then_stitch\t"
                 "extend_mixed_then_stitch\tmixed\t0.520000\t0.500000\t0\t"
                 "1\t0\t2\t40\t45\t85\t12\t45\t97\t"
-                "geneB\t200\treplay_2:40-100:+;replay_3:120-180:+\n"
+                "geneB\t200\treplay_2:40-100:+;terminal_ext_1:120-180:+\n"
             )
             selected = root / "selected.tsv"
             selected.write_text(
@@ -40,10 +40,13 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
                 "read_terminal_source_mean_cov\t"
                 "read_terminal_prefix_trimmed_extension_bases\t"
                 "read_terminal_suffix_trimmed_extension_bases\t"
-                "protein_guidance_class\n"
+                "protein_guidance_class\toutput_record_name\tapplied_id\t"
+                "terminal_record\tterminal_materialized_chain_depth\t"
+                "extension_bases\tgap_remaining_bases\tread_kmer_safety_status\n"
                 "replay_1\tstitch_base1\t81\ttruth_contained\t10.0\t23\t0\tno_hit\n"
                 "replay_2\tstitch_base2\t61\ttruth_contained\t8.0\t30\t0\tno_hit\n"
-                "replay_3\tplain_right\t61\ttruth_contained\t8.5\t0\t20\tstrong_unique\n"
+                "\t\t\t\t\t\t\t\tterminal_ext_1\tterminal_ext_1\t"
+                "replay_3\t2\t37\t279\tpass\n"
             )
             out = root / "targets.tsv"
             summary = root / "summary.tsv"
@@ -69,9 +72,16 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
 
             rows = read_tsv(out)
             self.assertEqual(rows[0]["hit_selected_record_ids"], "stitch_base1")
-            self.assertEqual(rows[1]["hit_selected_record_ids"], "stitch_base2,plain_right")
-            self.assertEqual(rows[1]["hit_sequence_bases"], "61,61")
-            self.assertEqual(rows[1]["hit_protein_guidance_classes"], "no_hit,strong_unique")
+            self.assertEqual(
+                rows[1]["hit_selected_record_ids"], "stitch_base2,terminal_ext_1"
+            )
+            self.assertEqual(rows[1]["hit_sequence_bases"], "61,")
+            self.assertEqual(rows[1]["hit_protein_guidance_classes"], "no_hit,")
+            self.assertEqual(rows[1]["hit_materialized_terminal_records"], ",replay_3")
+            self.assertEqual(rows[1]["hit_materialized_chain_depths"], ",2")
+            self.assertEqual(rows[1]["hit_extension_bases"], ",37")
+            self.assertEqual(rows[1]["hit_gap_remaining_bases"], ",279")
+            self.assertEqual(rows[1]["hit_read_kmer_safety_statuses"], ",pass")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["targets"], "2")
@@ -79,6 +89,9 @@ class SummarizeSwissProtReplayPartialTargetsTest(unittest.TestCase):
             self.assertEqual(summary_row["terminal_extend_then_stitch_transcripts"], "1")
             self.assertEqual(summary_row["unique_hit_records"], "3")
             self.assertEqual(summary_row["stitched_hit_records"], "2")
+            self.assertEqual(summary_row["materialized_hit_records"], "1")
+            self.assertEqual(summary_row["read_kmer_safe_materialized_hit_records"], "1")
+            self.assertEqual(summary_row["max_hit_materialized_chain_depth"], "2")
             self.assertEqual(summary_row["total_uncovered_bases"], "157")
 
             terminal_rows = read_tsv(terminal_targets)
