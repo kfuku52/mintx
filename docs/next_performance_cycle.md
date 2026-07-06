@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 389 removes the truth-FASTA dependency from the Cycle388 terminal-tail
+  smoke path. The new helper
+  `bench/build_terminal_target_tail_candidates.py` builds a trusted terminal
+  target FASTA from oriented read k-mers: starting at a selected source
+  record's terminal `(k-1)`-mer, it walks only unique read-supported raw k-mers
+  up to a short tail cap, ignores k-mers already present in the source, and
+  emits a target sequence named by the protein-supported target ID. The same
+  Swiss-Prot full-status / strong-unique / query-cover gate used by Cycle388 is
+  applied before any read-derived target is written.
+
+  The Cycle389 smoke first derives a `tx8` target from
+  `terminal_read_overlap_extension_2` in the Cycle386 replay, using only the
+  paired reads plus Cycle382 Swiss-Prot full-status mate-chain records. The
+  helper emits one ready target with tail `CGATGCTCT` (`9` bp), all nine
+  tail-spanning 25-mers read-supported, and five full-status strong-unique
+  protein records. Feeding that generated FASTA back into the Cycle388
+  materializer closes the same tx8 right gap without pointing
+  `--terminal-target-fasta` at simulated truth transcripts. Metrics match
+  Cycle388: mean transcript coverage `0.9817`, k-mer recall `0.9747`,
+  precision `1.0000`, uncontained contigs `0`, and tx8 right gap `0`.
+
+  The cycle-numbered performance table is
+  `work/cycle389-read-derived-target-tail-smoke/cycle389_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | read_derived_targets | read_derived_tail_bases | terminal_tail_rows | terminal_tail_bases | protein_supported_targets | truth_target_fasta_used | tx8_remaining_right_gap_bases | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |
+  | 379 | Cycle379 | 10-cycle historical baseline | tiny Swiss-Prot guarded full-residual terminal replay smoke | guard full-status min-overlap terminal polishing candidates after unsafe tx3-left diagnostic | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 388 | Cycle388 | direct previous cycle | tiny Swiss-Prot protein-gated terminal target-tail completion smoke | require full-status strong-unique Swiss-Prot evidence before selecting the tx8 target-tail completion | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 13 | 10440 | 0 | 0 | 1 | 9 | 1 | true | 0 | yes |
+  | 389 | Cycle389 | current cycle | tiny Swiss-Prot read-derived protein-gated target-tail completion smoke | derive the tx8 terminal target tail from oriented read k-mers plus full-status Swiss-Prot evidence instead of truth FASTA | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 13 | 10440 | 1 | 9 | 1 | 9 | 1 | false | 0 | yes |
+
+  Next, integrate the read-derived terminal target builder into the protein
+  terminal-tail materialization workflow so the source record for the target
+  can be produced and consumed in one command, then broaden the calibration
+  from the single tx8 source to all protein-supported near-terminal residuals.
+
 - Cycle 388 adds a Swiss-Prot protein-evidence gate to the Cycle387 terminal
   target-tail completion prototype. `bench/materialize_terminal_read_overlap_extensions.py`
   now accepts repeatable `--terminal-target-protein-records LABEL=PATH`
