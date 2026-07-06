@@ -51,6 +51,45 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle483 wires compact Swiss-Prot next-replay worklist generation through
+`run_real_panel.py`. Cycle482 added the summarizer-side
+`--next-replay-worklist-omit-panel-args`, but panel runs still needed a manual
+summarizer invocation to get that compact shape. Cycle483 adds
+`--swissprot-replay-recommendations-next-replay-worklist-omit-panel-args` to
+the panel runner, forwards it into the recorded
+`summarize_swissprot_replay_recommendations.py` command, and rejects the flag
+when no next-replay worklist output is requested.
+
+The Cycle483 smoke output is
+`work/cycle483-runner-compact-worklist-smoke/cycle483_performance_summary.tsv`.
+Running the Cycle482 runner from commit `00cf518` with the new runner flag
+fails with an unrecognized-argument error. The Cycle483 runner records a
+Swiss-Prot recommendation command containing
+`--next-replay-worklist-omit-panel-args`; executing that command on the Cycle478
+panel summary emits two rank-aware worklist rows with no
+`next_replay_panel_args` column. The generated worklist then feeds direct
+`--swissprot-replay-recommendations-next-replay-worklist-in` handoff, selects
+`species=arabidopsis` at line `2`, and dry-runs three compare rows plus one
+variant-delta row. Cycle473 is the traceable 10-cycle baseline, Cycle482 is the
+direct previous cycle, and Cycle483 inherits the fixed-upstream assembly
+metrics because this cycle changes replay handoff generation rather than the
+default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | runner_compact_worklist_status | runner_forwarded_omit_flag | worklist_rows | generated_panel_args_column | generated_panel_args_nonempty_rows | worklist_in_status | selected_profile | command_worklist_fields | compare_rows | variant_delta_rows | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle473 | 473 | 10-cycle baseline | Swiss-Prot replay rank smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle482 | 482 | previous cycle | summarizer compact worklist + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | unsupported_unrecognized_argument | false | 2 | false | 0 | selected | full-chase-noisy / 0 | 6 | 3 | 1 | no |
+| Cycle483 | 483 | current cycle | runner-generated compact worklist + direct dry-run handoff + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | generated_and_selected | true | 2 | false | 0 | selected | full-chase-noisy / 0 | 6 | 3 | 1 | no |
+
+Cycle483 verification included:
+
+```zsh
+python3 -m py_compile bench/run_real_panel.py bench/test_run_real_panel.py bench/summarize_swissprot_replay_recommendations.py bench/test_summarize_swissprot_replay_recommendations.py
+python3 -m unittest bench.test_run_real_panel.RunRealPanelTest.test_swissprot_replay_recommendations_dry_run_records_panel_stage bench.test_run_real_panel.RunRealPanelTest.test_swissprot_replay_worklist_omit_panel_args_requires_worklist bench.test_summarize_swissprot_replay_recommendations.SummarizeSwissProtReplayRecommendationsTest.test_writes_grouped_next_replay_worklist
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle483-runner-compact-worklist-smoke/cycle483_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-out work/cycle483-runner-compact-worklist-smoke/cycle483_panel/cycle483.aggregate.tsv --swissprot-replay-recommendations-recommendation-out work/cycle483-runner-compact-worklist-smoke/cycle483_panel/cycle483.rank1.tsv --swissprot-replay-recommendations-variant-plan-out work/cycle483-runner-compact-worklist-smoke/cycle483_panel/cycle483.variant_plan.tsv --swissprot-replay-recommendations-next-replay-worklist-out work/cycle483-runner-compact-worklist-smoke/cycle483_panel/cycle483.next_replay.worklist.tsv --swissprot-replay-recommendations-next-replay-worklist-omit-panel-args --swissprot-replay-recommendations-group-by columns --swissprot-replay-recommendations-group-column species --swissprot-replay-recommendations-min-runs 2 --dry-run
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle483-runner-compact-worklist-smoke/cycle483_handoff_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-worklist-in work/cycle483-runner-compact-worklist-smoke/cycle483_panel/cycle483.next_replay.worklist.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --dry-run
+```
+
 Cycle482 adds a producer-side compact Swiss-Prot next-replay worklist mode.
 Cycle480/481 could already consume a manually compact worklist through
 `next_replay_args_in` and preserve provenance, but

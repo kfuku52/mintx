@@ -1200,6 +1200,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-worklist-omit-panel-args",
+        action="store_true",
+        help=(
+            "Forward --next-replay-worklist-omit-panel-args to "
+            "summarize_swissprot_replay_recommendations.py so generated "
+            "next-replay worklists omit duplicated panel args."
+        ),
+    )
+    parser.add_argument(
         "--swissprot-replay-recommendations-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_swissprot_replay_recommendations.py.",
@@ -3118,6 +3127,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--swissprot-replay-recommendations-next-replay-worklist-out "
                 "requires --swissprot-replay-recommendations-variant-plan-out"
             )
+    if (
+        args.swissprot_replay_recommendations_next_replay_worklist_omit_panel_args
+        and not args.swissprot_replay_recommendations_next_replay_worklist_out
+    ):
+        parser.error(
+            "--swissprot-replay-recommendations-next-replay-worklist-omit-panel-args "
+            "requires --swissprot-replay-recommendations-next-replay-worklist-out"
+        )
     if (
         args.swissprot_replay_recommendations_require_recommendation
         and not args.swissprot_replay_recommendations_out
@@ -5512,6 +5529,8 @@ def build_swissprot_replay_recommendations_cmd(
                 str(args.swissprot_replay_recommendations_next_replay_worklist_out),
             ]
         )
+        if args.swissprot_replay_recommendations_next_replay_worklist_omit_panel_args:
+            cmd.append("--next-replay-worklist-omit-panel-args")
     for column in args.swissprot_replay_recommendations_group_column:
         cmd.extend(["--group-column", column])
     if args.swissprot_replay_recommendations_require_recommendation:
