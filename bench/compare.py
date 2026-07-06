@@ -227,6 +227,8 @@ def mintx_component_read_terminal_candidate_output_value(
         return value
     if getattr(args, "mintx_component_read_terminal_candidate_summary", None):
         return "auto"
+    if mintx_swissprot_component_candidate_auto_requested(args):
+        return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
         return "auto"
     return None
@@ -238,6 +240,8 @@ def mintx_component_read_terminal_candidate_summary_output_value(
     value = getattr(args, "mintx_component_read_terminal_candidate_summary", None)
     if value:
         return value
+    if mintx_swissprot_component_candidate_auto_requested(args):
+        return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
         return "auto"
     return None
@@ -2360,6 +2364,14 @@ def main() -> int:
                         assembly = Path(assembly_override)
                     candidate_summary = run_read_terminal_candidate_summary(args, run_dir)
                     row.update(candidate_summary)
+                    row.update(
+                        run_swissprot_read_terminal_candidate_annotation(
+                            args,
+                            run_dir,
+                            assembly,
+                            candidate_summary,
+                        )
+                    )
                     swissprot_calibration = run_swissprot_candidate_summary_calibration(
                         args,
                         run_dir,
@@ -5245,6 +5257,101 @@ def run_read_terminal_mate_union_summary(
     return result
 
 
+def run_swissprot_read_terminal_candidate_annotation(
+    args: argparse.Namespace,
+    run_dir: Path,
+    assembly_path: Path | None,
+    candidate_summary_result: dict[str, str],
+) -> dict[str, str]:
+    if not mintx_swissprot_component_candidate_auto_requested(args):
+        return {}
+    if not mintx_swissprot_candidate_summary_output_value(args):
+        return {}
+
+    fasta_raw = candidate_summary_result.get("read_terminal_candidate_summary_fasta", "")
+    fasta_path = Path(fasta_raw) if fasta_raw else None
+    summary_path = run_dir / "mintx.component_read_terminal_candidates.swissprot.candidates.tsv"
+    primary_evidence_path = (
+        run_dir / "mintx.component_read_terminal_candidates.swissprot.primary.tsv"
+    )
+    log_path = run_dir / "mintx.component_read_terminal_candidates.swissprot.log"
+    candidate_label = "component_read_terminal_candidates"
+    result = {
+        "swissprot_read_terminal_candidate_annotation_status": "",
+        "swissprot_read_terminal_candidate_annotation_fasta": str(fasta_path or ""),
+        "swissprot_read_terminal_candidate_annotation_summary": str(summary_path),
+        "swissprot_read_terminal_candidate_annotation_primary_evidence": str(
+            primary_evidence_path
+        ),
+        "swissprot_read_terminal_candidate_annotation_log": str(log_path),
+        "swissprot_read_terminal_candidate_annotation_command": "",
+    }
+    if assembly_path is None or not assembly_path.exists():
+        result["swissprot_read_terminal_candidate_annotation_status"] = (
+            "missing_base_assembly"
+        )
+        log_path.write_text(f"missing base assembly: {assembly_path}\n")
+        return result
+    if fasta_path is None or not fasta_path.exists():
+        result["swissprot_read_terminal_candidate_annotation_status"] = "missing_fasta"
+        log_path.write_text(f"missing read-terminal candidate FASTA: {fasta_path}\n")
+        return result
+    if not fasta_has_records(fasta_path):
+        result["swissprot_read_terminal_candidate_annotation_status"] = "no_records"
+        log_path.write_text(f"empty read-terminal candidate FASTA: {fasta_path}\n")
+        return result
+
+    cmd = [
+        args.mintx_bin,
+        "swissprot",
+        "annotate",
+        "--query",
+        str(assembly_path),
+        "--evidence-out",
+        str(primary_evidence_path),
+        "--candidate-fasta",
+        f"{candidate_label}={fasta_path}",
+        "--candidate-summary",
+        str(summary_path),
+        "--diamond-bin",
+        getattr(args, "mintx_diamond_bin", "diamond"),
+        "--diamond-threads",
+        str(getattr(args, "mintx_swissprot_diamond_threads", 1)),
+        "--top-hit-min-bitscore-margin",
+        str(getattr(args, "mintx_swissprot_top_hit_min_bitscore_margin", 5.0)),
+    ]
+    db_dir = getattr(args, "mintx_db_dir", None)
+    if db_dir:
+        cmd.extend(["--db-dir", db_dir])
+    swissprot_fasta = getattr(args, "mintx_swissprot_fasta", None)
+    if swissprot_fasta:
+        cmd.extend(["--swissprot-fasta", swissprot_fasta])
+    swissprot_release = getattr(args, "mintx_swissprot_release", None)
+    if swissprot_release:
+        cmd.extend(["--swissprot-release", swissprot_release])
+    swissprot_url = getattr(args, "mintx_swissprot_url", None)
+    if swissprot_url:
+        cmd.extend(["--swissprot-url", swissprot_url])
+    if getattr(args, "mintx_no_auto_download_db", False):
+        cmd.append("--no-auto-download-db")
+
+    result["swissprot_read_terminal_candidate_annotation_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["swissprot_read_terminal_candidate_annotation_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    result["swissprot_read_terminal_candidate_annotation_status"] = "ok"
+    result["swissprot_extra_candidate_1_label"] = candidate_label
+    result["swissprot_extra_candidate_1_query"] = str(fasta_path)
+    result["swissprot_extra_candidate_summary_1_label"] = "read_terminal"
+    result["swissprot_extra_candidate_summary_1_path"] = str(summary_path)
+    return result
+
+
 def run_swissprot_candidate_summary_calibration(
     args: argparse.Namespace,
     run_dir: Path,
@@ -5258,10 +5365,13 @@ def run_swissprot_candidate_summary_calibration(
     if calibration_path is None:
         return {}
 
-    candidate_summary_path = swissprot_candidate_summary_source_path(
+    candidate_summary_sources = swissprot_candidate_summary_sources(
         args,
         run_dir,
         report_row,
+    )
+    candidate_summary_source_text = ";".join(
+        f"{label}={path}" for label, path in candidate_summary_sources
     )
     records_path = run_dir / "mintx.swissprot_candidate_summary.records.tsv"
     strata_path = run_dir / "mintx.swissprot_candidate_summary.strata.tsv"
@@ -5274,7 +5384,7 @@ def run_swissprot_candidate_summary_calibration(
     result = {
         "swissprot_candidate_calibration_status": "",
         "swissprot_candidate_calibration": str(calibration_path),
-        "swissprot_candidate_calibration_source": str(candidate_summary_path or ""),
+        "swissprot_candidate_calibration_source": candidate_summary_source_text,
         "swissprot_candidate_calibration_records": str(records_path),
         "swissprot_candidate_calibration_strata": str(strata_path),
         "swissprot_candidate_calibration_gates": str(gates_path),
@@ -5286,9 +5396,9 @@ def run_swissprot_candidate_summary_calibration(
         "swissprot_candidate_calibration_command": "",
         "swissprot_candidate_calibration_truth_command": "",
     }
-    if candidate_summary_path is None or not candidate_summary_path.exists():
+    if not candidate_summary_sources:
         result["swissprot_candidate_calibration_status"] = "missing_summary"
-        log_path.write_text(f"missing Swiss-Prot candidate summary: {candidate_summary_path}\n")
+        log_path.write_text("missing Swiss-Prot candidate summary\n")
         return result
 
     per_record_specs: list[tuple[str, Path]] = []
@@ -5307,7 +5417,7 @@ def run_swissprot_candidate_summary_calibration(
 
     cmd = swissprot_candidate_summary_calibration_command(
         args,
-        candidate_summary_path,
+        candidate_summary_sources,
         calibration_path,
         records_path,
         strata_path,
@@ -5334,24 +5444,48 @@ def run_swissprot_candidate_summary_calibration(
     return result
 
 
-def swissprot_candidate_summary_source_path(
+def swissprot_candidate_summary_sources(
     args: argparse.Namespace,
     run_dir: Path,
     report_row: dict[str, object],
-) -> Path | None:
+) -> list[tuple[str, Path]]:
+    sources: list[tuple[str, Path]] = []
     report_path = str(report_row.get("report_swissprot_candidate_summary", "") or "")
     if report_path:
-        return Path(report_path)
-    return mintx_swissprot_candidate_summary_path(
-        mintx_swissprot_candidate_summary_output_value(args),
-        run_dir,
-        "mintx",
-    )
+        sources.append(("mintx", Path(report_path)))
+    else:
+        path = mintx_swissprot_candidate_summary_path(
+            mintx_swissprot_candidate_summary_output_value(args),
+            run_dir,
+            "mintx",
+        )
+        if path is not None:
+            sources.append(("mintx", path))
+
+    pattern = re.compile(r"^swissprot_extra_candidate_summary_(\d+)_path$")
+    indexes: set[int] = set()
+    for key in report_row:
+        match = pattern.match(str(key))
+        if match:
+            indexes.add(int(match.group(1)))
+    for index in sorted(indexes):
+        raw_path = str(
+            report_row.get(f"swissprot_extra_candidate_summary_{index}_path", "") or ""
+        )
+        if not raw_path:
+            continue
+        label = str(
+            report_row.get(f"swissprot_extra_candidate_summary_{index}_label", "")
+            or f"extra_{index}"
+        )
+        sources.append((label, Path(raw_path)))
+
+    return [(label, path) for label, path in sources if path.exists()]
 
 
 def swissprot_candidate_summary_calibration_command(
     args: argparse.Namespace,
-    candidate_summary_path: Path,
+    candidate_summary_sources: list[tuple[str, Path]],
     calibration_path: Path,
     records_path: Path,
     strata_path: Path,
@@ -5362,7 +5496,7 @@ def swissprot_candidate_summary_calibration_command(
     cmd = [
         sys.executable,
         str(Path(__file__).with_name("summarize_swissprot_candidate_summary.py")),
-        f"mintx={candidate_summary_path}",
+        *[f"{label}={path}" for label, path in candidate_summary_sources],
         "--out",
         str(calibration_path),
         "--records-out",
@@ -5485,6 +5619,19 @@ def swissprot_candidate_query_specs(
         if not query:
             continue
         specs.append((label or f"candidate_{index}", Path(query)))
+
+    extra_pattern = re.compile(r"^swissprot_extra_candidate_(\d+)_query$")
+    extra_indexes: set[int] = set()
+    for key in report_row:
+        match = extra_pattern.match(str(key))
+        if match:
+            extra_indexes.add(int(match.group(1)))
+    for index in sorted(extra_indexes):
+        label = str(report_row.get(f"swissprot_extra_candidate_{index}_label", "") or "")
+        query = str(report_row.get(f"swissprot_extra_candidate_{index}_query", "") or "")
+        if not query:
+            continue
+        specs.append((label or f"extra_candidate_{index}", Path(query)))
     return specs
 
 
@@ -5549,9 +5696,11 @@ def swissprot_candidate_calibration_metrics(
                 source_key, ""
             )
 
-    recommendation_row = first_tsv_row(recommendation_path)
+    recommendation_row = preferred_swissprot_recommendation_row(recommendation_path)
     if recommendation_row is not None:
         for source_key, target_key in [
+            ("label", "recommended_label"),
+            ("source", "recommended_source"),
             ("recommended", "recommended"),
             ("reason", "recommended_reason"),
             ("field", "recommended_field"),
@@ -5573,6 +5722,20 @@ def swissprot_candidate_calibration_metrics(
                 recommendation_row.get(source_key, "")
             )
     return result
+
+
+def preferred_swissprot_recommendation_row(path: Path) -> dict[str, str] | None:
+    rows = read_tsv_rows(path)
+    if not rows:
+        return None
+    for row in rows:
+        if is_truthy(row.get("recommended", "")):
+            return row
+    return rows[0]
+
+
+def is_truthy(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y"}
 
 
 def safe_path_part(value: str) -> str:
@@ -8381,6 +8544,9 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_candidate_summary_recommended_compare_arg",
             "read_terminal_candidate_summary_recommended_panel_arg",
             "read_terminal_candidate_summary_recommended_compare_variant_arg",
+            "swissprot_read_terminal_candidate_annotation_status",
+            "swissprot_read_terminal_candidate_annotation_fasta",
+            "swissprot_read_terminal_candidate_annotation_summary",
             "swissprot_candidate_calibration_status",
             "swissprot_candidate_calibration",
             "swissprot_candidate_calibration_source",
@@ -8399,6 +8565,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_calibration_truth_evaluated_records",
             "swissprot_candidate_calibration_truth_supported_records",
             "swissprot_candidate_calibration_truth_uncontained_records",
+            "swissprot_candidate_calibration_recommended_label",
+            "swissprot_candidate_calibration_recommended_source",
             "swissprot_candidate_calibration_recommended",
             "swissprot_candidate_calibration_recommended_reason",
             "swissprot_candidate_calibration_recommended_filter_expression",
@@ -8412,6 +8580,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_recommendations",
             "swissprot_candidate_replay_selected",
             "swissprot_candidate_replay_summary",
+            "swissprot_candidate_replay_recommendation_label",
+            "swissprot_candidate_replay_recommendation_source",
             "swissprot_candidate_replay_recommendation_recommended",
             "swissprot_candidate_replay_filter_expression",
             "swissprot_candidate_replay_selected_records",
@@ -9742,6 +9912,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "read_terminal_candidate_summary_recommended_compare_arg",
         "read_terminal_candidate_summary_recommended_panel_arg",
         "read_terminal_candidate_summary_recommended_compare_variant_arg",
+        "swissprot_read_terminal_candidate_annotation_status",
+        "swissprot_read_terminal_candidate_annotation_summary",
         "swissprot_candidate_calibration_status",
         "swissprot_candidate_calibration",
         "swissprot_candidate_calibration_source",
@@ -9750,6 +9922,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_calibration_gates",
         "swissprot_candidate_calibration_recommendations",
         "swissprot_candidate_calibration_truth_status",
+        "swissprot_candidate_calibration_recommended_label",
         "swissprot_candidate_calibration_recommended",
         "swissprot_candidate_calibration_recommended_reason",
         "swissprot_candidate_calibration_recommended_filter_expression",
@@ -9757,6 +9930,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay",
         "swissprot_candidate_replay_selected",
         "swissprot_candidate_replay_summary",
+        "swissprot_candidate_replay_recommendation_label",
         "swissprot_candidate_replay_recommendation_recommended",
         "swissprot_candidate_replay_filter_expression",
         "read_terminal_applied_summary_status",

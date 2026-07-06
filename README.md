@@ -47,6 +47,11 @@ target/release/mintx assemble -1 reads_1.fq -2 reads_2.fq --revcomp-right \
   --swissprot-evidence-out work/mintx.swissprot.tsv \
   --swissprot-candidate-fasta terminal_bridges=work/terminal_bridge_candidates.fa \
   --swissprot-candidate-summary work/mintx.swissprot.candidates.tsv
+
+target/release/mintx swissprot annotate \
+  --query work/mintx.fa \
+  --candidate-fasta read_terminal=work/mintx.component_read_terminal_candidates.fa \
+  --candidate-summary work/mintx.read_terminal.swissprot.candidates.tsv
 ```
 
 The default DB location is `MINTX_DB_DIR` when set, otherwise the XDG cache or
@@ -85,7 +90,10 @@ status plus recommendation fields into `summary.tsv`.
 If no explicit `--mintx-swissprot-candidate-fasta` is supplied, compare also
 auto-enables MinTx source-sink and boundary-join candidate FASTA outputs so
 native fullization surfaces can flow into the same Swiss-Prot summary and
-replay path. Supplying manual candidate FASTAs preserves the previous behavior;
+replay path. It also auto-enables the read-terminal candidate TSV, summarizes it
+to FASTA, and runs `mintx swissprot annotate` post-hoc so read-terminal
+extension candidates can join the same protein calibration. Supplying manual
+candidate FASTAs preserves the previous behavior;
 request `--mintx-component-source-sink-candidates auto` or
 `--mintx-component-boundary-join-candidates auto` explicitly when you want both
 manual and native surfaces in the same run.

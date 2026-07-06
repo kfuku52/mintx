@@ -11,6 +11,8 @@ from pathlib import Path
 
 SUMMARY_FIELDS = [
     "status",
+    "recommendation_label",
+    "recommendation_source",
     "recommendation_recommended",
     "recommendation_reason",
     "filter_expression",
@@ -32,6 +34,7 @@ SUMMARY_FIELDS = [
 
 SELECTED_FIELDS = [
     "candidate_label",
+    "run_label",
     "record_id",
     "output_id",
     "sequence_bases",
@@ -70,7 +73,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    recommendation = first_tsv_row(Path(args.recommendation))
+    recommendation = preferred_recommendation_row(Path(args.recommendation))
     records = read_tsv(Path(args.records))
     candidate_fastas = read_candidate_fastas(args.candidate_fasta)
     base_records = read_fasta(Path(args.base_assembly)) if args.base_assembly else []
@@ -87,6 +90,8 @@ def main() -> int:
         return 0
 
     recommended = recommendation.get("recommended", "")
+    summary["recommendation_label"] = recommendation.get("label", "")
+    summary["recommendation_source"] = recommendation.get("source", "")
     summary["recommendation_recommended"] = recommended
     summary["recommendation_reason"] = recommendation.get("reason", "")
     summary["filter_expression"] = recommendation.get("filter_expression", "")
@@ -131,7 +136,13 @@ def select_records(
             "missing_candidate_sequence_records": "0",
         }
     filter_expression = recommendation.get("filter_expression", "")
+    recommendation_label = recommendation.get("label", "")
+    recommendation_source = recommendation.get("source", "")
     for record in records:
+        if recommendation_label and record.get("run_label", "") != recommendation_label:
+            continue
+        if recommendation_source and record.get("source", "") != recommendation_source:
+            continue
         value = parse_float(record.get(field, ""))
         if value is None:
             continue
@@ -155,6 +166,7 @@ def select_records(
             for field_name in SELECTED_FIELDS
         }
         out["candidate_label"] = label
+        out["run_label"] = record.get("run_label", "")
         out["record_id"] = record_id
         out["output_id"] = f"swissprot_candidate_replay_{len(selected) + 1}"
         out["sequence"] = sequence
@@ -205,9 +217,14 @@ def empty_summary() -> dict[str, str]:
     return {field: "0" for field in SUMMARY_FIELDS}
 
 
-def first_tsv_row(path: Path) -> dict[str, str] | None:
+def preferred_recommendation_row(path: Path) -> dict[str, str] | None:
     rows = read_tsv(path)
-    return rows[0] if rows else None
+    if not rows:
+        return None
+    for row in rows:
+        if parse_bool(row.get("recommended", "")):
+            return row
+    return rows[0]
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

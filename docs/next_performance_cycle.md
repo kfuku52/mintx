@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 356 extends protein-guided replay to the read-terminal candidate
+  surface that is generated after the MinTx assembly run. A new
+  `mintx swissprot annotate` subcommand exposes the existing Swiss-Prot DB
+  cache, DIAMOND DB, BLASTX, and candidate-summary writer outside `assemble`.
+  `bench/compare.py` now auto-enables
+  `--component-read-terminal-candidates` and the read-terminal candidate
+  summary whenever Swiss-Prot candidate calibration/replay is requested without
+  manual `--mintx-swissprot-candidate-fasta` inputs. After the read-terminal
+  TSV is summarized into `mintx.component_read_terminal_candidates.fa`,
+  compare runs the post-hoc Swiss-Prot annotator, adds that summary as a second
+  calibration input, evaluates the generated read-terminal candidate FASTA
+  against truth, and lets `bench/replay_swissprot_candidates.py` choose the
+  recommended source-specific row. Replay now prefers the first
+  `recommended=true` row and only materializes records from that row's
+  `label/source`, avoiding accidental cross-surface union.
+
+  The default aligned quality smoke reran the Cycle355 tiny 8-transcript
+  comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+  Cycle356 default FASTA is byte-identical to Cycle355. The manual Swiss-Prot
+  regression smoke still annotates only the supplied manual candidate and stops
+  at `swissprot_candidate_replay_status=no_recommendation`. The new auto
+  read-terminal Swiss-Prot smoke uses the same no-manual-candidate command as
+  Cycle355's auto-surface smoke, but now emits and annotates 22 read-terminal
+  candidate records, selects all 22 under the local protein/truth gate, and
+  evaluates the replay FASTA as the assembly. Full+contained and partial recall
+  are flat, but mean transcript coverage improves `0.8504 -> 0.8683` and k-mer
+  recall improves `0.7937 -> 0.8135` while keeping precision `1.0`,
+  uncontained contigs `0`, and chimeric rate `0.0`.
+
+  The cycle-numbered performance table is
+  `work/cycle356-swissprot-auto-readterm-smoke/cycle356_performance_summary.tsv`.
+  Cycle346 is included as the 10-cycle baseline but is a different quick
+  Arabidopsis/yeast prefix-trim panel, so only Cycle355 to Cycle356 is directly
+  comparable.
+
+  | cycle | cycle_num | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | protein_mode | selected_records | directly_comparable |
+  | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |
+  | Cycle346 | 346 | 10 cycles ago | quick degraded seed1 panel | prefix terminal trim mean | 0.6200 | 0.2600 | 0.7400 | 0.7373 | 0.8926 | 0.9959 | 18.0 | 0.2008 | 91.5 | 65902 | 1.8715 | 58.0 | n/a |  | no |
+  | Cycle355 | 355 | 1 cycle ago | tiny Swiss-Prot auto surface smoke | auto source-sink/boundary surfaces | 0.7500 | 0.2500 | 0.7500 | 0.8504 | 0.7937 | 1.0000 | 0 | 0.0000 | 10 | 6774 | 0.363 | 15.7 | native boundary/source-sink only; no candidates selected |  | yes |
+  | Cycle356 | 356 | current | tiny Swiss-Prot auto read-terminal smoke | post-hoc read-terminal Swiss-Prot replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 32 | 21729 | 0.502 | 15.9 | read-terminal candidate summary annotated and replayed | 22 | yes |
+
+  The next pass should make this less union-like: deduplicate protein-selected
+  read-terminal candidates against existing component records, then prefer
+  replacement/extension of the matching partial record when that preserves the
+  same coverage gain with fewer records and bases.
+
 - Cycle 355 makes the Swiss-Prot replay path discover native MinTx candidate
   surfaces without hand-written candidate FASTA arguments. When a compare run
   requests `--mintx-swissprot-candidate-summary-calibration` or

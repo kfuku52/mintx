@@ -90,6 +90,81 @@ enum DbResource {
     Swissprot,
 }
 
+#[derive(Args, Debug, Clone)]
+pub struct SwissProtArgs {
+    #[command(subcommand)]
+    command: SwissProtCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+enum SwissProtCommand {
+    /// Annotate a query FASTA and optional candidate FASTAs with Swiss-Prot/DIAMOND hits.
+    Annotate(SwissProtAnnotateArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+struct SwissProtAnnotateArgs {
+    /// Primary query FASTA used to build the primary Swiss-Prot evidence sidecar.
+    #[arg(long)]
+    query: PathBuf,
+
+    /// Optional DIAMOND outfmt6 TSV path for the primary query.
+    #[arg(long)]
+    evidence_out: Option<PathBuf>,
+
+    /// Candidate FASTA to annotate as LABEL=PATH. May be repeated.
+    #[arg(long = "candidate-fasta")]
+    candidate_fastas: Vec<String>,
+
+    /// Optional compact TSV summarizing Swiss-Prot evidence for candidate FASTA records.
+    #[arg(long)]
+    candidate_summary: Option<PathBuf>,
+
+    /// Shared MinTx DB directory. Defaults to MINTX_DB_DIR, XDG cache, or ~/.cache/mintx/db.
+    #[arg(long)]
+    db_dir: Option<PathBuf>,
+
+    /// Explicit Swiss-Prot FASTA(.gz), bypassing cache download.
+    #[arg(long)]
+    swissprot_fasta: Option<PathBuf>,
+
+    /// Swiss-Prot FASTA release label used for cache layout.
+    #[arg(long, default_value = DEFAULT_SWISSPROT_RELEASE)]
+    swissprot_release: String,
+
+    /// Swiss-Prot FASTA URL. Primarily useful for tests and mirrored deployments.
+    #[arg(long, default_value = DEFAULT_SWISSPROT_URL)]
+    swissprot_url: String,
+
+    /// Refuse to download a missing Swiss-Prot database file.
+    #[arg(long)]
+    no_auto_download_db: bool,
+
+    /// DIAMOND executable used for BLASTX annotation.
+    #[arg(long, default_value = "diamond")]
+    diamond_bin: PathBuf,
+
+    /// DIAMOND threads used for BLASTX annotation.
+    #[arg(long, default_value_t = 1)]
+    diamond_threads: usize,
+
+    /// Minimum top-hit bitscore margin used to mark candidate hits as unambiguous.
+    #[arg(long, default_value_t = DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN)]
+    top_hit_min_bitscore_margin: f64,
+
+    /// Maximum time to wait for another process holding the DB lock.
+    #[arg(long, default_value_t = DEFAULT_LOCK_TIMEOUT_SECS)]
+    db_lock_timeout_secs: u64,
+
+    /// Poll interval while waiting for a DB lock.
+    #[arg(long, default_value_t = DEFAULT_LOCK_POLL_MS)]
+    db_lock_poll_ms: u64,
+
+    /// Treat an old lock as stale after this many seconds.
+    #[arg(long, default_value_t = DEFAULT_LOCK_STALE_SECS)]
+    db_lock_stale_secs: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct SwissProtEnsureOptions {
     pub db_dir: Option<PathBuf>,
@@ -190,6 +265,12 @@ pub struct SwissProtAnnotationOptions {
     pub top_hit_min_bitscore_margin: f64,
 }
 
+pub fn run(args: SwissProtArgs) -> Result<()> {
+    match args.command {
+        SwissProtCommand::Annotate(args) => run_annotate(args),
+    }
+}
+
 pub fn run_db(args: DbArgs) -> Result<()> {
     match args.command {
         DbCommand::Ensure(args) => match args.resource {
@@ -215,6 +296,62 @@ pub fn run_db(args: DbArgs) -> Result<()> {
             }
         },
     }
+}
+
+fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
+    let stats = annotate_output_with_swissprot(
+        &args.query,
+        SwissProtGuideMode::Annotate,
+        SwissProtAnnotationOptions {
+            ensure: SwissProtEnsureOptions::from_assemble_args(
+                args.db_dir.as_deref(),
+                args.swissprot_fasta.as_deref(),
+                &args.swissprot_release,
+                &args.swissprot_url,
+                args.no_auto_download_db,
+                args.db_lock_timeout_secs,
+                args.db_lock_poll_ms,
+                args.db_lock_stale_secs,
+            ),
+            diamond_bin: args.diamond_bin,
+            diamond_threads: args.diamond_threads,
+            evidence_out: args.evidence_out,
+            candidate_queries: candidate_queries_from_specs(&args.candidate_fastas)?,
+            candidate_summary_out: args.candidate_summary,
+            top_hit_min_bitscore_margin: args.top_hit_min_bitscore_margin,
+        },
+    )?;
+    if let Some(stats) = stats {
+        eprintln!(
+            "mintx: swissprot annotate query={} candidates={} summary={}",
+            args.query.display(),
+            stats.candidate_annotations.len(),
+            stats
+                .candidate_summary
+                .as_ref()
+                .map(|summary| summary.path.display().to_string())
+                .unwrap_or_else(|| "none".to_string())
+        );
+    }
+    Ok(())
+}
+
+pub fn candidate_queries_from_specs(specs: &[String]) -> Result<Vec<SwissProtQuery>> {
+    let mut queries = Vec::new();
+    for spec in specs {
+        let Some((label, path)) = spec.split_once('=') else {
+            bail!("--candidate-fasta must use LABEL=PATH, got {spec}");
+        };
+        if label.is_empty() || path.is_empty() {
+            bail!("--candidate-fasta must use non-empty LABEL=PATH, got {spec}");
+        }
+        queries.push(SwissProtQuery {
+            label: label.to_string(),
+            fasta_path: PathBuf::from(path),
+            evidence_path: None,
+        });
+    }
+    Ok(queries)
 }
 
 pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtResource> {
@@ -1469,6 +1606,17 @@ mod tests {
             sidecar_path(Path::new("/tmp/out.fa"), "swissprot.tsv"),
             PathBuf::from("/tmp/out.fa.swissprot.tsv")
         );
+    }
+
+    #[test]
+    fn candidate_queries_from_specs_requires_label_and_path() {
+        let specs = vec!["read_terminal=/tmp/readterm.fa".to_string()];
+        let queries = candidate_queries_from_specs(&specs).unwrap();
+        assert_eq!(queries.len(), 1);
+        assert_eq!(queries[0].label, "read_terminal");
+        assert_eq!(queries[0].fasta_path, PathBuf::from("/tmp/readterm.fa"));
+        assert!(candidate_queries_from_specs(&["missing_equals".to_string()]).is_err());
+        assert!(candidate_queries_from_specs(&["label=".to_string()]).is_err());
     }
 
     #[test]

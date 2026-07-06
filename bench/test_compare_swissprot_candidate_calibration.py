@@ -62,6 +62,8 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             mintx_component_source_sink_candidate_records=None,
             mintx_component_boundary_join_candidates=None,
             mintx_component_boundary_join_candidate_sweep=None,
+            mintx_component_read_terminal_candidates=None,
+            mintx_component_read_terminal_candidate_summary=None,
         )
 
         self.assertEqual(
@@ -74,6 +76,14 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
         )
         self.assertEqual(
             compare.mintx_component_boundary_join_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_candidate_summary_output_value(args),
             "auto",
         )
 
@@ -106,6 +116,48 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
         self.assertIsNone(
             compare.mintx_component_boundary_join_candidate_output_value(args)
         )
+        self.assertIsNone(
+            compare.mintx_component_read_terminal_candidate_output_value(args)
+        )
+        self.assertIsNone(
+            compare.mintx_component_read_terminal_candidate_summary_output_value(args)
+        )
+
+    def test_swissprot_sources_and_queries_include_posthoc_read_terminal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main_summary = root / "mintx.swissprot.candidates.tsv"
+            read_terminal_summary = (
+                root / "mintx.component_read_terminal_candidates.swissprot.candidates.tsv"
+            )
+            read_terminal_fasta = root / "mintx.component_read_terminal_candidates.fa"
+            main_summary.write_text("label\tquery_id\n")
+            read_terminal_summary.write_text("label\tquery_id\n")
+            read_terminal_fasta.write_text(">rt1\nACGT\n")
+            args = argparse.Namespace(
+                mintx_swissprot_candidate_summary=None,
+                mintx_swissprot_candidate_summary_calibration="auto",
+                mintx_swissprot_candidate_replay=None,
+            )
+            report_row = {
+                "report_swissprot_candidate_summary": str(main_summary),
+                "swissprot_extra_candidate_1_label": "component_read_terminal_candidates",
+                "swissprot_extra_candidate_1_query": str(read_terminal_fasta),
+                "swissprot_extra_candidate_summary_1_label": "read_terminal",
+                "swissprot_extra_candidate_summary_1_path": str(read_terminal_summary),
+            }
+
+            self.assertEqual(
+                compare.swissprot_candidate_summary_sources(args, root, report_row),
+                [
+                    ("mintx", main_summary),
+                    ("read_terminal", read_terminal_summary),
+                ],
+            )
+            self.assertEqual(
+                compare.swissprot_candidate_query_specs(report_row),
+                [("component_read_terminal_candidates", read_terminal_fasta)],
+            )
 
     def test_run_candidate_calibration_with_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -25,6 +25,8 @@ enum Command {
     Assemble(Box<assembler::AssembleArgs>),
     /// Manage optional reference databases.
     Db(swissprot::DbArgs),
+    /// Run Swiss-Prot evidence utilities.
+    Swissprot(swissprot::SwissProtArgs),
     /// Simulate a small transcriptome and paired-end reads for smoke tests.
     Simulate(simulate::SimulateArgs),
 }
@@ -34,6 +36,7 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Assemble(args) => assembler::run(*args),
         Command::Db(args) => swissprot::run_db(args),
+        Command::Swissprot(args) => swissprot::run(args),
         Command::Simulate(args) => simulate::run(args),
     }
 }
