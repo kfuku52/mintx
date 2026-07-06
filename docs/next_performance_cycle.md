@@ -6,6 +6,46 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 358 adds an explicit partial-to-full stitch primitive to Swiss-Prot
+  candidate replay. The new `bench/replay_swissprot_candidates.py
+  --stitch-contained-base-flanks` option groups retained selected candidates by
+  a base assembly record that they exact-contain, combines compatible longest
+  left and right flanks around that base, requires every source candidate in
+  the group to be contained in the stitched sequence, and replaces the group
+  with one longer replay candidate. `bench/compare.py` exposes this through
+  `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks` and lifts
+  stitched-record, stitched-base, added-base, and dropped-stitched-candidate
+  counts into `summary.tsv`.
+
+  The default aligned quality smoke reran the Cycle357 tiny 8-transcript
+  comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+  Cycle358 default FASTA is byte-identical to Cycle357. The direct Swiss-Prot
+  auto read-terminal smoke enabled Cycle357's compression flags plus the new
+  stitch flag. The fixture has only prefix-side retained candidates, so
+  `stitched_selected_records=0` and full+contained recall, partial recall, mean
+  coverage, k-mer recall, precision, records, and bases are flat versus
+  Cycle357. The positive unit fixture does exercise the new fullization path:
+  a base `CCCC` with `AAACCCC` and `CCCCGGG` protein-gated candidates becomes
+  one `AAACCCCGGG` stitched replay candidate.
+
+  The cycle-numbered performance table is
+  `work/cycle358-swissprot-auto-readterm-stitch-smoke/cycle358_performance_summary.tsv`.
+  Cycle348 is the traceable historical baseline from the saved quick degraded
+  seed1 panel and is marked as not directly comparable.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | selected | materialized | stitched | dropped_contained | dropped_stitched | dropped_base | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 348 | Cycle348 | historical baseline, different panel | quick degraded seed1 panel | full-chase-noisy mean with gated local prefix cleanup | 0.6200 | 0.2900 | 0.7500 | 0.7562 | 0.8947 | 0.9972 | 17.0 | 0.1823 | 95.0 | 67787.5 | 2.4145 | 58.1 |  |  |  |  |  |  | no |
+  | 357 | Cycle357 | direct previous cycle baseline | tiny Swiss-Prot auto read-terminal smoke | compressed replacement-style read-terminal Swiss-Prot replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.483 | 15.9 | 22 | 10 |  | 12 |  | 10 | yes |
+  | 358 | Cycle358 | current cycle | tiny Swiss-Prot auto read-terminal smoke | contained-base flank stitcher enabled on compressed replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.444 | 15.0 | 22 | 10 | 0 | 12 | 0 | 10 | yes |
+
+  The next pass should make the direct smoke produce complementary suffix or
+  internal-flank candidates instead of prefix-only rows. Candidate-generation
+  targets are: run the read-terminal surface with a suffix-support loosening
+  probe, feed source-sink/boundary surfaces into the same Swiss-Prot replay
+  stitcher, or allow a second terminal iteration after the prefix replay so the
+  new base can expose the opposite terminal gap.
+
 - Cycle 357 changes Swiss-Prot read-terminal replay from a pure append/union
   diagnostic toward a replacement-style materialization. The new replay flags
   `--dedupe-selected-contained` and `--drop-base-contained-by-selected` remove

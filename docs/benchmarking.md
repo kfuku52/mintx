@@ -51,6 +51,77 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle358 adds the first protein-gated contained-base flank stitcher to the
+Swiss-Prot replay materializer. `bench/replay_swissprot_candidates.py
+--stitch-contained-base-flanks` groups retained selected candidates by base
+assembly record when each candidate exact-contains that base, chooses the
+longest compatible left and right flanks, requires every source candidate in
+the group to be contained in the stitched sequence, and replaces the group with
+one longer replay candidate. `bench/compare.py` forwards this as
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks` and lifts
+stitched-record, stitched-bases, added-bases, and dropped-stitched-candidate
+counts into `summary.tsv`.
+
+The default aligned quality smoke reran the Cycle357 tiny 8-transcript
+comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+Cycle358 default FASTA is byte-identical to Cycle357. The direct Swiss-Prot
+auto read-terminal smoke enabled the Cycle357 compression flags plus the new
+stitch flag. This fixture has only prefix-side retained candidates, so
+`stitched_selected_records=0` and all assembly metrics are flat versus
+Cycle357. The new unit fixture is the positive proof point for this cycle: a
+base record `CCCC` with protein-gated `AAACCCC` and `CCCCGGG` candidates is
+materialized as one `AAACCCCGGG` stitched candidate, replacing both partial
+candidates and the base record. This moves the replay layer toward true
+partial-to-full stitching even though the current tiny biological smoke does
+not yet expose a complementary suffix candidate.
+
+The cycle-numbered performance table is
+`work/cycle358-swissprot-auto-readterm-stitch-smoke/cycle358_performance_summary.tsv`.
+Cycle348 is included as the traceable historical baseline from the saved quick
+degraded seed1 panel, but it is not directly comparable to the tiny Swiss-Prot
+smoke rows.
+
+| cycle_num | cycle | role | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | selected | materialized | stitched | dropped contained | dropped stitched | dropped base | directly comparable |
+| ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 348 | Cycle348 | historical baseline, different panel | quick degraded seed1 panel | full-chase-noisy mean with gated local prefix cleanup | 0.6200 | 0.2900 | 0.7500 | 0.7562 | 0.8947 | 0.9972 | 17.0 | 0.1823 | 95.0 | 67787.5 | 2.4145 | 58.1 |  |  |  |  |  |  | no |
+| 357 | Cycle357 | direct previous cycle baseline | tiny Swiss-Prot auto read-terminal smoke | compressed replacement-style read-terminal Swiss-Prot replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.483 | 15.9 | 22 | 10 |  | 12 |  | 10 | yes |
+| 358 | Cycle358 | current cycle | tiny Swiss-Prot auto read-terminal smoke | contained-base flank stitcher enabled on compressed replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.444 | 15.0 | 22 | 10 | 0 | 12 | 0 | 10 | yes |
+
+Cycle358 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py bench/replay_swissprot_candidates.py \
+  bench/test_replay_swissprot_candidates.py
+python3 -m unittest bench/test_replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+cargo fmt --check
+cargo test
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle358-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200
+cmp -s work/cycle357-compare-aligned/mintx.fa work/cycle358-compare-aligned/mintx.fa
+python3 bench/compare.py --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle358-swissprot-auto-readterm-stitch-smoke --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200 \
+  --mintx-swissprot-fasta work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --mintx-db-dir work/cycle358-swissprot-auto-readterm-stitch-smoke/db \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-gate-field top_query_cover_fraction \
+  --mintx-swissprot-candidate-summary-min-truth-uncontained-total 0 \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks
+```
+
 Cycle357 makes the Swiss-Prot read-terminal replay less union-like. The replay
 materializer now has two opt-in compression gates:
 `--dedupe-selected-contained`, which removes selected candidate records that

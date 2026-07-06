@@ -749,6 +749,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
+        action="store_true",
+        help=(
+            "stitch compatible left and right Swiss-Prot replay candidate flanks "
+            "around the same contained base assembly record"
+        ),
+    )
+    parser.add_argument(
         "--mintx-source-sink-terminal-tail-read-support-min-anchor",
         type=int,
         default=20,
@@ -5840,6 +5848,8 @@ def run_swissprot_candidate_replay(
         cmd.append("--dedupe-selected-contained")
     if getattr(args, "mintx_swissprot_candidate_replay_drop_base_contained_by_selected", False):
         cmd.append("--drop-base-contained-by-selected")
+    if getattr(args, "mintx_swissprot_candidate_replay_stitch_contained_base_flanks", False):
+        cmd.append("--stitch-contained-base-flanks")
     result["swissprot_candidate_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
@@ -8616,6 +8626,11 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_materialized_selected_bases",
             "swissprot_candidate_replay_dropped_selected_contained_records",
             "swissprot_candidate_replay_dropped_selected_contained_bases",
+            "swissprot_candidate_replay_stitched_selected_records",
+            "swissprot_candidate_replay_stitched_selected_bases",
+            "swissprot_candidate_replay_stitched_selected_added_bases",
+            "swissprot_candidate_replay_dropped_selected_stitched_records",
+            "swissprot_candidate_replay_dropped_selected_stitched_bases",
             "swissprot_candidate_replay_retained_base_records",
             "swissprot_candidate_replay_retained_base_bases",
             "swissprot_candidate_replay_dropped_base_contained_records",
@@ -9695,6 +9710,11 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_materialized_selected_bases",
         "swissprot_candidate_replay_dropped_selected_contained_records",
         "swissprot_candidate_replay_dropped_selected_contained_bases",
+        "swissprot_candidate_replay_stitched_selected_records",
+        "swissprot_candidate_replay_stitched_selected_bases",
+        "swissprot_candidate_replay_stitched_selected_added_bases",
+        "swissprot_candidate_replay_dropped_selected_stitched_records",
+        "swissprot_candidate_replay_dropped_selected_stitched_bases",
         "swissprot_candidate_replay_retained_base_records",
         "swissprot_candidate_replay_retained_base_bases",
         "swissprot_candidate_replay_dropped_base_contained_records",
@@ -9978,6 +9998,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_selected_records",
         "swissprot_candidate_replay_materialized_selected_records",
         "swissprot_candidate_replay_dropped_selected_contained_records",
+        "swissprot_candidate_replay_stitched_selected_records",
+        "swissprot_candidate_replay_dropped_selected_stitched_records",
         "swissprot_candidate_replay_dropped_base_contained_records",
         "swissprot_candidate_replay_output_records",
         "swissprot_candidate_replay_output_bases",

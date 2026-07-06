@@ -30,6 +30,11 @@ SUMMARY_FIELDS = [
     "materialized_selected_bases",
     "dropped_selected_contained_records",
     "dropped_selected_contained_bases",
+    "stitched_selected_records",
+    "stitched_selected_bases",
+    "stitched_selected_added_bases",
+    "dropped_selected_stitched_records",
+    "dropped_selected_stitched_bases",
     "missing_candidate_fasta_records",
     "missing_candidate_sequence_records",
     "retained_base_records",
@@ -93,6 +98,14 @@ def main() -> int:
         help=(
             "drop base assembly records whose sequence is contained in a "
             "retained selected candidate"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks",
+        action="store_true",
+        help=(
+            "when selected candidates share the same contained base record, "
+            "combine compatible left and right flanks into one stitched candidate"
         ),
     )
     args = parser.parse_args()
@@ -217,12 +230,23 @@ def write_outputs(
         selected,
         dedupe_contained=getattr(args, "dedupe_selected_contained", False),
     )
+    materialized, stitch_summary = stitch_selected_contained_base_flanks(
+        materialized,
+        base_records,
+        stitch=getattr(args, "stitch_contained_base_flanks", False),
+    )
+    materialized = renumber_selected_records(materialized)
     retained_base_records, base_drop_summary = retain_base_records(
         base_records,
         materialized,
         drop_contained=getattr(args, "drop_base_contained_by_selected", False),
     )
     summary.update(selected_drop_summary)
+    summary.update(stitch_summary)
+    summary["materialized_selected_records"] = str(len(materialized))
+    summary["materialized_selected_bases"] = str(
+        sum(len(row.get("sequence", "")) for row in materialized)
+    )
     summary.update(base_drop_summary)
 
     output_records = list(retained_base_records)
@@ -267,10 +291,6 @@ def materialize_selected_records(
         out["output_id"] = f"swissprot_candidate_replay_{len(materialized) + 1}"
         materialized.append(out)
     return materialized, {
-        "materialized_selected_records": str(len(materialized)),
-        "materialized_selected_bases": str(
-            sum(len(row.get("sequence", "")) for row in materialized)
-        ),
         "dropped_selected_contained_records": str(len(drop_indexes)),
         "dropped_selected_contained_bases": str(dropped_bases),
     }
@@ -294,6 +314,124 @@ def selected_contained_drop_indexes(selected: list[dict[str, str]]) -> set[int]:
                 drop_indexes.add(index)
                 break
     return drop_indexes
+
+
+def stitch_selected_contained_base_flanks(
+    selected: list[dict[str, str]],
+    base_records: list[tuple[str, str]],
+    *,
+    stitch: bool,
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    summary = {
+        "stitched_selected_records": "0",
+        "stitched_selected_bases": "0",
+        "stitched_selected_added_bases": "0",
+        "dropped_selected_stitched_records": "0",
+        "dropped_selected_stitched_bases": "0",
+    }
+    if not stitch:
+        return selected, summary
+
+    stitch_by_first_index: dict[int, dict[str, str]] = {}
+    consumed_indexes: set[int] = set()
+    dropped_bases = 0
+    stitched_bases = 0
+    stitched_added_bases = 0
+
+    for base_header, base_sequence in base_records:
+        if not base_sequence:
+            continue
+        group: list[tuple[int, dict[str, str], str, str, str]] = []
+        for index, row in enumerate(selected):
+            if index in consumed_indexes:
+                continue
+            sequence = row.get("sequence", "")
+            position = sequence.find(base_sequence)
+            if position < 0:
+                continue
+            left = sequence[:position]
+            right = sequence[position + len(base_sequence) :]
+            group.append((index, row, sequence, left, right))
+        stitched = stitch_group_for_base(base_header, base_sequence, group)
+        if stitched is None:
+            continue
+        first_index, stitched_row, replaced = stitched
+        replaced_indexes = {index for index, _row, _sequence in replaced}
+        consumed_indexes.update(replaced_indexes)
+        stitch_by_first_index[first_index] = stitched_row
+        dropped_bases += sum(len(sequence) for _index, _row, sequence in replaced)
+        stitched_sequence = stitched_row["sequence"]
+        stitched_bases += len(stitched_sequence)
+        stitched_added_bases += len(stitched_sequence) - max(
+            len(sequence) for _index, _row, sequence in replaced
+        )
+
+    if not stitch_by_first_index:
+        return selected, summary
+
+    out: list[dict[str, str]] = []
+    for index, row in enumerate(selected):
+        if index in stitch_by_first_index:
+            out.append(stitch_by_first_index[index])
+        elif index in consumed_indexes:
+            continue
+        else:
+            out.append(row)
+
+    summary.update(
+        {
+            "stitched_selected_records": str(len(stitch_by_first_index)),
+            "stitched_selected_bases": str(stitched_bases),
+            "stitched_selected_added_bases": str(stitched_added_bases),
+            "dropped_selected_stitched_records": str(len(consumed_indexes)),
+            "dropped_selected_stitched_bases": str(dropped_bases),
+        }
+    )
+    return out, summary
+
+
+def stitch_group_for_base(
+    base_header: str,
+    base_sequence: str,
+    group: list[tuple[int, dict[str, str], str, str, str]],
+) -> tuple[int, dict[str, str], list[tuple[int, dict[str, str], str]]] | None:
+    if len(group) < 2:
+        return None
+    left = max((left for _index, _row, _sequence, left, _right in group), key=len)
+    right = max((right for _index, _row, _sequence, _left, right in group), key=len)
+    if not left or not right:
+        return None
+    stitched_sequence = left + base_sequence + right
+    group_sequences = [sequence for _index, _row, sequence, _left, _right in group]
+    if len(stitched_sequence) <= max(len(sequence) for sequence in group_sequences):
+        return None
+    if any(sequence not in stitched_sequence for sequence in group_sequences):
+        return None
+
+    first_index, template, _sequence, _left, _right = min(group, key=lambda item: item[0])
+    out = dict(template)
+    out["record_id"] = f"stitch_{fasta_record_id(base_header)}"
+    out["sequence"] = stitched_sequence
+    out["sequence_bases"] = str(len(stitched_sequence))
+    out["filter_expression"] = append_filter_note(
+        out.get("filter_expression", ""),
+        "stitch_contained_base_flanks",
+    )
+    replaced = [
+        (index, row, sequence)
+        for index, row, sequence, _left, _right in group
+        if sequence in stitched_sequence
+    ]
+    return first_index, out, replaced
+
+
+def renumber_selected_records(selected: list[dict[str, str]]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for index, row in enumerate(selected, start=1):
+        copy = dict(row)
+        copy["output_id"] = f"swissprot_candidate_replay_{index}"
+        out.append(copy)
+    return out
 
 
 def retain_base_records(
@@ -431,6 +569,16 @@ def format_float(value: float) -> str:
 
 def sanitize_header_value(value: str) -> str:
     return re.sub(r"\s+", "_", value or "na")
+
+
+def fasta_record_id(header: str) -> str:
+    return sanitize_header_value(header.split()[0] if header else "base")
+
+
+def append_filter_note(expression: str, note: str) -> str:
+    if not expression:
+        return note
+    return f"{expression};{note}"
 
 
 if __name__ == "__main__":

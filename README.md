@@ -106,7 +106,11 @@ recommendation by default. For replacement-style experiments, add
 longest non-contained selected candidates and
 `--mintx-swissprot-candidate-replay-drop-base-contained-by-selected` to remove
 base assembly records that are fully contained in retained protein-gated
-candidates.
+candidates. `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks`
+adds an experimental partial-to-full materialization pass: when separate
+protein-gated candidates exact-contain the same base record with compatible
+left and right flanks, compare stitches those flanks around the base and emits
+one longer replay candidate.
 
 Isoform stress data with shared exons:
 
