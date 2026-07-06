@@ -60,6 +60,11 @@ VALIDATION_FIELDS = [
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
     "component_novel_pair_support_pass",
+    "left_materialized_endpoint",
+    "right_materialized_endpoint",
+    "left_materialized_endpoint_extension_bases",
+    "right_materialized_endpoint_extension_bases",
+    "materialized_endpoint_guard_pass",
     "bridge_matches_gap",
     "final_sequence_already_present",
     "pre_junction_materialization_ready",
@@ -77,6 +82,7 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_promoted_rows",
     "junction_slack_rows",
     "component_novel_pair_support_rejected_rows",
+    "materialized_endpoint_guard_rejected_rows",
     "exact_gap_validated_rows",
     "materialization_ready_rows",
     "existing_sequence_ready_rows",
@@ -119,6 +125,7 @@ SUMMARY_FIELDS = [
     "min_component_novel_pair_support",
     "min_low_pair_component_novel_pair_supported_kmers",
     "min_low_pair_component_novel_pair_supported_fraction",
+    "min_materialized_endpoint_extension_bases",
     "max_extra_extension_bases",
     "max_states",
     "validations_out",
@@ -157,6 +164,11 @@ SELECTED_FIELDS = [
     "component_novel_kmers",
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
+    "left_materialized_endpoint",
+    "right_materialized_endpoint",
+    "left_materialized_endpoint_extension_bases",
+    "right_materialized_endpoint_extension_bases",
+    "materialized_endpoint_guard_pass",
     "transcripts",
     "guard_roles",
     "source_candidate_ids",
@@ -293,6 +305,16 @@ def main() -> int:
         default=0.0,
         help="for low-pair local walks, require this fraction of component-novel k-mers to be pair-supported",
     )
+    parser.add_argument(
+        "--min-materialized-endpoint-extension-bases",
+        type=int,
+        default=0,
+        help=(
+            "when a bridge endpoint is a materialized terminal extension, require "
+            "its extension_bases to be at least this value before selection; "
+            "0 disables"
+        ),
+    )
     parser.add_argument("--max-extra-extension-bases", type=int, default=50)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
@@ -327,6 +349,8 @@ def main() -> int:
         parser.error(
             "--min-low-pair-component-novel-pair-supported-fraction must be non-negative"
         )
+    if args.min_materialized_endpoint_extension_bases < 0:
+        parser.error("--min-materialized-endpoint-extension-bases must be non-negative")
     if (
         args.component_novel_kmer_k > 0
         and args.low_pair_component_novel_pair_support_below <= 0
@@ -428,6 +452,8 @@ def validate_row(
             component_kmers,
             read_kmer_pair_counts,
             existing_sequences,
+            left_record=left,
+            right_record=right,
         )
     left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
     right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
@@ -445,6 +471,8 @@ def validate_row(
             component_kmers,
             read_kmer_pair_counts,
             existing_sequences,
+            left_record=left,
+            right_record=right,
         )
 
     walk_k = args.walk_k
@@ -467,6 +495,8 @@ def validate_row(
             existing_sequences,
             left_seq,
             right_seq,
+            left,
+            right,
         )
 
     left_seed = left_seq[len(left_seq) - left_offset - walk_k : len(left_seq) - left_offset]
@@ -497,6 +527,8 @@ def validate_row(
             existing_sequences,
             left_seq,
             right_seq,
+            left,
+            right,
         )
     if walk.state_limit_hit:
         return validation_row(
@@ -514,6 +546,8 @@ def validate_row(
             existing_sequences,
             left_seq,
             right_seq,
+            left,
+            right,
         )
     if walk.paths_found > 1:
         return validation_row(
@@ -531,6 +565,8 @@ def validate_row(
             existing_sequences,
             left_seq,
             right_seq,
+            left,
+            right,
         )
 
     bridge = bridge_from_walk(walk.sequence, walk_k, left_offset, right_offset)
@@ -555,6 +591,8 @@ def validate_row(
         existing_sequences,
         left_seq,
         right_seq,
+        left,
+        right,
     )
 
 
@@ -827,6 +865,8 @@ def validation_row(
     existing_sequences: set[str] | None = None,
     left_seq: str = "",
     right_seq: str = "",
+    left_record: FastaRecord | None = None,
+    right_record: FastaRecord | None = None,
 ) -> dict[str, str]:
     walk_sequence = walk.sequence if walk else ""
     left_offset = parse_int(source.get("left_anchor_offset", "0"))
@@ -888,10 +928,16 @@ def validation_row(
         component_novel_evidence,
         args,
     )
+    endpoint_guard_pass = materialized_endpoint_guard_pass(
+        left_record,
+        right_record,
+        args,
+    )
     ready = (
         pre_junction_ready
         and (junction_safety["pass"] or junction_slack["pass"])
         and component_novel_pair_support_pass
+        and endpoint_guard_pass
         and not final_sequence_already_present
     )
     return {
@@ -948,6 +994,19 @@ def validation_row(
         "component_novel_pair_support_pass": (
             "true" if component_novel_pair_support_pass else "false"
         ),
+        "left_materialized_endpoint": (
+            "true" if is_materialized_terminal_extension(left_record) else "false"
+        ),
+        "right_materialized_endpoint": (
+            "true" if is_materialized_terminal_extension(right_record) else "false"
+        ),
+        "left_materialized_endpoint_extension_bases": str(
+            materialized_terminal_extension_bases(left_record)
+        ),
+        "right_materialized_endpoint_extension_bases": str(
+            materialized_terminal_extension_bases(right_record)
+        ),
+        "materialized_endpoint_guard_pass": "true" if endpoint_guard_pass else "false",
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
         "final_sequence_already_present": "true" if final_sequence_already_present else "false",
         "pre_junction_materialization_ready": "true" if pre_junction_ready else "false",
@@ -1043,6 +1102,17 @@ def selected_rows(
                 "component_novel_pair_supported_fraction": row.get(
                     "component_novel_pair_supported_fraction", ""
                 ),
+                "left_materialized_endpoint": row.get("left_materialized_endpoint", ""),
+                "right_materialized_endpoint": row.get("right_materialized_endpoint", ""),
+                "left_materialized_endpoint_extension_bases": row.get(
+                    "left_materialized_endpoint_extension_bases", ""
+                ),
+                "right_materialized_endpoint_extension_bases": row.get(
+                    "right_materialized_endpoint_extension_bases", ""
+                ),
+                "materialized_endpoint_guard_pass": row.get(
+                    "materialized_endpoint_guard_pass", ""
+                ),
                 "transcripts": unique_join(item.get("transcript", "") for item in group),
                 "guard_roles": unique_join(
                     role
@@ -1088,6 +1158,11 @@ def selection_reason(args: argparse.Namespace) -> str:
             f";junction_slack_max_novel_read_kmers<={args.junction_slack_max_novel_read_kmers}"
             f";junction_slack_min_read_kmer_support_fraction>="
             f"{args.junction_slack_min_read_kmer_support_fraction:g}"
+        )
+    if args.min_materialized_endpoint_extension_bases > 0:
+        reason += (
+            ";materialized_endpoint_extension_bases>="
+            f"{args.min_materialized_endpoint_extension_bases}"
         )
     if args.allow_read_kmer_safe:
         return reason + ";safe_rows>=1_or_read_kmer_safety_promoted"
@@ -1148,6 +1223,19 @@ def summary_row(
                     or row.get("junction_slack_applied") == "true"
                 )
                 and row.get("component_novel_pair_support_pass") == "false"
+                for row in validations
+            )
+        ),
+        "materialized_endpoint_guard_rejected_rows": str(
+            sum(
+                row.get("pre_junction_materialization_ready") == "true"
+                and (
+                    row.get("junction_read_kmer_safety_pass") == "true"
+                    or row.get("junction_slack_applied") == "true"
+                )
+                and row.get("component_novel_pair_support_pass") == "true"
+                and row.get("final_sequence_already_present") == "false"
+                and row.get("materialized_endpoint_guard_pass") == "false"
                 for row in validations
             )
         ),
@@ -1247,6 +1335,9 @@ def summary_row(
         "min_low_pair_component_novel_pair_supported_fraction": str(
             args.min_low_pair_component_novel_pair_supported_fraction
         ),
+        "min_materialized_endpoint_extension_bases": str(
+            args.min_materialized_endpoint_extension_bases
+        ),
         "max_extra_extension_bases": str(args.max_extra_extension_bases),
         "max_states": str(args.max_states),
         "validations_out": str(args.out),
@@ -1264,6 +1355,41 @@ def unique_join(values) -> str:
 
 def has_role(row: dict[str, str], role: str) -> bool:
     return role in row.get("guard_roles", "").split(";")
+
+
+def materialized_endpoint_guard_pass(
+    left_record: FastaRecord | None,
+    right_record: FastaRecord | None,
+    args: argparse.Namespace,
+) -> bool:
+    threshold = args.min_materialized_endpoint_extension_bases
+    if threshold <= 0:
+        return True
+    return all(
+        not is_materialized_terminal_extension(record)
+        or materialized_terminal_extension_bases(record) >= threshold
+        for record in (left_record, right_record)
+    )
+
+
+def is_materialized_terminal_extension(record: FastaRecord | None) -> bool:
+    return header_value(record, "materialized_partial_terminal_extension") == "true"
+
+
+def materialized_terminal_extension_bases(record: FastaRecord | None) -> int:
+    if not is_materialized_terminal_extension(record):
+        return 0
+    return parse_int(header_value(record, "extension_bases") or "0")
+
+
+def header_value(record: FastaRecord | None, key: str) -> str:
+    if record is None:
+        return ""
+    prefix = f"{key}="
+    for token in record.header.split():
+        if token.startswith(prefix):
+            return token[len(prefix) :]
+    return ""
 
 
 def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:

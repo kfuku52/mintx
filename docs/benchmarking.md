@@ -51,6 +51,103 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle375 adds a pre-materialization endpoint guard to
+`bench/validate_partial_internal_local_walks.py`. When
+`--min-materialized-endpoint-extension-bases` is set, a local-walk bridge that
+uses a materialized terminal-extension endpoint is selected only if that
+endpoint's `extension_bases` meets the threshold. This mirrors the downstream
+materializer guard and keeps Cycle374's min-anchor lesson visible before a
+bridge is written.
+
+The Cycle375 replay targets the remaining tx3 internal gap from Cycle374.
+Same-read bridge probing found no direct 128 bp read-spanning bridge, but
+pair-window probing found 10 supported windows. The read k-mer graph validator
+then found the same unique 128 bp local walk for all 10 windows, with 25-mer
+bridge and junction safety passing. The selected bridge uses the Cycle374
+left terminal materialized endpoint, whose `extension_bases=49` passes the
+Cycle375 endpoint threshold of `26`; a diagnostic threshold of `60` rejects the
+same bridge before selection.
+
+Materializing the bridge closes tx3's internal gap: covered intervals change
+from `142-763;891-1536` to `142-1536`, uncovered bases drop from `549` to
+`421`, and internal gap bases drop from `128` to `0`. Full+contained recall is
+unchanged at `0.8750`, but interval_covered_75 recall rises from `0.8750` to
+`1.0000`, mean transcript coverage rises from `0.9438` to `0.9526`, and
+k-mer recall rises from `0.9116` to `0.9300` with precision still `1.0000`.
+
+The cycle-numbered performance table is
+`work/cycle375-internal-gap-smoke/cycle375_performance_summary.tsv`.
+Cycle365 is the traceable 10-cycle historical baseline for this report.
+Cycle374 and Cycle375 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | records | bases | internal gap bases | partial uncovered bases | local-walk selected | endpoint guard min bp | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 365 | Cycle365 | cycle-numbered historical baseline | lift stitch-policy replay counters into compare summary | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | n/a | 949 | n/a | n/a | yes |
+| 374 | Cycle374 | direct previous cycle | extend tx3 one more positive-margin hop and flag min-anchor-only next hop | 0.8750 | 0.1250 | 0.8750 | 0.9438 | 0.9116 | 1.0000 | 11 | 8592 | 128 | 549 | n/a | n/a | yes |
+| 375 | Cycle375 | current cycle | materialize read-kmer-safe local-walk bridge for tx3 internal gap with endpoint-extension guard | 0.8750 | 0.1250 | 1.0000 | 0.9526 | 0.9300 | 1.0000 | 12 | 9698 | 0 | 421 | 1 | 26 | yes |
+
+Cycle375 verification commands:
+
+```bash
+python3 -m py_compile bench/validate_partial_internal_local_walks.py \
+  bench/test_validate_partial_internal_local_walks.py
+python3 -m unittest bench/test_validate_partial_internal_local_walks.py
+python3 bench/summarize_partial_bridge_targets.py \
+  --transcript tx3 \
+  --per-transcript cycle374=work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.partial_completion_opportunities.tsv \
+  --min-gap-bases 1 \
+  --out work/cycle375-internal-gap-smoke/mintx.internal_bridge_targets.tsv \
+  --summary-out work/cycle375-internal-gap-smoke/mintx.internal_bridge_targets.summary.tsv
+python3 bench/probe_partial_internal_pair_windows.py \
+  --bridge-targets work/cycle375-internal-gap-smoke/mintx.internal_bridge_targets.tsv \
+  --component-fasta work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --label cycle374 --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 8 --max-anchor 20 --max-left-offset 120 \
+  --max-right-offset 120 --max-windows-per-target 10 \
+  --min-pair-support 1 \
+  --out work/cycle375-internal-gap-smoke/mintx.internal_pair_windows.tsv \
+  --summary-out work/cycle375-internal-gap-smoke/mintx.internal_pair_windows.summary.tsv
+python3 bench/validate_partial_internal_local_walks.py \
+  --pair-windows work/cycle375-internal-gap-smoke/mintx.internal_pair_windows.tsv \
+  --component-fasta work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --label cycle374 --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --walk-k 17 --min-pair-support 1 --min-path-edge-count 1 \
+  --ready-min-path-edge-count 1 --max-extra-extension-bases 80 \
+  --no-require-safe --read-kmer-safety-k 25 \
+  --max-bridge-novel-read-kmers 0 \
+  --min-bridge-read-kmer-support-fraction 1.0 \
+  --junction-read-kmer-safety-k 25 --max-junction-novel-read-kmers 0 \
+  --min-junction-read-kmer-support-fraction 1.0 --allow-read-kmer-safe \
+  --min-materialized-endpoint-extension-bases 26 \
+  --out work/cycle375-internal-gap-smoke/mintx.internal_local_walks.tsv \
+  --summary-out work/cycle375-internal-gap-smoke/mintx.internal_local_walks.summary.tsv \
+  --selected-out work/cycle375-internal-gap-smoke/mintx.internal_local_walks.selected.tsv
+python3 bench/materialize_partial_internal_bridges.py \
+  --component-fasta work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --selected work/cycle375-internal-gap-smoke/mintx.internal_local_walks.selected.tsv \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-materialized-endpoint-extension-bases 26 \
+  --junction-read-kmer-safety-k 25 --max-junction-novel-read-kmers 0 \
+  --min-junction-read-kmer-support-fraction 1.0 \
+  --out work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.fa \
+  --applied-out work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.applied.tsv \
+  --summary-out work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.fa \
+  --out work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.per_transcript.tsv \
+  --per-record-out work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.per_record.tsv
+cargo fmt --check
+cargo test
+```
+
 Cycle374 adds min-anchor-overlap counters to the partial-terminal probe
 summary. `min_anchor_overlap_rows`, `positive_margin_min_anchor_overlap_rows`,
 and `recursive_positive_margin_min_anchor_overlap_rows` flag candidates whose

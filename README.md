@@ -505,7 +505,11 @@ target gap geometry, the validator extracts the missing bridge sequence and can
 write a `bench/materialize_partial_internal_bridges.py`-compatible selected TSV.
 Materialization remains guarded: the validator records k, pair support,
 minimum walk-edge count, exact-gap status, and whether the row is
-materialization-ready.
+materialization-ready. Add `--min-materialized-endpoint-extension-bases` when a
+local walk is allowed to bridge from a materialized terminal-extension endpoint
+only after that endpoint already added enough read-supported terminal sequence;
+the selected TSV records each endpoint flag, its `extension_bases`, and the
+guard pass/fail value.
 Use `bench/select_partial_internal_bridge_candidates.py` to collapse those
 probe rows by record pair and bridge sequence before materialization. The
 selector keeps only guarded groups such as `bridge_bases == gap_bases`,
