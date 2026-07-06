@@ -51,6 +51,95 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle372 extends `bench/probe_partial_terminal_extensions.py` with recursive
+candidate audit fields. Candidate rows now include
+`terminal_materialized_chain_depth`, and the summary reports positive
+support-margin rows, positive distant-margin rows, positive-margin rows,
+recursive candidate rows, and recursive positive-margin rows. This makes the
+Cycle371 third-hop decision visible before materialization: all `4` candidates
+were recursive, but only `3` had both positive support and distant margins. The
+single zero-margin tx3 right-extension candidate is exactly the one that made
+the exploratory all-candidate third hop uncontained/chimeric.
+
+The Cycle372 smoke therefore applies the third-hop recursive terminal-extension
+queue with `--min-candidate-support-margin 1` and
+`--min-candidate-distant-support-margin 1`, keeping the same strict read-kmer
+safety gate (`--read-kmer-safety-k 25`, `max_extension_novel_read_kmers=0`,
+`min_extension_read_kmer_support_fraction=1.0`). Three recursive candidates are
+applied, all read-kmer-safe, while one support-margin-failed candidate is
+filtered before it can suppress the prior safe terminal record.
+
+Full+contained recall is still `0.7500`, but the partials move closer again:
+mean transcript coverage rises from Cycle371 `0.9235` to `0.9343`, k-mer recall
+rises from `0.8830` to `0.8966`, partial uncovered bases shrink from `874` to
+`762`, and terminal gap bases shrink from `746` to `634`. Precision remains
+`1.0000`, with `0` uncontained records and path-chimeric rate `0.0`.
+
+The cycle-numbered performance table is
+`work/cycle372-recursive-margin-smoke/cycle372_performance_summary.tsv`.
+Cycle362 is the traceable historical baseline for this 372-numbered report.
+Cycle371 and Cycle372 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | records | bases | recursive candidates | recursive positive-margin | terminal applied | filtered margin | partial uncovered bases | terminal gap bases | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 362 | Cycle362 | cycle-numbered historical baseline | conservative shortest-right contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8885 | 0.8370 | 1.0000 | 10 | 7181 |  |  |  |  |  |  | yes |
+| 371 | Cycle371 | direct previous cycle | index materialized terminal hits and replay one recursive read-kmer-safe hop | 0.7500 | 0.2500 | 0.8750 | 0.9235 | 0.8830 | 1.0000 | 11 | 8357 | 4 | 4 | 4 | 0 | 874 | 746 | yes |
+| 372 | Cycle372 | current cycle | filter recursive terminal extensions to positive support and distant margins | 0.7500 | 0.2500 | 0.8750 | 0.9343 | 0.8966 | 1.0000 | 11 | 8469 | 4 | 3 | 3 | 1 | 762 | 634 | yes |
+
+Cycle372 verification commands:
+
+```bash
+python3 -m py_compile bench/probe_partial_terminal_extensions.py \
+  bench/test_probe_partial_terminal_extensions.py
+python3 -m unittest bench/test_probe_partial_terminal_extensions.py
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle371-recursive-terminal-probe-smoke/mintx.recursive_terminal_targets.tsv \
+  --component-fasta work/cycle371-recursive-terminal-probe-smoke/mintx.recursive_partial_terminal_extension_replay.fa \
+  --label cycle371 --side both \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 100 --max-extension-bases 220 \
+  --min-read-support 1 \
+  --out work/cycle372-recursive-margin-smoke/mintx.hop3.partial_terminal_extensions.tsv \
+  --summary-out work/cycle372-recursive-margin-smoke/mintx.hop3.partial_terminal_extensions.summary.tsv \
+  --fasta-out work/cycle372-recursive-margin-smoke/mintx.hop3.partial_terminal_extensions.fa
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle371-recursive-terminal-probe-smoke/mintx.recursive_partial_terminal_extension_replay.fa \
+  --terminal-extensions work/cycle372-recursive-margin-smoke/mintx.hop3.partial_terminal_extensions.tsv \
+  --label cycle371 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --no-require-safe --allow-read-kmer-safe --read-kmer-safety-k 25 \
+  --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 1 --min-candidate-support-margin 1 \
+  --min-candidate-distant-support-margin 1 \
+  --min-candidate-mate-containment-support 0 \
+  --min-candidate-overlap-bases 25 --max-candidate-extension-bases 60 \
+  --suppress-extended-terminal-records \
+  --record-prefix cycle372_margin_partial_terminal_extension \
+  --out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --applied-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.applied.tsv \
+  --selected-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.selected.tsv \
+  --summary-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_transcript.tsv \
+  --per-record-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_record.tsv
+python3 bench/summarize_recall_failures.py \
+  --case cycle372:work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_transcript.tsv:work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_record.tsv \
+  --out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.recall_failures.summary.tsv \
+  --opportunity-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.partial_completion_opportunities.tsv \
+  --opportunity-plan-out work/cycle372-recursive-margin-smoke/mintx.margin_recursive_partial_terminal_extension_replay.partial_completion_plan.tsv
+cargo fmt --check
+cargo test
+```
+
 Cycle371 lets `bench/summarize_swissprot_replay_partial_targets.py` index
 terminal-extension materializer selected rows by `output_record_name` and
 `applied_id`, in addition to Swiss-Prot replay `output_id`. The annotated target

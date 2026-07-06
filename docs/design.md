@@ -110,7 +110,10 @@ sidecar comes from terminal-extension materialization rather than Swiss-Prot
 replay, the join indexes `output_record_name` and `applied_id` as hit IDs and
 keeps the source terminal record, source-chain depth, extension length,
 remaining gap, and read-kmer safety status. That keeps second-hop terminal
-extension candidates auditable without rebuilding a bespoke TSV.
+extension candidates auditable without rebuilding a bespoke TSV. The
+partial-terminal probe mirrors that recursive provenance by reporting each
+candidate's materialized source depth plus summary counts for positive support
+margin, positive distant margin, and recursive positive-margin candidates.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

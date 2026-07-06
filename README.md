@@ -158,7 +158,9 @@ partial target can be carried directly into read-backed terminal extension
 materialization. The join also understands materializer `selected.tsv` rows
 keyed by `output_record_name`/`applied_id`, preserving terminal source,
 source-chain depth, extension length, residual gap, and read-kmer safety status
-for recursive partial-terminal replay audits. For benchmark
+for recursive partial-terminal replay audits. The terminal-extension probe
+summary reports positive support-margin and recursive positive-margin candidate
+counts so later recursive hops can be gated before materialization. For benchmark
 calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty

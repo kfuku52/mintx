@@ -23,6 +23,7 @@ CANDIDATE_FIELDS = [
     "terminal_side",
     "gap_bases",
     "terminal_record",
+    "terminal_materialized_chain_depth",
     "record_orientation",
     "anchor_bases",
     "overlap_bases",
@@ -61,6 +62,11 @@ SUMMARY_FIELDS = [
     "selected_safe_rows",
     "selected_regression_review_rows",
     "selected_calibration_rows",
+    "positive_support_margin_rows",
+    "positive_distant_support_margin_rows",
+    "positive_margin_rows",
+    "recursive_candidate_rows",
+    "recursive_positive_margin_rows",
     "right_candidate_rows",
     "left_candidate_rows",
     "top_gene",
@@ -258,7 +264,18 @@ def probe_target_row(
 ) -> tuple[dict[str, str], FastaRecord | None]:
     record = records.get(row.get("terminal_record", ""))
     if record is None:
-        return candidate_row(row, row_index, "missing_record", empty_support(), record, args), None
+        return (
+            candidate_row(
+                row,
+                row_index,
+                "missing_record",
+                empty_support(),
+                record,
+                records,
+                args,
+            ),
+            None,
+        )
     oriented_seq = orient_sequence(record.seq, row.get("record_orientation", "+"))
     if oriented_seq is None:
         return candidate_row(
@@ -267,6 +284,7 @@ def probe_target_row(
             "unsupported_orientation",
             empty_support(),
             record,
+            records,
             args,
         ), None
 
@@ -287,7 +305,7 @@ def probe_target_row(
         if support.read_support >= args.min_read_support
         else "unsupported"
     )
-    out = candidate_row(row, row_index, status, support, record, args)
+    out = candidate_row(row, row_index, status, support, record, records, args)
     if status != "candidate":
         return out, None
     extended_seq = (
@@ -534,6 +552,7 @@ def candidate_row(
     status: str,
     support: ExtensionSupport,
     record: FastaRecord | None,
+    records: dict[str, FastaRecord],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     record_len = len(record.seq) if record else 0
@@ -551,6 +570,9 @@ def candidate_row(
         "terminal_side": row.get("terminal_side", ""),
         "gap_bases": row.get("gap_bases", ""),
         "terminal_record": row.get("terminal_record", ""),
+        "terminal_materialized_chain_depth": str(
+            terminal_materialized_chain_depth(record, records)
+        ),
         "record_orientation": row.get("record_orientation", ""),
         "anchor_bases": str(support.overlap_bases),
         "overlap_bases": str(support.overlap_bases),
@@ -648,6 +670,29 @@ def summary_row(
         "selected_safe_rows": str(count_role(selected, "safe")),
         "selected_regression_review_rows": str(count_role(selected, "regression_review")),
         "selected_calibration_rows": str(count_role(selected, "calibration")),
+        "positive_support_margin_rows": str(
+            sum(parse_int(row.get("support_margin", "0")) > 0 for row in selected)
+        ),
+        "positive_distant_support_margin_rows": str(
+            sum(
+                parse_int(row.get("distant_support_margin", "0")) > 0
+                for row in selected
+            )
+        ),
+        "positive_margin_rows": str(sum(positive_margin(row) for row in selected)),
+        "recursive_candidate_rows": str(
+            sum(
+                parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
+                for row in selected
+            )
+        ),
+        "recursive_positive_margin_rows": str(
+            sum(
+                positive_margin(row)
+                and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
+                for row in selected
+            )
+        ),
         "right_candidate_rows": str(
             sum(row.get("terminal_side") == "right" for row in selected)
         ),
@@ -738,6 +783,47 @@ def empty_support() -> ExtensionSupport:
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:
     return sum(role in row.get("guard_roles", "").split(";") for row in rows)
+
+
+def positive_margin(row: dict[str, str]) -> bool:
+    return (
+        parse_int(row.get("support_margin", "0")) > 0
+        and parse_int(row.get("distant_support_margin", "0")) > 0
+    )
+
+
+def terminal_materialized_chain_depth(
+    record: FastaRecord | None,
+    records: dict[str, FastaRecord],
+) -> int:
+    if record is None:
+        return 0
+    depth = 0
+    current = record
+    seen = {record.name}
+    while header_flag(current.header, "materialized_partial_terminal_extension"):
+        depth += 1
+        source_name = header_value(current.header, "terminal_record")
+        if not source_name or source_name in seen:
+            break
+        source = records.get(source_name)
+        if source is None:
+            break
+        seen.add(source_name)
+        current = source
+    return depth
+
+
+def header_flag(header: str, key: str) -> bool:
+    return header_value(header, key) == "true"
+
+
+def header_value(header: str, key: str) -> str:
+    prefix = f"{key}="
+    for part in header.split()[1:]:
+        if part.startswith(prefix):
+            return part[len(prefix) :]
+    return ""
 
 
 def unique_join(values) -> str:

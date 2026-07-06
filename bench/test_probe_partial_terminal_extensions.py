@@ -74,11 +74,17 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["read_support"], "2")
             self.assertEqual(rows[0]["exact_read_support"], "1")
             self.assertEqual(rows[0]["support_margin"], "2")
+            self.assertEqual(rows[0]["terminal_materialized_chain_depth"], "0")
             self.assertEqual(rows[0]["extended_len"], "12")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_rows"], "1")
             self.assertEqual(summary_row["selected_safe_rows"], "1")
+            self.assertEqual(summary_row["positive_support_margin_rows"], "1")
+            self.assertEqual(summary_row["positive_distant_support_margin_rows"], "1")
+            self.assertEqual(summary_row["positive_margin_rows"], "1")
+            self.assertEqual(summary_row["recursive_candidate_rows"], "0")
+            self.assertEqual(summary_row["recursive_positive_margin_rows"], "0")
             self.assertEqual(summary_row["right_candidate_rows"], "1")
             self.assertEqual(summary_row["top_gap_after_extension_bases"], "0")
             self.assertEqual(summary_row["top_gap_closed_fraction"], "1")
@@ -323,6 +329,61 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(row["distant_conflicting_read_count"], "0")
             self.assertEqual(row["distant_support_margin"], "1")
             self.assertEqual(row["mate_containment_support"], "1")
+
+    def test_reports_recursive_positive_margin_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">rec1 len=8 materialized_partial_terminal_extension=true terminal_record=seed0\n"
+                "AAAACCCC\n"
+            )
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\t\tright\t4\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nCCCCGGGG\n+\n########\n")
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "candidate")
+            self.assertEqual(row["terminal_materialized_chain_depth"], "1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["positive_margin_rows"], "1")
+            self.assertEqual(summary_row["recursive_candidate_rows"], "1")
+            self.assertEqual(summary_row["recursive_positive_margin_rows"], "1")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
