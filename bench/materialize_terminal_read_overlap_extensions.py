@@ -158,6 +158,25 @@ DERIVED_TARGET_AUDIT_SUMMARY_FIELDS = [
     "selected_extension_bases",
 ]
 
+PROTEIN_METADATA_SOURCE_AUDIT_FIELDS = [
+    "label",
+    "source_record",
+    "source_bases",
+    "terminal_side",
+    "preexisting_source_record_filter",
+    "source_records_from_protein_supported_metadata",
+    "source_metadata_terminal_side",
+    "source_metadata_gap_remaining_bases",
+    "min_protein_supported_metadata_source_gap_bases",
+    "source_metadata_terminal_target_records",
+    "protein_supported_target_records",
+    "protein_supported",
+    "gap_filter_passed",
+    "side_filter_passed",
+    "seed_selected",
+    "reject_reason",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -236,6 +255,13 @@ SUMMARY_FIELDS = [
     "source_records_from_protein_supported_metadata",
     "min_protein_supported_metadata_source_gap_bases",
     "protein_supported_metadata_source_records",
+    "protein_supported_metadata_source_audit_out",
+    "protein_supported_metadata_source_audit_rows",
+    "protein_supported_metadata_source_audit_selected_rows",
+    "protein_supported_metadata_source_audit_rejected_rows",
+    "protein_supported_metadata_source_audit_gap_filter_failed_rows",
+    "protein_supported_metadata_source_audit_side_filter_failed_rows",
+    "protein_supported_metadata_source_audit_no_protein_rows",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -319,6 +345,14 @@ def main() -> int:
             "when seeding --source-record filters from protein-supported "
             "metadata, require at least this FASTA-header gap_remaining_bases "
             "on a compatible terminal_side; 0 disables the gap filter"
+        ),
+    )
+    parser.add_argument(
+        "--protein-supported-metadata-source-audit-out",
+        type=Path,
+        help=(
+            "write a TSV audit of protein-supported FASTA-metadata source "
+            "seed candidates and their selection/rejection reasons"
         ),
     )
     parser.add_argument(
@@ -842,11 +876,21 @@ def main() -> int:
     components = read_fasta(args.component_fasta)
     terminal_targets = read_fasta(args.terminal_target_fasta) if args.terminal_target_fasta else []
     terminal_target_protein_support = build_terminal_target_protein_support(args)
-    if args.source_records_from_protein_supported_metadata:
-        inferred_source_records = protein_supported_metadata_source_records(
+    protein_metadata_source_audit_rows = (
+        protein_supported_metadata_source_audit_rows(
             components,
             terminal_target_protein_support,
             args,
+        )
+        if (
+            args.source_records_from_protein_supported_metadata
+            or args.protein_supported_metadata_source_audit_out
+        )
+        else []
+    )
+    if args.source_records_from_protein_supported_metadata:
+        inferred_source_records = selected_protein_supported_metadata_source_records(
+            protein_metadata_source_audit_rows
         )
         args.source_record = sorted(
             set(args.source_record or []) | set(inferred_source_records)
@@ -875,6 +919,12 @@ def main() -> int:
     write_tsv(args.out, rows, OUTPUT_FIELDS)
     if args.selected_out:
         write_tsv(args.selected_out, selected, OUTPUT_FIELDS)
+    if args.protein_supported_metadata_source_audit_out:
+        write_tsv(
+            args.protein_supported_metadata_source_audit_out,
+            protein_metadata_source_audit_rows,
+            PROTEIN_METADATA_SOURCE_AUDIT_FIELDS,
+        )
     if args.derived_terminal_target_audit_out:
         write_tsv(
             args.derived_terminal_target_audit_out,
@@ -905,6 +955,7 @@ def main() -> int:
                 replay_records,
                 pass_bases,
                 terminal_target_protein_support,
+                protein_metadata_source_audit_rows,
                 derived_target_audit_rows,
                 derived_target_audit_summary_rows,
                 args,
@@ -1394,18 +1445,126 @@ def protein_supported_metadata_source_records(
     return source_records
 
 
+def selected_protein_supported_metadata_source_records(
+    audit_rows: list[dict[str, str]],
+) -> list[str]:
+    return [
+        row["source_record"]
+        for row in audit_rows
+        if row.get("seed_selected") == "true"
+    ]
+
+
+def protein_supported_metadata_source_audit_rows(
+    records: list[FastaRecord],
+    terminal_target_protein_support: dict[str, dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    preexisting_source_records = set(args.source_record or [])
+    for record in records:
+        target_records = source_metadata_terminal_target_records(record)
+        if not target_records:
+            continue
+        protein_supported_targets = [
+            target
+            for target in target_records
+            if parse_bool(
+                terminal_target_protein_support.get(target, {}).get(
+                    "supported",
+                    "false",
+                )
+            )
+        ]
+        gap_filter_passed, side_filter_passed = source_metadata_gap_filter_status(
+            record,
+            args,
+        )
+        seed_selected = (
+            args.source_records_from_protein_supported_metadata
+            and bool(protein_supported_targets)
+            and gap_filter_passed
+            and side_filter_passed
+        )
+        reject_reason = protein_supported_metadata_source_reject_reason(
+            bool(protein_supported_targets),
+            gap_filter_passed,
+            side_filter_passed,
+            seed_selected,
+            args,
+        )
+        rows.append(
+            {
+                "label": args.label or "",
+                "source_record": record.name,
+                "source_bases": str(len(record.seq)),
+                "terminal_side": args.side,
+                "preexisting_source_record_filter": str(
+                    record.name in preexisting_source_records
+                ).lower(),
+                "source_records_from_protein_supported_metadata": str(
+                    args.source_records_from_protein_supported_metadata
+                ).lower(),
+                "source_metadata_terminal_side": source_metadata_terminal_side(record),
+                "source_metadata_gap_remaining_bases": str(
+                    source_metadata_gap_remaining_bases(record)
+                ),
+                "min_protein_supported_metadata_source_gap_bases": str(
+                    args.min_protein_supported_metadata_source_gap_bases
+                ),
+                "source_metadata_terminal_target_records": ";".join(target_records),
+                "protein_supported_target_records": ";".join(protein_supported_targets),
+                "protein_supported": str(bool(protein_supported_targets)).lower(),
+                "gap_filter_passed": str(gap_filter_passed).lower(),
+                "side_filter_passed": str(side_filter_passed).lower(),
+                "seed_selected": str(seed_selected).lower(),
+                "reject_reason": reject_reason,
+            }
+        )
+    return rows
+
+
+def protein_supported_metadata_source_reject_reason(
+    protein_supported: bool,
+    gap_filter_passed: bool,
+    side_filter_passed: bool,
+    seed_selected: bool,
+    args: argparse.Namespace,
+) -> str:
+    if seed_selected:
+        return "selected"
+    if not args.source_records_from_protein_supported_metadata:
+        return "seeding_disabled"
+    if not protein_supported:
+        return "no_protein_supported_target"
+    if not gap_filter_passed:
+        return "gap_below_min"
+    if not side_filter_passed:
+        return "terminal_side_mismatch"
+    return "not_selected"
+
+
 def source_metadata_gap_filter_passes(
     record: FastaRecord,
     args: argparse.Namespace,
 ) -> bool:
+    return all(source_metadata_gap_filter_status(record, args))
+
+
+def source_metadata_gap_filter_status(
+    record: FastaRecord,
+    args: argparse.Namespace,
+) -> tuple[bool, bool]:
     min_gap = args.min_protein_supported_metadata_source_gap_bases
     if min_gap <= 0:
-        return True
+        return True, True
     gap = source_metadata_gap_remaining_bases(record)
-    if gap < min_gap:
-        return False
+    gap_filter_passed = gap >= min_gap
     terminal_side = source_metadata_terminal_side(record)
-    return args.side == "both" or not terminal_side or terminal_side == args.side
+    side_filter_passed = (
+        args.side == "both" or not terminal_side or terminal_side == args.side
+    )
+    return gap_filter_passed, side_filter_passed
 
 
 def source_metadata_terminal_side(record: FastaRecord) -> str:
@@ -2968,6 +3127,7 @@ def summary_row(
     replay_records: list[FastaRecord],
     pass_bases: list[int],
     terminal_target_protein_support: dict[str, dict[str, str]],
+    protein_metadata_source_audit_rows: list[dict[str, str]],
     derived_target_audit_rows: list[dict[str, str]],
     derived_target_audit_summary_rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -3204,6 +3364,42 @@ def summary_row(
                 components,
                 terminal_target_protein_support,
                 args,
+            )
+        ),
+        "protein_supported_metadata_source_audit_out": str(
+            args.protein_supported_metadata_source_audit_out or ""
+        ),
+        "protein_supported_metadata_source_audit_rows": str(
+            len(protein_metadata_source_audit_rows)
+        ),
+        "protein_supported_metadata_source_audit_selected_rows": str(
+            sum(
+                row.get("seed_selected") == "true"
+                for row in protein_metadata_source_audit_rows
+            )
+        ),
+        "protein_supported_metadata_source_audit_rejected_rows": str(
+            sum(
+                row.get("seed_selected") != "true"
+                for row in protein_metadata_source_audit_rows
+            )
+        ),
+        "protein_supported_metadata_source_audit_gap_filter_failed_rows": str(
+            sum(
+                row.get("gap_filter_passed") != "true"
+                for row in protein_metadata_source_audit_rows
+            )
+        ),
+        "protein_supported_metadata_source_audit_side_filter_failed_rows": str(
+            sum(
+                row.get("side_filter_passed") != "true"
+                for row in protein_metadata_source_audit_rows
+            )
+        ),
+        "protein_supported_metadata_source_audit_no_protein_rows": str(
+            sum(
+                row.get("protein_supported") != "true"
+                for row in protein_metadata_source_audit_rows
             )
         ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),

@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 395 adds a source-seed audit for protein-supported metadata seeding.
+  `bench/materialize_terminal_read_overlap_extensions.py` now accepts
+  `--protein-supported-metadata-source-audit-out`, which writes one TSV row per
+  FASTA record that carries transcript-like target metadata. Each row reports
+  the source terminal side, remaining gap, metadata targets,
+  protein-supported target IDs, gap/side filter pass flags, whether the source
+  was actually selected as a seed, and the rejection reason.
+
+  The Cycle395 smoke keeps the Cycle394 gap-filtered tx8 settings and adds only
+  this audit sidecar. Materialization and metrics are unchanged: the same
+  three selected extension rows add 90 bp, the same 9 bp read-derived
+  target-tail completion closes tx8's right gap, precision remains `1.0000`,
+  and no uncontained records appear. The new seed audit exposes six
+  metadata-bearing source candidates: one selected tx8 right-gap source, five
+  rejected sources, two gap-filter failures, two side-filter failures, and four
+  rows without protein-supported targets.
+
+  The cycle-numbered performance table is
+  `work/cycle395-protein-source-seed-audit-smoke/cycle395_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | min_gap | seeded_sources | seed_audit_rows | seed_selected | seed_rejected | no_protein | audit_rows | selected_tail_rows | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 385 | Cycle385 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9752 | 0.9676 | 1.0000 | 10381 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 59 | yes |
+  | 394 | Cycle394 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 1 | cycle372_margin_partial_terminal_extension_3 | n/a | n/a | n/a | n/a | 3 | 1 | 0 | yes |
+  | 395 | Cycle395 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 1 | cycle372_margin_partial_terminal_extension_3 | 6 | 1 | 5 | 4 | 3 | 1 | 0 | yes |
+
+  Next, use this seed audit to widen the residual surface deliberately: include
+  all protein-supported metadata sources with compatible nonzero gaps, then
+  choose one rejected class for a guarded recall-chasing relaxation while
+  keeping the source seed TSV as the first diagnostic.
+
 - Cycle 394 adds a terminal-gap filter to the protein-supported metadata source
   seeding path. `bench/materialize_terminal_read_overlap_extensions.py` now
   accepts `--min-protein-supported-metadata-source-gap-bases`; when this is set
@@ -32,10 +63,7 @@ The local smoke dataset still shows the intended engineering profile:
   | 393 | Cycle393 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 0 | 2 | 6 | 4 | 1 | 0 | yes |
   | 394 | Cycle394 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 1 | 1 | 3 | 3 | 1 | 0 | yes |
 
-  Next, use the gap-filtered source-summary audit on the broader
-  protein-supported residual set. The specific target is to list only
-  protein-supported sources with nonzero compatible terminal gaps, then select
-  one rejected class for a guarded recall-chasing relaxation.
+  Cycle395 then used this gap-filtered path as the source-seed audit surface.
 
 - Cycle 393 adds a source-level summary for the read-derived terminal-target
   audit. `bench/materialize_terminal_read_overlap_extensions.py` now accepts
