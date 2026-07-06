@@ -51,6 +51,57 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle406 adds a short-tail safety guard for read-derived terminal targets.
+`bench/materialize_terminal_read_overlap_extensions.py` now accepts
+`--max-unanchored-terminal-target-tail-bases`, which rejects read-derived
+terminal-target tails longer than the configured limit when the source has no
+inherited mate/source anchor. This keeps the Cycle405 target-metadata overlay
+useful for tiny terminal completions while preventing the same unanchored mode
+from accepting longer tails that created uncontained records in the Cycle405
+unsafe diagnostic.
+
+On the tiny Swiss-Prot replay smoke, Cycle406 uses the Cycle405 overlay to
+recover target metadata, requires mate/source support for ordinary read-overlap
+extensions, and allows only unanchored read-derived target tails of at most
+`2` bp. The left pass selects exactly one safe tail:
+`swissprot_candidate_replay_7 -> terminal_read_overlap_extension_1`, adding
+`2` bp to tx7 and reducing the tx7 left terminal gap from `2` bp to `0` bp.
+The right pass keeps auditing the tx6 `7` bp read-derived tail but rejects it
+as `unanchored_terminal_target_tail_too_long`. The result is a small partial
+recovery gain without the Cycle405 unsafe regression: mean transcript coverage
+rises from `0.981739` to `0.982093`, k-mer recall rises from `0.974733` to
+`0.974976`, precision remains `1.0000`, uncontained contigs remain `0`, and
+path exact/full/truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle406-unanchored-tail-cap-smoke/cycle406_performance_summary.tsv`.
+Cycle396 is the traceable 10-cycle baseline for this report; Cycle405 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | overlay_rows | overlay_matched_records | left_overlay_candidates | right_overlay_candidates | derived_emitted_rows | selected_tail_rows | selected_tail_bases | capped_unanchored_tail_rows | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle396 | 396 | 10-cycle baseline | tiny Swiss-Prot rejected protein seed probe smoke | probe rejected protein-supported metadata sources in derived-target audit only | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.6250 | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.0000 | 0.0000 | 0.0000 | yes |
+| Cycle405 | 405 | previous cycle | tiny Swiss-Prot source-metadata overlay smoke | overlay target metadata but require mate/source anchors, selecting no unsafe tails | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9654 | 12 | 12 | 2 | 8 | 5 | 0 | 0 | 0 | 0.0000 | 0.0000 | 0.0000 | yes |
+| Cycle406 | 406 | current cycle | tiny Swiss-Prot unanchored tail cap smoke | allow only very short unanchored read-derived target tails while rejecting longer unanchored tails | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9821 | 0.9818 | 0.9750 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9656 | 12 | 12 | 2 | 8 | 5 | 1 | 2 | 1 | 0.000354 | 0.000243 | 0.0000 | yes |
+
+Cycle406 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle406-unanchored-tail-cap-smoke/mintx.unanchored_tail_cap_right.replay.fa \
+  --out work/cycle406-unanchored-tail-cap-smoke/mintx.unanchored_tail_cap_right.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle406-unanchored-tail-cap-smoke/mintx.unanchored_tail_cap_right.per_transcript.tsv \
+  --per-record-out work/cycle406-unanchored-tail-cap-smoke/mintx.unanchored_tail_cap_right.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle405 adds a target-metadata overlay path for Swiss-Prot/replay partials.
 `bench/materialize_terminal_read_overlap_extensions.py` now accepts
 `--source-metadata-records LABEL=PATH`, matching TSV rows to component FASTA

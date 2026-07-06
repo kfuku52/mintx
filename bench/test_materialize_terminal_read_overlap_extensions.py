@@ -859,6 +859,90 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["selected_rows"], "1")
 
+    def test_read_derived_terminal_target_tail_can_cap_unanchored_tails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source transcript=target1\nAAAACCCC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCGGG\n+\n######\n")
+            right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
+
+            out = root / "capped.tsv"
+            summary = root / "capped.summary.tsv"
+            audit = root / "capped.audit.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "3",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "3",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--derived-terminal-target-audit-out",
+                    str(audit),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["terminal_target_record"], "target1")
+            self.assertEqual(row["terminal_target_tail_bases"], "3")
+            self.assertEqual(row["terminal_target_derived_from_reads"], "true")
+            self.assertEqual(
+                row["materialize_reason"],
+                "unanchored_terminal_target_tail_too_long",
+            )
+            self.assertEqual(row["selected"], "false")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["max_unanchored_terminal_target_tail_bases"],
+                "2",
+            )
+            self.assertEqual(summary_row["derived_terminal_target_tail_rows"], "1")
+            self.assertEqual(
+                summary_row["selected_derived_terminal_target_tail_rows"],
+                "0",
+            )
+            self.assertEqual(summary_row["selected_rows"], "0")
+            audit_row = read_tsv(audit)[0]
+            self.assertEqual(audit_row["target_emitted"], "true")
+
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

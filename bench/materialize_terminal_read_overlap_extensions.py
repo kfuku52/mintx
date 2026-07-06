@@ -431,6 +431,7 @@ SUMMARY_FIELDS = [
     "allow_terminal_target_tail_completion",
     "terminal_target_fasta",
     "max_terminal_target_tail_bases",
+    "max_unanchored_terminal_target_tail_bases",
     "terminal_target_tail_component_novel_pair_support_threshold",
     "min_terminal_target_tail_read_support_fraction",
     "min_terminal_target_tail_component_novel_pair_supported_kmers",
@@ -627,6 +628,16 @@ def main() -> int:
         help=(
             "maximum target-derived terminal tail bases to append/prepend; "
             "0 disables target tail completion even when the mode is enabled"
+        ),
+    )
+    parser.add_argument(
+        "--max-unanchored-terminal-target-tail-bases",
+        type=int,
+        default=0,
+        help=(
+            "for read-derived terminal targets with no inherited mate/source "
+            "anchor, reject tails longer than this many bases; 0 disables this "
+            "extra short-tail guard"
         ),
     )
     parser.add_argument(
@@ -1492,6 +1503,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-derived-terminal-target-tail-kmer-count must be positive")
     if args.max_terminal_target_tail_bases < 0:
         parser.error("--max-terminal-target-tail-bases must be non-negative")
+    if args.max_unanchored_terminal_target_tail_bases < 0:
+        parser.error(
+            "--max-unanchored-terminal-target-tail-bases must be non-negative"
+        )
     if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
         parser.error(
             "--min-terminal-target-tail-read-support-fraction must be in [0, 1]"
@@ -3777,6 +3792,13 @@ def terminal_target_tail_row(
     ):
         reason = "terminal_target_tail_read_support"
     elif (
+        target_derived_from_reads
+        and args.max_unanchored_terminal_target_tail_bases > 0
+        and chain_mate_source <= 0
+        and len(tail) > args.max_unanchored_terminal_target_tail_bases
+    ):
+        reason = "unanchored_terminal_target_tail_too_long"
+    elif (
         chain_mate_source
         < args.min_terminal_target_tail_chain_mate_source_kmers
     ):
@@ -5185,6 +5207,9 @@ def summary_row(
         ).lower(),
         "terminal_target_fasta": str(args.terminal_target_fasta or ""),
         "max_terminal_target_tail_bases": str(args.max_terminal_target_tail_bases),
+        "max_unanchored_terminal_target_tail_bases": str(
+            args.max_unanchored_terminal_target_tail_bases
+        ),
         "terminal_target_tail_component_novel_pair_support_threshold": str(
             args.terminal_target_tail_component_novel_pair_support_threshold
         ),
