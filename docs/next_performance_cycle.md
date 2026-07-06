@@ -6,6 +6,44 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 399 adds a promoted-probe source gate diagnostic for the Swiss-Prot
+  guided partial-to-full path. The materializer now accepts
+  `--promoted-probe-source-gate-diagnostic-out`, which emits one row per
+  candidate from sources promoted by
+  `--source-records-from-rejected-protein-supported-metadata-probes`. Each row
+  preserves the candidate gate reason and annotates whether the extended
+  sequence is exact-contained in the final replay, whether it is
+  component-k-mer redundant but not exact-contained, and whether the blocker is
+  low pair-supported novelty.
+
+  The Cycle399 smoke reruns the Cycle398 promoted-source configuration with
+  the new diagnostic sidecar only. Replay output is byte-identical to
+  Cycle398: full+contained recall remains `1.0000`, mean coverage remains
+  `0.9817`, k-mer recall remains `0.9747`, precision remains `1.0000`, and tx8
+  remains gap-free. The promoted source still has 15 candidate rows, 0 ready
+  rows, and 0 selected rows. The new gate diagnostic classifies those 15 rows
+  as 9 `kmer_redundant_not_exact_contained`, 3 `low_pair_support_novel`, and 3
+  `short_extension`; none are exact-contained in the final replay. That means
+  the next mutating cycle should target a guarded k-mer-redundant/non-exact
+  source-absorption or full-gap-confirmation path first, while keeping the
+  low-pair-support novel rows blocked.
+
+  The cycle-numbered performance table is
+  `work/cycle399-promoted-probe-gate-diagnostic-smoke/cycle399_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | promoted_candidates | promoted_ready | promoted_selected | gate_diag_rows | kmer_redundant_not_exact | low_pair_support | gate_classes | selected_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+  | 389 | Cycle389 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 90 | 0 | yes |
+  | 398 | Cycle398 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 15 | 0 | 0 | n/a | n/a | n/a | n/a | 90 | 0 | yes |
+  | 399 | Cycle399 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 15 | 0 | 0 | 15 | 9 | 3 | kmer_redundant_not_exact_contained:9;low_pair_support_novel:3;short_extension:3 | 90 | 0 | yes |
+
+  Next, implement the guarded mutating branch for the
+  `kmer_redundant_not_exact_contained` class: use it only as an absorption or
+  terminal full-gap confirmation signal when it preserves precision and does
+  not introduce a new uncontained replay record. The low-pair-support novel
+  class should remain diagnostic-only until an independent read/protein/junction
+  signal can disambiguate it.
+
 - Cycle 398 adds a promoted-probe source selection summary. The materializer
   now accepts `--promoted-probe-source-selection-summary-out`, which emits one
   row per source promoted by

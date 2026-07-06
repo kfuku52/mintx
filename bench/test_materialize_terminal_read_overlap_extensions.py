@@ -1100,6 +1100,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             promoted_source_audit = root / "promoted.source_audit.tsv"
             promoted_audit = root / "promoted.audit.tsv"
             promoted_selection_summary = root / "promoted.selection_summary.tsv"
+            promoted_gate_diagnostic = root / "promoted.gate_diagnostic.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -1156,6 +1157,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(promoted_audit),
                     "--promoted-probe-source-selection-summary-out",
                     str(promoted_selection_summary),
+                    "--promoted-probe-source-gate-diagnostic-out",
+                    str(promoted_gate_diagnostic),
                 ],
                 check=True,
             )
@@ -1188,6 +1191,12 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                promoted_summary_row[
+                    "promoted_probe_source_gate_diagnostic_out"
+                ],
+                str(promoted_gate_diagnostic),
+            )
             promoted_audit_rows = {
                 row["source_record"]: row for row in read_tsv(promoted_audit)
             }
@@ -1218,6 +1227,34 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 1,
             )
             self.assertTrue(promoted_selection_row["unselected_reasons"])
+            promoted_gate_rows = read_tsv(promoted_gate_diagnostic)
+            self.assertEqual(
+                promoted_summary_row[
+                    "promoted_probe_source_gate_diagnostic_rows"
+                ],
+                promoted_selection_row["candidate_rows"],
+            )
+            self.assertEqual(
+                len(promoted_gate_rows),
+                int(
+                    promoted_summary_row[
+                        "promoted_probe_source_gate_diagnostic_rows"
+                    ]
+                ),
+            )
+            self.assertGreaterEqual(len(promoted_gate_rows), 1)
+            self.assertEqual(
+                {row["source_record"] for row in promoted_gate_rows},
+                {"closed"},
+            )
+            self.assertTrue(
+                all(row["candidate_gate_class"] for row in promoted_gate_rows)
+            )
+            self.assertTrue(
+                promoted_summary_row[
+                    "promoted_probe_source_gate_diagnostic_gate_classes"
+                ]
+            )
 
     def test_read_derived_terminal_target_audit_reports_branch_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

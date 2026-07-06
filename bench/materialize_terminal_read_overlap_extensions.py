@@ -203,6 +203,42 @@ PROMOTED_PROBE_SELECTION_SUMMARY_FIELDS = [
     "max_terminal_context_read_support_fraction",
 ]
 
+PROMOTED_PROBE_GATE_DIAGNOSTIC_FIELDS = [
+    "label",
+    "source_record",
+    "pass_index",
+    "extension_id",
+    "status",
+    "materialization_ready",
+    "selected",
+    "materialize_reason",
+    "candidate_gate_class",
+    "terminal_side",
+    "read_name",
+    "terminal_target_record",
+    "terminal_target_derived_from_reads",
+    "extension_bases",
+    "extended_bases",
+    "component_kmers",
+    "component_existing_kmers",
+    "component_novel_kmers",
+    "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
+    "chain_mate_source_kmers",
+    "terminal_context_read_support_fraction",
+    "existing_sequence_record",
+    "existing_sequence_orientation",
+    "existing_sequence_offset",
+    "final_replay_contains_extended_sequence",
+    "final_replay_containing_record",
+    "final_replay_containing_orientation",
+    "final_replay_containing_offset",
+    "exact_contained",
+    "component_kmer_redundant",
+    "kmer_redundant_not_exact_contained",
+    "low_pair_support_novel_candidate",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -302,6 +338,12 @@ SUMMARY_FIELDS = [
     "promoted_probe_source_selection_summary_selected_rows",
     "promoted_probe_source_selection_summary_unselected_rows",
     "promoted_probe_source_selection_summary_unselected_reasons",
+    "promoted_probe_source_gate_diagnostic_out",
+    "promoted_probe_source_gate_diagnostic_rows",
+    "promoted_probe_source_gate_diagnostic_exact_contained_rows",
+    "promoted_probe_source_gate_diagnostic_kmer_redundant_not_exact_rows",
+    "promoted_probe_source_gate_diagnostic_low_pair_support_rows",
+    "promoted_probe_source_gate_diagnostic_gate_classes",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -928,6 +970,7 @@ def main() -> int:
     parser.add_argument("--derived-terminal-target-audit-out", type=Path)
     parser.add_argument("--derived-terminal-target-audit-summary-out", type=Path)
     parser.add_argument("--promoted-probe-source-selection-summary-out", type=Path)
+    parser.add_argument("--promoted-probe-source-gate-diagnostic-out", type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
@@ -1007,6 +1050,11 @@ def main() -> int:
     promoted_probe_selection_summary_rows = (
         promoted_probe_source_selection_summary_rows(rows, selected, args)
     )
+    promoted_probe_gate_diagnostic_rows = promoted_probe_source_gate_diagnostic_rows(
+        rows,
+        replay_records,
+        args,
+    )
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
     if args.selected_out:
@@ -1039,6 +1087,12 @@ def main() -> int:
             promoted_probe_selection_summary_rows,
             PROMOTED_PROBE_SELECTION_SUMMARY_FIELDS,
         )
+    if args.promoted_probe_source_gate_diagnostic_out:
+        write_tsv(
+            args.promoted_probe_source_gate_diagnostic_out,
+            promoted_probe_gate_diagnostic_rows,
+            PROMOTED_PROBE_GATE_DIAGNOSTIC_FIELDS,
+        )
     if args.fasta_out:
         write_fasta_records(args.fasta_out, materialized_records(selected))
     if args.replay_out:
@@ -1055,6 +1109,7 @@ def main() -> int:
                 terminal_target_protein_support,
                 protein_metadata_source_audit_rows,
                 promoted_probe_selection_summary_rows,
+                promoted_probe_gate_diagnostic_rows,
                 derived_target_audit_rows,
                 derived_target_audit_summary_rows,
                 args,
@@ -2184,6 +2239,126 @@ def promoted_probe_source_selection_summary_rows(
             }
         )
     return summaries
+
+
+def promoted_probe_source_gate_diagnostic_rows(
+    rows: list[dict[str, str]],
+    replay_records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    promoted_sources = set(
+        getattr(
+            args,
+            "rejected_protein_supported_metadata_probe_promoted_source_records",
+            [],
+        )
+    )
+    if not promoted_sources:
+        return []
+
+    diagnostics: list[dict[str, str]] = []
+    for row in rows:
+        source = row.get("source_record", "")
+        if source not in promoted_sources:
+            continue
+
+        replay_match = sequence_match(
+            row.get("extended_sequence", ""),
+            replay_records,
+            exclude=source,
+        )
+        if replay_match is None:
+            replay_record = ""
+            replay_orientation = ""
+            replay_offset = ""
+        else:
+            replay_record, replay_orientation, replay_offset_int = replay_match
+            replay_offset = str(replay_offset_int)
+
+        exact_contained = bool(row.get("existing_sequence_record", "")) or (
+            replay_match is not None
+        )
+        component_novel_kmers = parse_int(row.get("component_novel_kmers", "0"))
+        component_pair_supported = parse_int(
+            row.get("component_novel_pair_supported_kmers", "0")
+        )
+        materialize_reason = row.get("materialize_reason", "")
+        component_kmer_redundant = component_novel_kmers == 0
+        kmer_redundant_not_exact = component_kmer_redundant and not exact_contained
+        low_pair_support_novel = (
+            materialize_reason == "component_novel_pair_support_fraction"
+            or (component_novel_kmers > 0 and component_pair_supported == 0)
+        )
+        if exact_contained:
+            gate_class = "exact_contained"
+        elif materialize_reason == "short_extension":
+            gate_class = "short_extension"
+        elif kmer_redundant_not_exact:
+            gate_class = "kmer_redundant_not_exact_contained"
+        elif low_pair_support_novel:
+            gate_class = "low_pair_support_novel"
+        else:
+            gate_class = materialize_reason or "unknown"
+
+        diagnostics.append(
+            {
+                "label": args.label or "",
+                "source_record": source,
+                "pass_index": row.get("pass_index", ""),
+                "extension_id": row.get("extension_id", ""),
+                "status": row.get("status", ""),
+                "materialization_ready": row.get("materialization_ready", ""),
+                "selected": row.get("selected", ""),
+                "materialize_reason": materialize_reason,
+                "candidate_gate_class": gate_class,
+                "terminal_side": row.get("terminal_side", ""),
+                "read_name": row.get("read_name", ""),
+                "terminal_target_record": row.get("terminal_target_record", ""),
+                "terminal_target_derived_from_reads": row.get(
+                    "terminal_target_derived_from_reads",
+                    "",
+                ),
+                "extension_bases": row.get("extension_bases", ""),
+                "extended_bases": row.get("extended_bases", ""),
+                "component_kmers": row.get("component_kmers", ""),
+                "component_existing_kmers": row.get("component_existing_kmers", ""),
+                "component_novel_kmers": row.get("component_novel_kmers", ""),
+                "component_novel_pair_supported_kmers": row.get(
+                    "component_novel_pair_supported_kmers",
+                    "",
+                ),
+                "component_novel_pair_supported_fraction": row.get(
+                    "component_novel_pair_supported_fraction",
+                    "",
+                ),
+                "chain_mate_source_kmers": row.get("chain_mate_source_kmers", ""),
+                "terminal_context_read_support_fraction": row.get(
+                    "terminal_context_read_support_fraction",
+                    "",
+                ),
+                "existing_sequence_record": row.get("existing_sequence_record", ""),
+                "existing_sequence_orientation": row.get(
+                    "existing_sequence_orientation",
+                    "",
+                ),
+                "existing_sequence_offset": row.get("existing_sequence_offset", ""),
+                "final_replay_contains_extended_sequence": str(
+                    replay_match is not None
+                ).lower(),
+                "final_replay_containing_record": replay_record,
+                "final_replay_containing_orientation": replay_orientation,
+                "final_replay_containing_offset": replay_offset,
+                "exact_contained": str(exact_contained).lower(),
+                "component_kmer_redundant": str(component_kmer_redundant).lower(),
+                "kmer_redundant_not_exact_contained": str(
+                    kmer_redundant_not_exact
+                ).lower(),
+                "low_pair_support_novel_candidate": str(
+                    low_pair_support_novel
+                ).lower(),
+            }
+        )
+    return diagnostics
 
 
 def read_derived_terminal_tail(
@@ -3483,6 +3658,7 @@ def summary_row(
     terminal_target_protein_support: dict[str, dict[str, str]],
     protein_metadata_source_audit_rows: list[dict[str, str]],
     promoted_probe_selection_summary_rows: list[dict[str, str]],
+    promoted_probe_gate_diagnostic_rows: list[dict[str, str]],
     derived_target_audit_rows: list[dict[str, str]],
     derived_target_audit_summary_rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -3509,6 +3685,11 @@ def summary_row(
         for row in selected_terminal_target_rows
         if row.get("terminal_target_derived_from_reads") == "true"
     ]
+    promoted_probe_gate_class_counts = Counter(
+        row.get("candidate_gate_class", "")
+        for row in promoted_probe_gate_diagnostic_rows
+        if row.get("candidate_gate_class", "")
+    )
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -3847,6 +4028,35 @@ def summary_row(
                     if reason
                 }
             )
+        ),
+        "promoted_probe_source_gate_diagnostic_out": str(
+            args.promoted_probe_source_gate_diagnostic_out or ""
+        ),
+        "promoted_probe_source_gate_diagnostic_rows": str(
+            len(promoted_probe_gate_diagnostic_rows)
+        ),
+        "promoted_probe_source_gate_diagnostic_exact_contained_rows": str(
+            sum(
+                row.get("exact_contained") == "true"
+                for row in promoted_probe_gate_diagnostic_rows
+            )
+        ),
+        "promoted_probe_source_gate_diagnostic_kmer_redundant_not_exact_rows": str(
+            sum(
+                row.get("candidate_gate_class")
+                == "kmer_redundant_not_exact_contained"
+                for row in promoted_probe_gate_diagnostic_rows
+            )
+        ),
+        "promoted_probe_source_gate_diagnostic_low_pair_support_rows": str(
+            sum(
+                row.get("low_pair_support_novel_candidate") == "true"
+                for row in promoted_probe_gate_diagnostic_rows
+            )
+        ),
+        "promoted_probe_source_gate_diagnostic_gate_classes": ";".join(
+            f"{gate_class}:{promoted_probe_gate_class_counts[gate_class]}"
+            for gate_class in sorted(promoted_probe_gate_class_counts)
         ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
         "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
