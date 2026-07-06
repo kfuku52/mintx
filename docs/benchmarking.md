@@ -51,6 +51,101 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle368 adds the `shortest-if-terminal-window` Swiss-Prot replay stitch policy.
+It preserves read-terminal proxy columns in replay-selected candidate rows and
+uses them before choosing a shorter right flank: every right candidate must be a
+read-terminal `suffix` candidate whose trimmed suffix extension length matches
+the observed right flank, and the group's shortest/longest right flanks must
+still fit the configured window. This converts the Cycle367 audit finding into a
+truth-free selector knob without changing default assembly output.
+
+The Cycle368 replay smoke reused the Cycle360 open-flank read-terminal and
+Swiss-Prot candidate artifacts, reran calibration into
+`work/cycle368-terminal-window-policy-smoke/`, and used the new
+`shortest-if-terminal-window` policy with `min=15,max=30`. The replay FASTA is
+byte-identical to Cycle367
+(`5d0b5207b034c87a5f30a78ecfaad4122b43644746bc0be6a0709e91f3b4a95a`). The
+performance row is flat versus Cycle367: full+contained recall `0.7500`,
+partial recall `0.2500`, mean transcript coverage `0.8943`, k-mer recall
+`0.8428`, precision `1.0`, uncontained contigs `0`, and path-chimeric rate
+`0.0`. The audit summary remains `10` stitch rows with `1` truth-safe shortest
+group and `0` truth-unsafe shortest groups. The same group, `MinTx_cp2`, is now
+selected by suffix proxy rather than by a truth-informed post-hoc observation:
+chosen right `mintx_rt9` has a `19` bp suffix extension, while longer consumed
+outlier `mintx_rt8` has a `26` bp suffix extension.
+
+The cycle-numbered performance table is
+`work/cycle368-terminal-window-policy-smoke/cycle368_performance_summary.tsv`.
+Cycle358 is the traceable 10-cycle historical baseline from saved artifacts, but
+it used the earlier compressed replay mode before open-flank read-terminal
+candidate expansion. Cycle367 and Cycle368 are directly comparable for the
+replay/eval selector path; Cycle368 wall time and peak RSS are `n/a` because the
+replay smoke reused precomputed candidate artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | records | bases | stitch audit rows | audit summary rows | truth-safe shortest | truth-unsafe shortest | right outlier truth-uncontained | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 358 | Cycle358 | 10-cycle historical baseline, earlier replay mode | contained-base flank stitcher enabled on compressed replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 10 | 6960 |  |  |  |  |  | no |
+| 367 | Cycle367 | direct previous cycle | summarize Swiss-Prot stitch audit truth/proxy evidence | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | 10 | 10 | 1 | 0 | 1 | yes |
+| 368 | Cycle368 | current cycle | use read-terminal suffix proxy for bounded shortest-right replay policy | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | 10 | 10 | 1 | 0 | 1 | yes |
+
+Cycle368 verification commands:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py \
+  bench/test_replay_swissprot_candidates.py bench/compare.py \
+  bench/summarize_swissprot_stitch_audit.py \
+  bench/test_summarize_swissprot_stitch_audit.py
+python3 -m unittest bench/test_replay_swissprot_candidates.py \
+  bench/test_summarize_swissprot_stitch_audit.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+python3 bench/summarize_swissprot_candidate_summary.py \
+  read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.swissprot.candidates.tsv \
+  --out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.calibration.tsv \
+  --records-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --strata-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.strata.tsv \
+  --gate-summary-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.gates.tsv \
+  --gate-field top_query_cover_fraction \
+  --recommendation-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.recommendations.tsv \
+  --per-record read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.per_record.tsv \
+  --read-terminal-records read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.records.tsv \
+  --min-truth-supported-recall 1.0 \
+  --min-truth-uncontained-total 1
+python3 bench/replay_swissprot_candidates.py \
+  --records work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --recommendation work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.recommendations.tsv \
+  --base-assembly work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_paths.fa \
+  --out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.fa \
+  --selected-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.selected.tsv \
+  --summary-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.summary.tsv \
+  --stitch-contained-base-flanks-audit-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.stitch_audit.tsv \
+  --candidate-fasta component_read_terminal_candidates=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.fa \
+  --dedupe-selected-contained \
+  --drop-base-contained-by-selected \
+  --stitch-contained-base-flanks \
+  --stitch-contained-base-flanks-right-policy shortest-if-terminal-window \
+  --stitch-contained-base-flanks-right-window-min-bases 15 \
+  --stitch-contained-base-flanks-right-window-max-bases 30
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.fa \
+  --out work/cycle368-terminal-window-policy-smoke/mintx.eval.tsv -k 25
+python3 bench/summarize_swissprot_stitch_audit.py \
+  --audit work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.stitch_audit.tsv \
+  --records work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.stitch_audit.summary.tsv \
+  --records-out work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.stitch_audit.records.tsv
+cmp -s work/cycle367-stitch-audit-summary-smoke/mintx.swissprot_candidate_replay.fa \
+  work/cycle368-terminal-window-policy-smoke/mintx.swissprot_candidate_replay.fa
+cargo fmt --check
+cargo test
+```
+
+The next fullization step should run this terminal-window policy through a
+broader panel or compare variant, then look for additional partial groups where
+the proxy gate changes output rather than only reproducing Cycle367's safe
+single-group decision.
+
 Cycle367 adds `bench/summarize_swissprot_stitch_audit.py`, which joins the
 Cycle366 per-base Swiss-Prot replay stitch audit back to calibrated candidate
 records. The new summary classifies shortest-policy stitch groups by candidate

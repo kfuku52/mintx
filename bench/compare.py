@@ -795,12 +795,19 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy",
-        choices=["longest", "shortest", "shortest-if-window"],
+        choices=[
+            "longest",
+            "shortest",
+            "shortest-if-window",
+            "shortest-if-terminal-window",
+        ],
         default="longest",
         help=(
             "right-flank choice for Swiss-Prot contained-base replay stitching; "
             "shortest is conservative and shortest-if-window only becomes "
-            "conservative within a configured right-flank length window"
+            "conservative within a configured right-flank length window. "
+            "shortest-if-terminal-window also requires read-terminal suffix "
+            "proxy fields to match the observed right flanks"
         ),
     )
     parser.add_argument(

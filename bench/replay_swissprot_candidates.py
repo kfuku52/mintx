@@ -65,6 +65,13 @@ SELECTED_FIELDS = [
     "top_query_cover_fraction",
     "truth_status",
     "truth_class",
+    "read_terminal_side",
+    "read_terminal_status",
+    "read_terminal_extension_bases",
+    "read_terminal_trimmed_extension_bases",
+    "read_terminal_prefix_trimmed_extension_bases",
+    "read_terminal_suffix_trimmed_extension_bases",
+    "read_terminal_source_mean_cov",
 ]
 
 AUDIT_FIELDS = [
@@ -146,12 +153,19 @@ def main() -> int:
     )
     parser.add_argument(
         "--stitch-contained-base-flanks-right-policy",
-        choices=["longest", "shortest", "shortest-if-window"],
+        choices=[
+            "longest",
+            "shortest",
+            "shortest-if-window",
+            "shortest-if-terminal-window",
+        ],
         default="longest",
         help=(
             "right-flank choice for contained-base stitching; shortest consumes "
             "longer right-flank outliers, and shortest-if-window does so only "
-            "when right-flank lengths fit the configured window"
+            "when right-flank lengths fit the configured window. "
+            "shortest-if-terminal-window also requires read-terminal suffix "
+            "proxy fields to match the observed right flanks"
         ),
     )
     parser.add_argument(
@@ -299,6 +313,7 @@ def write_outputs(
     stitch_before_dedupe = stitch_enabled and stitch_right_policy in {
         "shortest",
         "shortest-if-window",
+        "shortest-if-terminal-window",
     }
     materialized, selected_drop_summary = materialize_selected_records(
         selected,
@@ -650,7 +665,7 @@ def stitch_group_for_base(
     left = max((left for _index, _row, _sequence, left in left_group), key=len)
     effective_right_policy = effective_stitch_right_policy(
         right_policy,
-        [right for _index, _row, _sequence, right in right_group],
+        [(row, right) for _index, row, _sequence, right in right_group],
         right_window_min_bases=right_window_min_bases,
         right_window_max_bases=right_window_max_bases,
     )
@@ -710,24 +725,43 @@ def stitch_group_for_base(
 
 def effective_stitch_right_policy(
     right_policy: str,
-    rights: list[str],
+    right_entries: list[tuple[dict[str, str], str]],
     *,
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
 ) -> str:
     if right_policy in {"longest", "shortest"}:
         return right_policy
-    if right_policy != "shortest-if-window":
+    if right_policy not in {"shortest-if-window", "shortest-if-terminal-window"}:
         raise SystemExit(f"unsupported stitch right-flank policy: {right_policy}")
-    if not rights:
+    if not right_entries:
         return "longest"
-    min_right = min(len(right) for right in rights)
-    max_right = max(len(right) for right in rights)
+    if (
+        right_policy == "shortest-if-terminal-window"
+        and not right_entries_have_matching_suffix_terminal_proxy(right_entries)
+    ):
+        return "longest"
+    min_right = min(len(right) for _row, right in right_entries)
+    max_right = max(len(right) for _row, right in right_entries)
     if right_window_min_bases > 0 and min_right < right_window_min_bases:
         return "longest"
     if right_window_max_bases > 0 and max_right > right_window_max_bases:
         return "longest"
     return "shortest"
+
+
+def right_entries_have_matching_suffix_terminal_proxy(
+    right_entries: list[tuple[dict[str, str], str]],
+) -> bool:
+    for row, right in right_entries:
+        if row.get("read_terminal_side", "") != "suffix":
+            return False
+        suffix_extension = parse_int_optional(
+            row.get("read_terminal_suffix_trimmed_extension_bases", "")
+        )
+        if suffix_extension is None or suffix_extension != len(right):
+            return False
+    return True
 
 
 def renumber_selected_records(selected: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -860,6 +894,13 @@ def compare_value(value: float, direction: str, threshold: float) -> bool:
 def parse_float(value: str) -> float | None:
     try:
         return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_int_optional(value: str) -> int | None:
+    try:
+        return int(value)
     except (TypeError, ValueError):
         return None
 

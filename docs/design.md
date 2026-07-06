@@ -93,8 +93,12 @@ replaced IDs, and right-outlier IDs. `bench/summarize_swissprot_stitch_audit.py`
 then joins the audit back to calibrated candidate records so shortest-policy
 groups can be labeled as truth-safe or truth-unsafe in simulation and inspected
 with deployable proxy fields such as terminal extension length and source
-coverage. This makes protein-guided partial-to-full experiments inspectable
-before promoting any selector into default de novo assembly.
+coverage. The `shortest-if-terminal-window` replay policy is the first
+truth-free promotion of that audit path: it only takes the shorter right flank
+when the right candidates carry matching read-terminal suffix extension evidence
+inside the configured length window. This makes protein-guided partial-to-full
+experiments inspectable before promoting any selector into default de novo
+assembly.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an
