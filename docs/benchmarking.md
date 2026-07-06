@@ -51,6 +51,59 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle411 tightens the Cycle410 cap-stopped unanchored tail override for longer
+left/right terminal pushes. `bench/materialize_terminal_read_overlap_extensions.py`
+now accepts `--min-cap-stopped-unanchored-terminal-target-context-kmers`, which
+requires a minimum number of read-supported tail-context k-mers before the
+cap-stopped override can widen the ordinary unanchored cap. This lets a longer
+`max_tail_bases`-stopped walk be tested only when it contributes enough
+read-kmer context to audit, while short cap-stopped tails can still use the
+Cycle410 count floor.
+
+On the tiny Swiss-Prot replay smoke, Cycle411 starts from the Cycle410 replay
+and runs the left-side read-derived terminal-target pass with
+`--max-terminal-target-tail-bases 12`,
+`--max-unanchored-terminal-target-tail-bases 2`,
+`--max-cap-stopped-unanchored-terminal-target-tail-bases 12`,
+`--min-cap-stopped-unanchored-terminal-target-tail-kmer-count 1`, and
+`--min-cap-stopped-unanchored-terminal-target-context-kmers 12`. It selects one
+tx3 target-tail completion:
+`partial_internal_bridge_1 -> terminal_read_overlap_extension_4`, adding `12`
+left-terminal bases. The tx3 left gap drops from `142` bp to `130` bp, tx3
+interval coverage rises from `0.921212` to `0.927824`, mean transcript coverage
+rises from `0.985363` to `0.986190`, and k-mer recall rises from `0.978134` to
+`0.979592`. Precision stays `1.0000`, uncontained contigs stay `0`, and path
+exact/full/truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle411-cap-stopped-context-tail-smoke/cycle411_performance_summary.tsv`.
+Cycle401 is the traceable 10-cycle baseline for this report; Cycle410 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | max_unanchored_tail_bases | max_cap_stopped_unanchored_tail_bases | min_cap_stopped_tail_kmer_count | min_cap_stopped_tail_context_kmers | min_derived_tail_kmer_count | selected_terminal_target_tail_rows | selected_terminal_target_tail_bases | selected_cap_stopped_tail_rows | selected_cap_stopped_tail_bases | selected_tail_transcripts | tx3_left_gap | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle401 | 401 | 10-cycle baseline | tiny Swiss-Prot promoted k-mer-redundant confirmation smoke | record strongly anchored promoted zero-novel read-overlap evidence without changing replay FASTA | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.6250 | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 142 | n/a | n/a | n/a | yes |
+| Cycle410 | 410 | previous cycle | tiny Swiss-Prot cap-stopped short-tail smoke | opt in bounded cap-stopped read-derived terminal-target tails, selecting tx6 +3 bp and tx4 +2 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9854 | 0.9851 | 0.9781 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9706 | 2 | 3 | 1 | 0 | 1 | 2 | 5 | 1 | 3 | tx6;tx4 | 142 | n/a | n/a | n/a | yes |
+| Cycle411 | 411 | current cycle | tiny Swiss-Prot cap-stopped context-tail smoke | require a cap-stopped tail-context k-mer floor before accepting longer unanchored cap-stopped tails, selecting tx3 +12 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9862 | 0.9859 | 0.9796 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9718 | 2 | 12 | 1 | 12 | 1 | 1 | 12 | 1 | 12 | tx3 | 130 | 0.000826 | 0.001458 | 0.0000 | yes |
+
+Cycle411 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle411-cap-stopped-context-tail-smoke/mintx.cap_stopped_context_tail_left.replay.fa \
+  --out work/cycle411-cap-stopped-context-tail-smoke/mintx.cap_stopped_context_tail_left.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle411-cap-stopped-context-tail-smoke/mintx.cap_stopped_context_tail_left.per_transcript.tsv \
+  --per-record-out work/cycle411-cap-stopped-context-tail-smoke/mintx.cap_stopped_context_tail_left.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle410 adds a narrower aggressive short-tail option for the partial-to-full
 terminal path. `bench/materialize_terminal_read_overlap_extensions.py` now
 accepts `--max-cap-stopped-unanchored-terminal-target-tail-bases` plus

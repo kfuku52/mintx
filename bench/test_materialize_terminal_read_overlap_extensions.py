@@ -1212,6 +1212,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "2",
                     "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count",
                     "1",
+                    "--min-cap-stopped-unanchored-terminal-target-context-kmers",
+                    "2",
                     "--min-derived-terminal-target-tail-bases",
                     "2",
                     "--min-derived-terminal-target-tail-kmer-count",
@@ -1263,6 +1265,12 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(
                 accepted_summary_row[
+                    "min_cap_stopped_unanchored_terminal_target_context_kmers"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                accepted_summary_row[
                     "selected_cap_stopped_unanchored_terminal_target_tail_rows"
                 ],
                 "1",
@@ -1274,6 +1282,79 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "2",
             )
             self.assertEqual(accepted_summary_row["selected_rows"], "1")
+
+            context_floor_out = root / "cap_stopped_context_floor.tsv"
+            context_floor_summary = root / "cap_stopped_context_floor.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "1",
+                    "--max-cap-stopped-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-cap-stopped-unanchored-terminal-target-context-kmers",
+                    "3",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(context_floor_out),
+                    "--summary-out",
+                    str(context_floor_summary),
+                ],
+                check=True,
+            )
+
+            context_floor_row = [
+                candidate
+                for candidate in read_tsv(context_floor_out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(context_floor_row["terminal_target_context_kmers"], "2")
+            self.assertEqual(
+                context_floor_row["materialize_reason"],
+                "unanchored_terminal_target_tail_too_long",
+            )
+            context_floor_summary_row = read_tsv(context_floor_summary)[0]
+            self.assertEqual(
+                context_floor_summary_row[
+                    "min_cap_stopped_unanchored_terminal_target_context_kmers"
+                ],
+                "3",
+            )
+            self.assertEqual(context_floor_summary_row["selected_rows"], "0")
 
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
