@@ -51,6 +51,51 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle459 raises the opt-in post-restitch terminal read-kmer extension cap from
+`120` to `480` bases per restitched-record side. The changed default is shared
+by `bench/materialize_read_terminal_mate_union_rescue.py` and the compare
+harness fallback
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side`.
+The goal is to let already exact-restitched, already read-supported near-full
+records continue through unique read-kmer predecessors/successors until they
+cover a full transcript span in one record. This is still guarded by
+`min_count=2`, unique next-kmer choice, and the opt-in restitch-extension flag.
+
+On the Cycle459 tiny Swiss-Prot fixed-upstream smoke, the upstream Cycle458
+mate-union replay inputs are held constant and only the materializer default is
+replayed. The wider cap keeps `precision=1.0000`, `uncontained=0`, and
+`path_chimeric_rate=0.0000`, while raising
+`mean_single_record_coverage` from `0.9360` to `0.9799` and
+`single_record_full` from `0.8750` to `1.0000`. Strict `path_full` and
+`truth_contained` remain `0.1250`, so this is a single-record full-span
+conversion gain rather than the final exact-containment breakthrough.
+
+The cycle-numbered performance table is
+`work/cycle459-restitch-extend-max480-smoke/cycle459_performance_summary.tsv`.
+Cycle449 is the traceable 10-cycle baseline for this report and Cycle458 is the
+direct previous cycle. The Cycle459 timing is a fixed-upstream
+materialize+evaluate smoke, so it is not directly comparable with the full
+compare smoke wall times in Cycle449 and Cycle458.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | restitch_extend_max_add_per_side | restitch_extend_bases | delta_mean_single_record_coverage_vs_cycle458 | delta_single_record_full_vs_cycle458 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle449 | 449 | 10-cycle baseline | full compare smoke | 1.0000 | 0.0000 | 0.0000 | 0.9845 | 0.6805 | 0.0000 | 0.9710 | 1.0000 | 0 | 0.0000 | 37 | 14652 | n/a | n/a | n/a | n/a |
+| Cycle458 | 458 | previous cycle | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9360 | 0.8750 | 0.9868 | 1.0000 | 0 | 0.0000 | 105 | 75940 | 120 | 8310 | 0.000000 | 0.000000 |
+| Cycle459 | 459 | current cycle | fixed-upstream materialize+evaluate smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 105 | 92608 | 480 | 24978 | 0.043889 | 0.125000 |
+
+Cycle459 verification included:
+
+```bash
+python3 -m py_compile bench/materialize_read_terminal_mate_union_rescue.py bench/compare.py
+python3 -m unittest bench.test_materialize_read_terminal_mate_union_rescue bench.test_compare_read_terminal_applied_summary
+python3 -m unittest discover -s bench -p 'test_*.py'
+python3 bench/materialize_read_terminal_mate_union_rescue.py  # Cycle458 upstream replay inputs, default restitch extend cap
+python3 bench/evaluate_sim.py --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa --assembly work/cycle459-restitch-extend-max480-smoke/default_cap_replay/mintx.component_read_terminal_mate_union_rescue_replay.fa -k 25
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle458 adds an opt-in second terminal read-kmer extension pass for the records
 created by terminal-kmer restitching. `bench/materialize_read_terminal_mate_union_rescue.py`
 now accepts `--terminal-kmer-restitch-extend-records` and extends only the newly
@@ -58,7 +103,7 @@ restitched records with the same unique predecessor/successor rule and read
 k-mer counts used by the first terminal extension pass. The compare harness
 exposes this as
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-records`;
-the max addition per restitched-record side defaults to `120` and is controlled
+the max addition per restitched-record side defaulted to `120` and is controlled
 by
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side`.
 

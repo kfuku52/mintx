@@ -356,7 +356,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap=1000,
                 mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_records=True,
-                mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side=120,
+                mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side=480,
                 left=str(reads),
                 right=None,
                 truth=str(truth),
@@ -495,7 +495,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 result[
                     "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side"
                 ],
-                "120",
+                "480",
             )
             self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_eval_status"],
@@ -534,7 +534,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertIn(
-                "--terminal-kmer-restitch-extend-max-add-per-side 120",
+                "--terminal-kmer-restitch-extend-max-add-per-side 480",
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertEqual(

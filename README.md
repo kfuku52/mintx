@@ -886,7 +886,7 @@ Add
 to extend only the newly restitched records again with the same unique read-kmer
 rule; the matching
 `--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-max-add-per-side`
-defaults to `120`.
+defaults to `480`.
 Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
 to let those replay-derived candidates exact-overlap onto existing assembly
