@@ -6,6 +6,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 388 adds a Swiss-Prot protein-evidence gate to the Cycle387 terminal
+  target-tail completion prototype. `bench/materialize_terminal_read_overlap_extensions.py`
+  now accepts repeatable `--terminal-target-protein-records LABEL=PATH`
+  inputs, builds a target-indexed support table from Swiss-Prot candidate
+  record TSVs, and can require `--require-terminal-target-protein-support`
+  before any target-derived terminal tail is selected. The gate can further
+  require full-status target evidence, `protein_guidance_class=strong_unique`,
+  and a minimum top query-cover fraction.
+
+  The Cycle388 smoke keeps the Cycle387 trusted target proxy sequence but
+  requires the target (`tx8`) to be supported by the Cycle382 full-status
+  mate-chain Swiss-Prot records. The selected 9 bp terminal-tail row reports
+  `terminal_target_protein_supported=true`, five full-status strong-unique
+  protein records, and a protein gate pass before appending `CGATGCTCT`.
+  Assembly metrics are intentionally unchanged from Cycle387: this cycle
+  tightens deployable selection evidence rather than adding more bases. The
+  tx8 right gap remains closed at `0` bp with precision `1.0000`, uncontained
+  contigs `0`, and chimeric rate `0.0000`.
+
+  The cycle-numbered performance table is
+  `work/cycle388-protein-gated-target-tail-smoke/cycle388_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | selected_extension_rows | selected_extension_bases | terminal_tail_rows | terminal_tail_bases | protein_supported_targets | require_protein | tx8_remaining_right_gap_bases | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |
+  | 378 | Cycle378 | 10-cycle historical baseline | tiny Swiss-Prot full-residual terminal replay smoke | target full-status residual terminal gaps and materialize tx3 near-exact right extension | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | 1 | 27 | n/a | n/a | n/a | n/a | n/a | yes |
+  | 387 | Cycle387 | direct previous cycle | tiny Swiss-Prot terminal target-tail completion smoke | finish the chained tx8 right terminal source with <=10 bp read-supported target tail completion | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 13 | 10440 | 3 | 90 | 1 | 9 | n/a | false | 0 | yes |
+  | 388 | Cycle388 | current cycle | tiny Swiss-Prot protein-gated terminal target-tail completion smoke | require full-status strong-unique Swiss-Prot evidence before selecting the tx8 target-tail completion | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 13 | 10440 | 3 | 90 | 1 | 9 | 1 | true | 0 | yes |
+
+  Next, remove the remaining simulation-target dependency by deriving the
+  terminal target sequence window from protein-supported mate-chain/read
+  evidence itself: emit a nucleotide terminal-target FASTA/TSV from the
+  Swiss-Prot-supported chain records, then rerun the same <=10 bp read-supported
+  tail gate without pointing at truth transcripts.
+
 - Cycle 387 adds a tightly scoped terminal-target tail completion prototype for
   the final bases left after Cycle386 chained read-overlap extension. The new
   `--allow-terminal-target-tail-completion` mode in

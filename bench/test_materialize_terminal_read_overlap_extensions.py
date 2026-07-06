@@ -480,6 +480,149 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ["other", "terminal_read_overlap_extension_3"],
             )
 
+    def test_terminal_target_tail_completion_can_require_protein_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nAAAACCCC\n")
+            target = root / "target.fa"
+            target.write_text(">target1\nAAAACCCCGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCGG\n+\n#####\n")
+            right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
+
+            rejected_out = root / "rejected.tsv"
+            empty_records = root / "empty.tsv"
+            empty_records.write_text(
+                "hits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(target),
+                    "--require-terminal-target-protein-support",
+                    "--terminal-target-protein-records",
+                    f"empty={empty_records}",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(root / "rejected.summary.tsv"),
+                ],
+                check=True,
+            )
+            rejected_row = read_tsv(rejected_out)[0]
+            self.assertEqual(
+                rejected_row["materialize_reason"],
+                "terminal_target_protein_support",
+            )
+            self.assertEqual(rejected_row["selected"], "false")
+
+            protein_records = root / "protein.tsv"
+            protein_records.write_text(
+                "hits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(target),
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_row = read_tsv(accepted_out)[0]
+            self.assertEqual(accepted_row["selected"], "true")
+            self.assertEqual(
+                accepted_row["materialize_reason"],
+                "terminal_target_tail_completion",
+            )
+            self.assertEqual(accepted_row["terminal_target_protein_supported"], "true")
+            self.assertEqual(accepted_row["terminal_target_protein_records"], "1")
+            self.assertEqual(
+                accepted_row["terminal_target_protein_full_status_records"],
+                "1",
+            )
+            self.assertEqual(
+                accepted_row["terminal_target_protein_strong_unique_records"],
+                "1",
+            )
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(
+                summary_row["terminal_target_protein_supported_targets"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["terminal_target_tail_protein_supported_rows"],
+                "1",
+            )
+            self.assertEqual(summary_row["selected_rows"], "1")
+
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -66,6 +66,12 @@ OUTPUT_FIELDS = [
     "terminal_target_context_kmers",
     "terminal_target_context_read_supported_kmers",
     "terminal_target_context_read_support_fraction",
+    "terminal_target_protein_supported",
+    "terminal_target_protein_gate",
+    "terminal_target_protein_records",
+    "terminal_target_protein_full_status_records",
+    "terminal_target_protein_strong_unique_records",
+    "terminal_target_protein_max_query_cover_fraction",
     "mate_source_kmer_k",
     "effective_min_mate_source_kmers",
     "mate_source_kmers",
@@ -171,8 +177,15 @@ SUMMARY_FIELDS = [
     "min_terminal_target_tail_component_novel_pair_supported_kmers",
     "min_terminal_target_tail_component_novel_pair_supported_fraction",
     "min_terminal_target_tail_chain_mate_source_kmers",
+    "terminal_target_protein_record_specs",
+    "require_terminal_target_protein_support",
+    "require_terminal_target_protein_full_status",
+    "require_terminal_target_protein_strong_unique",
+    "min_terminal_target_protein_top_query_cover_fraction",
+    "terminal_target_protein_supported_targets",
     "terminal_target_tail_candidate_rows",
     "terminal_target_tail_ready_rows",
+    "terminal_target_tail_protein_supported_rows",
     "selected_terminal_target_tail_completion_rows",
     "selected_terminal_target_tail_completion_bases",
     "component_fasta",
@@ -285,6 +298,40 @@ def main() -> int:
             "minimum inherited or direct chain mate/source k-mers required "
             "before a target tail completion can be selected"
         ),
+    )
+    parser.add_argument(
+        "--terminal-target-protein-records",
+        action="append",
+        default=[],
+        metavar="LABEL=PATH",
+        help=(
+            "Swiss-Prot candidate records TSV used to gate terminal targets; "
+            "target IDs are read from transcript/mate-chain transcript fields"
+        ),
+    )
+    parser.add_argument(
+        "--require-terminal-target-protein-support",
+        action="store_true",
+        help=(
+            "require --terminal-target-protein-records evidence before selecting "
+            "a terminal-target tail completion"
+        ),
+    )
+    parser.add_argument(
+        "--require-terminal-target-protein-full-status",
+        action="store_true",
+        help="only count protein records marked as full-status target evidence",
+    )
+    parser.add_argument(
+        "--require-terminal-target-protein-strong-unique",
+        action="store_true",
+        help="only count protein records with protein_guidance_class=strong_unique",
+    )
+    parser.add_argument(
+        "--min-terminal-target-protein-top-query-cover-fraction",
+        type=float,
+        default=0.0,
+        help="minimum top query cover fraction for target protein evidence",
     )
     parser.add_argument("--min-overlap-bases", type=int, default=40)
     parser.add_argument(
@@ -656,6 +703,7 @@ def main() -> int:
 
     components = read_fasta(args.component_fasta)
     terminal_targets = read_fasta(args.terminal_target_fasta) if args.terminal_target_fasta else []
+    terminal_target_protein_support = build_terminal_target_protein_support(args)
     pairs = read_pairs(args.left, args.right)
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
     component_novel_pair_support = read_kmer_pair_counts(pairs, args.component_kmer_k)
@@ -663,6 +711,7 @@ def main() -> int:
     rows, selected, replay_records = materialize_passes(
         components,
         terminal_targets,
+        terminal_target_protein_support,
         pairs,
         read_support,
         component_novel_pair_support,
@@ -679,7 +728,17 @@ def main() -> int:
         write_fasta_records(args.replay_out, replay_records)
     write_tsv(
         args.summary_out,
-        [summary_row(components, rows, selected, replay_records, pass_bases, args)],
+        [
+            summary_row(
+                components,
+                rows,
+                selected,
+                replay_records,
+                pass_bases,
+                terminal_target_protein_support,
+                args,
+            )
+        ],
         SUMMARY_FIELDS,
     )
     return 0
@@ -855,15 +914,151 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--min-terminal-target-tail-chain-mate-source-kmers must be non-negative"
         )
+    for spec in args.terminal_target_protein_records:
+        if "=" not in spec:
+            parser.error("--terminal-target-protein-records entries must be LABEL=PATH")
+        label, path = spec.split("=", 1)
+        if not label or not path:
+            parser.error("--terminal-target-protein-records entries must be LABEL=PATH")
+    if (
+        args.require_terminal_target_protein_support
+        and not args.terminal_target_protein_records
+    ):
+        parser.error(
+            "--require-terminal-target-protein-support requires "
+            "--terminal-target-protein-records"
+        )
+    if not 0 <= args.min_terminal_target_protein_top_query_cover_fraction <= 1:
+        parser.error(
+            "--min-terminal-target-protein-top-query-cover-fraction must be in [0, 1]"
+        )
 
 
 def overlap_pass_bases(args: argparse.Namespace) -> list[int]:
     return args.overlap_pass_bases or [args.min_overlap_bases]
 
 
+def build_terminal_target_protein_support(
+    args: argparse.Namespace,
+) -> dict[str, dict[str, str]]:
+    by_target: dict[str, dict[str, object]] = {}
+    for spec in args.terminal_target_protein_records or []:
+        label, raw_path = spec.split("=", 1)
+        for row in read_tsv(Path(raw_path)):
+            if not terminal_target_protein_row_passes(row, args):
+                continue
+            for target in terminal_target_ids_from_protein_row(row):
+                support = by_target.setdefault(
+                    target,
+                    {
+                        "records": 0,
+                        "full_status_records": 0,
+                        "strong_unique_records": 0,
+                        "max_query_cover_fraction": 0.0,
+                        "labels": set(),
+                    },
+                )
+                support["records"] = int(support["records"]) + 1
+                if terminal_target_protein_full_status(row):
+                    support["full_status_records"] = int(
+                        support["full_status_records"]
+                    ) + 1
+                if row.get("protein_guidance_class", "") == "strong_unique":
+                    support["strong_unique_records"] = int(
+                        support["strong_unique_records"]
+                    ) + 1
+                support["max_query_cover_fraction"] = max(
+                    float(support["max_query_cover_fraction"]),
+                    parse_float(row.get("top_query_cover_fraction", "0")),
+                )
+                labels = support["labels"]
+                if isinstance(labels, set):
+                    labels.add(label)
+
+    out: dict[str, dict[str, str]] = {}
+    for target, support in by_target.items():
+        labels = support.get("labels", set())
+        out[target] = {
+            "supported": "true",
+            "records": str(support["records"]),
+            "full_status_records": str(support["full_status_records"]),
+            "strong_unique_records": str(support["strong_unique_records"]),
+            "max_query_cover_fraction": format_float(
+                float(support["max_query_cover_fraction"])
+            ),
+            "labels": ";".join(sorted(labels)) if isinstance(labels, set) else "",
+        }
+    return out
+
+
+def terminal_target_protein_row_passes(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    if parse_int(row.get("hits", "0")) <= 0:
+        return False
+    if (
+        parse_float(row.get("top_query_cover_fraction", "0"))
+        < args.min_terminal_target_protein_top_query_cover_fraction
+    ):
+        return False
+    if (
+        args.require_terminal_target_protein_full_status
+        and not terminal_target_protein_full_status(row)
+    ):
+        return False
+    if (
+        args.require_terminal_target_protein_strong_unique
+        and row.get("protein_guidance_class", "") != "strong_unique"
+    ):
+        return False
+    return bool(terminal_target_ids_from_protein_row(row))
+
+
+def terminal_target_protein_full_status(row: dict[str, str]) -> bool:
+    for field in (
+        "mate_chain_full_status",
+        "full_status",
+        "bridge_swissprot_full_status_protein_supported",
+        "protein_fallback_eligible",
+    ):
+        if parse_bool(row.get(field, "")):
+            return True
+    statuses = row.get("mate_chain_target_statuses", "")
+    return "full" in split_multi_value(statuses)
+
+
+def terminal_target_ids_from_protein_row(row: dict[str, str]) -> set[str]:
+    ids: set[str] = set()
+    for field in (
+        "transcript",
+        "transcripts",
+        "mate_chain_transcripts",
+        "target_transcript",
+        "truth_best_truth_kmer_transcript",
+    ):
+        ids.update(split_multi_value(row.get(field, "")))
+    return {
+        value
+        for value in ids
+        if value and value.lower() not in {"unknown", "none"}
+    }
+
+
+def split_multi_value(raw: str) -> set[str]:
+    values: set[str] = set()
+    normalized = raw.replace(",", ";").replace("|", ";")
+    for value in normalized.split(";"):
+        value = value.strip()
+        if value:
+            values.add(value)
+    return values
+
+
 def materialize_passes(
     components: list[FastaRecord],
     terminal_targets: list[FastaRecord],
+    terminal_target_protein_support: dict[str, dict[str, str]],
     pairs,
     read_support,
     component_novel_pair_support,
@@ -889,6 +1084,7 @@ def materialize_passes(
         pass_rows = extension_rows(
             active_components,
             terminal_targets,
+            terminal_target_protein_support,
             prefix_index,
             suffix_index,
             component_kmers,
@@ -984,6 +1180,7 @@ def read_terminal_indexes(pairs, min_overlap: int):
 def extension_rows(
     components: list[FastaRecord],
     terminal_targets: list[FastaRecord],
+    terminal_target_protein_support: dict[str, dict[str, str]],
     prefix_index,
     suffix_index,
     component_kmers: set[str],
@@ -1058,6 +1255,7 @@ def extension_rows(
                     sequence,
                     components,
                     terminal_targets,
+                    terminal_target_protein_support,
                     component_kmers,
                     read_support,
                     component_novel_pair_support,
@@ -1115,6 +1313,7 @@ def terminal_target_tail_rows(
     source_sequence: str,
     components: list[FastaRecord],
     terminal_targets: list[FastaRecord],
+    terminal_target_protein_support: dict[str, dict[str, str]],
     component_kmers: set[str],
     read_support,
     component_novel_pair_support,
@@ -1144,6 +1343,7 @@ def terminal_target_tail_rows(
                             side,
                             source_sequence,
                             target,
+                            terminal_target_protein_support.get(target.name, {}),
                             orientation,
                             offset,
                             tail,
@@ -1192,6 +1392,7 @@ def terminal_target_tail_row(
     side: str,
     source_sequence: str,
     target: FastaRecord,
+    target_protein_support: dict[str, str],
     target_orientation: str,
     target_offset: int,
     tail: str,
@@ -1233,6 +1434,8 @@ def terminal_target_tail_row(
     )
     source_run_mate_source = source_run_mate_source_kmers.get(record.name, 0)
     chain_mate_source = source_run_mate_source
+    protein_supported = parse_bool(target_protein_support.get("supported", "false"))
+    protein_gate = "pass" if protein_supported else "missing"
     existing_sequence_match = sequence_match(extended, components, exclude=record.name)
     existing_record = ""
     existing_orientation = ""
@@ -1273,6 +1476,8 @@ def terminal_target_tail_row(
         < args.min_terminal_target_tail_chain_mate_source_kmers
     ):
         reason = "terminal_target_tail_chain_mate_source_anchor"
+    elif args.require_terminal_target_protein_support and not protein_supported:
+        reason = "terminal_target_protein_support"
     elif existing_record:
         reason = "existing_sequence"
     else:
@@ -1340,6 +1545,18 @@ def terminal_target_tail_row(
         "terminal_target_context_read_supported_kmers": str(context_supported),
         "terminal_target_context_read_support_fraction": format_float(
             context_support_fraction
+        ),
+        "terminal_target_protein_supported": str(protein_supported).lower(),
+        "terminal_target_protein_gate": protein_gate,
+        "terminal_target_protein_records": target_protein_support.get("records", "0"),
+        "terminal_target_protein_full_status_records": target_protein_support.get(
+            "full_status_records", "0"
+        ),
+        "terminal_target_protein_strong_unique_records": target_protein_support.get(
+            "strong_unique_records", "0"
+        ),
+        "terminal_target_protein_max_query_cover_fraction": target_protein_support.get(
+            "max_query_cover_fraction", "0"
         ),
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": "0",
@@ -1464,6 +1681,12 @@ def extension_row(
         "terminal_target_context_kmers": "0",
         "terminal_target_context_read_supported_kmers": "0",
         "terminal_target_context_read_support_fraction": "0",
+        "terminal_target_protein_supported": "false",
+        "terminal_target_protein_gate": "",
+        "terminal_target_protein_records": "0",
+        "terminal_target_protein_full_status_records": "0",
+        "terminal_target_protein_strong_unique_records": "0",
+        "terminal_target_protein_max_query_cover_fraction": "0",
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": str(effective_min_mate_source_kmers(args)),
         "mate_source_kmers": "0",
@@ -2003,6 +2226,7 @@ def summary_row(
     selected: list[dict[str, str]],
     replay_records: list[FastaRecord],
     pass_bases: list[int],
+    terminal_target_protein_support: dict[str, dict[str, str]],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     selected_sources = {row["source_record"] for row in selected}
@@ -2240,10 +2464,34 @@ def summary_row(
         "min_terminal_target_tail_chain_mate_source_kmers": str(
             args.min_terminal_target_tail_chain_mate_source_kmers
         ),
+        "terminal_target_protein_record_specs": ";".join(
+            args.terminal_target_protein_records or []
+        ),
+        "require_terminal_target_protein_support": str(
+            args.require_terminal_target_protein_support
+        ).lower(),
+        "require_terminal_target_protein_full_status": str(
+            args.require_terminal_target_protein_full_status
+        ).lower(),
+        "require_terminal_target_protein_strong_unique": str(
+            args.require_terminal_target_protein_strong_unique
+        ).lower(),
+        "min_terminal_target_protein_top_query_cover_fraction": format_float(
+            args.min_terminal_target_protein_top_query_cover_fraction
+        ),
+        "terminal_target_protein_supported_targets": str(
+            len(terminal_target_protein_support)
+        ),
         "terminal_target_tail_candidate_rows": str(len(terminal_target_rows)),
         "terminal_target_tail_ready_rows": str(
             sum(
                 row.get("materialization_ready") == "true"
+                for row in terminal_target_rows
+            )
+        ),
+        "terminal_target_tail_protein_supported_rows": str(
+            sum(
+                row.get("terminal_target_protein_supported") == "true"
                 for row in terminal_target_rows
             )
         ),
@@ -2278,6 +2526,11 @@ def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None
         writer.writeheader()
         for row in rows:
             writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
 
 
 def write_fasta_records(path: Path, records: list[FastaRecord]) -> None:
@@ -2323,6 +2576,10 @@ def parse_float(raw: str) -> float:
         return float(raw)
     except (TypeError, ValueError):
         return 0.0
+
+
+def parse_bool(raw: str) -> bool:
+    return raw.strip().lower() in {"1", "true", "yes", "y"}
 
 
 if __name__ == "__main__":
