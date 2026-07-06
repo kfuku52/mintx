@@ -1276,6 +1276,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-worklist-in",
+        type=Path,
+        help=(
+            "Read a Swiss-Prot next-replay worklist row and expand its "
+            "next_replay_args_in/group/rank/strict-delta/audit fields before "
+            "applying next_replay_panel_args."
+        ),
+    )
+    parser.add_argument(
         "--swissprot-replay-recommendations-next-replay-group",
         default="",
         help=(
@@ -2859,6 +2868,7 @@ def main() -> int:
     args = parser.parse_args()
 
     apply_read_terminal_extend_calibration_out_prefix(args)
+    apply_swissprot_next_replay_worklist_args(parser, args)
     apply_swissprot_next_replay_args(parser, args)
     validate_compare_variant_plan_inputs(parser, args)
     infer_variant_delta_new_from_compare_variants(args)
@@ -3664,6 +3674,102 @@ def validate_compare_variant_plan_inputs(
             parser.error(str(exc))
         if not specs:
             parser.error(f"{path}: no replay-ready compare variants")
+
+
+def apply_swissprot_next_replay_worklist_args(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+) -> None:
+    path = args.swissprot_replay_recommendations_next_replay_worklist_in
+    if path is None:
+        return
+    if args.swissprot_replay_recommendations_next_replay_args_in:
+        parser.error(
+            "--swissprot-replay-recommendations-next-replay-worklist-in cannot "
+            "be combined with "
+            "--swissprot-replay-recommendations-next-replay-args-in"
+        )
+    if not path.exists():
+        parser.error(
+            "--swissprot-replay-recommendations-next-replay-worklist-in does "
+            f"not exist: {path}"
+        )
+    line_no, row = select_swissprot_next_replay_row(
+        parser,
+        path,
+        args.swissprot_replay_recommendations_next_replay_group,
+        args.swissprot_replay_recommendations_next_replay_rank_profile,
+        args.swissprot_replay_recommendations_next_replay_max_rank_priority,
+    )
+    args.swissprot_replay_recommendations_next_replay_args_in = (
+        swissprot_next_replay_worklist_path_value(
+            parser,
+            path,
+            line_no,
+            row,
+            "next_replay_args_in",
+        )
+    )
+    group = row.get("next_replay_group_arg", "") or row.get("group", "")
+    if group:
+        args.swissprot_replay_recommendations_next_replay_group = group
+    rank_profile = (
+        row.get("next_replay_rank_profile_arg", "")
+        or row.get("replay_rank_profile", "")
+    )
+    if rank_profile:
+        args.swissprot_replay_recommendations_next_replay_rank_profile = rank_profile
+    max_rank_priority = (
+        row.get("next_replay_max_rank_priority_arg", "")
+        or row.get("replay_rank_priority", "")
+    )
+    if max_rank_priority:
+        args.swissprot_replay_recommendations_next_replay_max_rank_priority = (
+            swissprot_next_replay_worklist_int_value(
+                parser,
+                path,
+                line_no,
+                "next_replay_max_rank_priority_arg",
+                max_rank_priority,
+            )
+        )
+    strict_delta_out = row.get("next_replay_strict_delta_out", "")
+    if (
+        strict_delta_out
+        and not args.swissprot_replay_recommendations_next_replay_strict_delta_out
+    ):
+        args.swissprot_replay_recommendations_next_replay_strict_delta_out = Path(
+            strict_delta_out
+        )
+    audit_out = row.get("next_replay_audit_out", "")
+    if audit_out and not args.swissprot_replay_recommendations_next_replay_audit_out:
+        args.swissprot_replay_recommendations_next_replay_audit_out = Path(audit_out)
+
+
+def swissprot_next_replay_worklist_path_value(
+    parser: argparse.ArgumentParser,
+    path: Path,
+    line_no: int,
+    row: dict[str, str],
+    field: str,
+) -> Path:
+    value = row.get(field, "").strip()
+    if not value:
+        parser.error(f"{path}:{line_no}: missing {field}")
+    return Path(value)
+
+
+def swissprot_next_replay_worklist_int_value(
+    parser: argparse.ArgumentParser,
+    path: Path,
+    line_no: int,
+    field: str,
+    value: str,
+) -> int:
+    try:
+        return int(value)
+    except ValueError:
+        parser.error(f"{path}:{line_no}: invalid {field}: {value!r}")
 
 
 def apply_swissprot_next_replay_args(

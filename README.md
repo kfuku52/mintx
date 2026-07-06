@@ -216,6 +216,10 @@ profile/priority during dry-run or execution.
 Generated next-replay worklists also include the profile/priority as explicit
 runner arguments, so a `full-chase-noisy` handoff can be replayed directly from
 `next_replay_runner_args` without losing the rank filter.
+`bench/run_real_panel.py` can also consume that worklist directly with
+`--swissprot-replay-recommendations-next-replay-worklist-in`, expanding the
+row's args-in, group, rank filters, strict-delta path, and audit path before
+planning the replay.
 When a next-replay TSV contains multiple recommended rows for the same group,
 `--swissprot-replay-recommendations-next-replay-rank-profile` and
 `--swissprot-replay-recommendations-next-replay-max-rank-priority` can select

@@ -965,6 +965,142 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertEqual(audit["applied_compare_variant_plan_paths"], str(variant_plan))
             self.assertEqual(audit["applied_summary_filter_group_paths"], str(rank1))
 
+    def test_swissprot_next_replay_worklist_in_expands_ranked_runner_args(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            variant_plan = root / "swissprot_replay.variant_plan.tsv"
+            variant_plan.write_text(
+                "group\trecommended\tcompare_variant\tcompare_arg\trequired_report_sum\n"
+                "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
+                "--mintx-swissprot-candidate-replay auto\t"
+                "swissprot_candidate_replay_materialized_selected_records>=1\n"
+            )
+            rank1 = root / "swissprot_replay.rank1.tsv"
+            strict_delta = root / "swissprot_replay.strict_delta.tsv"
+            next_replay_args = shlex.join(
+                [
+                    "--compare-variant",
+                    "default",
+                    "",
+                    "--compare-variant-plan",
+                    str(variant_plan),
+                    "--variant-delta-new",
+                    "swissprot_replay_arabidopsis",
+                    "--variant-delta-tool",
+                    "mintx",
+                    "--variant-delta-summary-filter-groups",
+                    str(rank1),
+                    "--variant-delta-summary-filter-group-compare-variant",
+                    "swissprot_replay_arabidopsis",
+                    "--variant-delta-out",
+                    str(strict_delta),
+                ]
+            )
+            rank1.write_text(
+                "group\trecommended\tcompare_variant\trequired_report_sum\t"
+                "replay_rank_profile\treplay_rank_priority\t"
+                "next_replay_panel_args\n"
+                "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
+                "swissprot_candidate_replay_materialized_selected_records>=1\t"
+                "full-chase-noisy\t0\t"
+                f"{next_replay_args}\n"
+            )
+            worklist = root / "swissprot_replay.next_replay.worklist.tsv"
+            worklist_strict_delta = root / "worklist.next.strict_delta.tsv"
+            worklist_audit = root / "worklist.next.audit.tsv"
+            worklist.write_text(
+                "group\trecommended\tcompare_variant\trequired_report_sum\t"
+                "replay_rank_profile\treplay_rank_priority\t"
+                "next_replay_args_in\tnext_replay_group_arg\t"
+                "next_replay_rank_profile_arg\t"
+                "next_replay_max_rank_priority_arg\t"
+                "next_replay_strict_delta_out\tnext_replay_audit_out\t"
+                "next_replay_panel_args\n"
+                "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
+                "swissprot_candidate_replay_materialized_selected_records>=1\t"
+                "full-chase-noisy\t0\t"
+                f"{rank1}\tspecies=arabidopsis\tfull-chase-noisy\t0\t"
+                f"{worklist_strict_delta}\t{worklist_audit}\t"
+                f"{next_replay_args}\n"
+            )
+            outdir = root / "panel"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--swissprot-replay-recommendations-next-replay-worklist-in",
+                    str(worklist),
+                    "--swissprot-replay-recommendations-next-replay-group",
+                    "species=arabidopsis",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            variant_delta = next(row for row in commands if row["stage"] == "variant_delta")
+            self.assertIn(f"--out {worklist_strict_delta}", variant_delta["command"])
+            self.assertEqual(
+                variant_delta["swissprot_next_replay_rank_profile"],
+                "full-chase-noisy",
+            )
+            self.assertEqual(variant_delta["swissprot_next_replay_rank_priority"], "0")
+            audit = read_tsv(worklist_audit)[0]
+            self.assertEqual(audit["source_path"], str(rank1))
+            self.assertEqual(audit["source_line"], "2")
+            self.assertEqual(audit["group"], "species=arabidopsis")
+            self.assertEqual(audit["replay_rank_profile"], "full-chase-noisy")
+            self.assertEqual(audit["replay_rank_priority"], "0")
+            self.assertEqual(audit["applied_variant_delta_out"], str(worklist_strict_delta))
+
     def test_compare_variants_dry_run_write_labeled_compare_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
