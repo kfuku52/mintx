@@ -97,6 +97,36 @@ OUTPUT_FIELDS = [
     "extended_sequence",
 ]
 
+DERIVED_TARGET_AUDIT_FIELDS = [
+    "label",
+    "pass_index",
+    "pass_min_overlap_bases",
+    "source_record",
+    "source_bases",
+    "source_metadata_terminal_target_records",
+    "terminal_side",
+    "target_record_mode",
+    "target_record",
+    "target_records_for_source",
+    "target_protein_supported",
+    "target_protein_records",
+    "target_protein_full_status_records",
+    "target_protein_strong_unique_records",
+    "target_protein_max_query_cover_fraction",
+    "tail_bases",
+    "tail_sequence",
+    "tail_stop_reason",
+    "tail_steps",
+    "context_kmers",
+    "context_read_supported_kmers",
+    "context_min_read_kmer_count",
+    "min_required_tail_bases",
+    "min_required_tail_kmer_count",
+    "max_tail_bases",
+    "target_emitted",
+    "reject_reason",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -195,6 +225,13 @@ SUMMARY_FIELDS = [
     "derived_terminal_target_record_mode",
     "derived_terminal_target_records",
     "derived_terminal_target_sources",
+    "derived_terminal_target_audit_out",
+    "derived_terminal_target_audit_rows",
+    "derived_terminal_target_audit_emitted_rows",
+    "derived_terminal_target_audit_rejected_rows",
+    "derived_terminal_target_audit_no_target_record_rows",
+    "derived_terminal_target_audit_short_tail_rows",
+    "derived_terminal_target_audit_branch_rows",
     "min_derived_terminal_target_tail_bases",
     "min_derived_terminal_target_tail_kmer_count",
     "derived_terminal_target_tail_rows",
@@ -749,6 +786,7 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--selected-out", type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--derived-terminal-target-audit-out", type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
@@ -774,7 +812,7 @@ def main() -> int:
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
     component_novel_pair_support = read_kmer_pair_counts(pairs, args.component_kmer_k)
     pass_bases = overlap_pass_bases(args)
-    rows, selected, replay_records = materialize_passes(
+    rows, selected, replay_records, derived_target_audit_rows = materialize_passes(
         components,
         terminal_targets,
         terminal_target_protein_support,
@@ -789,6 +827,12 @@ def main() -> int:
     write_tsv(args.out, rows, OUTPUT_FIELDS)
     if args.selected_out:
         write_tsv(args.selected_out, selected, OUTPUT_FIELDS)
+    if args.derived_terminal_target_audit_out:
+        write_tsv(
+            args.derived_terminal_target_audit_out,
+            derived_target_audit_rows,
+            DERIVED_TARGET_AUDIT_FIELDS,
+        )
     if args.fasta_out:
         write_fasta_records(args.fasta_out, materialized_records(selected))
     if args.replay_out:
@@ -803,6 +847,7 @@ def main() -> int:
                 replay_records,
                 pass_bases,
                 terminal_target_protein_support,
+                derived_target_audit_rows,
                 args,
             )
         ],
@@ -1166,32 +1211,58 @@ def read_derived_terminal_target(
     counts: Counter[str],
     args: argparse.Namespace,
 ) -> FastaRecord | None:
-    tail, stop_reason, _steps = read_derived_terminal_tail(
-        source_sequence,
-        counts,
-        args,
-    )
-    if len(tail) < args.min_derived_terminal_target_tail_bases:
+    info = read_derived_terminal_target_info(source_sequence, counts, args)
+    if not info["target_emitted"]:
         return None
-    if stop_reason == "branch":
-        return None
-    context_kmers = read_derived_tail_context_kmers(source_sequence, tail, args)
-    if not context_kmers:
-        return None
-    if any(counts.get(kmer, 0) <= 0 for kmer in context_kmers):
-        return None
-    min_count = min(counts.get(kmer, 0) for kmer in context_kmers)
+    tail = str(info["tail_sequence"])
     target_sequence = source_sequence + tail if args.side == "right" else tail + source_sequence
     header = (
         f"{target_record}"
         f" source_record={record.name}"
         f" terminal_side={args.side}"
-        f" tail_bases={len(tail)}"
+        f" tail_bases={info['tail_bases']}"
         f" terminal_target_tail_from_reads=true"
-        f" read_derived_stop_reason={stop_reason}"
-        f" read_derived_min_kmer_count={min_count}"
+        f" read_derived_stop_reason={info['tail_stop_reason']}"
+        f" read_derived_min_kmer_count={info['context_min_read_kmer_count']}"
     )
     return FastaRecord(header=header, seq=target_sequence)
+
+
+def read_derived_terminal_target_info(
+    source_sequence: str,
+    counts: Counter[str],
+    args: argparse.Namespace,
+) -> dict[str, object]:
+    tail, stop_reason, steps = read_derived_terminal_tail(
+        source_sequence,
+        counts,
+        args,
+    )
+    context_kmers = read_derived_tail_context_kmers(source_sequence, tail, args)
+    context_supported = sum(1 for kmer in context_kmers if counts.get(kmer, 0) > 0)
+    min_count = min((counts.get(kmer, 0) for kmer in context_kmers), default=0)
+    reject_reason = ""
+    if len(tail) < args.min_derived_terminal_target_tail_bases:
+        reject_reason = "short_tail"
+    elif stop_reason == "branch":
+        reject_reason = "branch"
+    elif not context_kmers:
+        reject_reason = "no_context_kmers"
+    elif context_supported < len(context_kmers):
+        reject_reason = "missing_context_read_support"
+    else:
+        reject_reason = "emitted"
+    return {
+        "tail_sequence": tail,
+        "tail_bases": len(tail),
+        "tail_stop_reason": stop_reason,
+        "tail_steps": steps,
+        "context_kmers": len(context_kmers),
+        "context_read_supported_kmers": context_supported,
+        "context_min_read_kmer_count": min_count,
+        "target_emitted": reject_reason == "emitted",
+        "reject_reason": reject_reason,
+    }
 
 
 def derived_terminal_target_records_for_source(
@@ -1255,6 +1326,121 @@ def protein_supported_metadata_source_records(
         ):
             source_records.append(record.name)
     return source_records
+
+
+def derived_terminal_target_audit_rows(
+    records: list[FastaRecord],
+    terminal_target_protein_support: dict[str, dict[str, str]],
+    counts: Counter[str],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    if not args.derive_terminal_targets_from_read_kmers:
+        return []
+    rows: list[dict[str, str]] = []
+    source_records = set(args.source_record or [])
+    for record in records:
+        if source_records and record.name not in source_records:
+            continue
+        source_sequence = record.seq.upper()
+        if len(source_sequence) < args.min_overlap_bases:
+            continue
+        target_records = derived_terminal_target_records_for_source(
+            record,
+            terminal_target_protein_support,
+            args,
+        )
+        target_records_joined = ";".join(target_records)
+        if not target_records:
+            rows.append(
+                derived_terminal_target_audit_row(
+                    record,
+                    "",
+                    target_records_joined,
+                    None,
+                    terminal_target_protein_support,
+                    args,
+                )
+            )
+            continue
+        for target_record in target_records:
+            info = read_derived_terminal_target_info(
+                source_sequence,
+                counts,
+                args,
+            )
+            rows.append(
+                derived_terminal_target_audit_row(
+                    record,
+                    target_record,
+                    target_records_joined,
+                    info,
+                    terminal_target_protein_support,
+                    args,
+                )
+            )
+    return rows
+
+
+def derived_terminal_target_audit_row(
+    record: FastaRecord,
+    target_record: str,
+    target_records_for_source: str,
+    info: dict[str, object] | None,
+    terminal_target_protein_support: dict[str, dict[str, str]],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    source_targets = ";".join(source_metadata_terminal_target_records(record))
+    target_support = terminal_target_protein_support.get(target_record, {})
+    target_emitted = bool(info and info.get("target_emitted"))
+    reject_reason = str(info.get("reject_reason", "")) if info else "no_target_record"
+    return {
+        "label": args.label or "",
+        "pass_index": "",
+        "pass_min_overlap_bases": "",
+        "source_record": record.name,
+        "source_bases": str(len(record.seq)),
+        "source_metadata_terminal_target_records": source_targets,
+        "terminal_side": args.side,
+        "target_record_mode": (
+            "explicit" if args.derived_terminal_target_record else "source_metadata"
+        ),
+        "target_record": target_record,
+        "target_records_for_source": target_records_for_source,
+        "target_protein_supported": str(
+            parse_bool(target_support.get("supported", "false"))
+        ).lower(),
+        "target_protein_records": target_support.get("records", "0"),
+        "target_protein_full_status_records": target_support.get(
+            "full_status_records",
+            "0",
+        ),
+        "target_protein_strong_unique_records": target_support.get(
+            "strong_unique_records",
+            "0",
+        ),
+        "target_protein_max_query_cover_fraction": target_support.get(
+            "max_query_cover_fraction",
+            "0",
+        ),
+        "tail_bases": str(info.get("tail_bases", 0)) if info else "0",
+        "tail_sequence": str(info.get("tail_sequence", "")) if info else "",
+        "tail_stop_reason": str(info.get("tail_stop_reason", "")) if info else "",
+        "tail_steps": str(info.get("tail_steps", 0)) if info else "0",
+        "context_kmers": str(info.get("context_kmers", 0)) if info else "0",
+        "context_read_supported_kmers": (
+            str(info.get("context_read_supported_kmers", 0)) if info else "0"
+        ),
+        "context_min_read_kmer_count": (
+            str(info.get("context_min_read_kmer_count", 0)) if info else "0"
+        ),
+        "min_required_tail_bases": str(args.min_derived_terminal_target_tail_bases),
+        "min_required_tail_kmer_count": str(
+            args.min_derived_terminal_target_tail_kmer_count
+        ),
+        "max_tail_bases": str(args.max_terminal_target_tail_bases),
+        "target_emitted": str(target_emitted).lower(),
+        "reject_reason": reject_reason,
+    }
 
 
 def read_derived_terminal_tail(
@@ -1326,10 +1512,16 @@ def materialize_passes(
     component_novel_pair_support,
     pass_bases: list[int],
     args: argparse.Namespace,
-) -> tuple[list[dict[str, str]], list[dict[str, str]], list[FastaRecord]]:
+) -> tuple[
+    list[dict[str, str]],
+    list[dict[str, str]],
+    list[FastaRecord],
+    list[dict[str, str]],
+]:
     active_components = list(components)
     rows: list[dict[str, str]] = []
     selected: list[dict[str, str]] = []
+    derived_target_audit_rows: list[dict[str, str]] = []
     used_names = {record.name for record in active_components}
     source_run_mate_source_kmers: dict[str, int] = {}
     chained_source_records = set(args.source_record or [])
@@ -1342,6 +1534,16 @@ def materialize_passes(
         if args.chain_source_record_filters and chained_source_records:
             pass_args.source_record = sorted(chained_source_records)
         component_kmers = all_component_kmers(active_components, pass_args.component_kmer_k)
+        pass_audit_rows = derived_terminal_target_audit_rows(
+            active_components,
+            terminal_target_protein_support,
+            oriented_target_read_support,
+            pass_args,
+        )
+        for row in pass_audit_rows:
+            row["pass_index"] = str(pass_index)
+            row["pass_min_overlap_bases"] = str(min_overlap)
+        derived_target_audit_rows.extend(pass_audit_rows)
         prefix_index, suffix_index = read_terminal_indexes(pairs, min_overlap)
         pass_rows = extension_rows(
             active_components,
@@ -1414,7 +1616,7 @@ def materialize_passes(
         rows.extend(pass_rows)
         selected.extend(pass_selected)
 
-    return rows, selected, active_components
+    return rows, selected, active_components, derived_target_audit_rows
 
 
 def read_kmer_pair_counts(pairs, k: int) -> dict[str, int]:
@@ -2536,6 +2738,7 @@ def summary_row(
     replay_records: list[FastaRecord],
     pass_bases: list[int],
     terminal_target_protein_support: dict[str, dict[str, str]],
+    derived_target_audit_rows: list[dict[str, str]],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     selected_sources = {row["source_record"] for row in selected}
@@ -2833,6 +3036,40 @@ def summary_row(
                     for row in derived_terminal_target_rows
                     if row.get("source_record", "")
                 }
+            )
+        ),
+        "derived_terminal_target_audit_out": str(
+            args.derived_terminal_target_audit_out or ""
+        ),
+        "derived_terminal_target_audit_rows": str(len(derived_target_audit_rows)),
+        "derived_terminal_target_audit_emitted_rows": str(
+            sum(
+                row.get("target_emitted") == "true"
+                for row in derived_target_audit_rows
+            )
+        ),
+        "derived_terminal_target_audit_rejected_rows": str(
+            sum(
+                row.get("target_emitted") != "true"
+                for row in derived_target_audit_rows
+            )
+        ),
+        "derived_terminal_target_audit_no_target_record_rows": str(
+            sum(
+                row.get("reject_reason") == "no_target_record"
+                for row in derived_target_audit_rows
+            )
+        ),
+        "derived_terminal_target_audit_short_tail_rows": str(
+            sum(
+                row.get("reject_reason") == "short_tail"
+                for row in derived_target_audit_rows
+            )
+        ),
+        "derived_terminal_target_audit_branch_rows": str(
+            sum(
+                row.get("reject_reason") == "branch"
+                for row in derived_target_audit_rows
             )
         ),
         "min_derived_terminal_target_tail_bases": str(

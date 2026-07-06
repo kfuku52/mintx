@@ -787,6 +787,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "metadata.tsv"
             summary = root / "metadata.summary.tsv"
+            audit = root / "metadata.audit.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -833,6 +834,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(out),
                     "--summary-out",
                     str(summary),
+                    "--derived-terminal-target-audit-out",
+                    str(audit),
                 ],
                 check=True,
             )
@@ -867,8 +870,90 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["derived_terminal_target_records"], "target1")
             self.assertEqual(summary_row["derived_terminal_target_sources"], "source")
+            self.assertEqual(summary_row["derived_terminal_target_audit_rows"], "1")
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_emitted_rows"],
+                "1",
+            )
             self.assertEqual(summary_row["derived_terminal_target_tail_rows"], "1")
             self.assertEqual(summary_row["selected_rows"], "1")
+            audit_row = read_tsv(audit)[0]
+            self.assertEqual(audit_row["source_record"], "source")
+            self.assertEqual(audit_row["target_record"], "target1")
+            self.assertEqual(audit_row["target_emitted"], "true")
+            self.assertEqual(audit_row["reject_reason"], "emitted")
+
+    def test_read_derived_terminal_target_audit_reports_branch_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source transcript=target1\nAAAACCCC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCGA\n+\n#####\n"
+                "@read2/1\nCCCGT\n+\n#####\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nAAAACCCC\n+\n########\n"
+            )
+
+            out = root / "branch.tsv"
+            summary = root / "branch.summary.tsv"
+            audit = root / "branch.audit.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "1",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--derived-terminal-target-audit-out",
+                    str(audit),
+                ],
+                check=True,
+            )
+
+            audit_row = read_tsv(audit)[0]
+            self.assertEqual(audit_row["target_record"], "target1")
+            self.assertEqual(audit_row["tail_sequence"], "G")
+            self.assertEqual(audit_row["tail_bases"], "1")
+            self.assertEqual(audit_row["tail_stop_reason"], "branch")
+            self.assertEqual(audit_row["target_emitted"], "false")
+            self.assertEqual(audit_row["reject_reason"], "branch")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["derived_terminal_target_audit_rows"], "1")
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_branch_rows"],
+                "1",
+            )
+            self.assertEqual(summary_row["derived_terminal_target_tail_rows"], "0")
 
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

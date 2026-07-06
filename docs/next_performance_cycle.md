@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 392 adds a sidecar audit for the metadata-seeded read-derived
+  terminal-target path. `bench/materialize_terminal_read_overlap_extensions.py`
+  now accepts `--derived-terminal-target-audit-out`; when read-derived target
+  mode is enabled, each pass writes one audit row per considered
+  source/target pair after source filtering. The audit records source metadata
+  target IDs, protein-support counts, the read-kmer tail walk result, emitted
+  versus rejected status, and rejection reasons such as `no_target_record`,
+  `short_tail`, `branch`, or `missing_context_read_support`. This gives the
+  next broader residual-chasing cycle a per-source map before any gate is
+  relaxed.
+
+  The Cycle392 smoke reruns the Cycle391 protein-metadata seeded tx8 workflow
+  with audit output enabled. Materialization is intentionally unchanged: it
+  still selects two read-overlap extensions followed by the 9 bp read-derived
+  target-tail completion, keeps tx8 right gap at `0` bp, and preserves
+  precision `1.0000` with no uncontained or chimeric records. The audit writes
+  six rows across the chained passes; all six are emitted read-derived targets
+  and there are no `branch`, `short_tail`, or `no_target_record` rejections in
+  this strict tx8 calibration.
+
+  The cycle-numbered performance table is
+  `work/cycle392-read-derived-target-audit-smoke/cycle392_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | derived_target_rows | selected_tail_rows | audit_rows | audit_emitted | audit_rejected | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 382 | Cycle382 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 10350 | n/a | n/a | n/a | n/a | n/a | 90 | yes |
+  | 391 | Cycle391 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 1 | n/a | n/a | n/a | 0 | yes |
+  | 392 | Cycle392 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 1 | 6 | 6 | 0 | 0 | yes |
+
+  Next, run the metadata-seeded audit against a broader residual surface
+  rather than the current tx8-only protein support set. The immediate target is
+  to include every protein-supported source with a nonzero terminal gap, then
+  summarize rejection reasons by source and decide which single guard can be
+  relaxed without introducing uncontained records.
+
 - Cycle 391 broadens the integrated read-derived terminal-target path from a
   single hand-selected source/target pair to protein-supported source metadata.
   `bench/materialize_terminal_read_overlap_extensions.py` now has
