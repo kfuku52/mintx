@@ -264,6 +264,111 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ["other", "terminal_read_overlap_extension_1"],
             )
 
+    def test_chained_source_filter_extends_selected_descendant_in_later_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nAAAACCCCGGGG\n>other\nTTTT\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCCGGGGATAT\n+\n############\n"
+                "@read2/1\nATATCGTA\n+\n########\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCCGGGG\n+\n############\n"
+                "@read2/2\nGGGGATAT\n+\n########\n"
+            )
+
+            unchained_out = root / "unchained.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--source-record",
+                    "source",
+                    "--scan-nested-read-overlaps",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(unchained_out),
+                    "--summary-out",
+                    str(root / "unchained.summary.tsv"),
+                ],
+                check=True,
+            )
+            self.assertEqual(
+                sum(row["selected"] == "true" for row in read_tsv(unchained_out)),
+                1,
+            )
+
+            chained_out = root / "chained.tsv"
+            chained_summary = root / "chained.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--source-record",
+                    "source",
+                    "--chain-source-record-filters",
+                    "--scan-nested-read-overlaps",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(chained_out),
+                    "--summary-out",
+                    str(chained_summary),
+                ],
+                check=True,
+            )
+
+            selected = [
+                row for row in read_tsv(chained_out) if row["selected"] == "true"
+            ]
+            self.assertEqual(len(selected), 2)
+            self.assertEqual(selected[0]["source_record"], "source")
+            self.assertEqual(
+                selected[1]["source_record"],
+                "terminal_read_overlap_extension_1",
+            )
+            self.assertEqual(selected[1]["pass_index"], "2")
+            self.assertEqual(selected[1]["extended_sequence"], "AAAACCCCGGGGATATCGTA")
+            summary_row = read_tsv(chained_summary)[0]
+            self.assertEqual(summary_row["chain_source_record_filters"], "true")
+            self.assertEqual(summary_row["selected_extension_bases"], "8")
+
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

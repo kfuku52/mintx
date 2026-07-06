@@ -154,6 +154,7 @@ SUMMARY_FIELDS = [
     "preserve_source_records",
     "preserve_short_overlap_source_records_max_overlap_bases",
     "source_record_filters",
+    "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "component_fasta",
     "left_reads",
@@ -188,6 +189,14 @@ def main() -> int:
             "also test read prefixes/suffixes that match an internal offset of "
             "the terminal overlap, allowing exact overlaps longer than "
             "--min-overlap-bases to be discovered"
+        ),
+    )
+    parser.add_argument(
+        "--chain-source-record-filters",
+        action="store_true",
+        help=(
+            "when --source-record is set, allow materialized descendants of "
+            "selected source records to be considered in later overlap passes"
         ),
     )
     parser.add_argument("--min-overlap-bases", type=int, default=40)
@@ -743,12 +752,15 @@ def materialize_passes(
     selected: list[dict[str, str]] = []
     used_names = {record.name for record in active_components}
     source_run_mate_source_kmers: dict[str, int] = {}
+    chained_source_records = set(args.source_record or [])
     next_candidate_index = 1
     pair_by_id = {pair.pair_id: pair for pair in pairs}
 
     for pass_index, min_overlap in enumerate(pass_bases, start=1):
         pass_args = argparse.Namespace(**vars(args))
         pass_args.min_overlap_bases = min_overlap
+        if args.chain_source_record_filters and chained_source_records:
+            pass_args.source_record = sorted(chained_source_records)
         component_kmers = all_component_kmers(active_components, pass_args.component_kmer_k)
         prefix_index, suffix_index = read_terminal_indexes(pairs, min_overlap)
         pass_rows = extension_rows(
@@ -802,6 +814,11 @@ def materialize_passes(
                 source_run_mate_source_kmers[name] = parse_int(
                     row.get("chain_mate_source_kmers", "0")
                 )
+                if (
+                    args.chain_source_record_filters
+                    and row.get("source_record", "") in chained_source_records
+                ):
+                    chained_source_records.add(name)
                 next_materialized_index += 1
 
         drops = source_records_to_drop(pass_selected, args)
@@ -1775,6 +1792,7 @@ def summary_row(
             args.preserve_short_overlap_source_records_max_overlap_bases
         ),
         "source_record_filters": ";".join(args.source_record or []),
+        "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
         "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),

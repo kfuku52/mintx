@@ -6,6 +6,43 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 386 chains the Cycle385 protein-gated nested read-overlap extension
+  across multiple passes without hard-coding the materialized child record name.
+  `bench/materialize_terminal_read_overlap_extensions.py` now has
+  `--chain-source-record-filters`; when `--source-record` is set, selected
+  materialized descendants of those source records are automatically allowed as
+  sources in later overlap passes. This keeps the Cycle385 protein-gated target
+  narrow while letting the read-overlap evidence walk forward one read at a
+  time.
+
+  The Cycle386 smoke starts from the same Cycle384 protein-eligible source
+  (`cycle372_margin_partial_terminal_extension_3`), uses two 21 bp nested
+  right-overlap passes, requires every component-novel k-mer to be read-pair
+  supported, and requires at least 40 mate-source k-mers including chained
+  extensions. It selects two extensions: the Cycle385 31 bp suffix from
+  `read10/2`, then a 50 bp suffix from `read991/2` on the materialized child.
+  The tx8 right gap shrinks from 59 bp after Cycle385 to 9 bp. Mean transcript
+  coverage rises from `0.9752` to `0.9807` and k-mer recall from `0.9676` to
+  `0.9736`, with precision `1.0000`, uncontained contigs `0`, and chimeric
+  rate `0.0000`.
+
+  The cycle-numbered performance table is
+  `work/cycle386-chained-nested-read-overlap-smoke/cycle386_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | selected_extension_rows | selected_extension_bases | nested_candidate_rows | nested_ready_rows | chain_source_record_filters | tx8_remaining_right_gap_bases | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |
+  | 376 | Cycle376 | 10-cycle historical baseline | tiny Swiss-Prot dominant terminal-walk replay smoke | dominant-branch terminal walk for tx3 after internal bridge | 0.8750 | 0.1250 | 1.0000 | 0.9677 | 0.9568 | 1.0000 | 0 | 0.0000 | 13 | 10292 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 385 | Cycle385 | direct previous cycle | tiny Swiss-Prot protein-gated nested read-overlap extension smoke | one protein-eligible tx8 terminal nested read overlap | 1.0000 | 0.0000 | 1.0000 | 0.9752 | 0.9676 | 1.0000 | 0 | 0.0000 | 13 | 10381 | 1 | 31 | 3 | 1 | false | 59 | yes |
+  | 386 | Cycle386 | current cycle | tiny Swiss-Prot chained nested read-overlap extension smoke | chain the protein-eligible tx8 nested read-overlap source across two pair-supported passes | 1.0000 | 0.0000 | 1.0000 | 0.9807 | 0.9736 | 1.0000 | 0 | 0.0000 | 13 | 10431 | 2 | 81 | 10 | 5 | true | 9 | yes |
+
+  Next, target the final 9 bp tx8 right gap. Because a full read no longer has
+  enough overhang to add those last bases with the current exact nested
+  read-overlap rule, the next cycle should try a very small terminal-tail
+  completion guard: require the selected chain to be within <=10 bp of a
+  protein/full-status terminal target, require read/pair support across the
+  proposed tail, and reject any candidate that introduces novel uncontained
+  k-mers.
+
 - Cycle 385 converts the Cycle384 protein-gated fallback surface into an actual
   read-overlap terminal extension. The single eligible bridge row
   (`terminal_mate_bridge_candidate_2`) was not safe to materialize as a mate
