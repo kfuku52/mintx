@@ -83,6 +83,30 @@ DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD = (
 DEFAULT_SUPPORT_REJECTED_REPLAY_STATUS = "support_rejected,novelty_rejected"
 DEFAULT_SUPPORT_REJECTED_REPLAY_NOVELTY_STATUS = "local_pass,source_rejected"
 DEFAULT_SUPPORT_REJECTED_REPLAY_SIDE = "prefix,suffix"
+SWISSPROT_NEXT_REPLAY_AUDIT_FIELDS = [
+    "source_path",
+    "source_line",
+    "group",
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "compare_variant",
+    "required_report_sum",
+    "filter_expression",
+    "next_replay_strict_delta_out",
+    "applied_variant_delta_base",
+    "applied_variant_delta_new",
+    "applied_variant_delta_tool",
+    "applied_variant_delta_out",
+    "applied_summary_filter_group_compare_variant",
+    "applied_compare_variant_labels",
+    "applied_compare_variant_plan_paths",
+    "applied_summary_filter_group_paths",
+    "next_replay_panel_args_token_count",
+    "next_replay_panel_args",
+]
 
 
 @dataclass
@@ -1248,6 +1272,14 @@ def main() -> int:
             "group value to select when "
             "--swissprot-replay-recommendations-next-replay-args-in contains "
             "multiple recommended rows."
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-audit-out",
+        type=Path,
+        help=(
+            "Optional TSV recording the selected next_replay_panel_args row and "
+            "the compare/delta arguments applied from it."
         ),
     )
     parser.add_argument(
@@ -3506,13 +3538,18 @@ def apply_swissprot_next_replay_args(
 ) -> None:
     path = args.swissprot_replay_recommendations_next_replay_args_in
     if path is None:
+        if args.swissprot_replay_recommendations_next_replay_audit_out:
+            parser.error(
+                "--swissprot-replay-recommendations-next-replay-audit-out "
+                "requires --swissprot-replay-recommendations-next-replay-args-in"
+            )
         return
     if not path.exists():
         parser.error(
             "--swissprot-replay-recommendations-next-replay-args-in does not exist: "
             f"{path}"
         )
-    row = select_swissprot_next_replay_row(
+    line_no, row = select_swissprot_next_replay_row(
         parser,
         path,
         args.swissprot_replay_recommendations_next_replay_group,
@@ -3523,13 +3560,18 @@ def apply_swissprot_next_replay_args(
     except ValueError as exc:
         parser.error(f"{path}: invalid next_replay_panel_args: {exc}")
     apply_swissprot_next_replay_tokens(parser, args, tokens, path)
+    if args.swissprot_replay_recommendations_next_replay_audit_out:
+        write_tsv(
+            args.swissprot_replay_recommendations_next_replay_audit_out,
+            [swissprot_next_replay_audit_row(path, line_no, row, tokens, args)],
+        )
 
 
 def select_swissprot_next_replay_row(
     parser: argparse.ArgumentParser,
     path: Path,
     group: str,
-) -> dict[str, str]:
+) -> tuple[int, dict[str, str]]:
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         fieldnames = set(reader.fieldnames or [])
@@ -3560,7 +3602,49 @@ def select_swissprot_next_replay_row(
             f"{path}: multiple next_replay_panel_args rows; pass "
             "--swissprot-replay-recommendations-next-replay-group"
         )
-    return eligible[0][1]
+    return eligible[0]
+
+
+def swissprot_next_replay_audit_row(
+    source: Path,
+    line_no: int,
+    row: dict[str, str],
+    tokens: list[str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    values = {
+        "source_path": str(source),
+        "source_line": str(line_no),
+        "group": row.get("group", ""),
+        "recommended": row.get("recommended", ""),
+        "recommendation_rank": row.get("recommendation_rank", ""),
+        "recommendation_status": row.get("recommendation_status", ""),
+        "recommendation_reason": row.get("recommendation_reason", ""),
+        "recommendation_score": row.get("recommendation_score", ""),
+        "compare_variant": row.get("compare_variant", ""),
+        "required_report_sum": row.get("required_report_sum", ""),
+        "filter_expression": row.get("filter_expression", ""),
+        "next_replay_strict_delta_out": row.get("next_replay_strict_delta_out", ""),
+        "applied_variant_delta_base": variant_delta_base_label(args),
+        "applied_variant_delta_new": variant_delta_new_label(args),
+        "applied_variant_delta_tool": args.variant_delta_tool,
+        "applied_variant_delta_out": str(args.variant_delta_out or ""),
+        "applied_summary_filter_group_compare_variant": (
+            args.variant_delta_summary_filter_group_compare_variant
+        ),
+        "applied_compare_variant_labels": ";".join(
+            safe_label(label) for label, _extra in args.compare_variant
+        ),
+        "applied_compare_variant_plan_paths": ";".join(
+            str(path) for path in args.compare_variant_plan
+        ),
+        "applied_summary_filter_group_paths": ";".join(
+            str(path) for path in args.variant_delta_summary_filter_groups
+        ),
+        "next_replay_panel_args_token_count": str(len(tokens)),
+        "next_replay_panel_args": row.get("next_replay_panel_args", ""),
+    }
+    return {field: values.get(field, "") for field in SWISSPROT_NEXT_REPLAY_AUDIT_FIELDS}
 
 
 def apply_swissprot_next_replay_tokens(

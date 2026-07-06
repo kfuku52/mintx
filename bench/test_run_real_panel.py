@@ -772,11 +772,15 @@ class RunRealPanelTest(unittest.TestCase):
                 ]
             )
             rank1.write_text(
-                "group\trecommended\tnext_replay_panel_args\n"
-                f"species=arabidopsis\ttrue\t{next_replay_args}\n"
+                "group\trecommended\tcompare_variant\trequired_report_sum\t"
+                "next_replay_panel_args\n"
+                "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
+                "swissprot_candidate_replay_materialized_selected_records>=1\t"
+                f"{next_replay_args}\n"
             )
             outdir = root / "panel"
             strict_delta_override = outdir / "next.strict_delta.tsv"
+            audit_out = outdir / "swissprot_next_replay.audit.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -799,6 +803,8 @@ class RunRealPanelTest(unittest.TestCase):
                     str(rank1),
                     "--swissprot-replay-recommendations-next-replay-strict-delta-out",
                     str(strict_delta_override),
+                    "--swissprot-replay-recommendations-next-replay-audit-out",
+                    str(audit_out),
                     "--dry-run",
                 ],
                 check=True,
@@ -830,6 +836,26 @@ class RunRealPanelTest(unittest.TestCase):
                 variant_delta["command"],
             )
             self.assertIn(f"--out {strict_delta_override}", variant_delta["command"])
+            audit = read_tsv(audit_out)[0]
+            self.assertEqual(audit["source_path"], str(rank1))
+            self.assertEqual(audit["source_line"], "2")
+            self.assertEqual(audit["group"], "species=arabidopsis")
+            self.assertEqual(audit["compare_variant"], "swissprot_replay_arabidopsis")
+            self.assertEqual(
+                audit["required_report_sum"],
+                "swissprot_candidate_replay_materialized_selected_records>=1",
+            )
+            self.assertEqual(audit["applied_variant_delta_base"], "default")
+            self.assertEqual(
+                audit["applied_variant_delta_new"],
+                "swissprot_replay_arabidopsis",
+            )
+            self.assertEqual(
+                audit["applied_variant_delta_out"],
+                str(strict_delta_override),
+            )
+            self.assertEqual(audit["applied_compare_variant_plan_paths"], str(variant_plan))
+            self.assertEqual(audit["applied_summary_filter_group_paths"], str(rank1))
 
     def test_compare_variants_dry_run_write_labeled_compare_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
