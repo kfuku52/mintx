@@ -170,6 +170,11 @@ to Swiss-Prot candidate calibration records, writes a single-row stitch summary,
 and annotates each stitch group with chosen/right-outlier truth status plus
 read-terminal proxy fields. This makes shortest-right policy cases auditable
 before any non-truth rule is promoted.
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-same-top-accession`
+adds a protein-consistency guard: contained-base flank stitching is allowed only
+when all selected flank candidates around the base share one non-empty
+Swiss-Prot `top_accession`. The gate is included in generated Swiss-Prot replay
+compare recommendations and remains opt-in for manual replay runs.
 `bench/summarize_swissprot_replay_partial_targets.py` then joins replay
 `selected.tsv` records back to `summarize_recall_failures.py --opportunity-out`
 partial targets, showing which stitched replay records still need terminal

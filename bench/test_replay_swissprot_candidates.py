@@ -304,6 +304,154 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["dropped_base_contained_records"], "1")
             self.assertEqual(summary_row["output_records"], "1")
 
+    def test_same_top_accession_guard_allows_matching_flank_stitch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tq_left\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|LEFT\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tq_right\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|RIGHT\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t0\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">q_left\nAAACCCC\n>q_right\nCCCCGGG\n")
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            replay = root / "replay.fa"
+            summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--recommendation",
+                    str(recommendation),
+                    "--candidate-fasta",
+                    f"manual={candidates}",
+                    "--base-assembly",
+                    str(base),
+                    "--out",
+                    str(replay),
+                    "--summary-out",
+                    str(summary),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit),
+                    "--stitch-contained-base-flanks",
+                    "--stitch-contained-base-flanks-require-same-top-accession",
+                ],
+                check=True,
+            )
+
+            self.assertIn("AAACCCCGGG", replay.read_text())
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["stitched_selected_records"], "1")
+            self.assertEqual(
+                summary_row["stitched_selected_same_top_accession_required"],
+                "true",
+            )
+            self.assertEqual(
+                summary_row["stitched_selected_same_top_accession_rejected_groups"],
+                "0",
+            )
+            audit_row = read_tsv(audit)[0]
+            self.assertEqual(audit_row["same_top_accession_required"], "true")
+            self.assertEqual(audit_row["same_top_accession"], "true")
+            self.assertEqual(audit_row["top_accessions"], "P1")
+
+    def test_same_top_accession_guard_rejects_mixed_flank_stitch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tq_left\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|LEFT\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tq_right\t7\t1.000000\tstrong_unique\tP2\t"
+                "sp|P2|RIGHT\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t0\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">q_left\nAAACCCC\n>q_right\nCCCCGGG\n")
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            replay = root / "replay.fa"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--recommendation",
+                    str(recommendation),
+                    "--candidate-fasta",
+                    f"manual={candidates}",
+                    "--base-assembly",
+                    str(base),
+                    "--out",
+                    str(replay),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit),
+                    "--stitch-contained-base-flanks",
+                    "--stitch-contained-base-flanks-require-same-top-accession",
+                ],
+                check=True,
+            )
+
+            replay_text = replay.read_text()
+            self.assertNotIn("AAACCCCGGG", replay_text)
+            self.assertIn("record_id=q_left", replay_text)
+            self.assertIn("record_id=q_right", replay_text)
+            self.assertEqual([row["record_id"] for row in read_tsv(selected)], ["q_left", "q_right"])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["stitched_selected_records"], "0")
+            self.assertEqual(
+                summary_row["stitched_selected_same_top_accession_required"],
+                "true",
+            )
+            self.assertEqual(
+                summary_row["stitched_selected_same_top_accession_rejected_groups"],
+                "1",
+            )
+            self.assertEqual(read_tsv(audit), [])
+
     def test_shortest_right_stitch_policy_drops_long_right_outlier(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

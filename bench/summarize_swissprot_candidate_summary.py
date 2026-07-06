@@ -906,6 +906,7 @@ def swissprot_replay_compare_arg(replay_preset: str = "default") -> str:
         "--mintx-swissprot-candidate-replay-as-assembly",
         "--mintx-swissprot-candidate-replay-drop-base-contained-by-selected",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-same-top-accession",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
         "auto",
     ]

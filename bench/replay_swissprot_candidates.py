@@ -41,6 +41,8 @@ SUMMARY_FIELDS = [
     "stitched_selected_right_policy_shortest_groups",
     "stitched_selected_right_outlier_records",
     "stitched_selected_right_outlier_record_bases",
+    "stitched_selected_same_top_accession_required",
+    "stitched_selected_same_top_accession_rejected_groups",
     "stitch_contained_base_flanks_recommendations",
     "stitch_contained_base_flanks_recommendation_status",
     "stitch_contained_base_flanks_recommendation_applied_sides",
@@ -111,6 +113,9 @@ AUDIT_FIELDS = [
     "left_window_max_bases",
     "right_window_min_bases",
     "right_window_max_bases",
+    "same_top_accession_required",
+    "same_top_accession",
+    "top_accessions",
     "stitched_record_id",
     "stitched_bases",
     "stitched_added_bases",
@@ -171,6 +176,14 @@ def main() -> int:
         help=(
             "when selected candidates share the same contained base record, "
             "combine compatible left and right flanks into one stitched candidate"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-require-same-top-accession",
+        action="store_true",
+        help=(
+            "only stitch contained-base flanks when every selected flank "
+            "candidate in the group has the same non-empty Swiss-Prot top_accession"
         ),
     )
     parser.add_argument(
@@ -424,6 +437,11 @@ def write_outputs(
                 "stitch_contained_base_flanks_right_window_max_bases",
                 0,
             ),
+            require_same_top_accession=getattr(
+                args,
+                "stitch_contained_base_flanks_require_same_top_accession",
+                False,
+            ),
         )
     )
     if stitch_before_dedupe and getattr(args, "dedupe_selected_contained", False):
@@ -588,6 +606,7 @@ def stitch_selected_contained_base_flanks(
     left_window_max_bases: int = 0,
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
+    require_same_top_accession: bool = False,
 ) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
     summary = {
         "stitched_selected_records": "0",
@@ -601,6 +620,10 @@ def stitch_selected_contained_base_flanks(
         "stitched_selected_right_policy_shortest_groups": "0",
         "stitched_selected_right_outlier_records": "0",
         "stitched_selected_right_outlier_record_bases": "0",
+        "stitched_selected_same_top_accession_required": str(
+            bool(require_same_top_accession)
+        ).lower(),
+        "stitched_selected_same_top_accession_rejected_groups": "0",
         "dropped_selected_stitched_records": "0",
         "dropped_selected_stitched_bases": "0",
     }
@@ -621,6 +644,7 @@ def stitch_selected_contained_base_flanks(
     right_policy_shortest_groups = 0
     right_outlier_records = 0
     right_outlier_record_bases = 0
+    same_accession_rejected_groups = 0
 
     for base_header, base_sequence in base_records:
         if not base_sequence:
@@ -636,6 +660,13 @@ def stitch_selected_contained_base_flanks(
             left = sequence[:position]
             right = sequence[position + len(base_sequence) :]
             group.append((index, row, sequence, left, right))
+        if require_same_top_accession and stitch_group_has_both_flanks(group):
+            same_top_accession, _top_accessions = stitch_group_top_accession_status(
+                group
+            )
+            if not same_top_accession:
+                same_accession_rejected_groups += 1
+                continue
         stitched = stitch_group_for_base(
             base_header,
             base_sequence,
@@ -646,6 +677,7 @@ def stitch_selected_contained_base_flanks(
             left_window_max_bases=left_window_max_bases,
             right_window_min_bases=right_window_min_bases,
             right_window_max_bases=right_window_max_bases,
+            require_same_top_accession=require_same_top_accession,
         )
         if stitched is None:
             continue
@@ -702,9 +734,13 @@ def stitch_selected_contained_base_flanks(
                 right_window_min_bases=right_window_min_bases,
                 right_window_max_bases=right_window_max_bases,
                 stitched_added_bases=stitched_added,
+                require_same_top_accession=require_same_top_accession,
             )
         )
 
+    summary["stitched_selected_same_top_accession_rejected_groups"] = str(
+        same_accession_rejected_groups
+    )
     if not stitch_by_first_index:
         return selected, summary, audit_rows
 
@@ -742,6 +778,9 @@ def stitch_selected_contained_base_flanks(
             "stitched_selected_right_outlier_record_bases": str(
                 right_outlier_record_bases
             ),
+            "stitched_selected_same_top_accession_rejected_groups": str(
+                same_accession_rejected_groups
+            ),
             "dropped_selected_stitched_records": str(len(consumed_indexes)),
             "dropped_selected_stitched_bases": str(dropped_bases),
         }
@@ -767,6 +806,7 @@ def stitch_audit_row(
     right_window_min_bases: int,
     right_window_max_bases: int,
     stitched_added_bases: int,
+    require_same_top_accession: bool,
 ) -> dict[str, str]:
     left_entries = [
         (row.get("record_id", ""), len(left))
@@ -788,6 +828,7 @@ def stitch_audit_row(
         if base_position >= 0
         else 0
     )
+    same_top_accession, top_accessions = stitch_group_top_accession_status(group)
     return {
         "base_id": fasta_record_id(base_header),
         "base_bases": str(len(base_sequence)),
@@ -812,6 +853,9 @@ def stitch_audit_row(
         "left_window_max_bases": str(left_window_max_bases),
         "right_window_min_bases": str(right_window_min_bases),
         "right_window_max_bases": str(right_window_max_bases),
+        "same_top_accession_required": str(bool(require_same_top_accession)).lower(),
+        "same_top_accession": str(same_top_accession).lower(),
+        "top_accessions": ",".join(top_accessions),
         "stitched_record_id": stitched_row.get("record_id", ""),
         "stitched_bases": str(len(stitched_sequence)),
         "stitched_added_bases": str(stitched_added_bases),
@@ -847,6 +891,7 @@ def stitch_group_for_base(
     left_window_max_bases: int = 0,
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
+    require_same_top_accession: bool = False,
 ) -> tuple[
     int,
     dict[str, str],
@@ -870,6 +915,10 @@ def stitch_group_for_base(
     ]
     if not left_group or not right_group:
         return None
+    if require_same_top_accession:
+        same_top_accession, _top_accessions = stitch_group_top_accession_status(group)
+        if not same_top_accession:
+            return None
     effective_left_policy = effective_stitch_flank_policy(
         left_policy,
         [(row, left) for _index, row, _sequence, left in left_group],
@@ -967,6 +1016,35 @@ def flank_is_required(candidate_flank: str, chosen_flank: str, policy: str) -> b
         and candidate_flank
         and candidate_flank != chosen_flank
     )
+
+
+def stitch_group_has_both_flanks(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+) -> bool:
+    has_left = any(left for _index, _row, _sequence, left, _right in group)
+    has_right = any(right for _index, _row, _sequence, _left, right in group)
+    return len(group) >= 2 and has_left and has_right
+
+
+def stitch_group_top_accession_status(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+) -> tuple[bool, list[str]]:
+    flank_rows = [
+        row
+        for _index, row, _sequence, left, right in group
+        if left or right
+    ]
+    accessions = sorted(
+        {
+            row.get("top_accession", "").strip()
+            for row in flank_rows
+            if row.get("top_accession", "").strip()
+        }
+    )
+    same_top_accession = bool(flank_rows) and len(accessions) == 1 and all(
+        row.get("top_accession", "").strip() for row in flank_rows
+    )
+    return same_top_accession, accessions
 
 
 def effective_stitch_flank_policy(

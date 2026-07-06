@@ -51,6 +51,40 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle463 adds a protein-consistency guard to Swiss-Prot contained-base replay
+stitching. The replay helper accepts
+`--stitch-contained-base-flanks-require-same-top-accession`, and the compare
+harness exposes it as
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-same-top-accession`.
+When enabled, a base's left/right selected flank candidates are stitched only
+if every flank candidate has the same non-empty Swiss-Prot `top_accession`.
+Generated Swiss-Prot replay compare recommendations now include the guard by
+default, so protein identity participates directly in ambiguous flank-join
+decisions instead of being only a post-hoc annotation.
+
+The Cycle463 smoke output is
+`work/cycle463-swissprot-accession-stitch-smoke/cycle463_performance_summary.tsv`.
+The synthetic replay smoke creates one same-accession flank pair and one mixed
+accession pair; the same-accession pair stitches, while the mixed pair is
+rejected and counted in the replay summary. Cycle453 is the traceable 10-cycle
+baseline, Cycle462 is the direct previous cycle, and Cycle463 inherits Cycle462
+assembly metrics because this cycle changes protein-guided replay selection
+rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | same_accession_guard | same_accession_stitched | mixed_accession_rejected | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle453 | 453 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9885 | 0.8872 | 0.8750 | 0.9745 | 1.0000 | 0 | 0.0000 | 59 | 32439 | n/a | n/a | n/a | n/a |
+| Cycle462 | 462 | previous cycle | Swiss-Prot DB ensure smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | n/a | n/a | n/a | n/a |
+| Cycle463 | 463 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | true | 1 | 1 | no |
+
+Cycle463 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_compare_swissprot_candidate_calibration
+python3 bench/replay_swissprot_candidates.py --records work/cycle463-swissprot-accession-stitch-smoke/records.tsv --recommendation work/cycle463-swissprot-accession-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle463-swissprot-accession-stitch-smoke/candidates.fa --base-assembly work/cycle463-swissprot-accession-stitch-smoke/base.fa --out work/cycle463-swissprot-accession-stitch-smoke/replay.same_accession_guard.fa --selected-out work/cycle463-swissprot-accession-stitch-smoke/replay.same_accession_guard.selected.tsv --summary-out work/cycle463-swissprot-accession-stitch-smoke/replay.same_accession_guard.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle463-swissprot-accession-stitch-smoke/replay.same_accession_guard.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --drop-base-contained-by-selected
+```
+
 Cycle462 hardens the Swiss-Prot shared DB cache path used by
 `--swissprot-guide annotate` and `mintx db ensure swissprot`. When multiple
 processes discover the same stale lock, the loser of the stale-lock removal race

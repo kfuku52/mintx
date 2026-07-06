@@ -102,7 +102,12 @@ truth-free promotion of that audit path: it only takes the shorter right flank
 when the right candidates carry matching read-terminal suffix extension evidence
 inside the configured length window. This makes protein-guided partial-to-full
 experiments inspectable before promoting any selector into default de novo
-assembly. After replay evaluation, `bench/summarize_swissprot_replay_partial_targets.py`
+assembly. The contained-base stitcher can also require all selected flank
+candidates around a base to share one non-empty Swiss-Prot `top_accession`,
+which turns protein identity into a deployable ambiguity guard before flanks
+are joined. Generated Swiss-Prot replay compare recommendations now carry this
+same-accession guard by default, while manual replay can still run without it
+for ablation. After replay evaluation, `bench/summarize_swissprot_replay_partial_targets.py`
 joins remaining partial-completion opportunities back to selected replay records
 so the next implementation can target the exact terminal or stitch/bridge
 records that still block full transcript recovery. Its optional
