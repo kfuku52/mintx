@@ -1019,7 +1019,84 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ],
                 "3",
             )
+            self.assertEqual(
+                accepted_summary_row[
+                    "min_linear_unanchored_terminal_target_tail_kmer_count"
+                ],
+                "0",
+            )
             self.assertEqual(accepted_summary_row["selected_rows"], "1")
+
+            floor_out = root / "linear_cap_floor.tsv"
+            floor_summary = root / "linear_cap_floor.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--max-linear-unanchored-terminal-target-tail-bases",
+                    "3",
+                    "--min-linear-unanchored-terminal-target-tail-kmer-count",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "3",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(floor_out),
+                    "--summary-out",
+                    str(floor_summary),
+                ],
+                check=True,
+            )
+
+            floor_row = [
+                candidate
+                for candidate in read_tsv(floor_out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(
+                floor_row["materialize_reason"],
+                "unanchored_terminal_target_tail_too_long",
+            )
+            self.assertEqual(floor_row["selected"], "false")
+            floor_summary_row = read_tsv(floor_summary)[0]
+            self.assertEqual(
+                floor_summary_row[
+                    "min_linear_unanchored_terminal_target_tail_kmer_count"
+                ],
+                "2",
+            )
+            self.assertEqual(floor_summary_row["selected_rows"], "0")
 
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

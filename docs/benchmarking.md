@@ -51,6 +51,57 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle409 tightens the Cycle408 aggressive linear-tail knob so it can be used
+as a safer partial-recovery gate. `bench/materialize_terminal_read_overlap_extensions.py`
+now accepts `--min-linear-unanchored-terminal-target-tail-kmer-count`, which
+requires the read-derived tail walk's minimum per-step k-mer count to meet a
+floor before `--max-linear-unanchored-terminal-target-tail-bases` can override
+the ordinary short unanchored cap. This keeps low-support `no_next_kmer` tails
+such as the Cycle408 tx6 diagnostic out of the safe profile while allowing
+multi-supported linear terminal tails to extend partials.
+
+On the tiny Swiss-Prot replay smoke, Cycle409 starts from the Cycle408 safe
+replay and runs the right-side read-derived terminal-target pass with
+`--min-derived-terminal-target-tail-kmer-count 2`,
+`--max-linear-unanchored-terminal-target-tail-bases 18`, and
+`--min-linear-unanchored-terminal-target-tail-kmer-count 2`. This selects one
+tx4 target-tail completion: `terminal_read_overlap_extension_2 ->
+terminal_read_overlap_extension_4`, adding `18` read-supported bases. The tx4
+right gap drops from `21` bp to `3` bp, tx4 interval coverage rises from
+`0.978873` to `0.996982`, mean transcript coverage rises from `0.982470` to
+`0.984734`, and k-mer recall rises from `0.975340` to `0.977527`. Precision
+stays `1.0000`, uncontained contigs stay `0`, and path exact/full/
+truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle409-supported-linear-tail-smoke/cycle409_performance_summary.tsv`.
+Cycle399 is the traceable 10-cycle baseline for this report; Cycle408 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | max_linear_unanchored_tail_bases | min_linear_unanchored_tail_kmer_count | min_derived_tail_kmer_count | selected_supported_linear_tail_rows | selected_supported_linear_tail_bases | selected_tail_transcripts | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle399 | 399 | 10-cycle baseline | tiny Swiss-Prot promoted probe gate-diagnostic smoke | classify promoted-source candidate gate failures before relaxing partial-to-full stitching gates | n/a | n/a | n/a | 1.0000 | 0.0000 | 1.0000 | 0.9817 | n/a | 0.9747 | 1.0000 | 0 | 0.0000 | n/a | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle408 | 408 | previous cycle | tiny Swiss-Prot zero-novel target-tail smoke | opt in zero-novel terminal-target tail completion; diagnose but reject unsafe linear unanchored tail cap | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9825 | 0.9821 | 0.9753 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9683 | 8 | 0 | 1 | 0 | 0 | n/a | n/a | n/a | n/a | yes |
+| Cycle409 | 409 | current cycle | tiny Swiss-Prot supported linear tail smoke | require min-count support before using the linear unanchored read-derived target-tail cap, selecting tx4 +18 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9847 | 0.9845 | 0.9775 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9701 | 18 | 2 | 2 | 1 | 18 | tx4 | 0.002264 | 0.002187 | 0.0000 | yes |
+
+Cycle409 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle409-supported-linear-tail-smoke/mintx.supported_linear_tail_right.replay.fa \
+  --out work/cycle409-supported-linear-tail-smoke/mintx.supported_linear_tail_right.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle409-supported-linear-tail-smoke/mintx.supported_linear_tail_right.per_transcript.tsv \
+  --per-record-out work/cycle409-supported-linear-tail-smoke/mintx.supported_linear_tail_right.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle408 extends terminal-target tail completion in two opt-in directions.
 First, zero-novel terminal-target tails now share the existing
 `--allow-zero-novel-terminal-extensions` evidence gate. This lets the replay

@@ -433,6 +433,7 @@ SUMMARY_FIELDS = [
     "max_terminal_target_tail_bases",
     "max_unanchored_terminal_target_tail_bases",
     "max_linear_unanchored_terminal_target_tail_bases",
+    "min_linear_unanchored_terminal_target_tail_kmer_count",
     "terminal_target_tail_component_novel_pair_support_threshold",
     "min_terminal_target_tail_read_support_fraction",
     "min_terminal_target_tail_component_novel_pair_supported_kmers",
@@ -661,6 +662,16 @@ def main() -> int:
             "larger cap for unanchored read-derived terminal target tails that "
             "stop linearly with no next read k-mer; 0 uses "
             "--max-unanchored-terminal-target-tail-bases"
+        ),
+    )
+    parser.add_argument(
+        "--min-linear-unanchored-terminal-target-tail-kmer-count",
+        type=int,
+        default=0,
+        help=(
+            "minimum per-step read-kmer count required before the linear "
+            "unanchored terminal target tail cap can override the ordinary "
+            "unanchored cap; 0 disables this extra floor"
         ),
     )
     parser.add_argument(
@@ -1538,6 +1549,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if args.max_linear_unanchored_terminal_target_tail_bases < 0:
         parser.error(
             "--max-linear-unanchored-terminal-target-tail-bases must be non-negative"
+        )
+    if args.min_linear_unanchored_terminal_target_tail_kmer_count < 0:
+        parser.error(
+            "--min-linear-unanchored-terminal-target-tail-kmer-count must be "
+            "non-negative"
         )
     if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
         parser.error(
@@ -3810,6 +3826,8 @@ def terminal_target_tail_row(
         and chain_mate_source <= 0
         and args.max_linear_unanchored_terminal_target_tail_bases > 0
         and target_metadata.get("read_derived_stop_reason", "") == "no_next_kmer"
+        and parse_int(target_metadata.get("read_derived_min_kmer_count", "0"))
+        >= args.min_linear_unanchored_terminal_target_tail_kmer_count
     ):
         unanchored_tail_cap = max(
             unanchored_tail_cap,
@@ -5283,6 +5301,9 @@ def summary_row(
         ),
         "max_linear_unanchored_terminal_target_tail_bases": str(
             args.max_linear_unanchored_terminal_target_tail_bases
+        ),
+        "min_linear_unanchored_terminal_target_tail_kmer_count": str(
+            args.min_linear_unanchored_terminal_target_tail_kmer_count
         ),
         "terminal_target_tail_component_novel_pair_support_threshold": str(
             args.terminal_target_tail_component_novel_pair_support_threshold
