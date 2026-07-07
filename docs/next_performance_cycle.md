@@ -6,6 +6,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle506 adds `bench/render_cycle_comparison.py`, a small reporting helper
+  that renders one or more `aggregate_comparison.tsv` files as a numbered
+  Markdown comparison table. It accepts both the current Cycle504+ aggregate
+  column names and older Cycle496-style aggregate names, keeping
+  full+contained, path full, truth contained, mean transcript coverage, k-mer
+  recall/precision, uncontained contigs, chimeric rate, read-terminal time,
+  and boundary time visible in every cycle report. Four assembler hot-path
+  probes were measured on the human-heavy 50tx/10k row and rejected:
+  shared-substring scratch reuse (`14.062 -> 20.494` seconds, lower RSS but
+  much slower), full-shared early break (`14.062 -> 14.430` seconds), suffix
+  contained-end reverse scan (`14.062 -> 14.309` seconds), and containment
+  prefilter before shared scoring (`14.062 -> 14.701` seconds). All preserved
+  quality but slowed the retained Cycle505 human row, so Cycle506 does not
+  retain an assembler change. The retained assembler performance remains
+  Cycle505: mean wall time `5.511` seconds, mean RSS `28.3 MB`,
+  full+contained recall `0.3300`, mean transcript coverage `0.5618`, k-mer
+  recall `0.8578`, and k-mer precision `0.9804` on the 50tx/10k core panel.
+
 - Cycle505 keeps the 50tx/10k core speed/RAM panel and removes a major
   read-terminal context bottleneck. The previous terminal-containment helper
   tried candidate prefix/suffix lengths from longest to shortest and called

@@ -569,6 +569,55 @@ python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/g
 python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle505-end-contained-scan/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle506 adds `bench/render_cycle_comparison.py` so cycle reports can render
+numbered aggregate comparison tables directly from saved
+`aggregate_comparison.tsv` files. The helper accepts the current Cycle504+
+aggregate schema and older Cycle496-style aggregate column names, which keeps
+historical comparisons explicit without using relative labels such as
+`cycles ago`.
+
+Cycle506 also tested four assembler hot-path probes on the human-heavy
+50tx/10k row. All preserved full+contained recall, mean transcript coverage,
+k-mer recall, k-mer precision, and uncontained-contig counts, but each slowed
+the retained Cycle505 human timing and was rejected:
+
+| probe | Cycle505 human seconds | probe seconds | Cycle505 RSS MB | probe RSS MB | Cycle505 read-terminal ms | probe read-terminal ms |
+|---|---:|---:|---:|---:|---:|---:|
+| shared-substring scratch reuse | 14.062 | 20.494 | 24.1 | 21.9 | 13506 | 19910 |
+| full-shared early break | 14.062 | 14.430 | 24.1 | 23.5 | 13506 | 13849 |
+| suffix contained-end reverse scan | 14.062 | 14.309 | 24.1 | 24.6 | 13506 | 13707 |
+| containment prefilter before shared scoring | 14.062 | 14.701 | 24.1 | 23.9 | 13506 | 14128 |
+
+No assembler hot-path change was retained in Cycle506. The retained assembler
+performance therefore remains Cycle505, while the report helper can render
+the numbered historical comparison below:
+
+```zsh
+python3 bench/render_cycle_comparison.py \
+  work/cycle496-raw-kmer-skip/aggregate_comparison.tsv \
+  work/cycle505-end-contained-scan/aggregate_comparison.tsv \
+  --out work/cycle506-reporting-helper/cycle496_cycle505.md
+```
+
+| cycle | measured cycle | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle496 | 496 | 13.415 | 32.9 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 12557.8 | 553.8 |
+| Cycle505 | 505 | 5.511 | 28.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 4724.5 | 482.5 |
+
+Cycle506 verification included:
+
+```zsh
+python3 -m unittest bench.test_render_cycle_comparison
+python3 bench/render_cycle_comparison.py work/cycle496-raw-kmer-skip/aggregate_comparison.tsv work/cycle505-end-contained-scan/aggregate_comparison.tsv --out work/cycle506-reporting-helper/cycle496_cycle505.md
+cargo test --quiet read_terminal
+cargo test --quiet boundary
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+```
+
 Cycle492 verification included:
 
 ```zsh
