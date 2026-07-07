@@ -11,6 +11,40 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 619 Matrix Risk Metrics
+
+Cycle 619 extends `bench/run_swissprot_backend_matrix.py` so the compact matrix
+`summary.tsv` preserves the noise and promotion-gate metrics needed for
+partial-to-full cycles:
+
+- `eval_uncontained_contigs`
+- `eval_path_chimeric_rate`
+- `read_terminal_mate_union_rescue_replay_as_assembly_gate_status`
+- `read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained`
+- `read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus`
+- `read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate`
+- `read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate_per_full_plus`
+
+Artifacts:
+
+- Current subset run: `work/cycle619-risk-metrics-profile-subset/summary.tsv`
+- Previous subset run: `work/cycle618-swissprot-sketch-profile-subset/summary.tsv`
+- 10-cycle baseline: `work/cycle609-internal-remap-seed-bucket/summary.tsv`
+
+| cycle | role | artifact | tool/profile | seconds | RSS MiB | full+contained | partial/full | covered>=75 | mean transcript coverage | k-mer precision | records | uncontained contigs | path chimeric rate | gate | noise ratio note |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 609 | 10-cycle baseline | `work/cycle609-internal-remap-seed-bucket/summary.tsv` | mintx_swissprot_sketch_internal | 9.666 | 31.9 | 0.5000 | 0.8400 | 0.6400 | 0.6572 | 0.9966 | 89 | 21 | 0.2360 | n/a | before replay promotion |
+| 618 | previous | `work/cycle618-swissprot-sketch-profile-subset/summary.tsv` | mintx_swissprot_sketch_internal | 6.758 | 37.9 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | n/a | n/a | n/a | risk fields not yet carried through matrix summary |
+| 619 | current | `work/cycle619-risk-metrics-profile-subset/summary.tsv` | mintx_swissprot_sketch_internal | 6.568 | 37.4 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | 27 | 0.2708 | passed_eval_safe | uncontained/full+ `300`; chimeric/full+ `1.7439` |
+
+The assembler output is unchanged from Cycle618, but the matrix summary now
+shows the Cycle615+ tradeoff explicitly: the promoted replay keeps the
+full+contained gain (`0.5000 -> 0.5200` versus Cycle609) while carrying
+`+6` uncontained contigs and `+0.0348783` path-chimeric-rate delta. Those ratios
+are still within the current eval-safe defaults, so future fullization cycles
+can compare recall gains and noise costs from the same compact table instead of
+opening raw `compare.py` summaries.
+
 ## Cycle 618 Swiss-Prot Matrix Profile Subsets
 
 Cycle 618 adds `--profiles` to `bench/run_swissprot_backend_matrix.py`, allowing

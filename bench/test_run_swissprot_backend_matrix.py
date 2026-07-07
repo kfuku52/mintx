@@ -197,6 +197,44 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("unknown --profiles", proc.stderr)
 
+    def test_matrix_row_preserves_risk_and_gate_metrics(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("matrix", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+
+        row = module.matrix_row(
+            {
+                "tool": "mintx_swissprot_sketch_internal",
+                "status": "ok",
+                "eval_uncontained_contigs": "27",
+                "eval_path_chimeric_rate": "0.2708",
+                "read_terminal_mate_union_rescue_replay_as_assembly_gate_status": "passed_eval_safe",
+                "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained": "6",
+                "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus": "300",
+                "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate": "0.0348783",
+                "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate_per_full_plus": "1.74391",
+            },
+            module.DatasetSpec("arabidopsis", "reads_1.fq", "reads_2.fq", "truth.fa"),
+            "Cycle619",
+        )
+
+        self.assertEqual(row["cycle"], "Cycle619")
+        self.assertEqual(row["eval_uncontained_contigs"], "27")
+        self.assertEqual(row["eval_path_chimeric_rate"], "0.2708")
+        self.assertEqual(
+            row["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"],
+            "passed_eval_safe",
+        )
+        self.assertEqual(
+            row[
+                "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus"
+            ],
+            "300",
+        )
+
     def test_backend_comparison_rows_report_ratios_and_deltas(self) -> None:
         import importlib.util
 
