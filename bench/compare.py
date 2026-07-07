@@ -2047,6 +2047,14 @@ def main() -> int:
         help="forward --copy-source-extension-rows",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-rows",
+        action="store_true",
+        help=(
+            "forward --copy-contained-source-rows and keep contained-source "
+            "partial-target filter rows for source-copy replay calibration"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -8621,6 +8629,12 @@ def run_read_terminal_support_rejected_replay(
         cmd.append("--copy-source-extension-rows")
     if getattr(
         args,
+        "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_rows",
+        False,
+    ):
+        cmd.append("--copy-contained-source-rows")
+    if getattr(
+        args,
         "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",
         False,
     ):
@@ -9408,6 +9422,12 @@ def run_support_rejected_partial_target_filter(
     ]
     if getattr(
         args,
+        "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_rows",
+        False,
+    ):
+        cmd.append("--include-post-apply-contained")
+    if getattr(
+        args,
         "mintx_component_read_terminal_support_rejected_replay_resolve_record_idx_by_path",
         False,
     ):
@@ -9431,6 +9451,11 @@ def run_support_rejected_partial_target_filter(
         resolve_by_path=getattr(
             args,
             "mintx_component_read_terminal_support_rejected_replay_resolve_record_idx_by_path",
+            False,
+        ),
+        keep_contained_source=getattr(
+            args,
+            "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_rows",
             False,
         ),
     )
@@ -9459,6 +9484,7 @@ def prune_support_rejected_partial_target_filter_by_relation(
     records_path: Path,
     component_fasta_path: Path,
     resolve_by_path: bool,
+    keep_contained_source: bool = False,
 ) -> dict[str, str]:
     filter_rows, filter_fields = read_tsv_rows_with_fieldnames(filter_path)
     records_by_candidate_id = {
@@ -9503,7 +9529,9 @@ def prune_support_rejected_partial_target_filter_by_relation(
         annotated["replay_resolved_record_idx"] = str(resolved_idx)
         annotated["replay_original_record_idx"] = str(original_idx)
         annotated_rows.append(annotated)
-        if is_replay_extension_relation(relation_row.get("side", ""), relation, added_bases):
+        if is_replay_extension_relation(
+            relation_row.get("side", ""), relation, added_bases
+        ) or (keep_contained_source and relation == "candidate_contained_by_source"):
             kept_rows.append(annotated)
     fields = list(filter_fields)
     for field in [

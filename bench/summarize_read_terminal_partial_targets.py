@@ -115,6 +115,15 @@ def main() -> int:
     parser.add_argument("--resolve-record-idx-by-path", action="store_true")
     parser.add_argument("--truth-fasta", type=Path)
     parser.add_argument("-k", "--kmer-size", type=int, default=31)
+    parser.add_argument(
+        "--include-post-apply-contained",
+        action="store_true",
+        help=(
+            "include support-rejected rows whose candidate is already contained "
+            "by the resolved source path; this benchmarks source-copy promotion "
+            "rather than direct candidate extension"
+        ),
+    )
     args = parser.parse_args()
 
     targets = read_partial_targets(args.per_transcript)
@@ -133,7 +142,11 @@ def main() -> int:
     if args.details_out is not None:
         write_tsv(args.details_out, DETAIL_FIELDS, details)
     if args.replay_candidates_out is not None:
-        replay_rows = collect_replay_candidates(targets, candidates)
+        replay_rows = collect_replay_candidates(
+            targets,
+            candidates,
+            include_post_apply_contained=args.include_post_apply_contained,
+        )
         write_tsv(args.replay_candidates_out, REPLAY_FIELDS, replay_rows)
     return 0
 
@@ -576,12 +589,25 @@ def sequence_truth_kmer_interval(query: str, target: str, k: int) -> tuple[int, 
 def collect_replay_candidates(
     targets: list[dict[str, str]],
     candidates: dict[str, list[dict[str, str]]],
+    include_post_apply_contained: bool = False,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for target in targets:
         expected = expected_sides(target.get("partial_missing_side", ""))
         expected_rows = [row for row in candidates.get(target["transcript"], []) if row.get("side") in expected]
-        for row in replay_candidate_rows(target, expected_rows):
+        replay_rows = replay_candidate_rows(
+            target,
+            expected_rows,
+            require_replay_extension_relation=not include_post_apply_contained,
+        )
+        if include_post_apply_contained:
+            replay_rows = [
+                row
+                for row in replay_rows
+                if is_replay_candidate_relation_allowed(row)
+                or is_post_apply_contained_candidate(row)
+            ]
+        for row in replay_rows:
             rows.append(replay_output_row(target, row))
     rows.sort(
         key=lambda row: (

@@ -423,6 +423,78 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(selected_row["candidate_sequence_relation"], "suffix_added")
             self.assertEqual(read_tsv(applied), [])
 
+    def test_copy_contained_source_rows_emits_resolved_source_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">stale len=4 path=stale\n"
+                "GGGG\n"
+                ">source len=8 path=source_path|rank=1\n"
+                "AAACCCGG\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_contained\t0\tsource_path\tsuffix\t1\t3\tlocal_pass\t"
+                "support_rejected\tAAACCC\ttrue\t1\t1\t1\t5\tGG\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--resolve-record-idx-by-path",
+                    "--copy-contained-source-rows",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(
+                [seq for _header, seq in parsed],
+                ["GGGG", "AAACCCGG", "AAACCCGG"],
+            )
+            self.assertIn("contained_source_copy_rt_contained", parsed[2][0])
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["copy_contained_source_rows"], "true")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["patched_records"], "0")
+            self.assertEqual(summary_row["selected_contained_source_copy_rows"], "1")
+            self.assertEqual(summary_row["selected_contained_source_copy_bases"], "8")
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["record_idx"], "1")
+            self.assertEqual(selected_row["original_record_idx"], "0")
+            self.assertEqual(selected_row["source_resolution"], "path_normalized")
+            self.assertEqual(selected_row["sequence_mode"], "copy_contained_source")
+            self.assertEqual(
+                selected_row["candidate_sequence_relation"],
+                "candidate_contained_by_source",
+            )
+            self.assertEqual(read_tsv(rejected), [])
+
     def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

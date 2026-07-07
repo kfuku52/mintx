@@ -37,6 +37,7 @@ SUMMARY_FIELDS = [
     "added_bases",
     "resolve_record_idx_by_path",
     "copy_source_extension_rows",
+    "copy_contained_source_rows",
     "min_trimmed_extension_bases",
     "max_trimmed_extension_bases",
     "min_source_bridge_support_sum",
@@ -76,6 +77,8 @@ SUMMARY_FIELDS = [
     "selected_source_extension_copy_rows",
     "selected_source_extension_copy_bases",
     "selected_source_extension_copy_added_bases",
+    "selected_contained_source_copy_rows",
+    "selected_contained_source_copy_bases",
     "selected_path_resolved_rows",
     "selected_path_resolved_changed_rows",
     "selected_path_unresolved_rows",
@@ -484,6 +487,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--copy-contained-source-rows",
+        action="store_true",
+        help=(
+            "when a support-rejected candidate is contained by its resolved source "
+            "path, emit that source path as an additional record instead of "
+            "rejecting the row for lacking a direct prefix/suffix addition"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -599,6 +611,7 @@ def main() -> int:
         args.same_component_rescue_require_candidate_terminal_same_component_shared_path_relation,
         args.resolve_record_idx_by_path,
         args.copy_source_extension_rows,
+        args.copy_contained_source_rows,
         args.min_selected_sides_per_record,
         args.surface_profile,
     )
@@ -874,6 +887,25 @@ def candidate_from_row(
             record_idx,
         )
         if (
+            args.copy_contained_source_rows
+            and relation == "candidate_contained_by_source"
+            and source
+        ):
+            return (
+                ReplayCandidate(
+                    row=row,
+                    record_idx=record_idx,
+                    side=side,
+                    added=source,
+                    selection_class="contained_source_copy",
+                    sequence_mode="copy_contained_source",
+                    candidate_sequence_relation=relation,
+                    original_record_idx=source_resolution.original_record_idx,
+                    source_resolution=source_resolution.source_resolution,
+                ),
+                "",
+            )
+        if (
             selection_class == "same_component_rescue"
             and args.same_component_rescue_append_no_source_subsequence
             and relation == "no_source_subsequence"
@@ -1112,11 +1144,19 @@ def apply_candidates(
         )
         out.append(FastaRecord(header, candidate.added))
     for candidate in selected:
-        if candidate.sequence_mode != "copy_source_extension":
+        if candidate.sequence_mode not in {
+            "copy_source_extension",
+            "copy_contained_source",
+        }:
             continue
         seq = source_extension_copy_sequence(candidate, records)
+        prefix = (
+            "contained_source_copy"
+            if candidate.sequence_mode == "copy_contained_source"
+            else "source_extension_copy"
+        )
         header = (
-            f"source_extension_copy_{candidate.candidate_id} "
+            f"{prefix}_{candidate.candidate_id} "
             f"len={len(seq)} "
             f"source_record_idx={candidate.record_idx} "
             f"source_original_record_idx={candidate.original_record_idx} "
@@ -1132,6 +1172,8 @@ def source_extension_copy_sequence(
     candidate: ReplayCandidate,
     records: list[FastaRecord],
 ) -> str:
+    if candidate.sequence_mode == "copy_contained_source":
+        return records[candidate.record_idx].seq.upper()
     candidate_sequence = candidate.row.get("candidate_sequence", "").upper()
     if candidate_sequence:
         return candidate_sequence
@@ -1703,6 +1745,7 @@ def write_summary(
     same_component_rescue_require_candidate_terminal_same_component_shared_path_relation: list[str],
     resolve_record_idx_by_path: bool,
     copy_source_extension_rows: bool,
+    copy_contained_source_rows: bool,
     min_sides_per_record: int,
     surface_profile: str,
 ) -> None:
@@ -1716,6 +1759,11 @@ def write_summary(
         candidate
         for candidate in selected
         if candidate.sequence_mode == "copy_source_extension"
+    ]
+    contained_source_copies = [
+        candidate
+        for candidate in selected
+        if candidate.sequence_mode == "copy_contained_source"
     ]
     prefix_patches = [candidate for candidate in source_patches if candidate.side == "prefix"]
     suffix_patches = [candidate for candidate in source_patches if candidate.side == "suffix"]
@@ -1741,6 +1789,9 @@ def write_summary(
         ),
         "copy_source_extension_rows": (
             "true" if copy_source_extension_rows else "false"
+        ),
+        "copy_contained_source_rows": (
+            "true" if copy_contained_source_rows else "false"
         ),
         "min_trimmed_extension_bases": str(min_trimmed_extension_bases),
         "max_trimmed_extension_bases": str(max_trimmed_extension_bases),
@@ -1901,6 +1952,13 @@ def write_summary(
         ),
         "selected_source_extension_copy_added_bases": str(
             sum(candidate.added_bases for candidate in source_extension_copies)
+        ),
+        "selected_contained_source_copy_rows": str(len(contained_source_copies)),
+        "selected_contained_source_copy_bases": str(
+            sum(
+                len(source_extension_copy_sequence(candidate, records))
+                for candidate in contained_source_copies
+            )
         ),
         "selected_path_resolved_rows": str(
             sum(

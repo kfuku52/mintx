@@ -11,6 +11,55 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 600 Performance Snapshot
+
+Cycle 600 tests the contained-source interpretation from Cycle599 as an
+explicit replay mode. `bench/summarize_read_terminal_partial_targets.py` can now
+write post-apply-contained candidates into the partial-target replay filter with
+`--include-post-apply-contained`; `bench/replay_read_terminal_support_rejected.py`
+can consume those rows with `--copy-contained-source-rows` and emit the resolved
+source path as a traceable extra FASTA record. `bench/compare.py` forwards the
+same option through
+`--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-rows`
+and keeps contained-source rows during relation pruning.
+
+The focused Arabidopsis benchmark selected two contained-source copy rows and
+added two output records, but recall did not change. This is a useful negative
+result: the selected source paths were already present in the assembly, so
+promoting/copying them is a no-op for full recovery. The remaining target gap
+therefore has to be solved by extending beyond the already emitted source path,
+not by replaying the contained candidate or by copying the existing source.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle600-contained-source-copy/summary.tsv`
+- Current replay summary:
+  `work/cycle600-contained-source-copy/mintx.component_read_terminal_support_rejected_replay.summary.tsv`
+- Current replay delta summary:
+  `work/cycle600-contained-source-copy/mintx.component_read_terminal_support_rejected_replay.delta_summary.tsv`
+- Current partial target summary:
+  `work/cycle600-contained-source-copy/mintx.component_read_terminal_support_rejected_replay.partial_targets.summary.tsv`
+- Previous-cycle benchmark:
+  `work/cycle599-post-apply-truth-interval/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle590-internal-remap-query-scan/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full recall | contained recall | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | assembly records | replay selected rows | contained-source copy rows | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 590 | 10-cycle baseline | arabidopsis | mintx_swissprot_sketch_internal | 20.825 | 106.6 | 0.5000 | 0.0000 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | n/a | n/a | internal remap query scan baseline |
+| Cycle 599 | previous cycle | arabidopsis | mintx + post-apply truth interval diagnostic | 21.393 | 98.5 | 0.5000 | 0.0000 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 0 | 0 | contained-source rows diagnosed but pruned |
+| Cycle 600 | current | arabidopsis | mintx + contained-source copy replay | 20.418 | 106.5 | 0.5000 | 0.0000 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 2 | 2 | copy replay is a measured no-op |
+
+Cycle600 is not a performance gain. It closes one tempting branch of the
+partial-to-full plan: the Cycle599 post-apply-contained rows cannot be rescued
+by simply materializing the containing source path. The selected rows added
+`1669` copied bases, but `summarize_support_rejected_replay_deltas.py` reported
+`0` changed transcripts, `0` k-mer improvements, and `0` terminal-gap
+improvements. The next cycle should use the same two source paths as seeds for
+second-stage terminal-tail extension, with read k-mer support and exact
+per-target gap deltas as the acceptance gate.
+
 ## Cycle 599 Performance Snapshot
 
 Cycle 599 extends the post-apply overhang diagnostic with a truth-interval

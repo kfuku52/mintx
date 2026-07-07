@@ -293,6 +293,44 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             self.assertEqual(replay_rows[0]["replay_source_truth_left_gap_bases"], "3")
             self.assertEqual(replay_rows[0]["replay_source_truth_right_gap_bases"], "2")
 
+            replay_with_contained = root / "replay_with_contained.tsv"
+            subprocess.run(
+                [
+                    "python3",
+                    str(SCRIPT),
+                    "--per-transcript",
+                    str(per_tx),
+                    "--candidate-records",
+                    str(records),
+                    "--out",
+                    str(root / "summary_with_contained.tsv"),
+                    "--replay-candidates-out",
+                    str(replay_with_contained),
+                    "--component-fasta",
+                    str(component),
+                    "--resolve-record-idx-by-path",
+                    "--truth-fasta",
+                    str(truth),
+                    "-k",
+                    "2",
+                    "--include-post-apply-contained",
+                ],
+                check=True,
+            )
+            replay_rows = {
+                row["candidate_id"]: row for row in read_tsv(replay_with_contained)
+            }
+            self.assertEqual(
+                set(replay_rows),
+                {"rt_suffix_added", "rt_suffix_contained"},
+            )
+            self.assertEqual(
+                replay_rows["rt_suffix_contained"][
+                    "replay_candidate_sequence_relation"
+                ],
+                "candidate_contained_by_source",
+            )
+
 
 def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
     with path.open("w", newline="") as handle:
