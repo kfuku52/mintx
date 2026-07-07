@@ -135,6 +135,14 @@ def main() -> int:
     parser.add_argument("--mintx-diamond-bin", default="diamond")
     parser.add_argument("--mintx-swissprot-diamond-threads", type=int)
     parser.add_argument("--mintx-swissprot-sketch-max-query-fanout", type=int)
+    parser.add_argument(
+        "--mintx-swissprot-candidate-summary",
+        default="off",
+        help=(
+            "forward --mintx-swissprot-candidate-summary to bench/compare.py; "
+            "use auto when candidate-level Swiss-Prot calibration is part of the comparison"
+        ),
+    )
     parser.add_argument("--bowtie2", default="bowtie2")
     parser.add_argument("--bowtie2-build", default="bowtie2-build")
     parser.add_argument(
@@ -312,13 +320,18 @@ def build_compare_command(
         "--read-remap",
         "--mintx-component-preset",
         args.mintx_component_preset,
-        "--mintx-swissprot-candidate-summary",
-        "auto",
         "--bowtie2",
         args.bowtie2,
         "--bowtie2-build",
         args.bowtie2_build,
     ]
+    if args.mintx_swissprot_candidate_summary.lower() != "off":
+        cmd.extend(
+            [
+                "--mintx-swissprot-candidate-summary",
+                args.mintx_swissprot_candidate_summary,
+            ]
+        )
     if dataset.right:
         cmd.extend(["--right", dataset.right])
     if dataset.truth:

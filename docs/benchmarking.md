@@ -11,6 +11,47 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 617 Swiss-Prot Matrix Candidate-Summary Default
+
+Cycle 617 makes `bench/run_swissprot_backend_matrix.py` keep candidate-level
+Swiss-Prot calibration off by default. The backend matrix is intended to compare
+Swiss-Prot guidance and read-remap backends for the primary assembly; forcing
+`--mintx-swissprot-candidate-summary auto` made the sketch backend annotate
+large diagnostic candidate FASTAs too, inflating query-posting fanout and making
+the backend comparison measure optional sidecar calibration rather than the
+primary assembly path. The runner now accepts
+`--mintx-swissprot-candidate-summary auto` when candidate calibration is
+explicitly part of the experiment.
+
+Artifacts:
+
+- Current matrix: `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv`
+- Current DIAMOND/sketch comparison:
+  `work/cycle617-swissprot-matrix-no-candidate-summary/backend_comparison.tsv`
+- Current Bowtie2/internal-remap comparison:
+  `work/cycle617-swissprot-matrix-no-candidate-summary/remap_backend_comparison.tsv`
+- Previous cycle: `work/cycle616-swissprot-remap-backend-comparison/summary.tsv`
+- 10-cycle baseline: `work/cycle607-mate-union-additive-preset/summary.tsv`
+
+| cycle | role | artifact | tool/profile | Swiss-Prot backend | remap backend | status | seconds | RSS MiB | full+contained | partial/full | covered>=75 | mean transcript coverage | k-mer precision | records | note |
+|---:|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 607 | 10-cycle baseline | `work/cycle607-mate-union-additive-preset/summary.tsv` | mintx | off | n/a | ok | 21.186 | 106.5 | 0.5000 | 0.8400 | 0.6400 | 0.6572 | 0.9966 | 89 | additive mate-union before later gates |
+| 616 | previous | `work/cycle616-swissprot-remap-backend-comparison/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 17.047 | 99.9 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | candidate summary auto inflated sketch postings |
+| 616 | previous | `work/cycle616-swissprot-remap-backend-comparison/summary.tsv` | mintx_swissprot_diamond_internal | DIAMOND | internal | ok | 39.038 | 891.3 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | DIAMOND plus candidate annotation |
+| 617 | current | `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 6.869 | 32.8 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | candidate summary off by default |
+| 617 | current | `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv` | mintx_swissprot_diamond_internal | DIAMOND | internal | ok | 13.552 | 824.6 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | same quality, still high RSS |
+| 617 | current | `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv` | *_bowtie2 | sketch/DIAMOND | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing `bowtie2`; missing `bowtie2-build` |
+
+The primary quality metrics are unchanged from Cycle616, while the internal
+sketch row improves from `17.047s` to `6.869s` and from `99.9` to `32.8` MiB
+RSS. The sketch report confirms that candidate-summary fanout was the driver:
+query-posting edges drop from `9,615,197` to `87,411`, max fanout from `1022`
+to `8`, and score updates from `1,309,040,670` to `12,901,803`. DIAMOND remains
+resource-heavy even without candidate annotation: on the measured internal-remap
+rows it is `1.97292x` slower and `25.1454x` higher-RSS than internal sketch
+with zero recall or coverage gain. Bowtie2 rows remain visible but skipped in
+this environment because `bowtie2` and `bowtie2-build` are not installed.
+
 ## Cycle 616 Swiss-Prot/Remap Backend Comparison
 
 Cycle 616 extends `bench/run_swissprot_backend_matrix.py` so one matrix run now

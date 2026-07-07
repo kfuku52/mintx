@@ -118,6 +118,33 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             command_text = (outdir / "command.txt").read_text()
             self.assertIn("arabidopsis", command_text)
             self.assertIn("yeast", command_text)
+            self.assertNotIn("--mintx-swissprot-candidate-summary", command_text)
+
+    def test_dry_run_forwards_candidate_summary_when_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "matrix"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--left",
+                    str(root / "reads_1.fq"),
+                    "--outdir",
+                    str(outdir),
+                    "--dry-run",
+                    "--mintx-swissprot-candidate-summary",
+                    "auto",
+                    "--bowtie2",
+                    str(root / "missing-bowtie2"),
+                    "--bowtie2-build",
+                    str(root / "missing-bowtie2-build"),
+                ],
+                check=True,
+            )
+
+            command_text = (outdir / "command.txt").read_text()
+            self.assertIn("--mintx-swissprot-candidate-summary auto", command_text)
 
     def test_backend_comparison_rows_report_ratios_and_deltas(self) -> None:
         import importlib.util
