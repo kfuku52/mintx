@@ -49,6 +49,33 @@ FIELDS = [
     "command",
 ]
 
+COMPARISON_FIELDS = [
+    "cycle",
+    "dataset_label",
+    "read_remap_backend",
+    "status",
+    "sketch_tool",
+    "diamond_tool",
+    "sketch_status",
+    "diamond_status",
+    "sketch_seconds",
+    "diamond_seconds",
+    "diamond_to_sketch_seconds_ratio",
+    "sketch_peak_rss_mib",
+    "diamond_peak_rss_mib",
+    "diamond_to_sketch_rss_ratio",
+    "sketch_full_contained_recall",
+    "diamond_full_contained_recall",
+    "diamond_minus_sketch_full_contained_recall",
+    "sketch_partial_or_full_recall",
+    "diamond_partial_or_full_recall",
+    "diamond_minus_sketch_partial_or_full_recall",
+    "sketch_mean_transcript_coverage",
+    "diamond_mean_transcript_coverage",
+    "diamond_minus_sketch_mean_transcript_coverage",
+    "skip_reason",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -117,6 +144,10 @@ def main() -> int:
             rows.extend(skipped)
         write_text(args.outdir / "command.txt", "\n".join(commands) + "\n")
         write_matrix(args.outdir / "summary.tsv", rows)
+        write_comparison(
+            args.outdir / "backend_comparison.tsv",
+            backend_comparison_rows(rows),
+        )
         print(args.outdir / "summary.tsv")
         return 0
 
@@ -139,6 +170,10 @@ def main() -> int:
         rows.extend(matrix_row(row, dataset, args.cycle) for row in compare_rows)
         rows.extend(skipped)
     write_matrix(args.outdir / "summary.tsv", rows)
+    write_comparison(
+        args.outdir / "backend_comparison.tsv",
+        backend_comparison_rows(rows),
+    )
     print(args.outdir / "summary.tsv")
     return 0
 
@@ -333,6 +368,158 @@ def write_matrix(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def backend_comparison_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    by_dataset_remap_backend: dict[tuple[str, str], dict[str, dict[str, str]]] = {}
+    for row in rows:
+        dataset = row.get("dataset_label", "")
+        remap = row.get("read_remap_backend", "")
+        swissprot_backend = row.get("swissprot_backend", "")
+        if swissprot_backend not in {"sketch", "diamond"}:
+            continue
+        by_dataset_remap_backend.setdefault((dataset, remap), {})[
+            swissprot_backend
+        ] = row
+    out: list[dict[str, str]] = []
+    for (dataset, remap), pair in sorted(by_dataset_remap_backend.items()):
+        sketch = pair.get("sketch")
+        diamond = pair.get("diamond")
+        if not sketch or not diamond:
+            continue
+        out.append(backend_comparison_row(dataset, remap, sketch, diamond))
+    return out
+
+
+def backend_comparison_row(
+    dataset: str,
+    remap: str,
+    sketch: dict[str, str],
+    diamond: dict[str, str],
+) -> dict[str, str]:
+    row = {field: "" for field in COMPARISON_FIELDS}
+    row.update(
+        {
+            "cycle": sketch.get("cycle") or diamond.get("cycle", ""),
+            "dataset_label": dataset,
+            "read_remap_backend": remap,
+            "sketch_tool": sketch.get("tool", ""),
+            "diamond_tool": diamond.get("tool", ""),
+            "sketch_status": sketch.get("status", ""),
+            "diamond_status": diamond.get("status", ""),
+            "sketch_seconds": sketch.get("seconds", ""),
+            "diamond_seconds": diamond.get("seconds", ""),
+            "sketch_full_contained_recall": sketch.get(
+                "eval_full_interval_or_truth_contained_recall", ""
+            ),
+            "diamond_full_contained_recall": diamond.get(
+                "eval_full_interval_or_truth_contained_recall", ""
+            ),
+            "sketch_partial_or_full_recall": sketch.get(
+                "eval_interval_covered_75_recall", ""
+            ),
+            "diamond_partial_or_full_recall": diamond.get(
+                "eval_interval_covered_75_recall", ""
+            ),
+            "sketch_mean_transcript_coverage": sketch.get(
+                "eval_mean_transcript_coverage", ""
+            ),
+            "diamond_mean_transcript_coverage": diamond.get(
+                "eval_mean_transcript_coverage", ""
+            ),
+        }
+    )
+    row["status"] = comparison_status(sketch, diamond)
+    row["skip_reason"] = "; ".join(
+        unique_nonempty(
+            [sketch.get("skip_reason", ""), diamond.get("skip_reason", "")]
+        )
+    )
+    row["diamond_to_sketch_seconds_ratio"] = ratio_field(
+        diamond.get("seconds", ""),
+        sketch.get("seconds", ""),
+    )
+    row["sketch_peak_rss_mib"] = mib_field(sketch.get("peak_rss_bytes", ""))
+    row["diamond_peak_rss_mib"] = mib_field(diamond.get("peak_rss_bytes", ""))
+    row["diamond_to_sketch_rss_ratio"] = ratio_field(
+        diamond.get("peak_rss_bytes", ""),
+        sketch.get("peak_rss_bytes", ""),
+    )
+    row["diamond_minus_sketch_full_contained_recall"] = delta_field(
+        diamond.get("eval_full_interval_or_truth_contained_recall", ""),
+        sketch.get("eval_full_interval_or_truth_contained_recall", ""),
+    )
+    row["diamond_minus_sketch_partial_or_full_recall"] = delta_field(
+        diamond.get("eval_interval_covered_75_recall", ""),
+        sketch.get("eval_interval_covered_75_recall", ""),
+    )
+    row["diamond_minus_sketch_mean_transcript_coverage"] = delta_field(
+        diamond.get("eval_mean_transcript_coverage", ""),
+        sketch.get("eval_mean_transcript_coverage", ""),
+    )
+    return row
+
+
+def comparison_status(sketch: dict[str, str], diamond: dict[str, str]) -> str:
+    statuses = {sketch.get("status", ""), diamond.get("status", "")}
+    if statuses == {"ok"}:
+        return "ok"
+    if "skipped" in statuses:
+        return "skipped"
+    if statuses == {"dry_run"}:
+        return "dry_run"
+    return "partial"
+
+
+def ratio_field(numerator: str, denominator: str) -> str:
+    num = parse_float(numerator)
+    den = parse_float(denominator)
+    if num is None or den is None or den == 0.0:
+        return ""
+    return f"{num / den:.6g}"
+
+
+def delta_field(left: str, right: str) -> str:
+    left_value = parse_float(left)
+    right_value = parse_float(right)
+    if left_value is None or right_value is None:
+        return ""
+    return f"{left_value - right_value:.12g}"
+
+
+def mib_field(bytes_value: str) -> str:
+    value = parse_float(bytes_value)
+    if value is None:
+        return ""
+    return f"{value / 1024.0 / 1024.0:.1f}"
+
+
+def parse_float(value: str) -> float | None:
+    if value == "":
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def unique_nonempty(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for value in values:
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        out.append(value)
+    return out
+
+
+def write_comparison(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=COMPARISON_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
 

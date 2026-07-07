@@ -11,6 +11,43 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 605 Swiss-Prot Backend Comparison Summary
+
+Cycle 605 adds a derived comparison output to
+`bench/run_swissprot_backend_matrix.py`. In addition to the per-tool
+`summary.tsv`, the runner now writes `backend_comparison.tsv`, grouping each
+dataset/remap backend into a direct DIAMOND-vs-internal-sketch row. The derived
+file reports time ratio, RSS ratio, and recall/coverage deltas, and de-duplicates
+shared skip reasons when both paired rows are unavailable.
+
+Artifacts:
+
+- Current backend matrix:
+  `work/cycle605-swissprot-backend-comparison/summary.tsv`
+- Current backend comparison:
+  `work/cycle605-swissprot-backend-comparison/backend_comparison.tsv`
+- Previous-cycle backend matrix:
+  `work/cycle604-swissprot-remap-backend-matrix/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle595-replay-extension-filter/summary.tsv`
+
+| cycle | role | dataset | profile/comparison | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | assembly records | backend comparison | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Cycle 595 | 10-cycle baseline | arabidopsis | mintx replay extension filter | 20.825 | 105.8 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 89 | n/a | recall baseline before backend matrix work |
+| Cycle 604 | previous cycle | smoke | mintx_swissprot_sketch_internal | 9.471 | 19.7 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | DIAMOND/sketch time ratio not summarized in TSV | previous matrix output only |
+| Cycle 604 | previous cycle | smoke | mintx_swissprot_diamond_internal | 81.765 | 816.9 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | n/a | high DIAMOND cost |
+| Cycle 605 | current | smoke | mintx_swissprot_sketch_internal | 10.724 | 20.4 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | DIAMOND/sketch time ratio 7.85975; RSS ratio 40.416 | same recall, lower cost |
+| Cycle 605 | current | smoke | mintx_swissprot_diamond_internal | 84.288 | 826.2 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | recall deltas 0 | same recall, higher cost |
+| Cycle 605 | current | smoke | Bowtie2 remap rows | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | skipped | missing bowtie2/bowtie2-build |
+
+Cycle605 does not change assembly recall directly; it improves the benchmark
+surface used to decide whether external DIAMOND/Bowtie2 dependencies are worth
+their cost. On the smoke matrix, DIAMOND and internal Swiss-Prot sketch produce
+identical recall/coverage metrics, while DIAMOND is `7.86x` slower and `40.42x`
+higher peak RSS than the internal sketch path. This supports keeping the
+internal Swiss-Prot sketch as the preferred low-memory backend and treating
+DIAMOND as an optional annotation backend rather than a default path.
+
 ## Cycle 604 Swiss-Prot/Remap Backend Matrix
 
 Cycle 604 makes the Swiss-Prot/remap backend comparison self-identifying by

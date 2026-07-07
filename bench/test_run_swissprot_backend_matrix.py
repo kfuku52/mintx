@@ -56,6 +56,20 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             self.assertEqual(rows["mintx_swissprot_sketch_internal"]["dataset_label"], "dataset")
             self.assertEqual(rows["mintx_swissprot_sketch_bowtie2"]["status"], "skipped")
             self.assertIn("missing", rows["mintx_swissprot_diamond_bowtie2"]["skip_reason"])
+            comparisons = read_tsv(outdir / "backend_comparison.tsv")
+            self.assertEqual(
+                {
+                    (row["read_remap_backend"], row["status"])
+                    for row in comparisons
+                },
+                {("internal", "dry_run"), ("bowtie2", "skipped")},
+            )
+            internal = [
+                row for row in comparisons if row["read_remap_backend"] == "internal"
+            ][0]
+            self.assertEqual(internal["cycle"], "Cycle604")
+            self.assertEqual(internal["sketch_status"], "dry_run")
+            self.assertEqual(internal["diamond_status"], "dry_run")
 
     def test_dry_run_accepts_multiple_dataset_specs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +104,56 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             command_text = (outdir / "command.txt").read_text()
             self.assertIn("arabidopsis", command_text)
             self.assertIn("yeast", command_text)
+
+    def test_backend_comparison_rows_report_ratios_and_deltas(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("matrix", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+
+        rows = module.backend_comparison_rows(
+            [
+                {
+                    "cycle": "Cycle605",
+                    "dataset_label": "arabidopsis",
+                    "tool": "mintx_swissprot_sketch_internal",
+                    "swissprot_backend": "sketch",
+                    "read_remap_backend": "internal",
+                    "status": "ok",
+                    "seconds": "10",
+                    "peak_rss_bytes": str(20 * 1024 * 1024),
+                    "eval_full_interval_or_truth_contained_recall": "0.5",
+                    "eval_interval_covered_75_recall": "0.75",
+                    "eval_mean_transcript_coverage": "0.7",
+                },
+                {
+                    "cycle": "Cycle605",
+                    "dataset_label": "arabidopsis",
+                    "tool": "mintx_swissprot_diamond_internal",
+                    "swissprot_backend": "diamond",
+                    "read_remap_backend": "internal",
+                    "status": "ok",
+                    "seconds": "25",
+                    "peak_rss_bytes": str(80 * 1024 * 1024),
+                    "eval_full_interval_or_truth_contained_recall": "0.55",
+                    "eval_interval_covered_75_recall": "0.8",
+                    "eval_mean_transcript_coverage": "0.72",
+                },
+            ]
+        )
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["diamond_to_sketch_seconds_ratio"], "2.5")
+        self.assertEqual(row["sketch_peak_rss_mib"], "20.0")
+        self.assertEqual(row["diamond_peak_rss_mib"], "80.0")
+        self.assertEqual(row["diamond_to_sketch_rss_ratio"], "4")
+        self.assertEqual(row["diamond_minus_sketch_full_contained_recall"], "0.05")
+        self.assertEqual(row["diamond_minus_sketch_partial_or_full_recall"], "0.05")
+        self.assertEqual(row["diamond_minus_sketch_mean_transcript_coverage"], "0.02")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
