@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 569 Performance Snapshot
+
+Cycle 569 precomputes the Swiss-Prot sketch `query_score_update_events` total
+once after the protein scan and reuses that scalar while filling per-output run
+stats. This keeps the Cycle568 reporting semantics, score updates, candidate
+selection, replay, and output policy unchanged. Two stronger hit-retention hot
+path probes were measured and rejected before this retained change: a
+single-pass sketch-hit slot helper and inline hints on the sketch-hit helpers
+both preserved quality but worsened wall time/RSS on this benchmark.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged and the score-update
+total still matches Cycle568. Compared with Cycle568, wall time regresses from
+`22.679` s to `23.208` s, peak RSS regresses from `76.5 MiB` to `84.1 MiB`,
+and the isolated Swiss-Prot protein scan timer regresses from `10377` ms to
+`10584` ms. This is not a performance win; keep it as a small reporting-path
+cleanup plus negative evidence that the nearby hit-retention helper changes
+should not be pursued in this form.
+
+Artifacts:
+
+- Current: `work/cycle569-precompute-score-update-total/summary.tsv`
+- Previous: `work/cycle568-derived-score-update-total/summary.tsv`
+- 10-cycle baseline: `work/cycle559-hybrid-protein-kmer-deduper/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 559 | 10-cycle baseline | 23.868 | 91.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 11158 |
+| Cycle 568 | previous cycle | 22.679 | 76.5 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10377 |
+| Cycle 569 | current, precomputed score-update total | 23.208 | 84.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10584 |
+
 ## Cycle 568 Performance Snapshot
 
 Cycle 568 removes the separate Swiss-Prot sketch `query_score_update_events`

@@ -1353,6 +1353,7 @@ fn run_swissprot_sketch_batch(
         Ok(())
     })?;
     let protein_scan_ms = protein_scan_start.elapsed().as_millis();
+    let query_score_update_events = query_score_update_fanouts.total_events();
     let mut writers = inputs
         .iter()
         .map(|input| {
@@ -1376,7 +1377,7 @@ fn run_swissprot_sketch_batch(
         stats.matching_kmer_events = matching_kmer_events;
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
-        stats.query_score_update_events = query_score_update_fanouts.total_events();
+        stats.query_score_update_events = query_score_update_events;
         stats.query_score_update_fanout1_events = query_score_update_fanouts.fanout1_events;
         stats.query_score_update_fanout2_events = query_score_update_fanouts.fanout2_events;
         stats.query_score_update_fanout3_4_events = query_score_update_fanouts.fanout3_4_events;
