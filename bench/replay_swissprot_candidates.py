@@ -14,6 +14,7 @@ SUMMARY_FIELDS = [
     "recommendation_label",
     "recommendation_source",
     "recommendation_recommended",
+    "recommendation_required_labels",
     "recommendation_reason",
     "filter_expression",
     "filter_field",
@@ -24,6 +25,8 @@ SUMMARY_FIELDS = [
     "calibration_records",
     "candidate_records",
     "numeric_records",
+    "candidate_label_required",
+    "candidate_label_filtered_records",
     "protein_guidance_required_classes",
     "protein_guidance_filtered_records",
     "selected_records",
@@ -195,6 +198,14 @@ def main() -> int:
         help="skip replay unless the recommendation row has recommended=true",
     )
     parser.add_argument(
+        "--require-recommendation-label",
+        action="append",
+        default=[],
+        help=(
+            "only consider recommendation rows with this label; may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--dedupe-selected-contained",
         action="store_true",
         help=(
@@ -217,6 +228,15 @@ def main() -> int:
         help=(
             "only replay candidate rows whose protein_guidance_class is one of "
             "the requested classes; may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--require-candidate-label",
+        action="append",
+        default=[],
+        help=(
+            "only replay rows from the requested candidate_label; may be "
+            "repeated to allow multiple candidate FASTA labels"
         ),
     )
     parser.add_argument(
@@ -369,7 +389,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    recommendation = preferred_recommendation_row(Path(args.recommendation))
+    required_recommendation_labels = set(args.require_recommendation_label or [])
+    recommendation = preferred_recommendation_row(
+        Path(args.recommendation),
+        required_labels=required_recommendation_labels,
+    )
     records = read_tsv(Path(args.records))
     candidate_fastas = read_candidate_fastas(args.candidate_fasta)
     base_records = read_fasta(Path(args.base_assembly)) if args.base_assembly else []
@@ -379,6 +403,9 @@ def main() -> int:
     summary["base_bases"] = str(sum(len(seq) for _header, seq in base_records))
     summary["calibration_records"] = str(len(records))
     summary["candidate_records"] = str(sum(len(records_by_id) for records_by_id in candidate_fastas.values()))
+    summary["recommendation_required_labels"] = ",".join(
+        sorted(required_recommendation_labels)
+    )
     apply_stitch_contained_base_flanks_recommendations(args, summary)
 
     if recommendation is None:
@@ -406,6 +433,7 @@ def main() -> int:
         candidate_fastas,
         recommendation,
         set(args.require_protein_guidance_class or []),
+        set(args.require_candidate_label or []),
     )
     summary.update(selection_summary)
     if selected:
@@ -421,6 +449,7 @@ def select_records(
     candidate_fastas: dict[str, dict[str, tuple[str, str]]],
     recommendation: dict[str, str],
     required_protein_guidance_classes: set[str],
+    required_candidate_labels: set[str],
 ) -> tuple[list[dict[str, str]], dict[str, str]]:
     field = recommendation.get("field", "")
     direction = recommendation.get("direction", "")
@@ -429,11 +458,14 @@ def select_records(
     numeric_records = 0
     missing_fasta = 0
     missing_sequence = 0
+    candidate_label_filtered = 0
     protein_guidance_filtered = 0
     selected_bases = 0
     if not field or not direction or threshold is None:
         return selected, {
             "numeric_records": "0",
+            "candidate_label_required": ",".join(sorted(required_candidate_labels)),
+            "candidate_label_filtered_records": "0",
             "protein_guidance_required_classes": ",".join(sorted(required_protein_guidance_classes)),
             "protein_guidance_filtered_records": "0",
             "selected_records": "0",
@@ -456,12 +488,15 @@ def select_records(
         numeric_records += 1
         if not compare_value(value, direction, threshold):
             continue
+        label = record.get("candidate_label", "")
+        if required_candidate_labels and label not in required_candidate_labels:
+            candidate_label_filtered += 1
+            continue
         if required_protein_guidance_classes and (
             record.get("protein_guidance_class", "") not in required_protein_guidance_classes
         ):
             protein_guidance_filtered += 1
             continue
-        label = record.get("candidate_label", "")
         record_id = record.get("record_id", "")
         fasta_records = candidate_fastas.get(label)
         if fasta_records is None:
@@ -488,6 +523,8 @@ def select_records(
         selected.append(out)
     return selected, {
         "numeric_records": str(numeric_records),
+        "candidate_label_required": ",".join(sorted(required_candidate_labels)),
+        "candidate_label_filtered_records": str(candidate_label_filtered),
         "protein_guidance_required_classes": ",".join(sorted(required_protein_guidance_classes)),
         "protein_guidance_filtered_records": str(protein_guidance_filtered),
         "selected_records": str(len(selected)),
@@ -1784,8 +1821,14 @@ def empty_summary() -> dict[str, str]:
     return {field: "0" for field in SUMMARY_FIELDS}
 
 
-def preferred_recommendation_row(path: Path) -> dict[str, str] | None:
+def preferred_recommendation_row(
+    path: Path,
+    *,
+    required_labels: set[str] | None = None,
+) -> dict[str, str] | None:
     rows = read_tsv(path)
+    if required_labels:
+        rows = [row for row in rows if row.get("label", "") in required_labels]
     if not rows:
         return None
     for row in rows:

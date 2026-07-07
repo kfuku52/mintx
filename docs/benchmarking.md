@@ -86,6 +86,33 @@ not contain read-remap rates. The internal exact remapper completed with a
 `0.71885` overall alignment rate for both sketch and DIAMOND internal-remap
 rows.
 
+## Cycle 519 Swiss-Prot Replay Candidate/Recommendation Label Gate Snapshot
+
+Cycle 519 adds explicit replay filters for both recommendation rows and
+candidate FASTA labels. This prevents a run intended to replay
+`component_read_terminal_candidates` from silently selecting a broader `mintx`
+recommendation row and materializing mostly `component_boundary_join_candidates`.
+The compare harness forwards these controls as
+`--mintx-swissprot-candidate-replay-require-recommendation-label` and
+`--mintx-swissprot-candidate-replay-require-candidate-label`.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle519:
+
+| cycle | configuration | seconds | RSS MB | replay recommendation | candidate label required | replay selected | protein-guidance filtered | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment |
+|---|---|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle509 | sketch + internal remap, no replay | 20.370 | 32.3 | n/a | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 |
+| Cycle518 | auto replay, broad `mintx` recommendation | 47.464 | 386.4 | mintx | n/a | 3590 | 1054 | 3777 | 0.60 | 0.60 | 0.7709 | 0.8733 | 0.9974 | 1333 | 0.71885 |
+| Cycle519 | read-terminal recommendation + label-gated replay | 46.880 | 374.3 | read_terminal | component_read_terminal_candidates | 383 | 212 | 570 | 0.56 | 0.56 | 0.7560 | 0.8892 | 0.9869 | 241 | 0.72420 |
+
+Cycle519 is not a recall improvement. It is an evaluation and gating correction:
+the selected replay set is now exactly `383/383` `component_read_terminal_candidates`
+with `383/383` strong-unique Swiss-Prot guidance, and the broad Cycle518
+boundary-join dominated replay is no longer conflated with read-terminal replay.
+The correction reduces uncontained output substantially (`1333` to `241`) but
+also drops full recall (`0.60` to `0.56`) and precision (`0.9974` to `0.9869`).
+The next partial-to-full cycle should use this narrower read-terminal surface
+as a diagnostic input, not as a default materialization policy.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

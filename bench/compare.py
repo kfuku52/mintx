@@ -860,6 +860,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-require-candidate-label",
+        action="append",
+        default=[],
+        help=(
+            "forward --require-candidate-label to Swiss-Prot candidate replay; "
+            "repeat to allow multiple candidate FASTA labels"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-require-recommendation-label",
+        action="append",
+        default=[],
+        help=(
+            "forward --require-recommendation-label to Swiss-Prot candidate replay; "
+            "repeat to allow multiple recommendation labels"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -7124,6 +7142,18 @@ def run_swissprot_candidate_replay(
         [],
     ):
         cmd.extend(["--require-protein-guidance-class", protein_class])
+    for candidate_label in getattr(
+        args,
+        "mintx_swissprot_candidate_replay_require_candidate_label",
+        [],
+    ):
+        cmd.extend(["--require-candidate-label", candidate_label])
+    for recommendation_label in getattr(
+        args,
+        "mintx_swissprot_candidate_replay_require_recommendation_label",
+        [],
+    ):
+        cmd.extend(["--require-recommendation-label", recommendation_label])
     stitch_recommendations = getattr(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",
