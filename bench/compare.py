@@ -851,6 +851,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-require-protein-guidance-class",
+        action="append",
+        default=[],
+        help=(
+            "forward --require-protein-guidance-class to Swiss-Prot candidate replay; "
+            "repeat to allow multiple classes"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -7107,6 +7116,12 @@ def run_swissprot_candidate_replay(
         cmd.append("--dedupe-selected-contained")
     if getattr(args, "mintx_swissprot_candidate_replay_drop_base_contained_by_selected", False):
         cmd.append("--drop-base-contained-by-selected")
+    for protein_class in getattr(
+        args,
+        "mintx_swissprot_candidate_replay_require_protein_guidance_class",
+        [],
+    ):
+        cmd.extend(["--require-protein-guidance-class", protein_class])
     stitch_recommendations = getattr(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",

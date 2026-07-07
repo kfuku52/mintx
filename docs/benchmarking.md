@@ -51,6 +51,31 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 516 Swiss-Prot Candidate Replay Strong-Guidance Filter Snapshot
+
+Cycle 516 adds a protein-guidance class filter to
+`bench/replay_swissprot_candidates.py` and forwards it from `bench/compare.py`
+as `--mintx-swissprot-candidate-replay-require-protein-guidance-class`. This
+lets Swiss-Prot candidate replay materialize only candidates with specific
+protein evidence classes, such as `strong_unique`, while reporting how many
+otherwise gate-passing candidates were filtered by the protein-guidance guard.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle516:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | candidate records | candidate strong frac | candidate ambiguous frac | replay selected | protein-guidance filtered | replay required class | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| Cycle506 reported / Cycle505 measured | sketch/replay not implemented; 50tx/10k core context | 5.5110 | 28.3 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle515 | candidate guidance fractions | 17.027 | 40.7 | 16898 | 249 | 0.4819 | 0.5181 | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle516 | replay require `strong_unique` | 17.051 | 44.1 | 16909 | 249 | 0.4819 | 0.5181 | 120 | 129 | strong_unique | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle516 is the first connection from the Swiss-Prot guidance classes into
+candidate replay selection. The numeric replay gate passed all `249` candidates
+in this controlled run, then the new protein-guidance filter retained the
+`120` strong-unique candidates and filtered `129` ambiguous-top-hit candidates.
+The replay was not evaluated as the assembly in this snapshot, so assembly
+quality remains the base MinTx row; the new value is that risky ambiguous
+protein hits can now be excluded before materialization.
+
 ## Cycle 515 Swiss-Prot Candidate Guidance Fraction Snapshot
 
 Cycle 515 extends the Swiss-Prot candidate summary stats with the same guidance

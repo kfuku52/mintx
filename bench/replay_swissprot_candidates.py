@@ -24,6 +24,8 @@ SUMMARY_FIELDS = [
     "calibration_records",
     "candidate_records",
     "numeric_records",
+    "protein_guidance_required_classes",
+    "protein_guidance_filtered_records",
     "selected_records",
     "selected_bases",
     "materialized_selected_records",
@@ -198,6 +200,15 @@ def main() -> int:
         help=(
             "drop base assembly records whose sequence is contained in a "
             "retained selected candidate"
+        ),
+    )
+    parser.add_argument(
+        "--require-protein-guidance-class",
+        action="append",
+        default=[],
+        help=(
+            "only replay candidate rows whose protein_guidance_class is one of "
+            "the requested classes; may be repeated"
         ),
     )
     parser.add_argument(
@@ -382,7 +393,12 @@ def main() -> int:
         write_outputs(args, [], base_records, summary)
         return 0
 
-    selected, selection_summary = select_records(records, candidate_fastas, recommendation)
+    selected, selection_summary = select_records(
+        records,
+        candidate_fastas,
+        recommendation,
+        set(args.require_protein_guidance_class or []),
+    )
     summary.update(selection_summary)
     if selected:
         summary["status"] = "ok"
@@ -396,6 +412,7 @@ def select_records(
     records: list[dict[str, str]],
     candidate_fastas: dict[str, dict[str, tuple[str, str]]],
     recommendation: dict[str, str],
+    required_protein_guidance_classes: set[str],
 ) -> tuple[list[dict[str, str]], dict[str, str]]:
     field = recommendation.get("field", "")
     direction = recommendation.get("direction", "")
@@ -404,10 +421,13 @@ def select_records(
     numeric_records = 0
     missing_fasta = 0
     missing_sequence = 0
+    protein_guidance_filtered = 0
     selected_bases = 0
     if not field or not direction or threshold is None:
         return selected, {
             "numeric_records": "0",
+            "protein_guidance_required_classes": ",".join(sorted(required_protein_guidance_classes)),
+            "protein_guidance_filtered_records": "0",
             "selected_records": "0",
             "selected_bases": "0",
             "missing_candidate_fasta_records": "0",
@@ -426,6 +446,11 @@ def select_records(
             continue
         numeric_records += 1
         if not compare_value(value, direction, threshold):
+            continue
+        if required_protein_guidance_classes and (
+            record.get("protein_guidance_class", "") not in required_protein_guidance_classes
+        ):
+            protein_guidance_filtered += 1
             continue
         label = record.get("candidate_label", "")
         record_id = record.get("record_id", "")
@@ -454,6 +479,8 @@ def select_records(
         selected.append(out)
     return selected, {
         "numeric_records": str(numeric_records),
+        "protein_guidance_required_classes": ",".join(sorted(required_protein_guidance_classes)),
+        "protein_guidance_filtered_records": str(protein_guidance_filtered),
         "selected_records": str(len(selected)),
         "selected_bases": str(selected_bases),
         "missing_candidate_fasta_records": str(missing_fasta),
