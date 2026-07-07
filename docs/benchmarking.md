@@ -11,6 +11,33 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 562 Performance Snapshot
+
+Cycle 562 removes the remaining scan-time high-fanout check from the Swiss-Prot
+sketch protein loop. Since Cycle558 prunes high-fanout query peptide k-mers
+during posting construction, retained postings already satisfy
+`--swissprot-sketch-max-query-fanout`; the per-match `len()` plus branch in the
+protein scan was redundant. The skipped-high-fanout counters remain in the
+report for historical comparability and stay at zero in the pruned path.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Cycle562 recovers the
+Cycle561 speed regression: wall time improves from `23.897` s to `23.192` s,
+protein scan time improves from `11058` ms to `10617` ms, and peak RSS drops
+slightly from `96.1 MB` to `95.1 MB`.
+
+Artifacts:
+
+- Current: `work/cycle562-drop-scan-fanout-check/summary.tsv`
+- Previous: `work/cycle561-direct-score-increment/summary.tsv`
+- 10-cycle baseline: `work/cycle552-u32-query-scores/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | skipped updates | pruned posting edges | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 552 | 10-cycle baseline | 27.299 | 129.7 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 1674705998 | n/a | n/a | 14871 |
+| Cycle 561 | previous cycle | 23.897 | 96.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 0 | 7673706 | 11058 |
+| Cycle 562 | current, no scan fanout check | 23.192 | 95.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 0 | 7673706 | 10617 |
+
 ## Cycle 561 Performance Snapshot
 
 Cycle 561 removes two small pieces of overhead from the Swiss-Prot sketch score

@@ -1307,8 +1307,8 @@ fn run_swissprot_sketch_batch(
     let mut query_score_update_fanout5_8_events = 0_usize;
     let mut query_score_update_fanout9_16_events = 0_usize;
     let mut query_score_update_fanout17_plus_events = 0_usize;
-    let mut skipped_high_fanout_kmers = 0_usize;
-    let mut skipped_high_fanout_score_updates = 0_usize;
+    let skipped_high_fanout_kmers = 0_usize;
+    let skipped_high_fanout_score_updates = 0_usize;
     let mut max_touched_queries_per_protein = 0_usize;
     let protein_scan_start = Instant::now();
     for_each_fasta_record(swissprot_fasta, |protein| {
@@ -1322,12 +1322,6 @@ fn run_swissprot_sketch_batch(
             if let Some(query_ids) = query_postings.get(&kmer) {
                 matching_kmer_events += 1;
                 if !seen_matching_kmers.insert(kmer) {
-                    return;
-                }
-                let fanout = query_ids.len(&query_posting_edges);
-                if max_query_fanout > 0 && fanout > max_query_fanout {
-                    skipped_high_fanout_kmers += 1;
-                    skipped_high_fanout_score_updates += fanout;
                     return;
                 }
                 let score_updates = query_ids.add_to_scores(
