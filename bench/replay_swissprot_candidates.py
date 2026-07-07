@@ -28,6 +28,14 @@ SUMMARY_FIELDS = [
     "protein_guidance_filtered_records",
     "selected_records",
     "selected_bases",
+    "selected_strong_unique_records",
+    "selected_strong_unique_fraction",
+    "selected_ambiguous_top_hit_records",
+    "selected_ambiguous_top_hit_fraction",
+    "selected_discordant_hsps_records",
+    "selected_discordant_hsps_fraction",
+    "selected_no_hit_records",
+    "selected_no_hit_fraction",
     "materialized_selected_records",
     "materialized_selected_bases",
     "dropped_selected_contained_records",
@@ -430,6 +438,7 @@ def select_records(
             "protein_guidance_filtered_records": "0",
             "selected_records": "0",
             "selected_bases": "0",
+            **selected_protein_guidance_summary([]),
             "missing_candidate_fasta_records": "0",
             "missing_candidate_sequence_records": "0",
         }
@@ -483,8 +492,37 @@ def select_records(
         "protein_guidance_filtered_records": str(protein_guidance_filtered),
         "selected_records": str(len(selected)),
         "selected_bases": str(selected_bases),
+        **selected_protein_guidance_summary(selected),
         "missing_candidate_fasta_records": str(missing_fasta),
         "missing_candidate_sequence_records": str(missing_sequence),
+    }
+
+
+def selected_protein_guidance_summary(selected: list[dict[str, str]]) -> dict[str, str]:
+    counts = {
+        "strong_unique": 0,
+        "ambiguous_top_hit": 0,
+        "discordant_hsps": 0,
+        "no_hit": 0,
+    }
+    for row in selected:
+        guidance_class = row.get("protein_guidance_class", "")
+        if guidance_class in counts:
+            counts[guidance_class] += 1
+    total = max(1, len(selected))
+    return {
+        "selected_strong_unique_records": str(counts["strong_unique"]),
+        "selected_strong_unique_fraction": format_float(counts["strong_unique"] / total),
+        "selected_ambiguous_top_hit_records": str(counts["ambiguous_top_hit"]),
+        "selected_ambiguous_top_hit_fraction": format_float(
+            counts["ambiguous_top_hit"] / total
+        ),
+        "selected_discordant_hsps_records": str(counts["discordant_hsps"]),
+        "selected_discordant_hsps_fraction": format_float(
+            counts["discordant_hsps"] / total
+        ),
+        "selected_no_hit_records": str(counts["no_hit"]),
+        "selected_no_hit_fraction": format_float(counts["no_hit"] / total),
     }
 
 

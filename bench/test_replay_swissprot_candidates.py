@@ -144,6 +144,10 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_records"], "1")
             self.assertEqual(summary_row["protein_guidance_required_classes"], "strong_unique")
             self.assertEqual(summary_row["protein_guidance_filtered_records"], "1")
+            self.assertEqual(summary_row["selected_strong_unique_records"], "1")
+            self.assertEqual(summary_row["selected_strong_unique_fraction"], "1.000000")
+            self.assertEqual(summary_row["selected_ambiguous_top_hit_records"], "0")
+            self.assertEqual(summary_row["selected_ambiguous_top_hit_fraction"], "0.000000")
             selected_row = read_tsv(selected)[0]
             self.assertEqual(selected_row["protein_guidance_class"], "strong_unique")
 

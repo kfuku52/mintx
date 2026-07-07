@@ -51,6 +51,31 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
+
+Cycle 517 reports the protein-guidance composition of the records selected by
+Swiss-Prot candidate replay. The replay summary now includes selected
+strong-unique, ambiguous-top-hit, discordant-HSP, and no-hit counts/fractions,
+so a replay can prove that its materialized candidates passed the intended
+protein-guidance guard. The benchmark also evaluates the strong-unique replay
+FASTA as the assembly.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle517:
+
+| cycle | configuration | seconds | RSS MB | replay selected | selected strong fraction | protein-guidance filtered | assembly records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle507 reported / Cycle505 measured | sketch/replay not implemented; 50tx/10k core context | 5.5110 | 28.3 | n/a | n/a | n/a | 82.75 | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle516 | replay require `strong_unique`, base assembly eval | 17.051 | 44.1 | 120 | n/a | 129 | 249 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle517 | replay require `strong_unique`, replay as assembly | 16.778 | 40.5 | 120 | 1.0000 | 129 | 369 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle517 confirms that the protein-guided replay filter can materialize a
+selected set that is `100%` strong-unique while filtering all `129`
+ambiguous-top-hit candidates. Evaluating the replay FASTA as the assembly does
+not improve full/contained recall on this controlled self-candidate run, but it
+also does not add uncontained contigs. The next useful step is to feed this
+strong-unique gate with genuinely new partial-to-full candidate FASTAs rather
+than replaying the previous base assembly.
+
 ## Cycle 516 Swiss-Prot Candidate Replay Strong-Guidance Filter Snapshot
 
 Cycle 516 adds a protein-guidance class filter to
