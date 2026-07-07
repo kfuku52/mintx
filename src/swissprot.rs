@@ -1336,7 +1336,7 @@ fn run_swissprot_sketch_batch(
                     &mut touched_queries,
                 );
                 query_score_update_events += score_updates;
-                match query_ids.fanout_bucket(&query_posting_edges) {
+                match QueryPostingFanoutBucket::from_fanout(score_updates) {
                     QueryPostingFanoutBucket::Fanout1 => {
                         query_score_update_fanout1_events += score_updates
                     }
@@ -1638,17 +1638,6 @@ impl QueryPostingList {
         }
     }
 
-    fn fanout_bucket(&self, edges: &[u32]) -> QueryPostingFanoutBucket {
-        match self.len(edges) {
-            0 | 1 => QueryPostingFanoutBucket::Fanout1,
-            2 => QueryPostingFanoutBucket::Fanout2,
-            3..=4 => QueryPostingFanoutBucket::Fanout3To4,
-            5..=8 => QueryPostingFanoutBucket::Fanout5To8,
-            9..=16 => QueryPostingFanoutBucket::Fanout9To16,
-            _ => QueryPostingFanoutBucket::Fanout17Plus,
-        }
-    }
-
     fn add_to_scores(
         &self,
         edges: &[u32],
@@ -1745,11 +1734,24 @@ enum QueryPostingFanoutBucket {
     Fanout17Plus,
 }
 
+impl QueryPostingFanoutBucket {
+    fn from_fanout(fanout: usize) -> Self {
+        match fanout {
+            0 | 1 => QueryPostingFanoutBucket::Fanout1,
+            2 => QueryPostingFanoutBucket::Fanout2,
+            3..=4 => QueryPostingFanoutBucket::Fanout3To4,
+            5..=8 => QueryPostingFanoutBucket::Fanout5To8,
+            9..=16 => QueryPostingFanoutBucket::Fanout9To16,
+            _ => QueryPostingFanoutBucket::Fanout17Plus,
+        }
+    }
+}
+
 fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<usize>) {
     if query_scores[query_idx] == 0 {
         touched_queries.push(query_idx);
     }
-    query_scores[query_idx] = query_scores[query_idx].saturating_add(1);
+    query_scores[query_idx] += 1;
 }
 
 const PROTEIN_KMER_DEDUPER_SMALL_LIMIT: usize = 64;

@@ -11,6 +11,35 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 561 Performance Snapshot
+
+Cycle 561 removes two small pieces of overhead from the Swiss-Prot sketch score
+update hot path: query score increments now use a direct `u32` increment, and
+the fanout diagnostic bucket is derived from the score-update count instead of
+asking the posting list to compute its length a second time. This keeps hit
+scoring and diagnostics semantically unchanged.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. The result is a small
+RSS improvement but not a speed win versus Cycle560: peak RSS drops from
+`97.3 MB` to `96.1 MB`, while wall time regresses from `23.134` s to
+`23.897` s and protein scan time from `10799` ms to `11058` ms. Against the
+10-cycle baseline Cycle551, the current row is still faster and lower-RAM, but
+the next cycle should treat this as a minor low-RAM cleanup rather than a
+successful scan-speed optimization.
+
+Artifacts:
+
+- Current: `work/cycle561-direct-score-increment/summary.tsv`
+- Previous: `work/cycle560-inline-protein-kmer-deduper/summary.tsv`
+- 10-cycle baseline: `work/cycle551-score-update-workload/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 551 | 10-cycle baseline | 28.445 | 119.5 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 1674705998 | 15618 |
+| Cycle 560 | previous cycle | 23.134 | 97.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10799 |
+| Cycle 561 | current, direct increment | 23.897 | 96.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 11058 |
+
 ## Cycle 560 Performance Snapshot
 
 Cycle 560 removes the remaining small-set heap allocation from the Swiss-Prot
