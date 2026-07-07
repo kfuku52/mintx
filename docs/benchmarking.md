@@ -11,6 +11,41 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 612 Swiss-Prot And Remap Backend Matrix
+
+Cycle 612 makes the mate-union replay subfeature switches explicitly
+disableable from the benchmark CLI. The replay flags now accept `--no-...`
+forms and the mate-union preset preserves those explicit boolean overrides
+instead of re-enabling them. This keeps future ablations honest when testing
+whether input-assembly stitching, appended-candidate stitching, or terminal
+k-mer extension is responsible for a full-versus-partial tradeoff.
+
+The cycle also reruns the Arabidopsis degraded seed1 Swiss-Prot backend matrix
+requested for DIAMOND usage and Bowtie2 replacement. Bowtie2 was not installed
+in this environment (`missing: bowtie2-build, bowtie2`), so the Bowtie2 rows
+record tool availability but do not provide remap time. Internal exact remap
+completed successfully.
+
+Artifact: `work/cycle612-swissprot-remap-backend-matrix/summary.tsv`.
+
+| cycle | role | tool | Swiss-Prot backend | remap backend | remap status | seconds | workflow+remap seconds | RSS MiB | remap seconds | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | replay promoted | gate status |
+|---:|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 602 | 10-cycle baseline | mintx | off | internal | ok | 21.069 | 21.357 | 100.4 | 0.288 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 23 | n/a | n/a |
+| 611 | previous | mintx_swissprot_sketch_internal | internal sketch | internal | ok | 6.683 | 6.972 | 34.7 | 0.289 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | false | failed_partial_or_full_delta |
+| 612 | current | mintx_swissprot_diamond_bowtie2 | DIAMOND | Bowtie2 | missing_tool | 13.268 | n/a | 825.0 | n/a | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | false | failed_partial_or_full_delta |
+| 612 | current | mintx_swissprot_diamond_internal | DIAMOND | internal | ok | 13.634 | 13.910 | 827.2 | 0.276 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | false | failed_partial_or_full_delta |
+| 612 | current | mintx_swissprot_sketch_bowtie2 | internal sketch | Bowtie2 | missing_tool | 6.939 | n/a | 33.3 | n/a | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | false | failed_partial_or_full_delta |
+| 612 | current | mintx_swissprot_sketch_internal | internal sketch | internal | ok | 6.822 | 7.116 | 33.7 | 0.294 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | false | failed_partial_or_full_delta |
+
+Interpretation: the internal Swiss-Prot sketch path remains the fast/low-RAM
+choice on this panel. Compared with DIAMOND+internal remap in the same cycle,
+sketch+internal remap keeps identical recall and precision while reducing wall
+time from `13.634s` to `6.822s` and peak RSS from `827.2 MiB` to `33.7 MiB`.
+Compared with Cycle611, the same sketch+internal profile is effectively flat
+(`6.683s -> 6.822s`, `34.7 MiB -> 33.7 MiB`) with unchanged full+contained and
+partial/full recall. The mate-union replay again evaluated to full+contained
+`0.5200` but partial/full `0.8000`, so eval-safe promotion correctly stayed off.
+
 ## Cycle 611 Profile Posthoc Mate-Union Guard
 
 Cycle 611 fixes a benchmark integration gap: MinTx direct profile tools such as

@@ -2421,7 +2421,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "use the mate-union rescue replay FASTA as the evaluated assembly "
             "when guarded materialization appends at least one record"
@@ -2481,17 +2482,20 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-require-recommendation",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="fail rescue materialization when the mate-union recommendation has no recommended row",
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-allow-exact-duplicates",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="append candidates even when their sequence is already present in the assembly",
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "append long exact-overlap stitches between input assembly records "
             "before materializing mate-union rescue candidates"
@@ -2505,7 +2509,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "also use guarded read-terminal candidate records as extra "
             "input-assembly exact-overlap stitch targets"
@@ -2546,7 +2551,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "after mate-union rescue materialization, append exact-overlap "
             "stitches between appended rescue candidates"
@@ -2560,7 +2566,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "after appended-candidate stitching, append exact-overlap stitches "
             "between replay-derived mate-union candidates and assembly records"
@@ -2574,7 +2581,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-component-path-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "when stitching replay-derived mate-union candidates to assembly "
             "records, also consider mintx.component_paths.fa records as stitch "
@@ -2609,7 +2617,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-output-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "after mate-union replay stitching, extend output record termini "
             "with unique read k-mer predecessors/successors"
@@ -2632,7 +2641,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "after terminal k-mer extension, append exact-overlap stitches "
             "between replay output records"
@@ -2645,7 +2655,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-extend-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "after terminal k-mer restitching, extend the newly restitched "
             "records again with unique read k-mers"
@@ -2658,7 +2669,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "drop replay output records exactly contained in another output "
             "record after all materialization, stitching, and terminal "
@@ -3328,8 +3340,16 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_candidate_uncontained_novel", 0.0)
 
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay", "auto")
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation", False)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly", True)
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation",
+        False,
+    )
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly",
+        True,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate", "eval-safe")
     if additive:
         set_default_arg(
@@ -3350,30 +3370,55 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records", 2.0)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records", 1.0)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score", 50.0)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records", True)
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records",
+        True,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap", 80)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates", True)
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates",
+        True,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap", 25)
-    set_default_arg(
+    set_default_bool_arg(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records",
         not additive,
     )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records_min_overlap", 25)
-    set_default_arg(
+    set_default_bool_arg(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_component_path_records",
         not additive,
     )
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records", True)
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records",
+        True,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records", not additive)
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
+        not additive,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap", 50)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records", not additive)
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records",
+        not additive,
+    )
 
 
 def set_default_arg(args: argparse.Namespace, name: str, value: object) -> None:
     setattr(args, name, value)
+
+
+def set_default_bool_arg(args: argparse.Namespace, name: str, value: bool) -> None:
+    if getattr(args, name, None) is None:
+        setattr(args, name, value)
 
 
 def append_default_values(

@@ -344,6 +344,38 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             0.04,
         )
 
+    def test_mate_union_preset_preserves_explicit_boolean_overrides(self) -> None:
+        module = load_compare_module()
+        args = type(
+            "Args",
+            (),
+            {
+                "mintx_component_read_terminal_mate_union_preset": (
+                    "one-ended-full-chase-additive"
+                ),
+                "mintx_component_read_terminal_mate_union_mate_kind": [],
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly": False,
+                "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records": False,
+                "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates": False,
+                "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records": False,
+            },
+        )()
+
+        module.apply_mintx_mate_union_preset(args)
+
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records
+        )
+
     def test_mate_union_output_change_counter_includes_additive_steps(self) -> None:
         module = load_compare_module()
         self.assertEqual(
