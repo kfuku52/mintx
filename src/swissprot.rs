@@ -1234,7 +1234,7 @@ fn run_swissprot_sketch_batch(
     let query_fill_ms = query_fill_start.elapsed().as_millis();
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
-    let mut query_scores = vec![0_usize; queries.len()];
+    let mut query_scores = vec![0_u32; queries.len()];
     let mut touched_queries = Vec::<usize>::new();
     let mut proteins_scanned = 0_usize;
     let mut matching_kmer_events = 0_usize;
@@ -1269,7 +1269,7 @@ fn run_swissprot_sketch_batch(
         max_touched_queries_per_protein =
             max_touched_queries_per_protein.max(touched_queries.len());
         for query_idx in &touched_queries {
-            let score = query_scores[*query_idx];
+            let score = query_scores[*query_idx] as usize;
             query_scores[*query_idx] = 0;
             if !should_keep_sketch_hit(&query_hits[*query_idx], score, &protein.id) {
                 continue;
@@ -1523,7 +1523,7 @@ impl QueryPostingList {
     fn add_to_scores(
         &self,
         edges: &[u32],
-        query_scores: &mut [usize],
+        query_scores: &mut [u32],
         touched_queries: &mut Vec<usize>,
     ) -> usize {
         match self.tag() {
@@ -1606,11 +1606,11 @@ impl QueryPostingList {
     }
 }
 
-fn add_query_score(query_idx: usize, query_scores: &mut [usize], touched_queries: &mut Vec<usize>) {
+fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<usize>) {
     if query_scores[query_idx] == 0 {
         touched_queries.push(query_idx);
     }
-    query_scores[query_idx] += 1;
+    query_scores[query_idx] = query_scores[query_idx].saturating_add(1);
 }
 
 #[derive(Debug, Clone, Copy, Default)]

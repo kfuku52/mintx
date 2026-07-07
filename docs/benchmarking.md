@@ -11,6 +11,34 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 552 Performance Snapshot
+
+Cycle 552 reduces the Swiss-Prot sketch protein-scan score array from `usize`
+to `u32`. Query scores count per-protein shared peptide k-mers, so `u32` is
+ample for the observed Swiss-Prot workload while halving the score-array
+footprint and lowering cache pressure during the `1.67B` score-update hot path.
+Scores are converted back to `usize` only when comparing or storing final
+sketch hits.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, assembly quality is unchanged. Wall time improves
+from Cycle551's `28.445` s to `27.299` s and protein scan time improves from
+`15618 ms` to `14871 ms`. Peak RSS is higher than the unusually low Cycle551
+diagnostic run, but remains below the Cycle542 10-cycle baseline while keeping
+the exact flat posting capacity (`cap/edge=1.0000`).
+
+Artifacts:
+
+- Current: `work/cycle552-u32-query-scores/summary.tsv`
+- Previous: `work/cycle551-score-update-workload/summary.tsv`
+- 10-cycle baseline: `work/cycle542-query-posting-diagnostics/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | protein scan ms | score updates | max touched/protein | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 542 | 27.670 | 127.3 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | 1.6028 |
+| Cycle 551 | 28.445 | 114.0 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15618 | 1674705998 | 4925 | 1.0000 |
+| Cycle 552 | 27.299 | 123.7 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 14871 | 1674705998 | 4925 | 1.0000 |
+
 ## Cycle 551 Performance Snapshot
 
 Cycle 551 instruments the Swiss-Prot sketch protein-scan score-update workload.
