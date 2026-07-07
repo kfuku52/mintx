@@ -6,6 +6,20 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle493 reuses read-terminal support/conflict counts from slice-backed
+  candidate selection. The apply path no longer recomputes support and conflict
+  counts after choosing the best compatible prefix/suffix extension; the
+  selector returns the chosen slice together with its support/conflict counts.
+  On the quick degraded Arabidopsis/yeast panel,
+  `work/cycle493-read-terminal-support-cache/aggregate_comparison.tsv` reports
+  mean seconds `2.188`, mean RSS `55.2 MB`, full+contained recall `0.6200`,
+  mean transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer precision
+  `0.9972`, and `17.00` uncontained contigs. The directly comparable Cycle492
+  row was `2.207` seconds and `52.9 MB` with identical assembly metrics, so
+  this cycle is a small wall-clock win but not a RAM win on the single-repeat
+  quick panel. Arabidopsis read-terminal extend dropped from about `2812 ms`
+  to `2748 ms`; yeast dropped from `371 ms` to `360 ms`.
+
 - Cycle492 reduces read-terminal apply-path allocation. Prefix/suffix extension
   selection now keeps candidate extension sequences as borrowed read slices
   while scoring support/conflicts and only allocates the selected extension.

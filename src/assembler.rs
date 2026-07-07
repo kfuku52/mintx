@@ -18387,6 +18387,13 @@ struct ReadTerminalAppliedExtension {
     novelty: ReadTerminalNoveltyStats,
 }
 
+#[derive(Clone, Copy)]
+struct ReadTerminalChosenExtension<'a> {
+    extension: &'a [u8],
+    support: usize,
+    conflicts: usize,
+}
+
 struct ReadTerminalAppliedTsvRow {
     record_idx: usize,
     record_path: String,
@@ -19738,24 +19745,6 @@ fn read_terminal_extension_support_conflicts(
     (support, candidates.len().saturating_sub(support))
 }
 
-fn read_terminal_extension_support_conflicts_slices(
-    candidates: &[&[u8]],
-    extension: &[u8],
-    prefix: bool,
-) -> (usize, usize) {
-    let support = candidates
-        .iter()
-        .filter(|other| {
-            if prefix {
-                prefix_extensions_compatible(extension, other)
-            } else {
-                suffix_extensions_compatible(extension, other)
-            }
-        })
-        .count();
-    (support, candidates.len().saturating_sub(support))
-}
-
 fn write_empty_read_terminal_candidate_tsv(path: &Path) -> Result<()> {
     let mut writer = BufWriter::new(File::create(path)?);
     write_read_terminal_candidate_tsv_header(&mut writer)
@@ -20693,22 +20682,20 @@ fn best_read_prefix_extension(
                 candidates.push(&read[..read.len() - overlap]);
             }
         }
-        let Some(extension) =
+        let Some(chosen) =
             choose_compatible_prefix_extension_slice(&candidates, config.min_support)
         else {
             continue;
         };
-        let (support, conflicts) =
-            read_terminal_extension_support_conflicts_slices(&candidates, extension, true);
-        if support == 1
+        if chosen.support == 1
             && config.singleton_require_source_local
             && !(config.source_local_rescue_enabled_for_side(true)
                 && config.source_local_rescue_passes_for_side(record, true))
         {
             continue;
         }
-        let original_extension_len = extension.len();
-        let mut extension = extension.to_vec();
+        let original_extension_len = chosen.extension.len();
+        let mut extension = chosen.extension.to_vec();
         if config.min_raw_kmer_count > 1 {
             extension = trim_prefix_extension_by_raw_kmer_support(
                 extension,
@@ -20739,8 +20726,8 @@ fn best_read_prefix_extension(
             let candidate = ReadTerminalAppliedExtension {
                 prefix: true,
                 overlap,
-                support,
-                conflicts,
+                support: chosen.support,
+                conflicts: chosen.conflicts,
                 extension,
                 raw_trimmed_bases,
                 raw_status,
@@ -20802,23 +20789,21 @@ fn best_read_suffix_extension(
                 candidates.push(&read[overlap..]);
             }
         }
-        let Some(extension) = choose_compatible_suffix_extension_slice(
+        let Some(chosen) = choose_compatible_suffix_extension_slice(
             &candidates,
             config.effective_suffix_min_support(),
         ) else {
             continue;
         };
-        let (support, conflicts) =
-            read_terminal_extension_support_conflicts_slices(&candidates, extension, false);
-        if support == 1
+        if chosen.support == 1
             && config.singleton_require_source_local
             && !(config.source_local_rescue_enabled_for_side(false)
                 && config.source_local_rescue_passes_for_side(record, false))
         {
             continue;
         }
-        let original_extension_len = extension.len();
-        let mut extension = extension.to_vec();
+        let original_extension_len = chosen.extension.len();
+        let mut extension = chosen.extension.to_vec();
         if config.min_raw_kmer_count > 1 {
             extension = trim_suffix_extension_by_raw_kmer_support(
                 seq,
@@ -20849,8 +20834,8 @@ fn best_read_suffix_extension(
             let candidate = ReadTerminalAppliedExtension {
                 prefix: false,
                 overlap,
-                support,
-                conflicts,
+                support: chosen.support,
+                conflicts: chosen.conflicts,
                 extension,
                 raw_trimmed_bases,
                 raw_status,
@@ -21023,7 +21008,7 @@ fn choose_compatible_prefix_extension(
 fn choose_compatible_prefix_extension_slice<'a>(
     candidates: &[&'a [u8]],
     min_support: usize,
-) -> Option<&'a [u8]> {
+) -> Option<ReadTerminalChosenExtension<'a>> {
     if candidates.is_empty() {
         return None;
     }
@@ -21050,7 +21035,11 @@ fn choose_compatible_prefix_extension_slice<'a>(
     if conflicts > 0 && support < conflicts.saturating_mul(2) {
         return None;
     }
-    Some(candidate)
+    Some(ReadTerminalChosenExtension {
+        extension: candidate,
+        support,
+        conflicts,
+    })
 }
 
 fn choose_compatible_suffix_extension(
@@ -21089,7 +21078,7 @@ fn choose_compatible_suffix_extension(
 fn choose_compatible_suffix_extension_slice<'a>(
     candidates: &[&'a [u8]],
     min_support: usize,
-) -> Option<&'a [u8]> {
+) -> Option<ReadTerminalChosenExtension<'a>> {
     if candidates.is_empty() {
         return None;
     }
@@ -21116,7 +21105,11 @@ fn choose_compatible_suffix_extension_slice<'a>(
     if conflicts > 0 && support < conflicts.saturating_mul(2) {
         return None;
     }
-    Some(candidate)
+    Some(ReadTerminalChosenExtension {
+        extension: candidate,
+        support,
+        conflicts,
+    })
 }
 
 fn prefix_extensions_compatible(left: &[u8], right: &[u8]) -> bool {
