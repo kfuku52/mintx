@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle491 extends the component-index refactor to both boundary-join existing
+  container checks and read-terminal same-component context scans. Boundary
+  join now reuses the current component's record indices for same-component
+  container lookup, and read-terminal selection/gates/applied-row diagnostics
+  reuse component indices when computing same-component shared/contained
+  context. On the quick degraded Arabidopsis/yeast panel,
+  `work/cycle491-boundary-component-index/aggregate_comparison.tsv` reports
+  mean seconds `2.264`, mean RSS `53.9 MB`, full+contained recall `0.6200`,
+  mean transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer precision
+  `0.9972`, and `17.00` uncontained contigs. The directly comparable Cycle490
+  row was `2.213` seconds and `55.1 MB` with the same recall/coverage profile,
+  so this cycle is a small RAM win rather than a wall-clock win. Per-run phase
+  timing is mixed: Arabidopsis read-terminal extend remains about `2892 ms`,
+  while yeast read-terminal extend is essentially unchanged at `359 ms`.
+  The next speed cycle should target read-terminal candidate generation itself
+  or remove per-candidate sequence allocation, not only context scans.
+
 - Cycle490 moves the speed/RAM refactor into boundary-join existing-container
   detection. Boundary joins already prefer same-component containers over
   cross-component containers; the scanner now searches same-component records

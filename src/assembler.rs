@@ -18563,9 +18563,18 @@ fn extend_path_sequence_prefixes_with_reads(
     } else {
         HashMap::new()
     };
+    let context_indices_by_component = if need_context_records {
+        component_record_indices(&records)
+    } else {
+        HashMap::new()
+    };
     let mut extended_records = Vec::with_capacity(records.len());
     let mut applied_rows = Vec::<ReadTerminalAppliedTsvRow>::new();
     for (record_idx, source_record) in records.iter().enumerate() {
+        let context_indices = context_indices_by_component
+            .get(&source_record.component_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         let mut record = source_record.clone();
         let mut added_prefix = 0_usize;
         let mut added_suffix = 0_usize;
@@ -18577,6 +18586,7 @@ fn extend_path_sequence_prefixes_with_reads(
                     &record,
                     record_idx,
                     &context_records,
+                    context_indices,
                     &evidence,
                     config,
                 ) {
@@ -18623,6 +18633,7 @@ fn extend_path_sequence_prefixes_with_reads(
                         let shared_gate = read_terminal_same_component_shared_gate_result(
                             &context_records,
                             record_idx,
+                            context_indices,
                             &seq,
                             &applied.extension,
                             true,
@@ -18652,6 +18663,7 @@ fn extend_path_sequence_prefixes_with_reads(
                             if collect_applied_rows {
                                 applied_rows.push(read_terminal_applied_tsv_row(
                                     &context_records,
+                                    context_indices,
                                     &component_kmers,
                                     config.k,
                                     record_idx,
@@ -18677,6 +18689,7 @@ fn extend_path_sequence_prefixes_with_reads(
                     &record,
                     record_idx,
                     &context_records,
+                    context_indices,
                     &evidence,
                     config,
                 ) {
@@ -18694,6 +18707,7 @@ fn extend_path_sequence_prefixes_with_reads(
                         let shared_gate = read_terminal_same_component_shared_gate_result(
                             &context_records,
                             record_idx,
+                            context_indices,
                             &sequence_after,
                             &applied.extension,
                             false,
@@ -18726,6 +18740,7 @@ fn extend_path_sequence_prefixes_with_reads(
                         if collect_applied_rows {
                             applied_rows.push(read_terminal_applied_tsv_row(
                                 &context_records,
+                                context_indices,
                                 &component_kmers,
                                 config.k,
                                 record_idx,
@@ -18774,6 +18789,7 @@ fn extend_path_sequence_prefixes_with_reads(
 fn read_terminal_same_component_shared_gate_result(
     context_records: &[PathSequenceRecord],
     record_idx: usize,
+    context_indices: &[usize],
     sequence_after: &[u8],
     extension: &[u8],
     prefix: bool,
@@ -18782,9 +18798,10 @@ fn read_terminal_same_component_shared_gate_result(
     if !config.same_component_shared_gate_enabled_for_side(prefix) {
         return ReadTerminalSameComponentSharedGateResult::default();
     }
-    let context = read_terminal_candidate_context_stats(
+    let context = read_terminal_candidate_context_stats_with_indices(
         context_records,
         record_idx,
+        context_indices,
         sequence_after,
         extension,
         prefix,
@@ -18802,9 +18819,10 @@ fn read_terminal_same_component_shared_gate_result(
     let increase_reject = if increase_threshold > 0.0 {
         let source_sequence =
             read_terminal_source_sequence_before_extension(sequence_after, extension.len(), prefix);
-        let source_context = read_terminal_candidate_context_stats(
+        let source_context = read_terminal_candidate_context_stats_with_indices(
             context_records,
             record_idx,
+            context_indices,
             source_sequence,
             &[],
             prefix,
@@ -18984,6 +19002,7 @@ fn replay_support_rejected_read_terminal_extensions(
         return Ok(stats);
     }
     let context_records = records.to_vec();
+    let context_indices_by_component = component_record_indices(&context_records);
     let replay_config = ReadTerminalExtendConfig {
         min_support: 1,
         suffix_min_support: 1,
@@ -18995,11 +19014,16 @@ fn replay_support_rejected_read_terminal_extensions(
 
     for record_idx in eligible_indices {
         let source_record = records[record_idx].clone();
+        let context_indices = context_indices_by_component
+            .get(&source_record.component_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         let prefix_candidate = if config.direction.extends_prefix() && config.min_support > 1 {
             best_read_prefix_extension(
                 &source_record,
                 record_idx,
                 &context_records,
+                context_indices,
                 &evidence,
                 replay_config,
             )
@@ -19013,6 +19037,7 @@ fn replay_support_rejected_read_terminal_extensions(
                 &source_record,
                 record_idx,
                 &context_records,
+                context_indices,
                 &evidence,
                 replay_config,
             )
@@ -19095,6 +19120,7 @@ fn read_terminal_support_rejected_extension_length_allowed(
 
 fn read_terminal_applied_tsv_row(
     context_records: &[PathSequenceRecord],
+    context_indices: &[usize],
     component_kmers: &HashMap<usize, HashSet<u64>>,
     k: usize,
     record_idx: usize,
@@ -19126,16 +19152,18 @@ fn read_terminal_applied_tsv_row(
             )
         })
         .unwrap_or_default();
-    let context = read_terminal_candidate_context_stats(
+    let context = read_terminal_candidate_context_stats_with_indices(
         context_records,
         record_idx,
+        context_indices,
         &sequence_after,
         &extension.extension,
         extension.prefix,
     );
-    let source_context = read_terminal_candidate_context_stats(
+    let source_context = read_terminal_candidate_context_stats_with_indices(
         context_records,
         record_idx,
+        context_indices,
         source_seq,
         &[],
         extension.prefix,
@@ -19944,6 +19972,14 @@ fn component_record_kmer_sets(
     out
 }
 
+fn component_record_indices(records: &[PathSequenceRecord]) -> HashMap<usize, Vec<usize>> {
+    let mut out = HashMap::<usize, Vec<usize>>::new();
+    for (idx, record) in records.iter().enumerate() {
+        out.entry(record.component_id).or_default().push(idx);
+    }
+    out
+}
+
 fn read_terminal_candidate_context_stats(
     records: &[PathSequenceRecord],
     source_idx: usize,
@@ -19954,8 +19990,37 @@ fn read_terminal_candidate_context_stats(
     let Some(source) = records.get(source_idx) else {
         return ReadTerminalCandidateContextStats::default();
     };
+    let same_component_indices = records
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, record)| (record.component_id == source.component_id).then_some(idx))
+        .collect::<Vec<_>>();
+    read_terminal_candidate_context_stats_with_indices(
+        records,
+        source_idx,
+        &same_component_indices,
+        candidate_sequence,
+        extension,
+        prefix,
+    )
+}
+
+fn read_terminal_candidate_context_stats_with_indices(
+    records: &[PathSequenceRecord],
+    source_idx: usize,
+    same_component_indices: &[usize],
+    candidate_sequence: &[u8],
+    extension: &[u8],
+    prefix: bool,
+) -> ReadTerminalCandidateContextStats {
+    let Some(source) = records.get(source_idx) else {
+        return ReadTerminalCandidateContextStats::default();
+    };
     let mut stats = ReadTerminalCandidateContextStats::default();
-    for (idx, record) in records.iter().enumerate() {
+    for &idx in same_component_indices {
+        let Some(record) = records.get(idx) else {
+            continue;
+        };
         if idx == source_idx || record.component_id != source.component_id {
             continue;
         }
@@ -20585,6 +20650,7 @@ fn best_read_prefix_extension(
     record: &PathSequenceRecord,
     record_idx: usize,
     context_records: &[PathSequenceRecord],
+    context_indices: &[usize],
     evidence: &ReadTerminalExtendEvidence,
     config: ReadTerminalExtendConfig<'_>,
 ) -> Option<ReadTerminalAppliedExtension> {
@@ -20669,6 +20735,7 @@ fn best_read_prefix_extension(
                 config,
                 context_records,
                 record_idx,
+                context_indices,
                 seq,
                 &candidate.extension,
                 true,
@@ -20690,6 +20757,7 @@ fn best_read_suffix_extension(
     record: &PathSequenceRecord,
     record_idx: usize,
     context_records: &[PathSequenceRecord],
+    context_indices: &[usize],
     evidence: &ReadTerminalExtendEvidence,
     config: ReadTerminalExtendConfig<'_>,
 ) -> Option<ReadTerminalAppliedExtension> {
@@ -20776,6 +20844,7 @@ fn best_read_suffix_extension(
                 config,
                 context_records,
                 record_idx,
+                context_indices,
                 seq,
                 &candidate.extension,
                 false,
@@ -20863,6 +20932,7 @@ fn read_terminal_extension_selection_stats(
     config: ReadTerminalExtendConfig<'_>,
     context_records: &[PathSequenceRecord],
     record_idx: usize,
+    context_indices: &[usize],
     seq: &[u8],
     extension: &[u8],
     prefix: bool,
@@ -20878,9 +20948,10 @@ fn read_terminal_extension_selection_stats(
         sequence_after.extend_from_slice(seq);
         sequence_after.extend_from_slice(extension);
     }
-    let context = read_terminal_candidate_context_stats(
+    let context = read_terminal_candidate_context_stats_with_indices(
         context_records,
         record_idx,
+        context_indices,
         &sequence_after,
         extension,
         prefix,
@@ -22580,16 +22651,37 @@ fn boundary_join_path_field<'a>(path: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+#[cfg(test)]
 fn boundary_join_existing_container(
     candidate_seq: &[u8],
     records: &[PathSequenceRecord],
     component_id: usize,
+) -> Option<BoundaryJoinExistingContainer> {
+    let same_component_indices = records
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, record)| (record.component_id == component_id).then_some(idx))
+        .collect::<Vec<_>>();
+    boundary_join_existing_container_with_component_indices(
+        candidate_seq,
+        records,
+        component_id,
+        &same_component_indices,
+    )
+}
+
+fn boundary_join_existing_container_with_component_indices(
+    candidate_seq: &[u8],
+    records: &[PathSequenceRecord],
+    component_id: usize,
+    same_component_indices: &[usize],
 ) -> Option<BoundaryJoinExistingContainer> {
     if let Some(container) = boundary_join_existing_container_with_component_filter(
         candidate_seq,
         records,
         component_id,
         true,
+        Some(same_component_indices),
     ) {
         return Some(container);
     }
@@ -22598,6 +22690,7 @@ fn boundary_join_existing_container(
         records,
         component_id,
         false,
+        None,
     )
 }
 
@@ -22606,15 +22699,19 @@ fn boundary_join_existing_container_with_component_filter(
     records: &[PathSequenceRecord],
     component_id: usize,
     component_match_filter: bool,
+    indices: Option<&[usize]>,
 ) -> Option<BoundaryJoinExistingContainer> {
     let mut best = None;
-    for (record_idx, record) in records.iter().enumerate() {
+    let scan_record = |record_idx: usize, best: &mut Option<BoundaryJoinExistingContainer>| {
+        let Some(record) = records.get(record_idx) else {
+            return;
+        };
         let component_match = record.component_id == component_id;
         if component_match != component_match_filter {
-            continue;
+            return;
         }
         let Some(start) = find_subsequence_from(&record.seq, candidate_seq, 0) else {
-            continue;
+            return;
         };
         let right_overhang = record
             .seq
@@ -22636,8 +22733,17 @@ fn boundary_join_existing_container_with_component_filter(
             graph_fill_fraction: component_record_graph_fill_fraction(record),
             mean_cov: path_sequence_mean_cov(record),
         };
-        if boundary_join_existing_container_is_better(candidate, best) {
-            best = Some(candidate);
+        if boundary_join_existing_container_is_better(candidate, *best) {
+            *best = Some(candidate);
+        }
+    };
+    if let Some(indices) = indices {
+        for &record_idx in indices {
+            scan_record(record_idx, &mut best);
+        }
+    } else {
+        for record_idx in 0..records.len() {
+            scan_record(record_idx, &mut best);
         }
     }
     best
@@ -22962,7 +23068,12 @@ fn boundary_join_patch_records(
                     .saturating_add(pair_candidate_stats.middle_novel_rejected_candidates);
                 for item in pending {
                     let existing_container =
-                        boundary_join_existing_container(&item.seq, records, left.component_id);
+                        boundary_join_existing_container_with_component_indices(
+                            &item.seq,
+                            records,
+                            left.component_id,
+                            indices,
+                        );
                     if let Some(container) = existing_container {
                         stats.existing_skipped_candidates =
                             stats.existing_skipped_candidates.saturating_add(1);
@@ -32198,6 +32309,7 @@ mod tests {
         let rejected = read_terminal_same_component_shared_gate_result(
             &records,
             0,
+            &[0, 1],
             b"AAACCCGGG",
             b"AAA",
             true,
@@ -32209,6 +32321,7 @@ mod tests {
         let no_mate = read_terminal_same_component_shared_gate_result(
             &records[..1],
             0,
+            &[0],
             b"AAACCCGGG",
             b"AAA",
             true,
@@ -34578,7 +34691,8 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"CCCGGG", "record");
-        let extension = best_read_prefix_extension(&record, 0, &[], &evidence, config).unwrap();
+        let extension =
+            best_read_prefix_extension(&record, 0, &[], &[], &evidence, config).unwrap();
 
         assert_eq!(extension.extension, b"AAA");
         assert_eq!(extension.overlap, 3);
@@ -34638,8 +34752,9 @@ mod tests {
         high_cov.cov_weighted = 12.0;
         high_cov.cov_kmers = 1;
 
-        assert!(best_read_prefix_extension(&low_cov, 0, &[], &evidence, config).is_none());
-        let extension = best_read_prefix_extension(&high_cov, 0, &[], &evidence, config).unwrap();
+        assert!(best_read_prefix_extension(&low_cov, 0, &[], &[], &evidence, config).is_none());
+        let extension =
+            best_read_prefix_extension(&high_cov, 0, &[], &[], &evidence, config).unwrap();
         assert_eq!(extension.extension, b"AAA");
         assert_eq!(extension.support, 1);
     }
@@ -34696,7 +34811,8 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"CCCGGG", "record");
-        let extension = best_read_prefix_extension(&record, 0, &[], &evidence, config).unwrap();
+        let extension =
+            best_read_prefix_extension(&record, 0, &[], &[], &evidence, config).unwrap();
 
         assert_eq!(extension.extension, b"AAA");
         assert_eq!(extension.raw_trimmed_bases, 1);
@@ -34751,7 +34867,8 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"AAACCC", "record");
-        let extension = best_read_suffix_extension(&record, 0, &[], &evidence, config).unwrap();
+        let extension =
+            best_read_suffix_extension(&record, 0, &[], &[], &evidence, config).unwrap();
 
         assert_eq!(extension.extension, b"GGG");
         assert_eq!(extension.overlap, 3);
@@ -34807,7 +34924,7 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"AAACCC", "record");
-        assert!(best_read_suffix_extension(&record, 0, &[], &evidence, config).is_none());
+        assert!(best_read_suffix_extension(&record, 0, &[], &[], &evidence, config).is_none());
     }
 
     #[test]

@@ -96,6 +96,38 @@ per-dataset rows in
 | Cycle489 | 489 | mintx | degraded-recall-full-chase-noisy | 2.354 | 56.7 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
 | Cycle490 | 490 | mintx | degraded-recall-full-chase-noisy | 2.213 | 55.1 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
 
+Cycle491 extends the same-component indexing refactor. Boundary-join
+existing-container checks now reuse the component record indices already being
+iterated by the candidate generator, instead of scanning every record before
+filtering to the same component. Read-terminal selection, shared-context gates,
+and applied-row diagnostics now use a component index for same-component
+context calculations as well. The aggregate is recorded in
+`work/cycle491-boundary-component-index/aggregate_comparison.tsv`, with
+per-dataset rows in
+`work/cycle491-boundary-component-index/per_dataset_comparison.tsv`.
+
+The result is a small RSS improvement with no assembly-metric movement, but
+not a wall-clock improvement on this single-repeat quick panel.
+
+| reported cycle | measured cycle | tool | preset | mean seconds | mean RSS MB | full+contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate |
+|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle490 | 490 | mintx | degraded-recall-full-chase-noisy | 2.213 | 55.1 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
+| Cycle491 | 491 | mintx | degraded-recall-full-chase-noisy | 2.264 | 53.9 | 0.6200 | 0.7562 | 0.8947 | 0.9972 | 17.00 | 0.1823 |
+
+Cycle491 verification included:
+
+```zsh
+cargo test --quiet read_terminal
+cargo test --quiet boundary_join
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+cargo build --release --quiet
+git diff --check
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads.transcripts.fa --outdir work/cycle491-boundary-component-index/ensembl-plants-arabidopsis/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle491-boundary-component-index/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle490 verification included:
 
 ```zsh
