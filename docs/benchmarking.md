@@ -510,6 +510,26 @@ Swiss-Prot phase time from `19454 ms` to `17506 ms`, total wall time from
 Cycle523, the current sketch replay path is `1.75x` faster and uses about one
 third of the memory with fewer uncontained contigs.
 
+## Cycle 534 Protein Matched-Kmer Dedup Snapshot
+
+Cycle 534 changes per-protein duplicate suppression in the Swiss-Prot sketch
+scan from a retained `HashSet<u64>` to a reusable matched-kmer vector followed
+by `sort_unstable`/`dedup`. The assembly result is unchanged; the trade-off on
+this run is a small RSS reduction with a slight wall-time regression.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle534:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle524 | 10-cycle baseline: stitch-only sketch replay | 48.711 | 387.7 | 38575 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | n/a/n/a/n/a/n/a |
+| Cycle533 | previous: rolling protein k-mers | 27.486 | 134.8 | 17506 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle534 | current: matched-kmer sort/dedup | 27.694 | 132.9 | 17659 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+Cycle534 preserves Cycle533 quality metrics exactly and lowers peak RSS from
+`134.8 MB` to `132.9 MB`, but wall time rises from `27.486 s` to `27.694 s`.
+The next speed/RAM cycle should either recover that small time loss or revert
+this specific dedup strategy if it does not hold up across repeated runs.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

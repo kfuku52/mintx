@@ -1126,20 +1126,24 @@ fn run_swissprot_sketch_batch(
         )?;
     }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
-    let mut seen_matching_kmers = HashSet::<u64>::new();
+    let mut matching_kmers = Vec::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
     let mut touched_queries = Vec::<usize>::new();
     for_each_fasta_record(swissprot_fasta, |protein| {
-        seen_matching_kmers.clear();
+        matching_kmers.clear();
         touched_queries.clear();
         if protein.seq.len() < SWISSPROT_SKETCH_K {
             return Ok(());
         }
         for_each_peptide_kmer(&protein.seq, |kmer| {
-            if let Some(query_ids) = query_postings.get(&kmer) {
-                if !seen_matching_kmers.insert(kmer) {
-                    return;
-                }
+            if query_postings.contains_key(&kmer) {
+                matching_kmers.push(kmer);
+            }
+        });
+        matching_kmers.sort_unstable();
+        matching_kmers.dedup();
+        for kmer in &matching_kmers {
+            if let Some(query_ids) = query_postings.get(kmer) {
                 for query_idx in query_ids {
                     let query_idx = *query_idx as usize;
                     if query_scores[query_idx] == 0 {
@@ -1148,7 +1152,7 @@ fn run_swissprot_sketch_batch(
                     query_scores[query_idx] += 1;
                 }
             }
-        });
+        }
         for query_idx in &touched_queries {
             let score = query_scores[*query_idx];
             query_scores[*query_idx] = 0;
