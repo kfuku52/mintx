@@ -11,6 +11,34 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 554 Performance Snapshot
+
+Cycle 554 reverts the Cycle553 compact `u32` touched-query scratch list back to
+`usize` indexes. Cycle553 lowered memory but slowed the protein scan, so this
+cycle tested whether removing the repeated `u32 -> usize` conversion during
+hit finalization would recover scan time while keeping the Cycle552 compact
+`u32` query-score array.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, assembly quality remains unchanged. The speed
+recovery did not materialize in this single run: wall time and protein scan
+time are slightly slower than Cycle553. Peak RSS, however, drops to `104.8` MB,
+the lowest row in this three-way comparison. Treat this as a low-RAM result,
+not a protein-scan speed win; the next speed cycle should reduce the `1.67B`
+score-update workload itself rather than tuning touched-query index width.
+
+Artifacts:
+
+- Current: `work/cycle554-restore-usize-touched-queries/summary.tsv`
+- Previous: `work/cycle553-u32-touched-queries/summary.tsv`
+- 10-cycle baseline: `work/cycle544-query-posting-fanout-diagnostics/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | protein scan ms | score updates | max touched/protein | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 544 | 28.622 | 124.4 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | 1.5977 |
+| Cycle 553 | 28.808 | 117.1 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15589 | 1674705998 | 4925 | 1.0000 |
+| Cycle 554 | 28.949 | 104.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15753 | 1674705998 | 4925 | 1.0000 |
+
 ## Cycle 553 Performance Snapshot
 
 Cycle 553 reduces the Swiss-Prot sketch `touched_queries` scratch vector from
