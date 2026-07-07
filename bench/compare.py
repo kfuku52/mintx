@@ -7657,11 +7657,24 @@ def summarize_swissprot_candidate_replay_selected_truth(
         "selected_truth_near_full_records": str(
             sum(1 for value in coverages if value >= 0.9)
         ),
+        "selected_truth_high_partial_records": str(
+            sum(1 for value in coverages if 0.75 <= value < 0.9)
+        ),
+        "selected_truth_mid_partial_records": str(
+            sum(1 for value in coverages if 0.5 <= value < 0.75)
+        ),
+        "selected_truth_low_partial_records": str(
+            sum(1 for value in coverages if value < 0.5)
+        ),
         "selected_truth_near_full_output_ids": ",".join(
             row["output_id"]
             for row in joined_rows
-            if is_number(row.get("best_truth_kmer_coverage", ""))
-            and float(row["best_truth_kmer_coverage"]) >= 0.9
+            if row.get("selected_truth_completion_class", "") == "near_full"
+        ),
+        "selected_truth_extension_worklist_output_ids": ",".join(
+            row["output_id"]
+            for row in joined_rows
+            if row.get("selected_truth_extension_priority", "") in {"1", "2"}
         ),
         "selected_truth_min_best_truth_kmer_coverage": (
             format_number(min(coverages)) if coverages else ""
@@ -7715,6 +7728,10 @@ SWISSPROT_CANDIDATE_REPLAY_SELECTED_TRUTH_FIELDS = [
     "record_kmers",
     "truth_kmer_hits",
     "novel_kmers",
+    "selected_truth_completion_class",
+    "selected_truth_coverage_gap_fraction",
+    "selected_truth_extension_priority",
+    "selected_truth_extension_action",
 ]
 
 
@@ -7725,6 +7742,13 @@ def swissprot_candidate_replay_selected_truth_joined_rows(
     joined = []
     for selected in selected_rows:
         truth = per_record_by_id.get(selected.get("output_id", ""), {})
+        coverage = parse_optional_float(truth.get("best_truth_kmer_coverage", ""))
+        completion_class = selected_truth_completion_class(coverage)
+        priority, action = selected_truth_extension_recommendation(
+            truth.get("status", ""),
+            coverage,
+            parse_optional_float(truth.get("truth_kmer_precision", "")),
+        )
         joined.append(
             {
                 "candidate_label": selected.get("candidate_label", ""),
@@ -7759,9 +7783,51 @@ def swissprot_candidate_replay_selected_truth_joined_rows(
                 "record_kmers": truth.get("record_kmers", ""),
                 "truth_kmer_hits": truth.get("truth_kmer_hits", ""),
                 "novel_kmers": truth.get("novel_kmers", ""),
+                "selected_truth_completion_class": completion_class,
+                "selected_truth_coverage_gap_fraction": (
+                    format_number(1.0 - coverage) if coverage is not None else ""
+                ),
+                "selected_truth_extension_priority": priority,
+                "selected_truth_extension_action": action,
             }
         )
     return joined
+
+
+def parse_optional_float(value: str | None) -> float | None:
+    if not is_number(value):
+        return None
+    return float(value)  # type: ignore[arg-type]
+
+
+def selected_truth_completion_class(coverage: float | None) -> str:
+    if coverage is None:
+        return "missing_truth_eval"
+    if coverage >= 0.9:
+        return "near_full"
+    if coverage >= 0.75:
+        return "high_partial"
+    if coverage >= 0.5:
+        return "mid_partial"
+    return "low_partial"
+
+
+def selected_truth_extension_recommendation(
+    status: str,
+    coverage: float | None,
+    precision: float | None,
+) -> tuple[str, str]:
+    if status != "truth_contained" or coverage is None:
+        return "", "not_selected"
+    if precision is not None and precision < 0.99:
+        return "", "inspect_precision"
+    if coverage >= 0.9:
+        return "1", "extend_near_full"
+    if coverage >= 0.75:
+        return "2", "extend_high_partial"
+    if coverage >= 0.5:
+        return "3", "inspect_mid_partial"
+    return "4", "defer_low_partial"
 
 
 def run_swissprot_candidate_replay_stitch_audit_summary(
@@ -10787,7 +10853,11 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_selected_truth_uncontained_records",
             "swissprot_candidate_replay_selected_truth_contains_truth_records",
             "swissprot_candidate_replay_selected_truth_near_full_records",
+            "swissprot_candidate_replay_selected_truth_high_partial_records",
+            "swissprot_candidate_replay_selected_truth_mid_partial_records",
+            "swissprot_candidate_replay_selected_truth_low_partial_records",
             "swissprot_candidate_replay_selected_truth_near_full_output_ids",
+            "swissprot_candidate_replay_selected_truth_extension_worklist_output_ids",
             "swissprot_candidate_replay_selected_truth_min_best_truth_kmer_coverage",
             "swissprot_candidate_replay_selected_truth_mean_best_truth_kmer_coverage",
             "swissprot_candidate_replay_selected_truth_max_best_truth_kmer_coverage",
@@ -12098,6 +12168,9 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_selected_truth_uncontained_records",
         "swissprot_candidate_replay_selected_truth_contains_truth_records",
         "swissprot_candidate_replay_selected_truth_near_full_records",
+        "swissprot_candidate_replay_selected_truth_high_partial_records",
+        "swissprot_candidate_replay_selected_truth_mid_partial_records",
+        "swissprot_candidate_replay_selected_truth_low_partial_records",
         "swissprot_candidate_replay_selected_truth_min_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_mean_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_max_best_truth_kmer_coverage",
@@ -12401,7 +12474,11 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_selected_truth_uncontained_records",
         "swissprot_candidate_replay_selected_truth_contains_truth_records",
         "swissprot_candidate_replay_selected_truth_near_full_records",
+        "swissprot_candidate_replay_selected_truth_high_partial_records",
+        "swissprot_candidate_replay_selected_truth_mid_partial_records",
+        "swissprot_candidate_replay_selected_truth_low_partial_records",
         "swissprot_candidate_replay_selected_truth_near_full_output_ids",
+        "swissprot_candidate_replay_selected_truth_extension_worklist_output_ids",
         "swissprot_candidate_replay_selected_truth_min_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_mean_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_max_best_truth_kmer_coverage",

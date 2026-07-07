@@ -49,8 +49,15 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertEqual(summary["selected_truth_uncontained_records"], "1")
             self.assertEqual(summary["selected_truth_contains_truth_records"], "1")
             self.assertEqual(summary["selected_truth_near_full_records"], "1")
+            self.assertEqual(summary["selected_truth_high_partial_records"], "0")
+            self.assertEqual(summary["selected_truth_mid_partial_records"], "1")
+            self.assertEqual(summary["selected_truth_low_partial_records"], "0")
             self.assertEqual(
                 summary["selected_truth_near_full_output_ids"],
+                "swissprot_candidate_replay_1",
+            )
+            self.assertEqual(
+                summary["selected_truth_extension_worklist_output_ids"],
                 "swissprot_candidate_replay_1",
             )
             self.assertEqual(
@@ -79,7 +86,17 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertEqual(rows[0]["output_id"], "swissprot_candidate_replay_1")
             self.assertEqual(rows[0]["selected_truth_status"], "truth_contained")
             self.assertEqual(rows[0]["best_truth_kmer_transcript"], "tx1")
+            self.assertEqual(rows[0]["selected_truth_completion_class"], "near_full")
+            self.assertEqual(rows[0]["selected_truth_extension_priority"], "1")
+            self.assertEqual(rows[0]["selected_truth_extension_action"], "extend_near_full")
+            self.assertEqual(rows[1]["selected_truth_completion_class"], "mid_partial")
+            self.assertEqual(rows[1]["selected_truth_extension_priority"], "")
+            self.assertEqual(rows[1]["selected_truth_extension_action"], "not_selected")
             self.assertEqual(rows[2]["selected_truth_status"], "missing_truth_eval")
+            self.assertEqual(
+                rows[2]["selected_truth_completion_class"],
+                "missing_truth_eval",
+            )
 
     def test_summary_fields_include_swissprot_replay_stitch_policy_counters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -396,6 +396,56 @@ into a small near-full group and a lower-coverage group. Cycle529 keeps the
 Cycle528 assembly metrics unchanged while making this split directly available
 for the next bridge/extend/stitch implementation.
 
+## Cycle 530 Swiss-Prot Replay Selected-Truth Worklist Snapshot
+
+Cycle 530 classifies each selected Swiss-Prot replay record into a fullization
+worklist class. The selected-truth TSV now includes
+`selected_truth_completion_class`, `selected_truth_coverage_gap_fraction`,
+`selected_truth_extension_priority`, and `selected_truth_extension_action`.
+`near_full` records are priority `1`, `high_partial` records are priority `2`,
+mid partials are marked for inspection, and low partials are deferred from the
+first extension pass.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle530:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | selected near-full | high partial | mid partial | low partial |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle520 | 10-cycle baseline: query-cover gate | 48.621 | 389.2 | 38377 | 141 | 328 | 0.56 | 0.56 | 0.7537 | 0.8843 | 0.9928 | 45 | n/a | n/a | n/a | n/a |
+| Cycle529 | previous: selected-truth records | 30.425 | 319.0 | 20155 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 4 | n/a | n/a | n/a |
+| Cycle530 | current: selected-truth worklist | 29.067 | 328.3 | 19197 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 4 | 1 | 3 | 3 |
+
+The current extension worklist contains five priority `1/2` records:
+`swissprot_candidate_replay_1`, `_2`, `_3`, `_4`, and `_7`. The first four are
+near-full (`0.9477`-`0.9618` best truth k-mer coverage), and `_7` is the single
+high-partial target (`0.8045`). The remaining selected records split into
+three mid-partials for inspection and three low-partials that should not drive
+the first fullization pass. Cycle530 keeps the Cycle529 assembly metrics
+unchanged while turning the diagnostic into a concrete prioritized target list.
+
+## Cycle 530 Swiss-Prot and Remap Backend Matrix
+
+Cycle 530 also reran the current Swiss-Prot replay path as a four-way backend
+matrix. `--mintx-swissprot-guide annotate` uses DIAMOND, `sketch` uses MinTx's
+internal translated k-mer sketch, and `--read-remap-method internal|bowtie2`
+selects the truth-free read-remap metric backend. All rows use the same
+Arabidopsis degraded 50tx/10k seed1 inputs and the same guarded Swiss-Prot
+replay options.
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | remap backend | remap seconds | remap rate | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | replay selected | replay output | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle530 | DIAMOND annotate + internal remap | 42.636 | 946.8 | 32668 | internal exact | 0.160 | 0.71960 | 0.56 | 0.56 | 0.7505 | 0.8771 | 0.9989 | 31 | 71 | 206 | 4/3/8/4 |
+| Cycle530 | DIAMOND annotate + Bowtie2 remap | 42.480 | 957.5 | 32601 | Bowtie2 | 1.891 | 0.98720 | 0.56 | 0.56 | 0.7505 | 0.8771 | 0.9989 | 31 | 71 | 206 | 4/3/8/4 |
+| Cycle530 | sketch(no DIAMOND) + internal remap | 29.893 | 319.3 | 19992 | internal exact | 0.149 | 0.71930 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 53 | 198 | 4/1/3/3 |
+| Cycle530 | sketch(no DIAMOND) + Bowtie2 remap | 29.792 | 327.4 | 19775 | Bowtie2 | 1.762 | 0.98690 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 53 | 198 | 4/1/3/3 |
+
+On this replay path, the internal sketch is the better default than DIAMOND
+annotate: it keeps full/full+contained recall unchanged at `0.56`, lowers RSS
+by about `2.9x`, lowers wall time by about `30%`, and keeps fewer uncontained
+contigs (`25` versus `31`). Bowtie2 gives the expected higher
+alignment-rate-style remap metric, but it adds about `1.6-1.7` seconds over the
+internal exact containment remap and does not change assembly quality because
+remap is only an evaluation side metric in this benchmark.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
