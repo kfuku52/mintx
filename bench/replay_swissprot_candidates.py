@@ -29,6 +29,8 @@ SUMMARY_FIELDS = [
     "candidate_label_filtered_records",
     "protein_guidance_required_classes",
     "protein_guidance_filtered_records",
+    "min_top_query_cover_fraction",
+    "top_query_cover_filtered_records",
     "selected_records",
     "selected_bases",
     "selected_strong_unique_records",
@@ -240,6 +242,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-top-query-cover-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "only replay rows whose top_query_cover_fraction is at least this "
+            "value after the recommendation gate"
+        ),
+    )
+    parser.add_argument(
         "--stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -434,6 +445,7 @@ def main() -> int:
         recommendation,
         set(args.require_protein_guidance_class or []),
         set(args.require_candidate_label or []),
+        args.min_top_query_cover_fraction,
     )
     summary.update(selection_summary)
     if selected:
@@ -450,6 +462,7 @@ def select_records(
     recommendation: dict[str, str],
     required_protein_guidance_classes: set[str],
     required_candidate_labels: set[str],
+    min_top_query_cover_fraction: float,
 ) -> tuple[list[dict[str, str]], dict[str, str]]:
     field = recommendation.get("field", "")
     direction = recommendation.get("direction", "")
@@ -460,6 +473,7 @@ def select_records(
     missing_sequence = 0
     candidate_label_filtered = 0
     protein_guidance_filtered = 0
+    top_query_cover_filtered = 0
     selected_bases = 0
     if not field or not direction or threshold is None:
         return selected, {
@@ -468,6 +482,8 @@ def select_records(
             "candidate_label_filtered_records": "0",
             "protein_guidance_required_classes": ",".join(sorted(required_protein_guidance_classes)),
             "protein_guidance_filtered_records": "0",
+            "min_top_query_cover_fraction": format_float(min_top_query_cover_fraction),
+            "top_query_cover_filtered_records": "0",
             "selected_records": "0",
             "selected_bases": "0",
             **selected_protein_guidance_summary([]),
@@ -496,6 +512,13 @@ def select_records(
             record.get("protein_guidance_class", "") not in required_protein_guidance_classes
         ):
             protein_guidance_filtered += 1
+            continue
+        top_query_cover = parse_float(record.get("top_query_cover_fraction", ""))
+        if (
+            min_top_query_cover_fraction > 0.0
+            and (top_query_cover is None or top_query_cover < min_top_query_cover_fraction)
+        ):
+            top_query_cover_filtered += 1
             continue
         record_id = record.get("record_id", "")
         fasta_records = candidate_fastas.get(label)
@@ -527,6 +550,8 @@ def select_records(
         "candidate_label_filtered_records": str(candidate_label_filtered),
         "protein_guidance_required_classes": ",".join(sorted(required_protein_guidance_classes)),
         "protein_guidance_filtered_records": str(protein_guidance_filtered),
+        "min_top_query_cover_fraction": format_float(min_top_query_cover_fraction),
+        "top_query_cover_filtered_records": str(top_query_cover_filtered),
         "selected_records": str(len(selected)),
         "selected_bases": str(selected_bases),
         **selected_protein_guidance_summary(selected),

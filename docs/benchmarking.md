@@ -113,6 +113,36 @@ also drops full recall (`0.60` to `0.56`) and precision (`0.9974` to `0.9869`).
 The next partial-to-full cycle should use this narrower read-terminal surface
 as a diagnostic input, not as a default materialization policy.
 
+## Cycle 520 Swiss-Prot Replay Top-Query-Cover Gate Snapshot
+
+Cycle 520 adds a replay-side `top_query_cover_fraction` floor. The new
+`--min-top-query-cover-fraction` option in
+`bench/replay_swissprot_candidates.py` is forwarded by
+`bench/compare.py` as
+`--mintx-swissprot-candidate-replay-min-top-query-cover-fraction`. This gives
+the protein-guided replay path a truth-free way to discard weak partial protein
+matches after the selected recommendation, candidate-label, and
+protein-guidance gates have passed.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle520:
+
+| cycle | configuration | seconds | RSS MB | min top-query cover | replay selected | top-query-cover filtered | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle510 | 10-cycle baseline: sketch + internal remap, no replay | 16.182 | 31.1 | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 |
+| Cycle519 | previous: read-terminal label-gated replay | 46.880 | 374.3 | n/a | 383 | n/a | 570 | 0.56 | 0.56 | 0.7560 | 0.8892 | 0.9869 | 241 | 0.72420 |
+| Cycle520 | current: read-terminal label + cover `0.8` replay | 48.621 | 389.2 | 0.800000 | 141 | 242 | 328 | 0.56 | 0.56 | 0.7537 | 0.8843 | 0.9928 | 45 | 0.72245 |
+
+Cycle520 is still not a full-recall improvement, but it makes the
+read-terminal replay surface much cleaner. The gate reduces selected
+read-terminal candidates from `383` to `141`; in the truth audit, the selected
+set shifts from `167` truth-supported / `216` truth-uncontained in Cycle519 to
+`121` truth-supported / `20` truth-uncontained in Cycle520. Assembly-level
+uncontained contigs fall from `241` to `45`, and k-mer precision recovers from
+`0.9869` to `0.9928`, while full/full+contained recall stays flat at `0.56`.
+The remaining problem is not this weak-protein-match noise class; it is that
+the accepted read-terminal materializations still do not convert additional
+partials into full-length transcripts.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
