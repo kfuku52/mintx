@@ -793,6 +793,30 @@ Cycle535 10-cycle baseline (`147.4 MB`). The next memory cycle should test a
 more compact hash-map value, such as a packed small-posting word plus a
 separate high-fanout array, to keep the capacity win without increasing RSS.
 
+## Cycle 546 Packed Swiss-Prot Small Posting Snapshot
+
+Cycle 546 replaces the enum-based small posting with a packed `u128` word:
+fanout one and two remain inline, and fanout three or higher stores an index
+into a separate high-fanout posting arena. This keeps the Cycle545 capacity
+reduction while making the hash-map value cheaper to copy and scan.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle546:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | posting kmers | posting edges | posting capacity | cap/edge |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle536 | 10-cycle baseline: hybrid matched-kmer dedup | 27.674 | 143.5 | 17702 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a |
+| Cycle545 | previous: inline small postings | 27.974 | 131.9 | 17711 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 16960841 | 1.4110 |
+| Cycle546 | current: packed small postings | 27.296 | 132.8 | 17271 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 16960841 | 1.4110 |
+
+Cycle546 keeps Swiss-Prot hit counts, replay selection, query-posting edge and
+capacity totals, and all assembly metrics unchanged. Compared with Cycle545,
+wall time improves from `27.974 s` to `27.296 s` and the Swiss-Prot phase drops
+from `17711 ms` to `17271 ms`, while RSS rises slightly from `131.9 MB` to
+`132.8 MB`. Compared with the Cycle536 10-cycle baseline, it is both faster
+and lower-memory. The remaining RSS gap suggests that a fully compact two-pass
+edge array may be needed if the goal is to turn the capacity reduction into a
+clear peak-RSS reduction.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

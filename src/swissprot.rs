@@ -1174,6 +1174,7 @@ fn run_swissprot_sketch_batch(
         }
     }
     let mut query_postings = HashMap::<u64, QueryPostingList>::new();
+    let mut query_posting_many = Vec::<Vec<u32>>::new();
     let mut queries = Vec::<QuerySketch>::new();
     for (output_idx, input) in inputs.iter().enumerate() {
         append_query_sketches(
@@ -1181,9 +1182,10 @@ fn run_swissprot_sketch_batch(
             output_idx,
             &mut queries,
             &mut query_postings,
+            &mut query_posting_many,
         )?;
     }
-    let posting_stats = summarize_query_postings(&query_postings);
+    let posting_stats = summarize_query_postings(&query_postings, &query_posting_many);
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
@@ -1205,7 +1207,7 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                query_ids.for_each(|query_idx| {
+                query_ids.for_each(&query_posting_many, |query_idx| {
                     let query_idx = query_idx as usize;
                     if query_scores[query_idx] == 0 {
                         touched_queries.push(query_idx);
@@ -1298,6 +1300,7 @@ fn append_query_sketches(
     output_idx: usize,
     sketches: &mut Vec<QuerySketch>,
     query_postings: &mut HashMap<u64, QueryPostingList>,
+    query_posting_many: &mut Vec<Vec<u32>>,
 ) -> Result<()> {
     for_each_fasta_record(query_fasta, |query| {
         let mut query_kmers = HashSet::<u64>::new();
@@ -1315,8 +1318,8 @@ fn append_query_sketches(
         for kmer in query_kmers {
             query_postings
                 .entry(kmer)
-                .or_insert(QueryPostingList::Empty)
-                .push(query_idx as u32);
+                .or_default()
+                .push(query_idx as u32, query_posting_many);
         }
         sketches.push(QuerySketch {
             id: query.id,
@@ -1328,63 +1331,110 @@ fn append_query_sketches(
     })
 }
 
-#[derive(Debug, Clone)]
-enum QueryPostingList {
-    Empty,
-    One(u32),
-    Two(u32, u32),
-    Many(Vec<u32>),
+const QUERY_POSTING_TAG_MASK: u128 = 0b11;
+const QUERY_POSTING_TAG_EMPTY: u128 = 0;
+const QUERY_POSTING_TAG_ONE: u128 = 1;
+const QUERY_POSTING_TAG_TWO: u128 = 2;
+const QUERY_POSTING_TAG_MANY: u128 = 3;
+const QUERY_POSTING_SHIFT_A: u32 = 2;
+const QUERY_POSTING_SHIFT_B: u32 = 34;
+const QUERY_POSTING_U32_MASK: u128 = u32::MAX as u128;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct QueryPostingList {
+    packed: u128,
 }
 
 impl QueryPostingList {
-    fn push(&mut self, query_idx: u32) {
-        match self {
-            QueryPostingList::Empty => *self = QueryPostingList::One(query_idx),
-            QueryPostingList::One(first) => {
-                *self = QueryPostingList::Two(*first, query_idx);
+    fn push(&mut self, query_idx: u32, many_postings: &mut Vec<Vec<u32>>) {
+        match self.tag() {
+            QUERY_POSTING_TAG_EMPTY => {
+                self.packed = Self::pack_one(query_idx);
             }
-            QueryPostingList::Two(first, second) => {
-                *self = QueryPostingList::Many(vec![*first, *second, query_idx]);
+            QUERY_POSTING_TAG_ONE => {
+                self.packed = Self::pack_two(self.first(), query_idx);
             }
-            QueryPostingList::Many(query_ids) => query_ids.push(query_idx),
+            QUERY_POSTING_TAG_TWO => {
+                let many_idx = many_postings.len();
+                many_postings.push(vec![self.first(), self.second(), query_idx]);
+                self.packed = Self::pack_many(many_idx);
+            }
+            QUERY_POSTING_TAG_MANY => {
+                many_postings[self.many_idx()].push(query_idx);
+            }
+            _ => unreachable!(),
         }
     }
 
-    fn len(&self) -> usize {
-        match self {
-            QueryPostingList::Empty => 0,
-            QueryPostingList::One(_) => 1,
-            QueryPostingList::Two(_, _) => 2,
-            QueryPostingList::Many(query_ids) => query_ids.len(),
+    fn len(&self, many_postings: &[Vec<u32>]) -> usize {
+        match self.tag() {
+            QUERY_POSTING_TAG_EMPTY => 0,
+            QUERY_POSTING_TAG_ONE => 1,
+            QUERY_POSTING_TAG_TWO => 2,
+            QUERY_POSTING_TAG_MANY => many_postings[self.many_idx()].len(),
+            _ => unreachable!(),
         }
     }
 
-    fn capacity(&self) -> usize {
-        match self {
-            QueryPostingList::Empty => 0,
-            QueryPostingList::One(_) => 1,
-            QueryPostingList::Two(_, _) => 2,
-            QueryPostingList::Many(query_ids) => query_ids.capacity(),
+    fn capacity(&self, many_postings: &[Vec<u32>]) -> usize {
+        match self.tag() {
+            QUERY_POSTING_TAG_EMPTY => 0,
+            QUERY_POSTING_TAG_ONE => 1,
+            QUERY_POSTING_TAG_TWO => 2,
+            QUERY_POSTING_TAG_MANY => many_postings[self.many_idx()].capacity(),
+            _ => unreachable!(),
         }
     }
 
-    fn for_each<F>(&self, mut callback: F)
+    fn for_each<F>(&self, many_postings: &[Vec<u32>], mut callback: F)
     where
         F: FnMut(u32),
     {
-        match self {
-            QueryPostingList::Empty => {}
-            QueryPostingList::One(first) => callback(*first),
-            QueryPostingList::Two(first, second) => {
-                callback(*first);
-                callback(*second);
+        match self.tag() {
+            QUERY_POSTING_TAG_EMPTY => {}
+            QUERY_POSTING_TAG_ONE => callback(self.first()),
+            QUERY_POSTING_TAG_TWO => {
+                callback(self.first());
+                callback(self.second());
             }
-            QueryPostingList::Many(query_ids) => {
+            QUERY_POSTING_TAG_MANY => {
+                let query_ids = &many_postings[self.many_idx()];
                 for query_idx in query_ids {
                     callback(*query_idx);
                 }
             }
+            _ => unreachable!(),
         }
+    }
+
+    fn tag(&self) -> u128 {
+        self.packed & QUERY_POSTING_TAG_MASK
+    }
+
+    fn first(&self) -> u32 {
+        ((self.packed >> QUERY_POSTING_SHIFT_A) & QUERY_POSTING_U32_MASK) as u32
+    }
+
+    fn second(&self) -> u32 {
+        ((self.packed >> QUERY_POSTING_SHIFT_B) & QUERY_POSTING_U32_MASK) as u32
+    }
+
+    fn many_idx(&self) -> usize {
+        (self.packed >> QUERY_POSTING_SHIFT_A) as usize
+    }
+
+    fn pack_one(query_idx: u32) -> u128 {
+        QUERY_POSTING_TAG_ONE | ((query_idx as u128) << QUERY_POSTING_SHIFT_A)
+    }
+
+    fn pack_two(first: u32, second: u32) -> u128 {
+        QUERY_POSTING_TAG_TWO
+            | ((first as u128) << QUERY_POSTING_SHIFT_A)
+            | ((second as u128) << QUERY_POSTING_SHIFT_B)
+    }
+
+    fn pack_many(many_idx: usize) -> u128 {
+        QUERY_POSTING_TAG_MANY | ((many_idx as u128) << QUERY_POSTING_SHIFT_A)
     }
 }
 
@@ -1402,15 +1452,18 @@ struct QueryPostingStats {
     fanout17_plus_kmers: usize,
 }
 
-fn summarize_query_postings(query_postings: &HashMap<u64, QueryPostingList>) -> QueryPostingStats {
+fn summarize_query_postings(
+    query_postings: &HashMap<u64, QueryPostingList>,
+    many_postings: &[Vec<u32>],
+) -> QueryPostingStats {
     let mut stats = QueryPostingStats {
         kmers: query_postings.len(),
         ..QueryPostingStats::default()
     };
     for query_ids in query_postings.values() {
-        let fanout = query_ids.len();
+        let fanout = query_ids.len(many_postings);
         stats.edges += fanout;
-        stats.capacity += query_ids.capacity();
+        stats.capacity += query_ids.capacity(many_postings);
         stats.max_fanout = stats.max_fanout.max(fanout);
         match fanout {
             0 => {}
