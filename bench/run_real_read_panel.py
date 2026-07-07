@@ -257,7 +257,10 @@ def main() -> int:
     parser.add_argument(
         "--tools",
         default="mintx",
-        help="Tools passed to bench/compare.py, e.g. mintx,mintx_readext,mintx_adaptive,rnaspades,trinity,rnabloom.",
+        help=(
+            "Tools passed to bench/compare.py, e.g. "
+            "mintx,mintx_precise,mintx_readext,mintx_adaptive,rnaspades,trinity,rnabloom."
+        ),
     )
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--repeats", type=int, default=1)
@@ -313,6 +316,11 @@ def main() -> int:
             "degraded-recall-full-chase-noisy",
         ],
         default="default",
+        help=(
+            "MinTx component preset forwarded to bench/compare.py. The default "
+            "lets each direct MinTx alias choose its profile: mintx uses the "
+            "recall-oriented full-chase profile and mintx_precise uses degraded-recall."
+        ),
     )
     parser.add_argument(
         "--mintx-component-prune-exact-delete-preset",

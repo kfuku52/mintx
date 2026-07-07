@@ -44,6 +44,32 @@ If a historical cycle number is only recoverable approximately, pick the
 traceable number used by the saved artifact or commit history and keep it
 consistent across the table, docs, and commit message.
 
+Cycle486 promotes the recall-oriented direct MinTx benchmark alias. In
+`bench/compare.py`, `--tools mintx` now resolves `--mintx-component-preset
+default` to `degraded-recall-full-chase-noisy`, while `--tools mintx_precise`
+keeps the former conservative `degraded-recall` profile. Explicit non-default
+`--mintx-component-preset` values still override both aliases. The real-panel
+wrappers document the same alias split, so current comparison tables can show
+`mintx` and `mintx_precise` side by side without overloading the word
+default.
+
+The Cycle486 quick degraded Arabidopsis/yeast aggregate is recorded in
+`work/cycle486-default-profile-comparison/aggregate_comparison.tsv`, with the
+per-dataset table in
+`work/cycle486-default-profile-comparison/per_dataset_comparison.tsv`.
+Cycle486 reran the direct MinTx aliases on the same reads/truth. rnaSPAdes,
+RNA-Bloom, and Trinity are included from the same-read Cycle485 measurements
+because those executables were not visible on the Cycle486 PATH; the table marks
+that with `measurement_cycle_num=485`.
+
+| reported cycle | measured cycle | tool | preset | mean seconds | mean RSS MB | full+contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate |
+|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle486 | 486 | mintx | degraded-recall-full-chase-noisy | 2.470 | 59.7 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
+| Cycle486 | 486 | mintx_precise | degraded-recall | 0.198 | 21.5 | 0.5200 | 0.7268 | 0.8720 | 0.9990 | 9.00 | 0.1253 |
+| Cycle486 | 485 | rnaSPAdes | n/a | 1.803 | 90.7 | 0.5300 | 0.5698 | 0.9338 | 0.9957 | 15.00 | 0.3148 |
+| Cycle486 | 485 | RNA-Bloom | n/a | 6.559 | 1247.5 | 0.5100 | 0.6454 | 0.8548 | 0.9980 | 10.50 | 0.2104 |
+| Cycle486 | 485 | Trinity | n/a | 158.971 | 659.1 | 0.6000 | 0.6420 | 0.9176 | 0.9976 | 18.00 | 0.2991 |
+
 Source-to-sink bridge/extend/stitch probes should inspect the compare-lifted
 `mintx.source_sink_candidates.component_relation.tsv` before treating a rescue
 as a replacement candidate. Candidate-only bases, component-only bases,

@@ -6,6 +6,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle486 flips the direct benchmark alias semantics so current comparison
+  reports use `mintx` for the recall-oriented full-chase profile and
+  `mintx_precise` for the former conservative profile. The implementation keeps
+  raw MinTx CLI component presets intact; the change is in `bench/compare.py`
+  and the real-panel wrapper documentation. On the quick degraded
+  Arabidopsis/yeast panel, the rerun direct alias aggregate is
+  `work/cycle486-default-profile-comparison/aggregate_comparison.tsv`:
+  `mintx` now reports full+contained recall `0.6200`, mean transcript coverage
+  `0.7562`, k-mer recall `0.8947`, k-mer precision `0.9971`, mean RSS
+  `59.7 MB`, and `17.00` uncontained contigs; `mintx_precise` reports
+  full+contained recall `0.5200`, mean transcript coverage `0.7268`, k-mer
+  recall `0.8720`, k-mer precision `0.9990`, mean RSS `21.5 MB`, and `9.00`
+  uncontained contigs. External rnaSPAdes/RNA-Bloom/Trinity rows in the
+  aggregate are carried from same-read Cycle485 measurements because those
+  executables were absent from the Cycle486 PATH.
+
 - Cycle 401 narrows the promoted k-mer-redundant read-overlap branch into an
   evidence-only confirmation mode. The materializer now accepts
   `--confirm-promoted-probe-kmer-redundant-read-overlap-extensions` together

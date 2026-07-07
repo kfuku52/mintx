@@ -34,6 +34,9 @@ READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS = [
 DEFAULT_TERMINAL_KMER_EXTEND_K = 17
 DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 80
 DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE = 480
+MINTX_DEFAULT_COMPONENT_PRESET = "degraded-recall-full-chase-noisy"
+MINTX_PRECISE_COMPONENT_PRESET = "degraded-recall"
+MINTX_DIRECT_TOOLS = {"mintx", "mintx_precise"}
 
 
 def mintx_path_approx_overlap_candidates_tsv_args(
@@ -591,7 +594,8 @@ def main() -> int:
         default="mintx,rnaspades,trinity,rnabloom,translig",
         help=(
             "comma-separated tools to include: "
-            "mintx,mintx_adaptive,mintx_multimin,mintx_readext,rnaspades,trinity,rnabloom,translig"
+            "mintx,mintx_precise,mintx_adaptive,mintx_multimin,mintx_readext,"
+            "rnaspades,trinity,rnabloom,translig"
         ),
     )
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
@@ -1273,7 +1277,10 @@ def main() -> int:
             "degraded-recall-full-chase-noisy",
         ],
         default="default",
-        help="apply a MinTx component-path tuning preset",
+        help=(
+            "apply a MinTx component-path tuning preset; default uses the "
+            "tool alias profile (mintx recall-oriented, mintx_precise conservative)"
+        ),
     )
     parser.add_argument(
         "--mintx-path-mode",
@@ -2859,9 +2866,16 @@ def main() -> int:
                 "command": " ".join(cmd),
             }
             row.update(tool_output_stats(name, run_dir))
-            if name in {"mintx", "mintx_adaptive", "mintx_multimin", "mintx_readext"}:
+            if name in {
+                "mintx",
+                "mintx_precise",
+                "mintx_adaptive",
+                "mintx_multimin",
+                "mintx_readext",
+            }:
                 report_name = {
                     "mintx": "mintx.report.tsv",
+                    "mintx_precise": "mintx_precise.report.tsv",
                     "mintx_adaptive": "mintx_adaptive.report.tsv",
                     "mintx_multimin": "mintx_multimin.report.tsv",
                     "mintx_readext": "mintx_readext.report.tsv",
@@ -3018,6 +3032,39 @@ def main() -> int:
     return 0
 
 
+def mintx_component_preset_for_tool(args: argparse.Namespace, tool: str) -> str:
+    requested = getattr(args, "mintx_component_preset", "default")
+    if requested != "default":
+        return requested
+    if tool == "mintx_precise":
+        return MINTX_PRECISE_COMPONENT_PRESET
+    return MINTX_DEFAULT_COMPONENT_PRESET
+
+
+def mintx_variant_command(
+    cmd: list[str],
+    outdir: Path,
+    source_stem: str,
+    target_stem: str,
+    component_preset: str,
+) -> list[str]:
+    source_prefix = str(outdir / source_stem)
+    target_prefix = str(outdir / target_stem)
+    variant = [
+        target_prefix + token[len(source_prefix) :]
+        if token.startswith(source_prefix)
+        else token
+        for token in cmd
+    ]
+    try:
+        preset_index = variant.index("--component-preset") + 1
+    except ValueError:
+        variant.extend(["--component-preset", component_preset])
+    else:
+        variant[preset_index] = component_preset
+    return variant
+
+
 def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
     rnabloom_exe = shutil.which("rnabloom") or shutil.which("RNA-Bloom")
     rnabloom_cmd = [rnabloom_exe or "rnabloom"]
@@ -3029,12 +3076,9 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
     translig_exe = resolve_executable(args.translig_bin)
     translig_cmd = build_translig_command(args, outdir, translig_exe or args.translig_bin)
 
-    return [
-        (
-            "mintx",
-            resolve_executable(args.mintx_bin),
-            [args.mintx_bin, "--version"],
-            [
+    mintx_exe = resolve_executable(args.mintx_bin)
+    mintx_version_cmd = [args.mintx_bin, "--version"]
+    mintx_cmd = [
                 args.mintx_bin,
                 "assemble",
                 "-1",
@@ -3113,7 +3157,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     "mintx",
                 ),
                 "--component-preset",
-                args.mintx_component_preset,
+                mintx_component_preset_for_tool(args, "mintx"),
                 "--path-mode",
                 args.mintx_path_mode if args.mintx_path_mode != "auto" else "coverage",
                 "--path-score-margin",
@@ -3730,8 +3774,24 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_crossover_connector_edges),
                 "--component-crossover-connector-min-support",
                 str(args.mintx_component_crossover_connector_min_support),
-            ],
+            ]
+    mintx_tool = ("mintx", mintx_exe, mintx_version_cmd, mintx_cmd)
+    mintx_precise_tool = (
+        "mintx_precise",
+        mintx_exe,
+        mintx_version_cmd,
+        mintx_variant_command(
+            mintx_cmd,
+            outdir,
+            "mintx",
+            "mintx_precise",
+            mintx_component_preset_for_tool(args, "mintx_precise"),
         ),
+    )
+
+    return [
+        mintx_tool,
+        mintx_precise_tool,
         (
             "mintx_adaptive",
             resolve_executable(args.mintx_bin),
@@ -12135,21 +12195,22 @@ def tool_output_stats(tool: str, outdir: Path) -> dict[str, str]:
 
 
 def tool_output_roots(tool: str, outdir: Path) -> list[Path]:
-    if tool == "mintx":
+    if tool in MINTX_DIRECT_TOOLS:
+        stem = tool
         names = [
-            "mintx.fa",
-            "mintx.report.tsv",
-            "mintx.gfa",
-            "mintx.bridges.tsv",
-            "mintx.pair_links.tsv",
-            "mintx.components.tsv",
-            "mintx.paths.fa",
-            "mintx.junction_contigs.fa",
-            "mintx.component_paths.fa",
-            "mintx.source_sink_candidates.fa",
-            "mintx.source_sink_candidates.records.tsv",
-            "mintx.source_sink_candidates.component_relation.tsv",
-            "mintx-buckets",
+            f"{stem}.fa",
+            f"{stem}.report.tsv",
+            f"{stem}.gfa",
+            f"{stem}.bridges.tsv",
+            f"{stem}.pair_links.tsv",
+            f"{stem}.components.tsv",
+            f"{stem}.paths.fa",
+            f"{stem}.junction_contigs.fa",
+            f"{stem}.component_paths.fa",
+            f"{stem}.source_sink_candidates.fa",
+            f"{stem}.source_sink_candidates.records.tsv",
+            f"{stem}.source_sink_candidates.component_relation.tsv",
+            f"{stem}-buckets",
         ]
         return [outdir / name for name in names]
     if tool == "mintx_adaptive":
@@ -12373,6 +12434,7 @@ def resolve_executable(value: str) -> str | None:
 def parse_tool_selection(value: str) -> set[str]:
     known = {
         "mintx",
+        "mintx_precise",
         "mintx_adaptive",
         "mintx_multimin",
         "mintx_readext",
@@ -12391,11 +12453,12 @@ def parse_tool_selection(value: str) -> set[str]:
 
 
 def find_assembly_output(tool: str, outdir: Path, args: argparse.Namespace) -> Path | None:
-    if tool == "mintx":
+    if tool in MINTX_DIRECT_TOOLS:
+        stem = tool
         candidates = [
-            outdir / "mintx.component_paths.fa",
-            outdir / "mintx.paths.fa",
-            outdir / "mintx.fa",
+            outdir / f"{stem}.component_paths.fa",
+            outdir / f"{stem}.paths.fa",
+            outdir / f"{stem}.fa",
         ]
         return first_existing(candidates)
     if tool == "mintx_adaptive":
