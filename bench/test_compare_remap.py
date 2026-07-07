@@ -32,6 +32,17 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertIn("missing-bowtie2-build", (tmp_path / "mintx.remap.log").read_text())
             self.assertIn("missing-bowtie2", (tmp_path / "mintx.remap.log").read_text())
 
+    def test_remap_profile_overrides_global_method(self) -> None:
+        args = argparse.Namespace(read_remap_method="bowtie2")
+        self.assertEqual(
+            compare.mintx_profile_read_remap_method(args, "mintx_remap_internal"),
+            "internal",
+        )
+        self.assertEqual(
+            compare.mintx_profile_read_remap_method(args, "mintx_remap_bowtie2"),
+            "bowtie2",
+        )
+
     def test_explicit_bowtie2_paths_are_used_and_recorded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

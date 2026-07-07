@@ -36,7 +36,22 @@ DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 80
 DEFAULT_TERMINAL_KMER_RESTITCH_EXTEND_MAX_ADD_PER_SIDE = 480
 MINTX_DEFAULT_COMPONENT_PRESET = "degraded-recall-full-chase-noisy"
 MINTX_PRECISE_COMPONENT_PRESET = "degraded-recall"
-MINTX_DIRECT_TOOLS = {"mintx", "mintx_precise"}
+MINTX_DIRECT_TOOLS = {
+    "mintx",
+    "mintx_precise",
+    "mintx_swissprot_diamond",
+    "mintx_swissprot_sketch",
+    "mintx_remap_bowtie2",
+    "mintx_remap_internal",
+}
+MINTX_PROFILE_SWISSPROT_GUIDES = {
+    "mintx_swissprot_diamond": "annotate",
+    "mintx_swissprot_sketch": "sketch",
+}
+MINTX_PROFILE_REMAP_METHODS = {
+    "mintx_remap_bowtie2": "bowtie2",
+    "mintx_remap_internal": "internal",
+}
 
 
 def mintx_path_approx_overlap_candidates_tsv_args(
@@ -597,8 +612,9 @@ def main() -> int:
         default="mintx,rnaspades,trinity,rnabloom,translig",
         help=(
             "comma-separated tools to include: "
-            "mintx,mintx_precise,mintx_adaptive,mintx_multimin,mintx_readext,"
-            "rnaspades,trinity,rnabloom,translig"
+            "mintx,mintx_precise,mintx_swissprot_diamond,mintx_swissprot_sketch,"
+            "mintx_remap_bowtie2,mintx_remap_internal,mintx_adaptive,"
+            "mintx_multimin,mintx_readext,rnaspades,trinity,rnabloom,translig"
         ),
     )
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
@@ -2947,20 +2963,12 @@ def main() -> int:
                 "command": " ".join(cmd),
             }
             row.update(tool_output_stats(name, run_dir))
-            if name in {
-                "mintx",
-                "mintx_precise",
+            if name in MINTX_DIRECT_TOOLS or name in {
                 "mintx_adaptive",
                 "mintx_multimin",
                 "mintx_readext",
             }:
-                report_name = {
-                    "mintx": "mintx.report.tsv",
-                    "mintx_precise": "mintx_precise.report.tsv",
-                    "mintx_adaptive": "mintx_adaptive.report.tsv",
-                    "mintx_multimin": "mintx_multimin.report.tsv",
-                    "mintx_readext": "mintx_readext.report.tsv",
-                }[name]
+                report_name = f"{name}.report.tsv"
                 row.update(prefix_keys(read_metric_tsv(run_dir / report_name), "report_"))
             if result.returncode == 0:
                 source_sink_result: dict[str, str] = {}
@@ -3120,6 +3128,52 @@ def mintx_component_preset_for_tool(args: argparse.Namespace, tool: str) -> str:
     if tool == "mintx_precise":
         return MINTX_PRECISE_COMPONENT_PRESET
     return MINTX_DEFAULT_COMPONENT_PRESET
+
+
+def mintx_profile_swissprot_guide(tool: str) -> str | None:
+    return MINTX_PROFILE_SWISSPROT_GUIDES.get(tool)
+
+
+def mintx_profile_read_remap_method(args: argparse.Namespace, tool: str) -> str:
+    return MINTX_PROFILE_REMAP_METHODS.get(
+        tool,
+        getattr(args, "read_remap_method", "bowtie2"),
+    )
+
+
+def mintx_args_with_swissprot_guide(
+    args: argparse.Namespace,
+    guide: str,
+) -> argparse.Namespace:
+    profile_args = argparse.Namespace(**vars(args))
+    profile_args.mintx_swissprot_guide = guide
+    return profile_args
+
+
+def mintx_profile_variant_command(
+    args: argparse.Namespace,
+    cmd: list[str],
+    outdir: Path,
+    target_stem: str,
+) -> list[str]:
+    variant = mintx_variant_command(
+        cmd,
+        outdir,
+        "mintx",
+        target_stem,
+        mintx_component_preset_for_tool(args, target_stem),
+    )
+    guide = mintx_profile_swissprot_guide(target_stem)
+    if guide is None:
+        return variant
+
+    if "--swissprot-guide" in variant:
+        variant[variant.index("--swissprot-guide") + 1] = guide
+        return variant
+
+    profile_args = mintx_args_with_swissprot_guide(args, guide)
+    variant.extend(mintx_swissprot_args(profile_args, outdir, target_stem))
+    return variant
 
 
 def mintx_variant_command(
@@ -3861,18 +3915,27 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
         "mintx_precise",
         mintx_exe,
         mintx_version_cmd,
-        mintx_variant_command(
-            mintx_cmd,
-            outdir,
-            "mintx",
-            "mintx_precise",
-            mintx_component_preset_for_tool(args, "mintx_precise"),
-        ),
+        mintx_profile_variant_command(args, mintx_cmd, outdir, "mintx_precise"),
     )
+    mintx_profile_tools = [
+        (
+            tool,
+            mintx_exe,
+            mintx_version_cmd,
+            mintx_profile_variant_command(args, mintx_cmd, outdir, tool),
+        )
+        for tool in (
+            "mintx_swissprot_diamond",
+            "mintx_swissprot_sketch",
+            "mintx_remap_bowtie2",
+            "mintx_remap_internal",
+        )
+    ]
 
     return [
         mintx_tool,
         mintx_precise_tool,
+        *mintx_profile_tools,
         (
             "mintx_adaptive",
             resolve_executable(args.mintx_bin),
@@ -10503,7 +10566,7 @@ def run_read_remap(
     run_dir: Path,
     threads: int,
 ) -> dict[str, str]:
-    if args.read_remap_method == "internal":
+    if mintx_profile_read_remap_method(args, tool) == "internal":
         return run_internal_exact_read_remap(tool, assembly, args, run_dir)
 
     bowtie2_build = resolve_executable(args.bowtie2_build)
@@ -13032,6 +13095,10 @@ def parse_tool_selection(value: str) -> set[str]:
     known = {
         "mintx",
         "mintx_precise",
+        "mintx_swissprot_diamond",
+        "mintx_swissprot_sketch",
+        "mintx_remap_bowtie2",
+        "mintx_remap_internal",
         "mintx_adaptive",
         "mintx_multimin",
         "mintx_readext",

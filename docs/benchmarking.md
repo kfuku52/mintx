@@ -11,6 +11,46 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 575 Performance Snapshot
+
+Cycle 575 adds direct `bench/compare.py` MinTx backend profiles so Swiss-Prot
+and read-remap backend costs can be measured without hand-editing benchmark
+commands. New tool aliases are `mintx_swissprot_diamond`
+(`--swissprot-guide annotate`, using DIAMOND), `mintx_swissprot_sketch`
+(`--swissprot-guide sketch`, DIAMOND-free), `mintx_remap_bowtie2`, and
+`mintx_remap_internal`. The aliases reuse the default noisy degraded-recall
+MinTx preset unless an explicit `--mintx-component-preset` is supplied.
+
+On the strict degraded Arabidopsis seed1 backend-profile benchmark with
+Swiss-Prot candidate summaries enabled, assembly quality is unchanged between
+DIAMOND and sketch because this profile measures annotation backend cost rather
+than candidate-replay materialization. DIAMOND is substantially heavier on this
+run: `43.156` s and `904.2 MiB` peak RSS versus sketch at `23.916` s and
+`84.7 MiB`. The Swiss-Prot phase alone is `32893` ms for DIAMOND and `13680`
+ms for sketch.
+
+Bowtie2 is not on the default PATH in this workspace, so the first combined
+backend run recorded `missing_tool` for the Bowtie2 remap alias. A focused
+remap backend run was then repeated with explicit executables from the
+`mintx-bench` conda environment. On that run, Bowtie2 remap succeeds but takes
+`1.005` s versus `0.151` s for the internal exact remap. The current remap-rate
+fields are not directly comparable: Bowtie2 reports paired fragments while the
+internal exact remap reports individual mates.
+
+Artifacts:
+
+- Swiss-Prot backend profiles:
+  `work/cycle575-backend-profile-ablation/summary.tsv`
+- Remap backend profiles with explicit Bowtie2:
+  `work/cycle575-remap-backend-ablation/summary.tsv`
+
+| cycle | profile | backend focus | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | Swiss-Prot mode | Swiss-Prot ms | remap method | remap status | remap seconds | remap rate |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|---:|---:|
+| Cycle 575 | mintx_swissprot_diamond | DIAMOND Swiss-Prot | 43.156 | 904.2 | 0.5400 | 0.5400 | 0.7487 | 0.8733 | 0.9994 | 25 | 187 | annotate | 32893 | internal | ok | 0.160 | 0.7187 |
+| Cycle 575 | mintx_swissprot_sketch | internal Swiss-Prot sketch | 23.916 | 84.7 | 0.5400 | 0.5400 | 0.7487 | 0.8733 | 0.9994 | 25 | 187 | sketch | 13680 | internal | ok | 0.137 | 0.7187 |
+| Cycle 575 | mintx_remap_bowtie2 | Bowtie2 remap | 0.128 | 15.5 | 0.6200 | 0.6200 | 0.8847 | 0.8576 | 1.0000 | 0 | 249 | off | 0 | bowtie2 | ok | 1.005 | 0.8034 |
+| Cycle 575 | mintx_remap_internal | internal exact remap | 0.124 | 16.7 | 0.6200 | 0.6200 | 0.8847 | 0.8576 | 1.0000 | 0 | 249 | off | 0 | internal | ok | 0.151 | 0.5530 |
+
 ## Cycle 574 Performance Snapshot
 
 Cycle 574 trims diagnostic-only allocation in the read-terminal apply path.
