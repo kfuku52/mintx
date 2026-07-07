@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use clap::{Args, Subcommand, ValueEnum};
 use flate2::read::MultiGzDecoder;
 
@@ -1173,19 +1173,35 @@ fn run_swissprot_sketch_batch(
             }
         }
     }
-    let mut query_postings = HashMap::<u64, QueryPostingList>::new();
-    let mut query_posting_many = Vec::<Vec<u32>>::new();
     let mut queries = Vec::<QuerySketch>::new();
+    let mut query_posting_counts = HashMap::<u64, u32>::new();
     for (output_idx, input) in inputs.iter().enumerate() {
-        append_query_sketches(
+        append_query_sketch_counts(
             &input.query_fasta,
             output_idx,
             &mut queries,
-            &mut query_postings,
-            &mut query_posting_many,
+            &mut query_posting_counts,
         )?;
     }
-    let posting_stats = summarize_query_postings(&query_postings, &query_posting_many);
+    let (mut query_postings, mut query_posting_edges) =
+        allocate_query_postings(query_posting_counts);
+    let mut filled_queries = 0_usize;
+    for input in inputs {
+        fill_query_sketch_postings(
+            &input.query_fasta,
+            &mut filled_queries,
+            &mut query_postings,
+            &mut query_posting_edges,
+        )?;
+    }
+    ensure!(
+        filled_queries == queries.len(),
+        "Swiss-Prot sketch query posting fill mismatch: filled {} queries but counted {}",
+        filled_queries,
+        queries.len()
+    );
+    finalize_query_postings(&mut query_postings);
+    let posting_stats = summarize_query_postings(&query_postings, &query_posting_edges);
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
@@ -1207,7 +1223,7 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                query_ids.for_each(&query_posting_many, |query_idx| {
+                query_ids.for_each(&query_posting_edges, |query_idx| {
                     let query_idx = query_idx as usize;
                     if query_scores[query_idx] == 0 {
                         touched_queries.push(query_idx);
@@ -1295,12 +1311,11 @@ fn run_swissprot_sketch_batch(
     Ok(run_stats)
 }
 
-fn append_query_sketches(
+fn append_query_sketch_counts(
     query_fasta: &Path,
     output_idx: usize,
     sketches: &mut Vec<QuerySketch>,
-    query_postings: &mut HashMap<u64, QueryPostingList>,
-    query_posting_many: &mut Vec<Vec<u32>>,
+    query_posting_counts: &mut HashMap<u64, u32>,
 ) -> Result<()> {
     for_each_fasta_record(query_fasta, |query| {
         let mut query_kmers = HashSet::<u64>::new();
@@ -1316,10 +1331,10 @@ fn append_query_sketches(
             );
         }
         for kmer in query_kmers {
-            query_postings
-                .entry(kmer)
-                .or_default()
-                .push(query_idx as u32, query_posting_many);
+            let count = query_posting_counts.entry(kmer).or_insert(0);
+            *count = count
+                .checked_add(1)
+                .context("Swiss-Prot sketch query posting count overflow")?;
         }
         sketches.push(QuerySketch {
             id: query.id,
@@ -1331,6 +1346,67 @@ fn append_query_sketches(
     })
 }
 
+fn allocate_query_postings(
+    query_posting_counts: HashMap<u64, u32>,
+) -> (HashMap<u64, QueryPostingList>, Vec<u32>) {
+    let edge_count = query_posting_counts
+        .values()
+        .filter(|count| **count > 2)
+        .map(|count| *count as usize)
+        .sum();
+    let edges = vec![0_u32; edge_count];
+    let mut edge_offset = 0_usize;
+    let mut query_postings =
+        HashMap::<u64, QueryPostingList>::with_capacity(query_posting_counts.len());
+    for (kmer, count) in query_posting_counts {
+        let posting = if count > 2 {
+            let offset = edge_offset;
+            edge_offset += count as usize;
+            QueryPostingList::pack_many_build(offset, count as usize)
+        } else {
+            QueryPostingList::default()
+        };
+        query_postings.insert(kmer, posting);
+    }
+    debug_assert_eq!(edge_offset, edges.len());
+    (query_postings, edges)
+}
+
+fn fill_query_sketch_postings(
+    query_fasta: &Path,
+    next_query_idx: &mut usize,
+    query_postings: &mut HashMap<u64, QueryPostingList>,
+    query_posting_edges: &mut [u32],
+) -> Result<()> {
+    for_each_fasta_record(query_fasta, |query| {
+        let mut query_kmers = HashSet::<u64>::new();
+        add_translated_query_kmers(&query.seq, &mut query_kmers);
+        if query_kmers.is_empty() {
+            return Ok(());
+        }
+        let query_idx = *next_query_idx;
+        ensure!(
+            query_idx <= u32::MAX as usize,
+            "Swiss-Prot sketch has too many query records for compact postings: {}",
+            query_idx + 1
+        );
+        for kmer in query_kmers {
+            let posting = query_postings
+                .get_mut(&kmer)
+                .with_context(|| format!("missing Swiss-Prot query posting for kmer {kmer}"))?;
+            posting.push_counted(query_idx as u32, query_posting_edges)?;
+        }
+        *next_query_idx += 1;
+        Ok(())
+    })
+}
+
+fn finalize_query_postings(query_postings: &mut HashMap<u64, QueryPostingList>) {
+    for posting in query_postings.values_mut() {
+        posting.finalize_counted();
+    }
+}
+
 const QUERY_POSTING_TAG_MASK: u128 = 0b11;
 const QUERY_POSTING_TAG_EMPTY: u128 = 0;
 const QUERY_POSTING_TAG_ONE: u128 = 1;
@@ -1338,6 +1414,7 @@ const QUERY_POSTING_TAG_TWO: u128 = 2;
 const QUERY_POSTING_TAG_MANY: u128 = 3;
 const QUERY_POSTING_SHIFT_A: u32 = 2;
 const QUERY_POSTING_SHIFT_B: u32 = 34;
+const QUERY_POSTING_SHIFT_LEN: u32 = 66;
 const QUERY_POSTING_U32_MASK: u128 = u32::MAX as u128;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -1346,7 +1423,7 @@ struct QueryPostingList {
 }
 
 impl QueryPostingList {
-    fn push(&mut self, query_idx: u32, many_postings: &mut Vec<Vec<u32>>) {
+    fn push_counted(&mut self, query_idx: u32, edges: &mut [u32]) -> Result<()> {
         match self.tag() {
             QUERY_POSTING_TAG_EMPTY => {
                 self.packed = Self::pack_one(query_idx);
@@ -1355,38 +1432,43 @@ impl QueryPostingList {
                 self.packed = Self::pack_two(self.first(), query_idx);
             }
             QUERY_POSTING_TAG_TWO => {
-                let many_idx = many_postings.len();
-                many_postings.push(vec![self.first(), self.second(), query_idx]);
-                self.packed = Self::pack_many(many_idx);
+                bail!("Swiss-Prot query posting received more records than counted");
             }
             QUERY_POSTING_TAG_MANY => {
-                many_postings[self.many_idx()].push(query_idx);
+                let filled = self.many_filled();
+                ensure!(
+                    filled < self.many_len(edges),
+                    "Swiss-Prot query posting received more records than counted"
+                );
+                edges[self.many_offset() + filled] = query_idx;
+                self.set_many_filled(filled + 1);
             }
             _ => unreachable!(),
         }
+        Ok(())
     }
 
-    fn len(&self, many_postings: &[Vec<u32>]) -> usize {
+    fn len(&self, edges: &[u32]) -> usize {
         match self.tag() {
             QUERY_POSTING_TAG_EMPTY => 0,
             QUERY_POSTING_TAG_ONE => 1,
             QUERY_POSTING_TAG_TWO => 2,
-            QUERY_POSTING_TAG_MANY => many_postings[self.many_idx()].len(),
+            QUERY_POSTING_TAG_MANY => self.many_len(edges),
             _ => unreachable!(),
         }
     }
 
-    fn capacity(&self, many_postings: &[Vec<u32>]) -> usize {
+    fn capacity(&self, edges: &[u32]) -> usize {
         match self.tag() {
             QUERY_POSTING_TAG_EMPTY => 0,
             QUERY_POSTING_TAG_ONE => 1,
             QUERY_POSTING_TAG_TWO => 2,
-            QUERY_POSTING_TAG_MANY => many_postings[self.many_idx()].capacity(),
+            QUERY_POSTING_TAG_MANY => self.many_len(edges),
             _ => unreachable!(),
         }
     }
 
-    fn for_each<F>(&self, many_postings: &[Vec<u32>], mut callback: F)
+    fn for_each<F>(&self, edges: &[u32], mut callback: F)
     where
         F: FnMut(u32),
     {
@@ -1398,7 +1480,9 @@ impl QueryPostingList {
                 callback(self.second());
             }
             QUERY_POSTING_TAG_MANY => {
-                let query_ids = &many_postings[self.many_idx()];
+                let offset = self.many_offset();
+                let len = self.many_len(edges);
+                let query_ids = &edges[offset..offset + len];
                 for query_idx in query_ids {
                     callback(*query_idx);
                 }
@@ -1419,8 +1503,29 @@ impl QueryPostingList {
         ((self.packed >> QUERY_POSTING_SHIFT_B) & QUERY_POSTING_U32_MASK) as u32
     }
 
-    fn many_idx(&self) -> usize {
-        (self.packed >> QUERY_POSTING_SHIFT_A) as usize
+    fn many_offset(&self) -> usize {
+        ((self.packed >> QUERY_POSTING_SHIFT_A) & QUERY_POSTING_U32_MASK) as usize
+    }
+
+    fn many_len(&self, _edges: &[u32]) -> usize {
+        ((self.packed >> QUERY_POSTING_SHIFT_B) & QUERY_POSTING_U32_MASK) as usize
+    }
+
+    fn many_filled(&self) -> usize {
+        (self.packed >> QUERY_POSTING_SHIFT_LEN) as usize
+    }
+
+    fn set_many_filled(&mut self, filled: usize) {
+        let cleared = self.packed & ((1_u128 << QUERY_POSTING_SHIFT_LEN) - 1);
+        self.packed = cleared | ((filled as u128) << QUERY_POSTING_SHIFT_LEN);
+    }
+
+    fn finalize_counted(&mut self) {
+        if self.tag() != QUERY_POSTING_TAG_MANY {
+            return;
+        }
+        debug_assert_eq!(self.many_filled(), self.many_len(&[]));
+        self.set_many_filled(0);
     }
 
     fn pack_one(query_idx: u32) -> u128 {
@@ -1433,8 +1538,13 @@ impl QueryPostingList {
             | ((second as u128) << QUERY_POSTING_SHIFT_B)
     }
 
-    fn pack_many(many_idx: usize) -> u128 {
-        QUERY_POSTING_TAG_MANY | ((many_idx as u128) << QUERY_POSTING_SHIFT_A)
+    fn pack_many_build(offset: usize, len: usize) -> Self {
+        debug_assert!(offset <= u32::MAX as usize);
+        debug_assert!(len <= u32::MAX as usize);
+        let packed = QUERY_POSTING_TAG_MANY
+            | ((offset as u128) << QUERY_POSTING_SHIFT_A)
+            | ((len as u128) << QUERY_POSTING_SHIFT_B);
+        Self { packed }
     }
 }
 
@@ -1454,16 +1564,16 @@ struct QueryPostingStats {
 
 fn summarize_query_postings(
     query_postings: &HashMap<u64, QueryPostingList>,
-    many_postings: &[Vec<u32>],
+    edges: &[u32],
 ) -> QueryPostingStats {
     let mut stats = QueryPostingStats {
         kmers: query_postings.len(),
         ..QueryPostingStats::default()
     };
     for query_ids in query_postings.values() {
-        let fanout = query_ids.len(many_postings);
+        let fanout = query_ids.len(edges);
         stats.edges += fanout;
-        stats.capacity += query_ids.capacity(many_postings);
+        stats.capacity += query_ids.capacity(edges);
         stats.max_fanout = stats.max_fanout.max(fanout);
         match fanout {
             0 => {}

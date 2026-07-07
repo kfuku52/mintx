@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 547 Performance Snapshot
+
+Cycle 547 replaces the Swiss-Prot sketch query posting builder with a counted
+two-pass layout. The first pass counts translated query peptide k-mers; the
+second pass fills exact-size flat posting edges directly. This removes the
+retained `Vec<Vec<u32>>` posting slack from the Cycle 545/546 packed-small
+posting layout without the temporary duplicate edge array used by the rejected
+post-build compaction probe.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, assembly quality is unchanged and posting
+capacity now equals posting edges (`cap/edge=1.0000`). Peak RSS improves from
+Cycle 546's `126.6` MB to `115.8` MB, but wall time regresses from `27.296` s
+to `29.571` s because query sketches are translated twice. The next speed/RAM
+cycle should recover that second-pass cost without reintroducing posting slack.
+
+Artifacts:
+
+- Current: `work/cycle547-direct-flat-query-postings/summary.tsv`
+- Previous: `work/cycle546-packed-small-postings/summary.tsv`
+- Earlier memory baseline: `work/cycle536-hybrid-matched-kmer-dedup/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | posting edges | posting capacity | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 536 | 27.674 | 136.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a |
+| Cycle 545 | 27.974 | 125.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 12020525 | 16960841 | 1.4110 |
+| Cycle 546 | 27.296 | 126.6 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 12020525 | 16960841 | 1.4110 |
+| Cycle 547 | 29.571 | 115.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 12020525 | 12020525 | 1.0000 |
+
+Swiss-Prot guide / read-remap comparison on the same Cycle 547 binary:
+
+| variant | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| sketch guide + internal remap | 29.571 | 115.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 |
+| DIAMOND guide + internal remap | 43.217 | 913.9 | 71 | 206 | 0.5600 | 0.5600 | 0.7505 | 0.8771 | 0.9989 | 31 |
+| sketch guide + bowtie2 remap | not run | bowtie2 missing on PATH | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+
+For this focused seed, DIAMOND finds more Swiss-Prot-supported candidates and
+raises k-mer recall slightly, but it does not improve full/full+contained
+recall and costs roughly `7.9x` peak RSS versus the internal sketch guide.
+Bowtie2 remap could not be measured in this environment because `bowtie2` was
+not installed in `PATH`, `/opt/homebrew/bin`, `/usr/local/bin`, or the active
+miniforge bin directory.
+
 ## Metrics
 
 Primary engineering metrics:
