@@ -51,6 +51,32 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+Cycle488 reduces read-terminal extend overhead in the recall-oriented default
+without changing assembly calls on the quick degraded Arabidopsis/yeast panel.
+The apply path now builds read-terminal evidence once and reuses its prefix and
+suffix read indexes plus raw k-mer counts for the preflight summary, avoiding
+the previous preflight FASTQ scan followed by a second evidence-building scan.
+The current aggregate is recorded in
+`work/cycle488-speed-ram-default/aggregate_comparison.tsv`, with per-dataset
+rows in `work/cycle488-speed-ram-default/per_dataset_comparison.tsv`.
+
+| reported cycle | measured cycle | tool | preset | mean seconds | mean RSS MB | full+contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate |
+|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle486 | 486 | mintx | degraded-recall-full-chase-noisy | 2.470 | 59.7 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
+| Cycle488 | 488 | mintx | degraded-recall-full-chase-noisy | 2.396 | 58.8 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
+
+Cycle488 verification included:
+
+```zsh
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads.transcripts.fa --outdir work/cycle488-speed-ram-default/ensembl-plants-arabidopsis/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle488-speed-ram-default/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle486 promoted the recall-oriented direct MinTx benchmark alias. In
 `bench/compare.py`, `--tools mintx` now resolves `--mintx-component-preset
 default` to `degraded-recall-full-chase-noisy`, while `--tools mintx_precise`

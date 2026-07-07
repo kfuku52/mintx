@@ -18527,14 +18527,20 @@ fn extend_path_sequence_prefixes_with_reads(
     {
         return Ok((records, PathSequenceReadTerminalExtendStats::default()));
     }
-    let mut stats = read_terminal_extension_preflight(&records, config)?;
+    let evidence = if config.apply_extensions {
+        Some(build_read_terminal_extend_evidence(config)?)
+    } else {
+        None
+    };
+    let mut stats =
+        read_terminal_extension_preflight_with_evidence(&records, config, evidence.as_ref())?;
     if !config.apply_extensions || !stats.has_preflight_candidate() {
         if let Some(path) = config.applied_path {
             write_empty_read_terminal_applied_tsv(path)?;
         }
         return Ok((records, stats));
     }
-    let evidence = build_read_terminal_extend_evidence(config)?;
+    let evidence = evidence.expect("read-terminal evidence is built when extensions are applied");
     if evidence.reads.is_empty() {
         if let Some(path) = config.applied_path {
             write_empty_read_terminal_applied_tsv(path)?;
@@ -19166,9 +19172,18 @@ fn read_terminal_extension_has_candidate(
     Ok(read_terminal_extension_preflight(records, config)?.has_preflight_candidate())
 }
 
+#[cfg(test)]
 fn read_terminal_extension_preflight(
     records: &[PathSequenceRecord],
     config: ReadTerminalExtendConfig<'_>,
+) -> Result<PathSequenceReadTerminalExtendStats> {
+    read_terminal_extension_preflight_with_evidence(records, config, None)
+}
+
+fn read_terminal_extension_preflight_with_evidence(
+    records: &[PathSequenceRecord],
+    config: ReadTerminalExtendConfig<'_>,
+    evidence: Option<&ReadTerminalExtendEvidence>,
 ) -> Result<PathSequenceReadTerminalExtendStats> {
     let (prefix_targets, suffix_targets) = build_read_terminal_preflight_targets(records, config);
     if prefix_targets.is_empty() && suffix_targets.is_empty() {
@@ -19179,20 +19194,20 @@ fn read_terminal_extension_preflight(
     }
     let mut prefix_candidates = HashMap::<(usize, usize), Vec<Vec<u8>>>::new();
     let mut suffix_candidates = HashMap::<(usize, usize), Vec<Vec<u8>>>::new();
-    scan_read_terminal_preflight_sequences(
-        config.left,
-        config.revcomp_left,
-        records,
-        config,
-        &prefix_targets,
-        &suffix_targets,
-        &mut prefix_candidates,
-        &mut suffix_candidates,
-    )?;
-    if let Some(right) = config.right {
+    if let Some(evidence) = evidence {
+        collect_read_terminal_preflight_candidates_from_evidence(
+            evidence,
+            records,
+            config,
+            &prefix_targets,
+            &suffix_targets,
+            &mut prefix_candidates,
+            &mut suffix_candidates,
+        );
+    } else {
         scan_read_terminal_preflight_sequences(
-            right,
-            config.revcomp_right,
+            config.left,
+            config.revcomp_left,
             records,
             config,
             &prefix_targets,
@@ -19200,12 +19215,25 @@ fn read_terminal_extension_preflight(
             &mut prefix_candidates,
             &mut suffix_candidates,
         )?;
+        if let Some(right) = config.right {
+            scan_read_terminal_preflight_sequences(
+                right,
+                config.revcomp_right,
+                records,
+                config,
+                &prefix_targets,
+                &suffix_targets,
+                &mut prefix_candidates,
+                &mut suffix_candidates,
+            )?;
+        }
     }
     summarize_read_terminal_preflight_candidates(
         records,
         config,
         &prefix_candidates,
         &suffix_candidates,
+        evidence,
     )
 }
 
@@ -19314,11 +19342,67 @@ fn scan_read_terminal_preflight_sequences(
     Ok(())
 }
 
+fn collect_read_terminal_preflight_candidates_from_evidence(
+    evidence: &ReadTerminalExtendEvidence,
+    records: &[PathSequenceRecord],
+    config: ReadTerminalExtendConfig<'_>,
+    prefix_targets: &HashMap<Vec<u8>, Vec<ReadTerminalPreflightTarget>>,
+    suffix_targets: &HashMap<Vec<u8>, Vec<ReadTerminalPreflightTarget>>,
+    prefix_candidates: &mut HashMap<(usize, usize), Vec<Vec<u8>>>,
+    suffix_candidates: &mut HashMap<(usize, usize), Vec<Vec<u8>>>,
+) {
+    if config.direction.extends_prefix() {
+        for (anchor, targets) in prefix_targets {
+            let Some(read_indices) = evidence.suffix_index.get(anchor) else {
+                continue;
+            };
+            for target in targets {
+                let record = &records[target.record_idx];
+                for &read_idx in read_indices {
+                    let read = &evidence.reads[read_idx];
+                    if read.len() <= target.overlap {
+                        continue;
+                    }
+                    if read[read.len() - target.overlap..] == record.seq[..target.overlap] {
+                        prefix_candidates
+                            .entry((target.record_idx, target.overlap))
+                            .or_default()
+                            .push(read[..read.len() - target.overlap].to_vec());
+                    }
+                }
+            }
+        }
+    }
+    if config.direction.extends_suffix() {
+        for (anchor, targets) in suffix_targets {
+            let Some(read_indices) = evidence.prefix_index.get(anchor) else {
+                continue;
+            };
+            for target in targets {
+                let record = &records[target.record_idx];
+                for &read_idx in read_indices {
+                    let read = &evidence.reads[read_idx];
+                    if read.len() <= target.overlap {
+                        continue;
+                    }
+                    if read[..target.overlap] == record.seq[record.seq.len() - target.overlap..] {
+                        suffix_candidates
+                            .entry((target.record_idx, target.overlap))
+                            .or_default()
+                            .push(read[target.overlap..].to_vec());
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn summarize_read_terminal_preflight_candidates(
     records: &[PathSequenceRecord],
     config: ReadTerminalExtendConfig<'_>,
     prefix_candidates: &HashMap<(usize, usize), Vec<Vec<u8>>>,
     suffix_candidates: &HashMap<(usize, usize), Vec<Vec<u8>>>,
+    evidence: Option<&ReadTerminalExtendEvidence>,
 ) -> Result<PathSequenceReadTerminalExtendStats> {
     let mut stats = PathSequenceReadTerminalExtendStats::default();
     let mut candidate_extensions = Vec::<ReadTerminalPreflightCandidate>::new();
@@ -19435,14 +19519,17 @@ fn summarize_read_terminal_preflight_candidates(
             .then_with(|| left.extension.cmp(&right.extension))
     });
 
-    let raw_counts = if config.min_raw_kmer_count > 1 && !target_kmers.is_empty() {
-        let mut raw_counts = HashMap::<u64, u32>::new();
+    let owned_raw_counts;
+    let raw_counts: &[(u64, u32)] = if let Some(evidence) = evidence {
+        &evidence.raw_kmer_counts
+    } else if config.min_raw_kmer_count > 1 && !target_kmers.is_empty() {
+        let mut counts = HashMap::<u64, u32>::new();
         count_target_raw_read_kmers(
             config.left,
             config.revcomp_left,
             config.k,
             &target_kmers,
-            &mut raw_counts,
+            &mut counts,
         )?;
         if let Some(right) = config.right {
             count_target_raw_read_kmers(
@@ -19450,12 +19537,13 @@ fn summarize_read_terminal_preflight_candidates(
                 config.revcomp_right,
                 config.k,
                 &target_kmers,
-                &mut raw_counts,
+                &mut counts,
             )?;
         }
-        raw_count_map_to_vec(raw_counts)
+        owned_raw_counts = raw_count_map_to_vec(counts);
+        &owned_raw_counts
     } else {
-        Vec::new()
+        &[]
     };
     let mut candidate_rows = Vec::<ReadTerminalCandidateTsvRow>::new();
     for candidate in candidate_extensions {

@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle488 reduces read-terminal extend overhead in the current recall-oriented
+  default. The apply path now reuses the read-terminal evidence index for
+  preflight candidate collection and raw k-mer trimming, instead of scanning
+  the same FASTQ inputs once for preflight and again for evidence. On the quick
+  degraded Arabidopsis/yeast panel,
+  `work/cycle488-speed-ram-default/aggregate_comparison.tsv` reports mean
+  seconds `2.396`, mean RSS `58.8 MB`, full+contained recall `0.6200`, mean
+  transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer precision
+  `0.9971`, and `17.00` uncontained contigs. The directly comparable Cycle486
+  default row was `2.470` seconds and `59.7 MB` with identical assembly
+  metrics, so this is a small speed/RAM improvement without recall tradeoff.
+  The next speed/RAM cycle should profile boundary join enumeration and
+  same-component shared-context scans, because read-terminal preflight is no
+  longer doing a separate FASTQ pass in the apply path.
+
 - Cycle487 aligns the MinTx body default with the Cycle486 benchmark alias:
   `mintx assemble` now defaults `--component-preset` to
   `degraded-recall-full-chase-noisy`. The explicit
