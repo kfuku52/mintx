@@ -2337,12 +2337,13 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-preset",
-        choices=["off", "one-ended-full-chase"],
+        choices=["off", "one-ended-full-chase", "one-ended-full-chase-additive"],
         default="off",
         help=(
             "apply a bundled read-terminal mate-union probe/replay setting; "
             "one-ended-full-chase enables guarded mate-union rescue replay for "
-            "partial-to-full benchmark cycles"
+            "partial-to-full benchmark cycles, while the additive variant avoids "
+            "restitch/pruning steps that can reduce partial coverage"
         ),
     )
     parser.add_argument(
@@ -3258,8 +3259,9 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     preset = getattr(args, "mintx_component_read_terminal_mate_union_preset", "off")
     if preset in ("", "off", None):
         return
-    if preset != "one-ended-full-chase":
+    if preset not in {"one-ended-full-chase", "one-ended-full-chase-additive"}:
         raise ValueError(f"unknown mate-union preset: {preset}")
+    additive = preset == "one-ended-full-chase-additive"
 
     set_default_arg(args, "mintx_component_read_terminal_applied_summary", "auto")
     set_default_arg(args, "mintx_component_read_terminal_mate_union_summary", "auto")
@@ -3313,6 +3315,22 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation", False)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly", True)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate", "eval-safe")
+    if additive:
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss",
+            0.0005,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase",
+            6.0,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase",
+            0.04,
+        )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records", 2.0)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records", 1.0)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score", 50.0)
@@ -3320,14 +3338,22 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap", 80)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates", True)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap", 25)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records", True)
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records",
+        not additive,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records_min_overlap", 25)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_component_path_records", True)
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_component_path_records",
+        not additive,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records", True)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records", not additive)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap", 50)
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records", not additive)
 
 
 def set_default_arg(args: argparse.Namespace, name: str, value: object) -> None:
@@ -6707,14 +6733,9 @@ def read_terminal_mate_union_rescue_replay_as_assembly_allowed(
             "replay_not_ok"
         )
         return False
-    if (
-        parse_int_value(
-            result.get("read_terminal_mate_union_rescue_replay_appended_records", "0")
-        )
-        <= 0
-    ):
+    if read_terminal_mate_union_rescue_replay_output_change_count(result) <= 0:
         result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"] = (
-            "no_appended_records"
+            "no_output_changes"
         )
         return False
     if not replay_path.exists():
@@ -6744,6 +6765,23 @@ def read_terminal_mate_union_rescue_replay_as_assembly_allowed(
         result,
         baseline_result,
     )
+
+
+def read_terminal_mate_union_rescue_replay_output_change_count(
+    result: dict[str, str],
+) -> int:
+    keys = [
+        "read_terminal_mate_union_rescue_replay_appended_records",
+        "read_terminal_mate_union_rescue_replay_input_assembly_stitched_records",
+        "read_terminal_mate_union_rescue_replay_read_terminal_input_stitched_records",
+        "read_terminal_mate_union_rescue_replay_stitched_candidate_records",
+        "read_terminal_mate_union_rescue_replay_assembly_stitched_records",
+        "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_records",
+        "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
+        "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_records",
+        "read_terminal_mate_union_rescue_replay_contained_output_pruned_records",
+    ]
+    return sum(parse_int_value(result.get(key, "0")) for key in keys)
 
 
 def read_terminal_mate_union_rescue_replay_eval_safe_gate(

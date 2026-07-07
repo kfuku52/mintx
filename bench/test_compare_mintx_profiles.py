@@ -299,6 +299,65 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records
         )
 
+    def test_mate_union_additive_preset_avoids_pruning_defaults(self) -> None:
+        module = load_compare_module()
+        args = type(
+            "Args",
+            (),
+            {
+                "mintx_component_read_terminal_mate_union_preset": (
+                    "one-ended-full-chase-additive"
+                ),
+                "mintx_component_read_terminal_mate_union_mate_kind": [],
+            },
+        )()
+
+        module.apply_mintx_mate_union_preset(args)
+
+        self.assertEqual(args.mintx_component_read_terminal_mate_union_summary, "auto")
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay,
+            "auto",
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss,
+            0.0005,
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase,
+            6.0,
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase,
+            0.04,
+        )
+
+    def test_mate_union_output_change_counter_includes_additive_steps(self) -> None:
+        module = load_compare_module()
+        self.assertEqual(
+            module.read_terminal_mate_union_rescue_replay_output_change_count(
+                {
+                    "read_terminal_mate_union_rescue_replay_appended_records": "0",
+                    "read_terminal_mate_union_rescue_replay_input_assembly_stitched_records": "7",
+                    "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_records": "70",
+                    "read_terminal_mate_union_rescue_replay_contained_output_pruned_records": "0",
+                }
+            ),
+            77,
+        )
+
 
 def flag_value(cmd: list[str], flag: str) -> str:
     return cmd[cmd.index(flag) + 1]

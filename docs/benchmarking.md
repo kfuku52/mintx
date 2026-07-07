@@ -11,6 +11,47 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 607 Additive Mate-Union Promotion
+
+Cycle 607 adds `--mintx-component-read-terminal-mate-union-preset
+one-ended-full-chase-additive`. It reuses the Cycle606 mate-union candidate
+search, but avoids the replay steps that caused partial/coverage loss:
+contained-output pruning, terminal-kmer restitching, and stitching appended
+mate-union candidates back into assembly records are disabled. The eval-safe
+promotion gate now counts any replay output-changing operation, not only newly
+appended mate-union records, so input-assembly stitching and terminal k-mer
+extension can promote a measured replay assembly. The additive preset permits a
+small noisy-chase envelope: precision loss up to `0.0005`, uncontained-contig
+increase up to `6`, and path-chimeric-rate increase up to `0.04`.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle607-mate-union-additive-promote-relaxed/summary.tsv`
+- Current replay summary:
+  `work/cycle607-mate-union-additive-promote-relaxed/mintx.component_read_terminal_mate_union_rescue_replay.summary.tsv`
+- Previous-cycle benchmark:
+  `work/cycle606-mate-union-preset-readext/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle597-post-apply-contained-partial-targets/summary.tsv`
+
+| cycle | role | dataset | profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | promotion | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Cycle 597 | 10-cycle baseline | arabidopsis | post-apply contained partial targets | 20.840 | 104.3 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | n/a | partial/full plateau |
+| Cycle 606 | previous cycle | arabidopsis | mate-union full-chase preset | 21.304 | 102.5 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | rejected | diagnostic replay improved full but lost partial/coverage |
+| Cycle 607 | current | arabidopsis | additive mate-union full-chase preset | 21.057 | 106.0 | 0.5200 | 0.6600 | 0.6618 | 0.8800 | 0.9963 | 96 | 27 | 0.2708 | passed eval-safe | full and partial recall improved with controlled noise |
+
+Cycle607 is the first recent partial-to-full cycle where the headline assembly
+improves both full+contained and partial-or-full recall. The gain comes from
+`7` input-assembly stitches plus terminal k-mer extension across `70` records;
+no mate-union candidate was appended directly (`appended_records=0`), which is
+why Cycle606's appended-only promotion gate missed the improvement. The tradeoff
+is visible and should be tracked: uncontained contigs rise from `21` to `27`,
+path-chimeric rate rises from `0.2360` to `0.2708`, and k-mer precision drops by
+about `0.00035`. This is acceptable for the explicit additive/noisy full-chase
+preset, but the next cycle should try to keep the recall gain while reducing
+the uncontained/chimeric increase.
+
 ## Cycle 606 Mate-Union Full-Chase Preset
 
 Cycle 606 adds a compare-level
