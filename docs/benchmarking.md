@@ -11,6 +11,31 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 563 Performance Snapshot
+
+Cycle 563 adds explicit inline hints to the Swiss-Prot sketch hot helpers used
+inside the protein scan: posting score updates, posting field decoding, fanout
+bucket classification, query-score increments, and per-protein k-mer dedupe.
+This does not change scoring, candidate selection, or replay behavior; it only
+asks the optimizer to keep the hottest tiny helpers in the scan loop.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Wall time improves from
+Cycle562's `23.192` s to `22.570` s, peak RSS drops from `95.1 MB` to
+`88.4 MB`, and protein scan time improves from `10617` ms to `10421` ms.
+
+Artifacts:
+
+- Current: `work/cycle563-inline-swissprot-hot-helpers/summary.tsv`
+- Previous: `work/cycle562-drop-scan-fanout-check/summary.tsv`
+- 10-cycle baseline: `work/cycle553-u32-touched-queries/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 553 | 10-cycle baseline | 28.808 | 122.8 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 1674705998 | 15589 |
+| Cycle 562 | previous cycle | 23.192 | 95.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10617 |
+| Cycle 563 | current, inline hot helpers | 22.570 | 88.4 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10421 |
+
 ## Cycle 562 Performance Snapshot
 
 Cycle 562 removes the remaining scan-time high-fanout check from the Swiss-Prot

@@ -1632,6 +1632,7 @@ impl QueryPostingList {
         }
     }
 
+    #[inline(always)]
     fn add_to_scores(
         &self,
         edges: &[u32],
@@ -1661,22 +1662,27 @@ impl QueryPostingList {
         }
     }
 
+    #[inline(always)]
     fn tag(&self) -> u128 {
         self.packed & QUERY_POSTING_TAG_MASK
     }
 
+    #[inline(always)]
     fn first(&self) -> u32 {
         ((self.packed >> QUERY_POSTING_SHIFT_A) & QUERY_POSTING_U32_MASK) as u32
     }
 
+    #[inline(always)]
     fn second(&self) -> u32 {
         ((self.packed >> QUERY_POSTING_SHIFT_B) & QUERY_POSTING_U32_MASK) as u32
     }
 
+    #[inline(always)]
     fn many_offset(&self) -> usize {
         ((self.packed >> QUERY_POSTING_SHIFT_A) & QUERY_POSTING_U32_MASK) as usize
     }
 
+    #[inline(always)]
     fn many_len(&self, _edges: &[u32]) -> usize {
         ((self.packed >> QUERY_POSTING_SHIFT_B) & QUERY_POSTING_U32_MASK) as usize
     }
@@ -1729,6 +1735,7 @@ enum QueryPostingFanoutBucket {
 }
 
 impl QueryPostingFanoutBucket {
+    #[inline(always)]
     fn from_fanout(fanout: usize) -> Self {
         match fanout {
             0 | 1 => QueryPostingFanoutBucket::Fanout1,
@@ -1741,6 +1748,7 @@ impl QueryPostingFanoutBucket {
     }
 }
 
+#[inline(always)]
 fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<usize>) {
     if query_scores[query_idx] == 0 {
         touched_queries.push(query_idx);
@@ -1768,11 +1776,13 @@ impl Default for ProteinKmerDeduper {
 }
 
 impl ProteinKmerDeduper {
+    #[inline(always)]
     fn clear(&mut self) {
         self.small_len = 0;
         self.large.clear();
     }
 
+    #[inline(always)]
     fn insert(&mut self, kmer: u64) -> bool {
         if self.large.is_empty() && self.small_len < PROTEIN_KMER_DEDUPER_SMALL_LIMIT {
             if self.small[..self.small_len].contains(&kmer) {
@@ -1789,6 +1799,7 @@ impl ProteinKmerDeduper {
         self.large.insert(kmer)
     }
 
+    #[inline(always)]
     fn len(&self) -> usize {
         if self.large.is_empty() {
             self.small_len
