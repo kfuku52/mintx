@@ -1876,6 +1876,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-from-partial-targets",
+        nargs="?",
+        const="auto",
+        help=(
+            "truth-guided benchmark helper: generate a same-run candidate-filter TSV "
+            "from partial transcript targets before support-rejected replay; use auto "
+            "for mintx.component_read_terminal_support_rejected_replay.partial_target_filter.tsv"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
         type=int,
         default=None,
@@ -8355,6 +8365,17 @@ def run_read_terminal_support_rejected_replay(
         log_path.write_text(f"missing read-terminal candidate records TSV: {records_path}\n")
         return result
 
+    partial_filter_result = run_support_rejected_partial_target_filter(
+        args,
+        run_dir,
+        component_fasta_path,
+        records_path,
+        baseline_eval_path,
+        baseline_per_transcript_path,
+        log_path,
+    )
+    result.update(partial_filter_result)
+
     cmd = [
         sys.executable,
         str(Path(__file__).with_name("replay_read_terminal_support_rejected.py")),
@@ -8402,6 +8423,16 @@ def run_read_terminal_support_rejected_replay(
         "mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv",
         None,
     )
+    if (
+        not candidate_filter_tsv
+        and partial_filter_result.get(
+            "read_terminal_support_rejected_replay_partial_target_filter_status"
+        )
+        == "ok"
+    ):
+        candidate_filter_tsv = partial_filter_result.get(
+            "read_terminal_support_rejected_replay_partial_target_filter", ""
+        )
     if candidate_filter_tsv:
         cmd.extend(["--candidate-filter-tsv", candidate_filter_tsv])
     min_boundary_container_records = getattr(
@@ -9278,6 +9309,120 @@ def run_read_terminal_support_rejected_replay_delta(
                 "read_terminal_support_rejected_replay_delta_",
             )
         )
+    return result
+
+
+def run_support_rejected_partial_target_filter(
+    args: argparse.Namespace,
+    run_dir: Path,
+    component_fasta_path: Path,
+    records_path: Path,
+    baseline_eval_path: Path,
+    baseline_per_transcript_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    request = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_candidate_filter_from_partial_targets",
+        None,
+    )
+    if not request:
+        return {}
+    filter_path = (
+        run_dir
+        / "mintx.component_read_terminal_support_rejected_replay.partial_target_filter.tsv"
+        if request == "auto"
+        else Path(request)
+    )
+    summary_path = (
+        run_dir
+        / "mintx.component_read_terminal_support_rejected_replay.partial_targets.summary.tsv"
+    )
+    details_path = (
+        run_dir
+        / "mintx.component_read_terminal_support_rejected_replay.partial_targets.details.tsv"
+    )
+    result = {
+        "read_terminal_support_rejected_replay_partial_target_filter_status": "",
+        "read_terminal_support_rejected_replay_partial_target_filter": str(filter_path),
+        "read_terminal_support_rejected_replay_partial_target_filter_summary": str(
+            summary_path
+        ),
+        "read_terminal_support_rejected_replay_partial_target_filter_details": str(
+            details_path
+        ),
+        "read_terminal_support_rejected_replay_partial_target_filter_command": "",
+    }
+    if getattr(args, "mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv", None):
+        result["read_terminal_support_rejected_replay_partial_target_filter_status"] = (
+            "skipped_explicit_filter"
+        )
+        return result
+    if not getattr(args, "truth", None):
+        result["read_terminal_support_rejected_replay_partial_target_filter_status"] = (
+            "missing_truth"
+        )
+        return result
+
+    eval_cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(component_fasta_path),
+        "--out",
+        str(baseline_eval_path),
+        "--per-transcript-out",
+        str(baseline_per_transcript_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    proc = subprocess.run(eval_cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_support_rejected_replay_partial_target_filter_status"] = (
+            "failed_eval"
+        )
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_read_terminal_partial_targets.py")),
+        "--per-transcript",
+        str(baseline_per_transcript_path),
+        "--candidate-records",
+        str(records_path),
+        "--out",
+        str(summary_path),
+        "--details-out",
+        str(details_path),
+        "--replay-candidates-out",
+        str(filter_path),
+    ]
+    result["read_terminal_support_rejected_replay_partial_target_filter_command"] = " ".join(
+        cmd
+    )
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_support_rejected_replay_partial_target_filter_status"] = (
+            "failed_summary"
+        )
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_support_rejected_replay_partial_target_filter_status"] = "ok"
+    result["read_terminal_support_rejected_replay_partial_target_filter_rows"] = str(
+        len(read_tsv_rows(filter_path))
+    )
+    summary_rows = read_tsv_rows(summary_path)
+    result[
+        "read_terminal_support_rejected_replay_partial_target_filter_summary_rows"
+    ] = str(len(summary_rows))
+    result[
+        "read_terminal_support_rejected_replay_partial_target_filter_replay_candidate_rows"
+    ] = sum_tsv_number(summary_rows, "expected_side_replay_candidate_rows")
     return result
 
 

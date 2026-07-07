@@ -11,6 +11,51 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 592 Performance Snapshot
+
+Cycle 592 returns to the partial-to-full support-rejected replay path. The new
+`--mintx-component-read-terminal-support-rejected-replay-candidate-filter-from-partial-targets`
+option in `bench/compare.py` generates a same-run replay allow-list from
+partial transcript targets before support-rejected replay. It evaluates the
+current component FASTA against truth, runs
+`bench/summarize_read_terminal_partial_targets.py --replay-candidates-out`, and
+uses the resulting TSV as `--candidate-filter-tsv`. Both real-panel entry
+points forward the same option, so panel dry-runs can exercise the same
+truth-guided benchmark calibration path.
+
+Artifacts:
+
+- Current benchmark: `work/cycle592-partial-target-filter-replay/summary.tsv`
+- Current same-run filter:
+  `work/cycle592-partial-target-filter-replay/mintx.component_read_terminal_support_rejected_replay.partial_target_filter.tsv`
+- Current replay summary:
+  `work/cycle592-partial-target-filter-replay/mintx.component_read_terminal_support_rejected_replay.summary.tsv`
+- Current replay delta:
+  `work/cycle592-partial-target-filter-replay/mintx.component_read_terminal_support_rejected_replay.delta_summary.tsv`
+- Previous-cycle benchmark:
+  `work/cycle591-internal-remap-read-stream/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle582-symmetric-terminal-full-chase-corrected-standard/summary.tsv`
+
+| cycle | role | tool/profile | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | partial-filter status | filter rows | replay selected | suffix replay bp |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| Cycle 582 | 10-cycle baseline | mintx | 34.709 | 34.858 | 0.149 | 89.1 | 0.4000 | 0.4000 | 0.8000 | 0.4000 | 0.2600 | 0.0600 | 0.0800 | 0.6671 | 0.8872 | 0.9935 | 38 | 187 | n/a | n/a | n/a | n/a |
+| Cycle 591 | previous cycle | mintx_swissprot_sketch_internal | 20.756 | 21.048 | 0.292 | 106.4 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | n/a | n/a | n/a | n/a |
+| Cycle 592 | current | mintx + same-run partial filter replay | 20.943 | 21.224 | 0.281 | 106.3 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | ok | 24 | 0 | 0 |
+
+The same-run partial target filter fixed the Cycle589 run-surface mismatch:
+the filter generator emitted `24` high-partial right-extension support-rejected
+suffix candidates in the current run. However, replay still selected `0` rows.
+The rejected TSV shows all `24` filter-matched rows fail with
+`sequence_relation=candidate_contained_by_source`, while the other `1093`
+candidate rows are correctly rejected by the filter. So the current blocker is
+no longer candidate identity stability; it is that these truth-supported
+candidate rows do not add sequence relative to the resolved component record.
+The next partial-to-full cycle should move the same-run filter one step closer
+to replayability by requiring a concrete `prefix_added`/`suffix_added` relation
+or by generating the filter after the same source-resolution logic used by the
+replayer.
+
 ## Cycle 591 Performance Snapshot
 
 Cycle 591 finishes the internal exact-remap memory-shape cleanup started in

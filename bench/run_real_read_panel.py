@@ -541,6 +541,12 @@ def main() -> int:
         help="Forward a replay candidate allow-list TSV.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-from-partial-targets",
+        nargs="?",
+        const="auto",
+        help="Forward same-run partial-target candidate-filter generation.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
         type=int,
         default=None,
@@ -3908,6 +3914,15 @@ def build_compare_cmd(
             [
                 "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv",
                 args.mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv,
+            ]
+        )
+    if (
+        args.mintx_component_read_terminal_support_rejected_replay_candidate_filter_from_partial_targets
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-from-partial-targets",
+                args.mintx_component_read_terminal_support_rejected_replay_candidate_filter_from_partial_targets,
             ]
         )
     if (

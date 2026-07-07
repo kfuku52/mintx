@@ -137,6 +137,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "candidate_a,candidate_b",
                     "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv",
                     str(root / "support_rejected_allow.tsv"),
+                    "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-from-partial-targets",
+                    "auto",
                     "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
                     "0",
                     "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
@@ -374,6 +376,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv "
                 f"{root / 'support_rejected_allow.tsv'}",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-from-partial-targets auto",
                 commands[2]["command"],
             )
             self.assertIn(

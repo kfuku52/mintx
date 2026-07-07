@@ -95,6 +95,58 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             ],
         )
 
+    def test_partial_target_filter_skips_when_explicit_filter_is_set(self) -> None:
+        args = argparse.Namespace(
+            mintx_component_read_terminal_support_rejected_replay_candidate_filter_from_partial_targets="auto",
+            mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv="manual.tsv",
+            truth="truth.fa",
+            eval_k=None,
+            k=31,
+        )
+
+        result = compare.run_support_rejected_partial_target_filter(
+            args,
+            Path("out"),
+            Path("component.fa"),
+            Path("records.tsv"),
+            Path("baseline.eval.tsv"),
+            Path("baseline.per_transcript.tsv"),
+            Path("replay.log"),
+        )
+
+        self.assertEqual(
+            result[
+                "read_terminal_support_rejected_replay_partial_target_filter_status"
+            ],
+            "skipped_explicit_filter",
+        )
+
+    def test_partial_target_filter_requires_truth(self) -> None:
+        args = argparse.Namespace(
+            mintx_component_read_terminal_support_rejected_replay_candidate_filter_from_partial_targets="auto",
+            mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv=None,
+            truth=None,
+            eval_k=None,
+            k=31,
+        )
+
+        result = compare.run_support_rejected_partial_target_filter(
+            args,
+            Path("out"),
+            Path("component.fa"),
+            Path("records.tsv"),
+            Path("baseline.eval.tsv"),
+            Path("baseline.per_transcript.tsv"),
+            Path("replay.log"),
+        )
+
+        self.assertEqual(
+            result[
+                "read_terminal_support_rejected_replay_partial_target_filter_status"
+            ],
+            "missing_truth",
+        )
+
     def test_source_sink_terminal_tail_replay_request_enables_required_sidecars(
         self,
     ) -> None:
