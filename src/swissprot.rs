@@ -1301,12 +1301,7 @@ fn run_swissprot_sketch_batch(
     let mut unique_matching_kmers = 0_usize;
     let mut max_unique_matching_kmers_per_protein = 0_usize;
     let mut query_score_update_events = 0_usize;
-    let mut query_score_update_fanout1_events = 0_usize;
-    let mut query_score_update_fanout2_events = 0_usize;
-    let mut query_score_update_fanout3_4_events = 0_usize;
-    let mut query_score_update_fanout5_8_events = 0_usize;
-    let mut query_score_update_fanout9_16_events = 0_usize;
-    let mut query_score_update_fanout17_plus_events = 0_usize;
+    let mut query_score_update_fanouts = QueryScoreUpdateFanoutCounters::default();
     let skipped_high_fanout_kmers = 0_usize;
     let skipped_high_fanout_score_updates = 0_usize;
     let mut max_touched_queries_per_protein = 0_usize;
@@ -1328,28 +1323,9 @@ fn run_swissprot_sketch_batch(
                     &query_posting_edges,
                     &mut query_scores,
                     &mut touched_queries,
+                    &mut query_score_update_fanouts,
                 );
                 query_score_update_events += score_updates;
-                match QueryPostingFanoutBucket::from_fanout(score_updates) {
-                    QueryPostingFanoutBucket::Fanout1 => {
-                        query_score_update_fanout1_events += score_updates
-                    }
-                    QueryPostingFanoutBucket::Fanout2 => {
-                        query_score_update_fanout2_events += score_updates
-                    }
-                    QueryPostingFanoutBucket::Fanout3To4 => {
-                        query_score_update_fanout3_4_events += score_updates
-                    }
-                    QueryPostingFanoutBucket::Fanout5To8 => {
-                        query_score_update_fanout5_8_events += score_updates
-                    }
-                    QueryPostingFanoutBucket::Fanout9To16 => {
-                        query_score_update_fanout9_16_events += score_updates
-                    }
-                    QueryPostingFanoutBucket::Fanout17Plus => {
-                        query_score_update_fanout17_plus_events += score_updates
-                    }
-                }
             }
         });
         unique_matching_kmers += seen_matching_kmers.len();
@@ -1403,12 +1379,13 @@ fn run_swissprot_sketch_batch(
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
         stats.query_score_update_events = query_score_update_events;
-        stats.query_score_update_fanout1_events = query_score_update_fanout1_events;
-        stats.query_score_update_fanout2_events = query_score_update_fanout2_events;
-        stats.query_score_update_fanout3_4_events = query_score_update_fanout3_4_events;
-        stats.query_score_update_fanout5_8_events = query_score_update_fanout5_8_events;
-        stats.query_score_update_fanout9_16_events = query_score_update_fanout9_16_events;
-        stats.query_score_update_fanout17_plus_events = query_score_update_fanout17_plus_events;
+        stats.query_score_update_fanout1_events = query_score_update_fanouts.fanout1_events;
+        stats.query_score_update_fanout2_events = query_score_update_fanouts.fanout2_events;
+        stats.query_score_update_fanout3_4_events = query_score_update_fanouts.fanout3_4_events;
+        stats.query_score_update_fanout5_8_events = query_score_update_fanouts.fanout5_8_events;
+        stats.query_score_update_fanout9_16_events = query_score_update_fanouts.fanout9_16_events;
+        stats.query_score_update_fanout17_plus_events =
+            query_score_update_fanouts.fanout17_plus_events;
         stats.skipped_high_fanout_kmers = skipped_high_fanout_kmers;
         stats.skipped_high_fanout_score_updates = skipped_high_fanout_score_updates;
         stats.pruned_high_fanout_posting_kmers = pruned_posting_stats.kmers;
@@ -1638,16 +1615,19 @@ impl QueryPostingList {
         edges: &[u32],
         query_scores: &mut [u32],
         touched_queries: &mut Vec<usize>,
+        fanouts: &mut QueryScoreUpdateFanoutCounters,
     ) -> usize {
         match self.tag() {
             QUERY_POSTING_TAG_EMPTY => 0,
             QUERY_POSTING_TAG_ONE => {
                 add_query_score(self.first() as usize, query_scores, touched_queries);
+                fanouts.fanout1_events += 1;
                 1
             }
             QUERY_POSTING_TAG_TWO => {
                 add_query_score(self.first() as usize, query_scores, touched_queries);
                 add_query_score(self.second() as usize, query_scores, touched_queries);
+                fanouts.fanout2_events += 2;
                 2
             }
             QUERY_POSTING_TAG_MANY => {
@@ -1656,6 +1636,7 @@ impl QueryPostingList {
                 for query_idx in &edges[offset..offset + len] {
                     add_query_score(*query_idx as usize, query_scores, touched_queries);
                 }
+                fanouts.add_many_len(len);
                 len
             }
             _ => unreachable!(),
@@ -1724,26 +1705,26 @@ impl QueryPostingList {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum QueryPostingFanoutBucket {
-    Fanout1,
-    Fanout2,
-    Fanout3To4,
-    Fanout5To8,
-    Fanout9To16,
-    Fanout17Plus,
+#[derive(Debug, Default, Clone, Copy)]
+struct QueryScoreUpdateFanoutCounters {
+    fanout1_events: usize,
+    fanout2_events: usize,
+    fanout3_4_events: usize,
+    fanout5_8_events: usize,
+    fanout9_16_events: usize,
+    fanout17_plus_events: usize,
 }
 
-impl QueryPostingFanoutBucket {
+impl QueryScoreUpdateFanoutCounters {
     #[inline(always)]
-    fn from_fanout(fanout: usize) -> Self {
-        match fanout {
-            0 | 1 => QueryPostingFanoutBucket::Fanout1,
-            2 => QueryPostingFanoutBucket::Fanout2,
-            3..=4 => QueryPostingFanoutBucket::Fanout3To4,
-            5..=8 => QueryPostingFanoutBucket::Fanout5To8,
-            9..=16 => QueryPostingFanoutBucket::Fanout9To16,
-            _ => QueryPostingFanoutBucket::Fanout17Plus,
+    fn add_many_len(&mut self, len: usize) {
+        match len {
+            0 | 1 => self.fanout1_events += len,
+            2 => self.fanout2_events += len,
+            3..=4 => self.fanout3_4_events += len,
+            5..=8 => self.fanout5_8_events += len,
+            9..=16 => self.fanout9_16_events += len,
+            _ => self.fanout17_plus_events += len,
         }
     }
 }

@@ -11,6 +11,36 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 567 Performance Snapshot
+
+Cycle 567 folds the Swiss-Prot sketch query-score fanout diagnostic update into
+`QueryPostingList::add_to_scores`. One- and two-query postings now update their
+known fanout counters directly while adding scores, and many-query postings
+update the same counters from their stored length. This removes the outer
+per-matching-kmer `QueryPostingFanoutBucket` enum/match without changing score
+updates, candidate selection, replay, or output policy.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Compared with Cycle566,
+wall time improves from `22.679` s to `22.469` s and the isolated Swiss-Prot
+protein scan timer improves slightly from `10382` ms to `10361` ms. Peak RSS
+regresses from `81.3 MiB` to `85.1 MiB`, so treat this as a small speed win
+with a small RAM cost, not a broad efficiency breakthrough. The fanout
+diagnostic totals match Cycle566 exactly, confirming that the report semantics
+were preserved.
+
+Artifacts:
+
+- Current: `work/cycle567-inline-score-fanout-counters/summary.tsv`
+- Previous: `work/cycle566-single-borrow-query-score-update/summary.tsv`
+- 10-cycle baseline: `work/cycle557-swissprot-remap-matrix-annotate-internal-strict/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | fanout1 | fanout2 | fanout3-4 | fanout5-8 | fanout9-16 | fanout17+ | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 557 | 10-cycle baseline | 43.059 | 908.6 | 0.5600 | 0.5600 | 0.7400 | 0.8771 | 0.9989 | 27 | 187 | 71 | 19 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Cycle 566 | previous cycle | 22.679 | 81.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 2583465 | 11403888 | 1658440 | 271918 | 3584118 | 602588038 | 10382 |
+| Cycle 567 | current, inline score fanout counters | 22.469 | 85.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 2583465 | 11403888 | 1658440 | 271918 | 3584118 | 602588038 | 10361 |
+
 ## Cycle 566 Performance Snapshot
 
 Cycle 566 keeps the safe checked Swiss-Prot sketch query-score update, but
