@@ -20469,8 +20469,9 @@ fn add_read_terminal_extend_sequences(
     let mut reader = fastx::FastxReader::from_path(path)?;
     let mut seq = Vec::new();
     while reader.next_sequence_into(&mut seq)? {
-        let oriented = orient_read_terminal_sequence(&seq, revcomp);
-        add_read_terminal_extend_sequence(oriented, config, evidence);
+        if let Some(oriented) = orient_read_terminal_sequence(&seq, revcomp) {
+            add_read_terminal_extend_sequence(oriented, config, evidence);
+        }
     }
     Ok(())
 }
@@ -20496,10 +20497,10 @@ fn add_paired_read_terminal_extend_sequences(
         if !has_left {
             break;
         }
-        let left_oriented = orient_read_terminal_sequence(&left_seq, revcomp_left);
-        let right_oriented = orient_read_terminal_sequence(&right_seq, revcomp_right);
-        let left_idx = add_read_terminal_extend_sequence(left_oriented, config, evidence);
-        let right_idx = add_read_terminal_extend_sequence(right_oriented, config, evidence);
+        let left_idx = orient_read_terminal_sequence(&left_seq, revcomp_left)
+            .and_then(|oriented| add_read_terminal_extend_sequence(oriented, config, evidence));
+        let right_idx = orient_read_terminal_sequence(&right_seq, revcomp_right)
+            .and_then(|oriented| add_read_terminal_extend_sequence(oriented, config, evidence));
         if let (Some(left_idx), Some(right_idx)) = (left_idx, right_idx) {
             evidence.mate_reads[left_idx] = Some(right_idx);
             evidence.mate_reads[right_idx] = Some(left_idx);
@@ -20508,13 +20509,33 @@ fn add_paired_read_terminal_extend_sequences(
     Ok(())
 }
 
-fn orient_read_terminal_sequence(seq: &[u8], revcomp: bool) -> Vec<u8> {
+fn orient_read_terminal_sequence(seq: &[u8], revcomp: bool) -> Option<Vec<u8>> {
     if revcomp {
-        dna::revcomp(seq)
+        let mut out = Vec::with_capacity(seq.len());
+        for &base in seq.iter().rev() {
+            let oriented = match base {
+                b'A' | b'a' => b'T',
+                b'C' | b'c' => b'G',
+                b'G' | b'g' => b'C',
+                b'T' | b't' | b'U' | b'u' => b'A',
+                _ => return None,
+            };
+            out.push(oriented);
+        }
+        Some(out)
     } else {
-        let mut out = seq.to_vec();
-        out.make_ascii_uppercase();
-        out
+        let mut out = Vec::with_capacity(seq.len());
+        for &base in seq {
+            let oriented = match base {
+                b'A' | b'a' => b'A',
+                b'C' | b'c' => b'C',
+                b'G' | b'g' => b'G',
+                b'T' | b't' => b'T',
+                _ => return None,
+            };
+            out.push(oriented);
+        }
+        Some(out)
     }
 }
 
@@ -20523,7 +20544,7 @@ fn add_read_terminal_extend_sequence(
     config: ReadTerminalExtendConfig<'_>,
     evidence: &mut ReadTerminalExtendEvidenceBuilder,
 ) -> Option<usize> {
-    if oriented.len() <= config.min_anchor || !is_acgt_sequence(&oriented) {
+    if oriented.len() <= config.min_anchor {
         return None;
     }
     if config.min_raw_kmer_count > 1 {

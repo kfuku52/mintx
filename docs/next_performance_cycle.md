@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle503 keeps the 50tx/10k core panel and reduces read-terminal evidence
+  ingestion work. Read orientation now validates and uppercases bases in the
+  same pass, returning `None` for non-ACGT reads before evidence insertion; the
+  later `is_acgt_sequence` scan in `add_read_terminal_extend_sequence` is no
+  longer needed for evidence reads. This keeps mate pairing behavior for
+  retained reads and preserves the same accepted extensions. On
+  `work/cycle503-oriented-read-validation/aggregate_comparison.tsv`, mean wall
+  time improves from Cycle502's `10.698` seconds to `10.586` seconds, mean RSS
+  drops from `28.7 MB` to `27.3 MB`, and read-terminal time drops from
+  `9857.0 ms` to `9749.8 ms`. Assembly metrics are unchanged:
+  full+contained recall `0.3300`, path full `0.0050`, truth contained
+  `0.0050`, mean transcript coverage `0.5618`, k-mer recall `0.8578`, k-mer
+  precision `0.9804`, and `28.00` uncontained contigs. Rejected Cycle503
+  probes under `work/cycle503-terminal-novelty-lite-probe/` and
+  `work/cycle503-two-candidate-fast-path-probe/` slowed the human-heavy row,
+  so they were not retained.
+
 - Cycle502 keeps the 50tx/10k core panel on the read-terminal hot path and
   skips compatible-extension allocation when an overlap cannot possibly meet
   side-specific support. Before building the borrowed candidate-slice vector
