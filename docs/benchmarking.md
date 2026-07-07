@@ -114,6 +114,32 @@ not a wall-clock improvement on this single-repeat quick panel.
 | Cycle490 | 490 | mintx | degraded-recall-full-chase-noisy | 2.213 | 55.1 | 0.6200 | 0.7562 | 0.8947 | 0.9971 | 17.00 | 0.1824 |
 | Cycle491 | 491 | mintx | degraded-recall-full-chase-noisy | 2.264 | 53.9 | 0.6200 | 0.7562 | 0.8947 | 0.9972 | 17.00 | 0.1823 |
 
+Cycle492 removes avoidable read-terminal apply-path allocation. The mutating
+prefix/suffix extension path now scores candidate extensions as borrowed read
+slices and allocates only the selected extension, instead of cloning every
+candidate extension for every overlap. The preflight/candidate-TSV path keeps
+the owned representation. The aggregate is recorded in
+`work/cycle492-read-terminal-slice-candidates/aggregate_comparison.tsv`, with
+per-dataset rows in
+`work/cycle492-read-terminal-slice-candidates/per_dataset_comparison.tsv`.
+
+| reported cycle | measured cycle | tool | preset | mean seconds | mean RSS MB | full+contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate |
+|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle491 | 491 | mintx | degraded-recall-full-chase-noisy | 2.264 | 53.9 | 0.6200 | 0.7562 | 0.8947 | 0.9972 | 17.00 | 0.1823 |
+| Cycle492 | 492 | mintx | degraded-recall-full-chase-noisy | 2.207 | 52.9 | 0.6200 | 0.7562 | 0.8947 | 0.9972 | 17.00 | 0.1823 |
+
+Cycle492 verification included:
+
+```zsh
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads.transcripts.fa --outdir work/cycle492-read-terminal-slice-candidates/ensembl-plants-arabidopsis/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle492-read-terminal-slice-candidates/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle491 verification included:
 
 ```zsh

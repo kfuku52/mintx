@@ -19738,6 +19738,24 @@ fn read_terminal_extension_support_conflicts(
     (support, candidates.len().saturating_sub(support))
 }
 
+fn read_terminal_extension_support_conflicts_slices(
+    candidates: &[&[u8]],
+    extension: &[u8],
+    prefix: bool,
+) -> (usize, usize) {
+    let support = candidates
+        .iter()
+        .filter(|other| {
+            if prefix {
+                prefix_extensions_compatible(extension, other)
+            } else {
+                suffix_extensions_compatible(extension, other)
+            }
+        })
+        .count();
+    (support, candidates.len().saturating_sub(support))
+}
+
 fn write_empty_read_terminal_candidate_tsv(path: &Path) -> Result<()> {
     let mut writer = BufWriter::new(File::create(path)?);
     write_read_terminal_candidate_tsv_header(&mut writer)
@@ -20665,22 +20683,23 @@ fn best_read_prefix_extension(
         let Some(read_indices) = evidence.suffix_index.get(anchor) else {
             continue;
         };
-        let mut candidates = Vec::<Vec<u8>>::new();
+        let mut candidates = Vec::<&[u8]>::new();
         for &read_idx in read_indices {
             let read = &evidence.reads[read_idx];
             if read.len() <= overlap {
                 continue;
             }
             if read[read.len() - overlap..] == seq[..overlap] {
-                candidates.push(read[..read.len() - overlap].to_vec());
+                candidates.push(&read[..read.len() - overlap]);
             }
         }
-        let Some(extension) = choose_compatible_prefix_extension(&candidates, config.min_support)
+        let Some(extension) =
+            choose_compatible_prefix_extension_slice(&candidates, config.min_support)
         else {
             continue;
         };
         let (support, conflicts) =
-            read_terminal_extension_support_conflicts(&candidates, &extension, true);
+            read_terminal_extension_support_conflicts_slices(&candidates, extension, true);
         if support == 1
             && config.singleton_require_source_local
             && !(config.source_local_rescue_enabled_for_side(true)
@@ -20689,7 +20708,7 @@ fn best_read_prefix_extension(
             continue;
         }
         let original_extension_len = extension.len();
-        let mut extension = extension;
+        let mut extension = extension.to_vec();
         if config.min_raw_kmer_count > 1 {
             extension = trim_prefix_extension_by_raw_kmer_support(
                 extension,
@@ -20773,23 +20792,24 @@ fn best_read_suffix_extension(
         let Some(read_indices) = evidence.prefix_index.get(anchor) else {
             continue;
         };
-        let mut candidates = Vec::<Vec<u8>>::new();
+        let mut candidates = Vec::<&[u8]>::new();
         for &read_idx in read_indices {
             let read = &evidence.reads[read_idx];
             if read.len() <= overlap {
                 continue;
             }
             if read[..overlap] == seq[seq.len() - overlap..] {
-                candidates.push(read[overlap..].to_vec());
+                candidates.push(&read[overlap..]);
             }
         }
-        let Some(extension) =
-            choose_compatible_suffix_extension(&candidates, config.effective_suffix_min_support())
-        else {
+        let Some(extension) = choose_compatible_suffix_extension_slice(
+            &candidates,
+            config.effective_suffix_min_support(),
+        ) else {
             continue;
         };
         let (support, conflicts) =
-            read_terminal_extension_support_conflicts(&candidates, &extension, false);
+            read_terminal_extension_support_conflicts_slices(&candidates, extension, false);
         if support == 1
             && config.singleton_require_source_local
             && !(config.source_local_rescue_enabled_for_side(false)
@@ -20798,7 +20818,7 @@ fn best_read_suffix_extension(
             continue;
         }
         let original_extension_len = extension.len();
-        let mut extension = extension;
+        let mut extension = extension.to_vec();
         if config.min_raw_kmer_count > 1 {
             extension = trim_suffix_extension_by_raw_kmer_support(
                 seq,
@@ -21000,6 +21020,39 @@ fn choose_compatible_prefix_extension(
     Some(candidate.clone())
 }
 
+fn choose_compatible_prefix_extension_slice<'a>(
+    candidates: &[&'a [u8]],
+    min_support: usize,
+) -> Option<&'a [u8]> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut unique = candidates.to_vec();
+    unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
+    unique.dedup();
+    unique.truncate(64);
+    let mut best: Option<(usize, usize, Reverse<usize>, &'a [u8])> = None;
+    for candidate in unique {
+        let support = candidates
+            .iter()
+            .filter(|other| prefix_extensions_compatible(candidate, other))
+            .count();
+        let conflicts = candidates.len().saturating_sub(support);
+        let score = (support, candidate.len(), Reverse(conflicts), candidate);
+        if best.as_ref().map_or(true, |current| score > *current) {
+            best = Some(score);
+        }
+    }
+    let (support, _len, Reverse(conflicts), candidate) = best?;
+    if support < min_support {
+        return None;
+    }
+    if conflicts > 0 && support < conflicts.saturating_mul(2) {
+        return None;
+    }
+    Some(candidate)
+}
+
 fn choose_compatible_suffix_extension(
     candidates: &[Vec<u8>],
     min_support: usize,
@@ -21031,6 +21084,39 @@ fn choose_compatible_suffix_extension(
         return None;
     }
     Some(candidate.clone())
+}
+
+fn choose_compatible_suffix_extension_slice<'a>(
+    candidates: &[&'a [u8]],
+    min_support: usize,
+) -> Option<&'a [u8]> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut unique = candidates.to_vec();
+    unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
+    unique.dedup();
+    unique.truncate(64);
+    let mut best: Option<(usize, usize, Reverse<usize>, &'a [u8])> = None;
+    for candidate in unique {
+        let support = candidates
+            .iter()
+            .filter(|other| suffix_extensions_compatible(candidate, other))
+            .count();
+        let conflicts = candidates.len().saturating_sub(support);
+        let score = (support, candidate.len(), Reverse(conflicts), candidate);
+        if best.as_ref().map_or(true, |current| score > *current) {
+            best = Some(score);
+        }
+    }
+    let (support, _len, Reverse(conflicts), candidate) = best?;
+    if support < min_support {
+        return None;
+    }
+    if conflicts > 0 && support < conflicts.saturating_mul(2) {
+        return None;
+    }
+    Some(candidate)
 }
 
 fn prefix_extensions_compatible(left: &[u8], right: &[u8]) -> bool {

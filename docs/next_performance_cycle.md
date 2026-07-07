@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle492 reduces read-terminal apply-path allocation. Prefix/suffix extension
+  selection now keeps candidate extension sequences as borrowed read slices
+  while scoring support/conflicts and only allocates the selected extension.
+  Preflight candidate TSV generation keeps the existing owned representation,
+  so this is scoped to the mutating apply path. On the quick degraded
+  Arabidopsis/yeast panel,
+  `work/cycle492-read-terminal-slice-candidates/aggregate_comparison.tsv`
+  reports mean seconds `2.207`, mean RSS `52.9 MB`, full+contained recall
+  `0.6200`, mean transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer
+  precision `0.9972`, and `17.00` uncontained contigs. The directly
+  comparable Cycle491 row was `2.264` seconds and `53.9 MB` with identical
+  recall/coverage metrics. Arabidopsis read-terminal extend dropped from about
+  `2892 ms` to `2812 ms`; yeast is small enough that timing noise dominates
+  (`359 ms` to `371 ms`). The next speed/RAM target remains read-terminal
+  extension, especially avoiding repeated compatibility scans and improving
+  candidate grouping.
+
 - Cycle491 extends the component-index refactor to both boundary-join existing
   container checks and read-terminal same-component context scans. Boundary
   join now reuses the current component's record indices for same-component
