@@ -489,6 +489,27 @@ while shaving wall time from `30.056 s` to `29.703 s` and Swiss-Prot phase time
 from `19915 ms` to `19454 ms`. RSS is effectively flat at the post-Cycle531
 level (`135.9 MB` to `139.5 MB`) and remains far below the Cycle522 baseline.
 
+## Cycle 533 Rolling Swiss-Prot Protein Scan Snapshot
+
+Cycle 533 applies the same rolling 5-aa k-mer encoding to the Swiss-Prot protein
+scan. The scanner now walks each protein sequence once, resets across
+non-alphabetic residues, and emits encoded 5-aa windows without repeatedly
+encoding each overlapping slice.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle533:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle523 | 10-cycle baseline: stitch-order slack audit sketch replay | 48.024 | 396.0 | 37901 | 53 | 206 | 0.56 | 0.56 | 0.7506 | 0.8774 | 0.9988 | 27 | 0.71960 | n/a/n/a/n/a/n/a |
+| Cycle532 | previous: rolling translated query k-mers | 29.703 | 139.5 | 19454 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle533 | current: rolling protein k-mers | 27.486 | 134.8 | 17506 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+The protein rolling scan preserves Cycle532 assembly quality while reducing
+Swiss-Prot phase time from `19454 ms` to `17506 ms`, total wall time from
+`29.703 s` to `27.486 s`, and RSS from `139.5 MB` to `134.8 MB`. Relative to
+Cycle523, the current sketch replay path is `1.75x` faster and uses about one
+third of the memory with fewer uncontained contigs.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

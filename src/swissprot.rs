@@ -1135,13 +1135,10 @@ fn run_swissprot_sketch_batch(
         if protein.seq.len() < SWISSPROT_SKETCH_K {
             return Ok(());
         }
-        for window in protein.seq.windows(SWISSPROT_SKETCH_K) {
-            let Some(kmer) = encode_peptide_kmer(window) else {
-                continue;
-            };
+        for_each_peptide_kmer(&protein.seq, |kmer| {
             if let Some(query_ids) = query_postings.get(&kmer) {
                 if !seen_matching_kmers.insert(kmer) {
-                    continue;
+                    return;
                 }
                 for query_idx in query_ids {
                     let query_idx = *query_idx as usize;
@@ -1151,7 +1148,7 @@ fn run_swissprot_sketch_batch(
                     query_scores[query_idx] += 1;
                 }
             }
-        }
+        });
         for query_idx in &touched_queries {
             let score = query_scores[*query_idx];
             query_scores[*query_idx] = 0;
@@ -1450,16 +1447,29 @@ fn translate_codon(codon: &[u8]) -> Option<u8> {
     })
 }
 
-fn encode_peptide_kmer(kmer: &[u8]) -> Option<u64> {
-    let mut encoded = 0_u64;
-    for aa in kmer {
+fn for_each_peptide_kmer<F>(seq: &[u8], mut callback: F)
+where
+    F: FnMut(u64),
+{
+    if seq.len() < SWISSPROT_SKETCH_K {
+        return;
+    }
+    let mut valid_run = 0_usize;
+    let mut rolling = 0_u64;
+    let mask = peptide_kmer_mask(SWISSPROT_SKETCH_K);
+    for aa in seq {
         let aa = aa.to_ascii_uppercase();
         if !aa.is_ascii_alphabetic() {
-            return None;
+            valid_run = 0;
+            rolling = 0;
+            continue;
         }
-        encoded = (encoded << 8) | u64::from(aa);
+        valid_run += 1;
+        rolling = ((rolling << 8) | u64::from(aa)) & mask;
+        if valid_run >= SWISSPROT_SKETCH_K {
+            callback(rolling);
+        }
     }
-    Some(encoded)
 }
 
 fn sanitize_tsv_text(value: &str) -> String {
@@ -2419,6 +2429,27 @@ mod tests {
         assert_eq!(stats[0].queries_with_hits, 1);
         assert_eq!(stats[1].queries_with_hits, 1);
         std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn peptide_kmer_rolling_scan_resets_on_invalid_residues() {
+        let mut kmers = Vec::new();
+        for_each_peptide_kmer(b"ABCDE-FGHIJ", |kmer| kmers.push(kmer));
+        assert_eq!(
+            kmers,
+            vec![
+                encode_test_peptide_kmer(b"ABCDE"),
+                encode_test_peptide_kmer(b"FGHIJ")
+            ]
+        );
+    }
+
+    fn encode_test_peptide_kmer(kmer: &[u8]) -> u64 {
+        let mut encoded = 0_u64;
+        for aa in kmer {
+            encoded = (encoded << 8) | u64::from(aa.to_ascii_uppercase());
+        }
+        encoded
     }
 
     #[test]
