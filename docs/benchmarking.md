@@ -11,6 +11,38 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 577 Performance Snapshot
+
+Cycle 577 makes benchmark timing semantics explicit. `bench/compare.py` now
+writes `assembler_seconds`, `workflow_seconds_with_remap`, and
+`remap_fraction_of_workflow`. The existing `seconds` column remains unchanged
+and is the assembler command wall time; the new workflow column adds optional
+read-remap time when `--read-remap` is enabled. This avoids treating remap cost
+as assembler cost in future speed/RAM comparisons while still making end-to-end
+benchmark time visible.
+
+On the strict degraded Arabidopsis seed1 standard benchmark with Swiss-Prot
+sketch guidance and candidate replay, assembly quality is unchanged from
+Cycle576 and the Cycle567 10-cycle baseline. The current run reports
+`assembler_seconds=23.484`, `workflow_seconds_with_remap=23.640`, and
+`remap_fraction_of_workflow=0.0066`, so internal exact remap is about 0.66% of
+this workflow. Peak RSS is worse in this single run (`78.3 MiB` in Cycle576 to
+`92.9 MiB` in Cycle577), but the implementation only adds harness-side derived
+summary fields; treat this as timing/reporting instrumentation, not an
+assembler memory regression or recall improvement.
+
+Artifacts:
+
+- Current: `work/cycle577-workflow-timing-standard/summary.tsv`
+- Previous: `work/cycle576-remap-unit-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle567-inline-score-fanout-counters/summary.tsv`
+
+| cycle | role | seconds | assembler seconds | workflow seconds | remap fraction | remap seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal ms | protein scan ms | remap unit | remap rate | pair any | pair both |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| Cycle 567 | 10-cycle baseline | 22.469 | n/a | n/a | n/a | 0.155 | 85.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 8392 | 10361 | n/a | 0.7193 | n/a | n/a |
+| Cycle 576 | previous cycle | 23.663 | n/a | n/a | n/a | 0.146 | 78.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 8732 | 10896 | mates | 0.7193 | 0.9174 | 0.5212 |
+| Cycle 577 | current | 23.484 | 23.484 | 23.640 | 0.0066 | 0.156 | 92.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 8585 | 11100 | mates | 0.7193 | 0.9174 | 0.5212 |
+
 ## Cycle 576 Performance Snapshot
 
 Cycle 576 makes the read-remap backend comparison auditable by recording the

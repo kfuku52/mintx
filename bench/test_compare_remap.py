@@ -122,6 +122,23 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertEqual(result["remap_pair_any_mate_rate"], "0.5")
             self.assertEqual(result["remap_pair_both_mates_rate"], "0.5")
 
+    def test_timing_efficiency_stats_keep_assembler_and_workflow_times(self) -> None:
+        result = compare.assembly_efficiency_stats(
+            {
+                "seconds": "10.000",
+                "remap_seconds": "2.500",
+                "remap_overall_alignment_rate": "0.75",
+                "assembly_bases": "1500000",
+                "assembly_nonredundant_bases": "1000000",
+            }
+        )
+
+        self.assertEqual(result["assembler_seconds"], "10")
+        self.assertEqual(result["workflow_seconds_with_remap"], "12.5")
+        self.assertEqual(result["remap_fraction_of_workflow"], "0.2")
+        self.assertEqual(result["remap_per_assembly_mbase"], "0.5")
+        self.assertEqual(result["remap_per_nonredundant_mbase"], "0.75")
+
 
 if __name__ == "__main__":
     unittest.main()

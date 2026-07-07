@@ -10795,6 +10795,9 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "replicate",
             "status",
             "seconds",
+            "assembler_seconds",
+            "workflow_seconds_with_remap",
+            "remap_fraction_of_workflow",
             "peak_rss_bytes",
             "tool_output_bytes",
             "tool_output_files",
@@ -12445,6 +12448,9 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_selected_pair_consistency_median",
         "report_component_path_selected_long_pair_rate_median",
         "report_component_path_selected_graph_fill_fraction_median",
+        "assembler_seconds",
+        "workflow_seconds_with_remap",
+        "remap_fraction_of_workflow",
         "remap_seconds",
         "remap_query_unit",
         "remap_query_records",
@@ -12881,14 +12887,23 @@ def first_nonempty(rows: list[dict[str, object]], key: str) -> str:
 
 
 def assembly_efficiency_stats(row: dict[str, object]) -> dict[str, str]:
-    if not is_number(row.get("remap_overall_alignment_rate")) or not is_number(row.get("assembly_bases")):
-        return {}
+    stats = timing_efficiency_stats(row)
+    if not is_number(row.get("remap_overall_alignment_rate")) or not is_number(
+        row.get("assembly_bases")
+    ):
+        return stats
     remap = float(row["remap_overall_alignment_rate"])
     assembly_mbase = float(row["assembly_bases"]) / 1_000_000.0
-    stats = {
-        "remap_per_assembly_mbase": format_number(remap / assembly_mbase if assembly_mbase else 0.0),
-        "assembly_mbase_per_remap": format_number(assembly_mbase / remap if remap else 0.0),
-    }
+    stats.update(
+        {
+            "remap_per_assembly_mbase": format_number(
+                remap / assembly_mbase if assembly_mbase else 0.0
+            ),
+            "assembly_mbase_per_remap": format_number(
+                assembly_mbase / remap if remap else 0.0
+            ),
+        }
+    )
     if is_number(row.get("assembly_nonredundant_bases")):
         nonredundant_mbase = float(row["assembly_nonredundant_bases"]) / 1_000_000.0
         stats["remap_per_nonredundant_mbase"] = format_number(
@@ -12896,6 +12911,21 @@ def assembly_efficiency_stats(row: dict[str, object]) -> dict[str, str]:
         )
         stats["assembly_nonredundant_mbase_per_remap"] = format_number(
             nonredundant_mbase / remap if remap else 0.0
+        )
+    return stats
+
+
+def timing_efficiency_stats(row: dict[str, object]) -> dict[str, str]:
+    if not is_number(row.get("seconds")):
+        return {}
+    assembler_seconds = float(row["seconds"])
+    stats = {"assembler_seconds": format_number(assembler_seconds)}
+    if is_number(row.get("remap_seconds")):
+        remap_seconds = float(row["remap_seconds"])
+        workflow_seconds = assembler_seconds + remap_seconds
+        stats["workflow_seconds_with_remap"] = format_number(workflow_seconds)
+        stats["remap_fraction_of_workflow"] = format_number(
+            remap_seconds / workflow_seconds if workflow_seconds else 0.0
         )
     return stats
 
