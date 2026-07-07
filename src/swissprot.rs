@@ -1072,7 +1072,6 @@ struct SketchHit {
 struct QuerySketch {
     id: String,
     len: usize,
-    kmers: HashSet<u64>,
     best_frame: i8,
     output_idx: usize,
 }
@@ -1116,24 +1115,15 @@ fn run_swissprot_sketch_batch(
             }
         }
     }
+    let mut query_postings = HashMap::<u64, Vec<u32>>::new();
     let mut queries = Vec::<QuerySketch>::new();
     for (output_idx, input) in inputs.iter().enumerate() {
-        queries.extend(build_query_sketches(&input.query_fasta, output_idx)?);
-    }
-    if queries.len() > u32::MAX as usize {
-        bail!(
-            "Swiss-Prot sketch has too many query records for compact postings: {}",
-            queries.len()
-        );
-    }
-    let mut query_postings = HashMap::<u64, Vec<u32>>::new();
-    for (query_idx, query) in queries.iter().enumerate() {
-        for kmer in &query.kmers {
-            query_postings
-                .entry(*kmer)
-                .or_default()
-                .push(query_idx as u32);
-        }
+        append_query_sketches(
+            &input.query_fasta,
+            output_idx,
+            &mut queries,
+            &mut query_postings,
+        )?;
     }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
@@ -1222,10 +1212,13 @@ fn run_swissprot_sketch_batch(
     Ok(run_stats)
 }
 
-fn build_query_sketches(query_fasta: &Path, output_idx: usize) -> Result<Vec<QuerySketch>> {
-    let queries = read_fasta_records(query_fasta)?;
-    let mut sketches = Vec::new();
-    for query in queries {
+fn append_query_sketches(
+    query_fasta: &Path,
+    output_idx: usize,
+    sketches: &mut Vec<QuerySketch>,
+    query_postings: &mut HashMap<u64, Vec<u32>>,
+) -> Result<()> {
+    for_each_fasta_record(query_fasta, |query| {
         let mut query_kmers = HashSet::<u64>::new();
         let mut best_frame = 1_i8;
         let mut best_frame_len = 0_usize;
@@ -1237,17 +1230,29 @@ fn build_query_sketches(query_fasta: &Path, output_idx: usize) -> Result<Vec<Que
             add_peptide_kmers(&peptide, SWISSPROT_SKETCH_K, &mut query_kmers);
         }
         if query_kmers.is_empty() {
-            continue;
+            return Ok(());
+        }
+        let query_idx = sketches.len();
+        if query_idx > u32::MAX as usize {
+            bail!(
+                "Swiss-Prot sketch has too many query records for compact postings: {}",
+                query_idx + 1
+            );
+        }
+        for kmer in query_kmers {
+            query_postings
+                .entry(kmer)
+                .or_default()
+                .push(query_idx as u32);
         }
         sketches.push(QuerySketch {
             id: query.id,
             len: query.seq.len(),
-            kmers: query_kmers,
             best_frame,
             output_idx,
         });
-    }
-    Ok(sketches)
+        Ok(())
+    })
 }
 
 fn insert_sketch_hit(hits: &mut Vec<SketchHit>, hit: SketchHit) {
@@ -1277,15 +1282,6 @@ fn should_keep_sketch_hit(hits: &[SketchHit], score: usize, subject_id: &str) ->
 
 fn sketch_hit_better(left: &SketchHit, right: &SketchHit) -> bool {
     left.score > right.score || (left.score == right.score && left.subject_id < right.subject_id)
-}
-
-fn read_fasta_records(path: &Path) -> Result<Vec<FastaRecord>> {
-    let mut records = Vec::<FastaRecord>::new();
-    for_each_fasta_record(path, |record| {
-        records.push(record);
-        Ok(())
-    })?;
-    Ok(records)
 }
 
 fn for_each_fasta_record<F>(path: &Path, mut callback: F) -> Result<()>

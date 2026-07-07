@@ -446,6 +446,27 @@ alignment-rate-style remap metric, but it adds about `1.6-1.7` seconds over the
 internal exact containment remap and does not change assembly quality because
 remap is only an evaluation side metric in this benchmark.
 
+## Cycle 531 Streaming Swiss-Prot Sketch Postings Snapshot
+
+Cycle 531 reduces the internal Swiss-Prot sketch memory footprint by building
+the query k-mer postings while streaming each query FASTA record, then keeping
+only query metadata for the Swiss-Prot scan. This removes the previous
+duplicate lifetime where per-query `HashSet<u64>` sketches and the global
+k-mer-to-query postings were both retained.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle531:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle521 | 10-cycle baseline: cover080 cov5 sketch replay | 46.488 | 383.8 | 36616 | 53 | 240 | 0.56 | 0.56 | 0.7514 | 0.8779 | 0.9978 | 30 | 0.72000 | n/a/n/a/n/a/n/a |
+| Cycle530 | previous: sketch + internal remap | 29.893 | 319.3 | 19992 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle531 | current: streaming sketch postings | 30.056 | 135.9 | 19915 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+The change preserves all assembly-quality metrics from Cycle530 while reducing
+peak RSS from `319.3 MB` to `135.9 MB` on the current sketch replay path.
+Swiss-Prot phase time is effectively unchanged (`19992 ms` to `19915 ms`), so
+the win is primarily lower memory rather than faster scoring.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
