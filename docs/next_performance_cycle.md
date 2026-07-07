@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle490 moves the speed/RAM refactor into boundary-join existing-container
+  detection. Boundary joins already prefer same-component containers over
+  cross-component containers; the scanner now searches same-component records
+  first and only falls back to cross-component records when needed. On the
+  quick degraded Arabidopsis/yeast panel,
+  `work/cycle490-boundary-existing-scan/aggregate_comparison.tsv` reports mean
+  seconds `2.213`, mean RSS `55.1 MB`, full+contained recall `0.6200`, mean
+  transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer precision
+  `0.9971`, and `17.00` uncontained contigs. The directly comparable Cycle489
+  row was `2.354` seconds and `56.7 MB` with identical assembly metrics.
+  Boundary-join candidate generation in the per-run reports dropped from
+  `647 ms` to `405 ms` on Arabidopsis and from `58 ms` to `28 ms` on yeast.
+  Remaining speed/RAM targets are boundary-join containment filtering and the
+  larger read-terminal extension phase.
+
 - Cycle489 follows the Cycle488 read-terminal evidence reuse with lower-clone
   data-structure cleanup. The extend loop now borrows original records for
   immutable context instead of cloning the full record list, candidate

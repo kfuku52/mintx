@@ -22585,12 +22585,37 @@ fn boundary_join_existing_container(
     records: &[PathSequenceRecord],
     component_id: usize,
 ) -> Option<BoundaryJoinExistingContainer> {
+    if let Some(container) = boundary_join_existing_container_with_component_filter(
+        candidate_seq,
+        records,
+        component_id,
+        true,
+    ) {
+        return Some(container);
+    }
+    boundary_join_existing_container_with_component_filter(
+        candidate_seq,
+        records,
+        component_id,
+        false,
+    )
+}
+
+fn boundary_join_existing_container_with_component_filter(
+    candidate_seq: &[u8],
+    records: &[PathSequenceRecord],
+    component_id: usize,
+    component_match_filter: bool,
+) -> Option<BoundaryJoinExistingContainer> {
     let mut best = None;
     for (record_idx, record) in records.iter().enumerate() {
+        let component_match = record.component_id == component_id;
+        if component_match != component_match_filter {
+            continue;
+        }
         let Some(start) = find_subsequence_from(&record.seq, candidate_seq, 0) else {
             continue;
         };
-        let component_match = record.component_id == component_id;
         let right_overhang = record
             .seq
             .len()
