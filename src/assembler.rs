@@ -20513,7 +20513,9 @@ fn add_read_terminal_extend_sequence(
     if oriented.len() <= config.min_anchor || !is_acgt_sequence(&oriented) {
         return None;
     }
-    add_raw_read_kmers(&oriented, config.k, &mut evidence.raw_kmers);
+    if config.min_raw_kmer_count > 1 {
+        add_raw_read_kmers(&oriented, config.k, &mut evidence.raw_kmers);
+    }
     let read_idx = evidence.reads.len();
     if config.direction.extends_suffix() {
         evidence
@@ -33524,6 +33526,23 @@ mod tests {
             candidate_path: None,
             applied_path: None,
         }
+    }
+
+    #[test]
+    fn read_terminal_evidence_skips_raw_kmers_when_not_required() {
+        let fastq = write_test_fastq("read-terminal-raw-cache", &[&b"AAACCC"[..], &b"CCCGGG"[..]]);
+        let no_raw_config = support_rejected_replay_test_config(fastq.as_path());
+        let raw_config = ReadTerminalExtendConfig {
+            min_raw_kmer_count: 2,
+            ..no_raw_config
+        };
+
+        let no_raw_evidence = build_read_terminal_extend_evidence(no_raw_config).unwrap();
+        let raw_evidence = build_read_terminal_extend_evidence(raw_config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert!(no_raw_evidence.raw_kmer_counts.is_empty());
+        assert!(!raw_evidence.raw_kmer_counts.is_empty());
     }
 
     #[test]

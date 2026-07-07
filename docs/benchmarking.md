@@ -228,6 +228,41 @@ python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/g
 python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle495-large-support-prefilter/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle496 keeps the same 50tx/10k core panel and targets the largest retained
+read-terminal memory structure. Read-terminal evidence now skips the raw read
+k-mer cache when `min_raw_kmer_count <= 1`, because the default
+`degraded-recall-full-chase-noisy` setting uses `min_raw_kmer_count=1` and
+therefore does not need raw-kmer recounts to reject extensions. The retained
+rows are recorded under `work/cycle496-raw-kmer-skip/`, with the aggregate in
+`work/cycle496-raw-kmer-skip/aggregate_comparison.tsv`.
+
+This is a low-RAM improvement rather than a speed improvement. Assembly
+metrics are unchanged from Cycle495 and mean RSS drops sharply, but mean wall
+time regresses. Yeast and Arabidopsis speed up, while human and mouse slow
+down; a human rerun in `work/cycle496-raw-kmer-skip-human-rerun/` confirms the
+human slowdown (`37.391` seconds, `24.9 MB` RSS, `36788 ms` read-terminal).
+The rejected apply-side support prefilter in
+`work/cycle496-apply-support-prefilter/` slowed the human run to `38.977`
+seconds while barely changing RSS, so it was reverted.
+
+| reported cycle | measured cycle | panel | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle495 | 495 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 12.753 | 56.8 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 11813.0 | 572.5 |
+| Cycle496 | 496 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 13.415 | 32.9 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 12557.8 | 553.8 |
+
+Cycle496 verification included:
+
+```zsh
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle496-raw-kmer-skip/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle496-raw-kmer-skip/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle492 verification included:
 
 ```zsh

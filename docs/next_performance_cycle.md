@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle496 removes the raw read k-mer cache from read-terminal evidence when
+  the configured raw-kmer support gate cannot use it
+  (`min_raw_kmer_count <= 1`). The default
+  `degraded-recall-full-chase-noisy` profile currently uses
+  `min_raw_kmer_count=1`, so Cycle495 was collecting, sorting, and compressing
+  raw read kmers without applying a stricter raw-kmer threshold. On the same
+  50tx/10k core panel, `work/cycle496-raw-kmer-skip/aggregate_comparison.tsv`
+  reports mean seconds `13.415`, mean RSS `32.9 MB`, full+contained recall
+  `0.3300`, path full `0.0050`, truth contained `0.0050`, mean transcript
+  coverage `0.5618`, k-mer recall `0.8578`, k-mer precision `0.9804`, and
+  `28.00` uncontained contigs. Compared with Cycle495, assembly metrics are
+  unchanged and RSS improves from `56.8 MB` to `32.9 MB`, but wall time
+  regresses from `12.753` seconds to `13.415` seconds and read-terminal time
+  rises from `11813.0 ms` to `12557.8 ms`. The human rerun in
+  `work/cycle496-raw-kmer-skip-human-rerun/` confirms that the human slowdown
+  is real rather than a one-off timing sample. This cycle is therefore a
+  retained low-RAM win, not a speed win. The rejected apply-side support skip
+  in `work/cycle496-apply-support-prefilter/` reduced human RSS only slightly
+  and slowed the human run to `38.977` seconds, so it was reverted. The next
+  speed/RAM cycle should recover the Cycle496 wall-clock loss or split this
+  behavior into an explicit low-RAM mode if profiling shows the slowdown is
+  intrinsic.
+
 - Cycle495 switches the speed/RAM probe to the larger 50-transcript/10k-read
   core panel (`ensembl-fungi-yeast`, `ensembl-plants-arabidopsis`,
   `gencode-human`, and `gencode-mouse`) and identifies read-terminal extension
