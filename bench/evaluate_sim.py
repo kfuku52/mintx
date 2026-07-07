@@ -905,6 +905,8 @@ def write_per_transcript_tsv(
                 "status",
                 "partial_completion_class",
                 "partial_completion_priority",
+                "partial_completion_action",
+                "partial_missing_side",
                 "interval_coverage",
                 "single_record_coverage",
                 "kmer_coverage",
@@ -936,6 +938,8 @@ def write_per_transcript_tsv(
                 intervals, len(seq)
             )
             partial_class = partial_completion_class(interval_frac, full_threshold)
+            internal_gap = max(0, uncovered_bases - left_gap - right_gap)
+            partial_side = partial_missing_side(left_gap, right_gap, internal_gap, largest_gap)
             writer.writerow(
                 [
                     name,
@@ -949,6 +953,8 @@ def write_per_transcript_tsv(
                     transcript_status(interval_frac, full_threshold),
                     partial_class,
                     partial_completion_priority(partial_class),
+                    partial_completion_action(partial_class, partial_side, internal_gap),
+                    partial_side,
                     interval_frac,
                     single_record_frac,
                     kmer_frac,
@@ -1128,6 +1134,42 @@ def partial_completion_priority(partial_class: str) -> int:
         "low_partial": 3,
     }
     return priorities.get(partial_class, 0)
+
+
+def partial_missing_side(
+    left_gap: int, right_gap: int, internal_gap: int, largest_gap: int
+) -> str:
+    if internal_gap > 0 and (left_gap > 0 or right_gap > 0):
+        return "mixed"
+    if internal_gap > 0:
+        return "internal"
+    if left_gap > 0 and right_gap > 0:
+        if left_gap == largest_gap and right_gap == largest_gap:
+            return "both"
+        if left_gap == largest_gap:
+            return "left"
+        if right_gap == largest_gap:
+            return "right"
+        return "both"
+    if left_gap > 0:
+        return "left"
+    if right_gap > 0:
+        return "right"
+    return ""
+
+
+def partial_completion_action(
+    partial_class: str, missing_side: str, internal_gap: int
+) -> str:
+    if partial_class in {"full", "missing"}:
+        return "none"
+    if missing_side == "mixed":
+        return "extend_mixed_then_stitch"
+    if missing_side == "internal" or internal_gap > 0:
+        return "stitch_or_bridge_internal"
+    if missing_side in {"left", "right", "both"}:
+        return f"extend_{missing_side}"
+    return "inspect_partial"
 
 
 def format_intervals(intervals: list[tuple[int, int]]) -> str:

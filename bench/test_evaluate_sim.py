@@ -91,6 +91,8 @@ class EvaluateSimTest(unittest.TestCase):
                 detail_rows["tx_partial"]["partial_completion_class"], "mid_partial"
             )
             self.assertEqual(detail_rows["tx_partial"]["partial_completion_priority"], "2")
+            self.assertEqual(detail_rows["tx_partial"]["partial_completion_action"], "extend_right")
+            self.assertEqual(detail_rows["tx_partial"]["partial_missing_side"], "right")
 
     def test_fragment_supported_metrics_ignore_unobserved_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -11,6 +11,47 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 581 Performance Snapshot
+
+Cycle 581 adds action labels to the per-transcript partial target worklist.
+`bench/evaluate_sim.py --per-transcript-out` now writes
+`partial_completion_action` and `partial_missing_side` next to the
+`partial_completion_class` and priority from Cycle580. The current lightweight
+actions are `extend_left`, `extend_right`, `extend_both`,
+`extend_mixed_then_stitch`, `stitch_or_bridge_internal`, `inspect_partial`, and
+`none`.
+
+On the strict degraded Arabidopsis seed1 standard benchmark with
+`--per-transcript-details`, quality is unchanged from Cycle580. The priority-1
+high-partial target pool now splits into `3` `extend_left`, `4` `extend_right`,
+and `4` `extend_mixed_then_stitch` transcripts. This identifies a concrete
+next implementation target: `7` high-partial transcripts look terminal-only and
+should be the first candidate set for stronger truth-free terminal extension;
+the remaining `4` likely need extension followed by stitching.
+
+Artifacts:
+
+- Current: `work/cycle581-partial-action-labels-standard/summary.tsv`
+- Current per-transcript targets:
+  `work/cycle581-partial-action-labels-standard/mintx.per_transcript.tsv`
+- Previous: `work/cycle580-partial-target-classes-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle571-skip-singleton-read-terminal-selection-context/summary.tsv`
+
+| cycle | role | seconds | assembler seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 571 | 10-cycle baseline | 23.513 | n/a | n/a | 0.144 | 82.2 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+| Cycle 580 | previous cycle | 24.252 | 24.252 | 24.389 | 0.137 | 90.6 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+| Cycle 581 | current | 23.865 | 23.865 | 24.007 | 0.142 | 83.2 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+
+| cycle | partial class | action | transcripts |
+|---|---|---|---:|
+| Cycle 581 | high_partial | extend_left | 3 |
+| Cycle 581 | high_partial | extend_right | 4 |
+| Cycle 581 | high_partial | extend_mixed_then_stitch | 4 |
+| Cycle 581 | mid_partial | extend_mixed_then_stitch | 1 |
+| Cycle 581 | low_partial | extend_left | 1 |
+| Cycle 581 | low_partial | extend_mixed_then_stitch | 2 |
+
 ## Cycle 580 Performance Snapshot
 
 Cycle 580 turns the partial-recall bands from Cycle579 into per-transcript
