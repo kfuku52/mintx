@@ -9412,7 +9412,23 @@ def run_support_rejected_partial_target_filter(
         return result
     if proc.stdout or proc.stderr:
         log_path.write_text(proc.stdout + proc.stderr)
+    prune_result = prune_support_rejected_partial_target_filter_by_relation(
+        filter_path,
+        records_path,
+        component_fasta_path,
+        resolve_by_path=getattr(
+            args,
+            "mintx_component_read_terminal_support_rejected_replay_resolve_record_idx_by_path",
+            False,
+        ),
+    )
     result["read_terminal_support_rejected_replay_partial_target_filter_status"] = "ok"
+    result.update(
+        prefix_keys(
+            prune_result,
+            "read_terminal_support_rejected_replay_partial_target_filter_",
+        )
+    )
     result["read_terminal_support_rejected_replay_partial_target_filter_rows"] = str(
         len(read_tsv_rows(filter_path))
     )
@@ -9424,6 +9440,192 @@ def run_support_rejected_partial_target_filter(
         "read_terminal_support_rejected_replay_partial_target_filter_replay_candidate_rows"
     ] = sum_tsv_number(summary_rows, "expected_side_replay_candidate_rows")
     return result
+
+
+def prune_support_rejected_partial_target_filter_by_relation(
+    filter_path: Path,
+    records_path: Path,
+    component_fasta_path: Path,
+    resolve_by_path: bool,
+) -> dict[str, str]:
+    filter_rows, filter_fields = read_tsv_rows_with_fieldnames(filter_path)
+    records_by_candidate_id = {
+        row.get("candidate_id", ""): row
+        for row in read_tsv_rows(records_path)
+        if row.get("candidate_id", "")
+    }
+    component_records = read_fasta_records(component_fasta_path)
+    path_index = component_record_path_index(component_records)
+    relation_counts: Counter[str] = Counter()
+    resolution_counts: Counter[str] = Counter()
+    kept_rows: list[dict[str, str]] = []
+    annotated_rows: list[dict[str, str]] = []
+    for filter_row in filter_rows:
+        candidate_id = filter_row.get("candidate_id", "")
+        record_row = records_by_candidate_id.get(candidate_id, {})
+        relation_row = dict(record_row)
+        relation_row.update(filter_row)
+        relation_row.update(
+            {
+                key: value
+                for key, value in record_row.items()
+                if key not in relation_row or relation_row[key] == ""
+            }
+        )
+        resolved_idx, source_resolution, original_idx = resolve_component_record_idx(
+            relation_row,
+            path_index,
+            resolve_by_path,
+        )
+        relation, added_bases = support_rejected_candidate_sequence_relation(
+            relation_row,
+            component_records,
+            resolved_idx,
+        )
+        relation_counts[relation] += 1
+        resolution_counts[source_resolution] += 1
+        annotated = dict(filter_row)
+        annotated["replay_candidate_sequence_relation"] = relation
+        annotated["replay_candidate_sequence_added_bases"] = added_bases
+        annotated["replay_source_resolution"] = source_resolution
+        annotated["replay_resolved_record_idx"] = str(resolved_idx)
+        annotated["replay_original_record_idx"] = str(original_idx)
+        annotated_rows.append(annotated)
+        if is_replay_extension_relation(relation_row.get("side", ""), relation, added_bases):
+            kept_rows.append(annotated)
+    fields = list(filter_fields)
+    for field in [
+        "replay_candidate_sequence_relation",
+        "replay_candidate_sequence_added_bases",
+        "replay_source_resolution",
+        "replay_resolved_record_idx",
+        "replay_original_record_idx",
+    ]:
+        if field not in fields:
+            fields.append(field)
+    write_tsv_rows(filter_path, kept_rows, fields)
+    audit_path = filter_path.with_suffix(".relation_audit.tsv")
+    write_tsv_rows(audit_path, annotated_rows, fields)
+    return {
+        "raw_rows": str(len(filter_rows)),
+        "relation_kept_rows": str(len(kept_rows)),
+        "relation_pruned_rows": str(len(filter_rows) - len(kept_rows)),
+        "relation_counts": format_counts(relation_counts),
+        "source_resolution_counts": format_counts(resolution_counts),
+        "relation_audit": str(audit_path),
+    }
+
+
+def read_tsv_rows_with_fieldnames(path: Path) -> tuple[list[dict[str, str]], list[str]]:
+    if not path.exists():
+        return [], []
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        rows = list(reader)
+        return rows, list(reader.fieldnames or [])
+
+
+def component_record_path_index(
+    records: list[tuple[str, str, str]]
+) -> tuple[dict[str, int], set[str], dict[str, int], set[str]]:
+    exact_positions: dict[str, list[int]] = {}
+    normalized_positions: dict[str, list[int]] = {}
+    for idx, (_name, header, _seq) in enumerate(records):
+        record_path = component_record_path_from_header(header)
+        if not record_path:
+            continue
+        exact_positions.setdefault(record_path, []).append(idx)
+        normalized = normalize_component_record_path(record_path)
+        if normalized:
+            normalized_positions.setdefault(normalized, []).append(idx)
+    exact = {
+        record_path: positions[0]
+        for record_path, positions in exact_positions.items()
+        if len(positions) == 1
+    }
+    exact_ambiguous = {
+        record_path for record_path, positions in exact_positions.items() if len(positions) > 1
+    }
+    normalized = {
+        record_path: positions[0]
+        for record_path, positions in normalized_positions.items()
+        if len(positions) == 1
+    }
+    normalized_ambiguous = {
+        record_path
+        for record_path, positions in normalized_positions.items()
+        if len(positions) > 1
+    }
+    return exact, exact_ambiguous, normalized, normalized_ambiguous
+
+
+def component_record_path_from_header(header: str) -> str:
+    match = re.search(r"(?:^|\s)path=([^\s]+)", header)
+    return match.group(1) if match else ""
+
+
+def normalize_component_record_path(record_path: str) -> str:
+    return record_path.strip().split("|", 1)[0]
+
+
+def resolve_component_record_idx(
+    row: dict[str, str],
+    path_index: tuple[dict[str, int], set[str], dict[str, int], set[str]],
+    resolve_by_path: bool,
+) -> tuple[int, str, int]:
+    original_idx = parse_int_value(row.get("record_idx", "-1"))
+    if resolve_by_path:
+        exact, exact_ambiguous, normalized, normalized_ambiguous = path_index
+        row_path = row.get("record_path", "").strip()
+        if row_path:
+            if row_path in exact_ambiguous:
+                return original_idx, "path_ambiguous", original_idx
+            if row_path in exact:
+                return exact[row_path], "path_exact", original_idx
+            normalized_path = normalize_component_record_path(row_path)
+            if normalized_path in normalized_ambiguous:
+                return original_idx, "path_normalized_ambiguous", original_idx
+            if normalized_path in normalized:
+                return normalized[normalized_path], "path_normalized", original_idx
+            return original_idx, "path_missing", original_idx
+    return original_idx, "record_idx", original_idx
+
+
+def support_rejected_candidate_sequence_relation(
+    row: dict[str, str],
+    records: list[tuple[str, str, str]],
+    record_idx: int,
+) -> tuple[str, str]:
+    if record_idx < 0 or record_idx >= len(records):
+        return "record_idx_invalid", ""
+    source = records[record_idx][2].upper()
+    candidate_sequence = row.get("candidate_sequence", "").upper()
+    side = row.get("side", "")
+    if side == "prefix" and candidate_sequence.endswith(source):
+        return "prefix_added", str(len(candidate_sequence) - len(source))
+    if side == "suffix" and candidate_sequence.startswith(source):
+        return "suffix_added", str(len(candidate_sequence) - len(source))
+    if candidate_sequence.startswith(source):
+        return "starts_with_source", str(len(candidate_sequence) - len(source))
+    if candidate_sequence.endswith(source):
+        return "ends_with_source", str(len(candidate_sequence) - len(source))
+    if source and source in candidate_sequence:
+        return "contains_source_internal", ""
+    if candidate_sequence and candidate_sequence in source:
+        return "candidate_contained_by_source", ""
+    return "no_source_subsequence", ""
+
+
+def is_replay_extension_relation(side: str, relation: str, added_bases: str) -> bool:
+    if not parse_int_value(added_bases):
+        return False
+    return (side == "prefix" and relation == "prefix_added") or (
+        side == "suffix" and relation == "suffix_added"
+    )
+
+
+def format_counts(counts: Counter[str]) -> str:
+    return ";".join(f"{key}:{counts[key]}" for key in sorted(counts) if key)
 
 
 def run_recall_failure_summary(

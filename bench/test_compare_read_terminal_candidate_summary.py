@@ -147,6 +147,100 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             "missing_truth",
         )
 
+    def test_partial_target_filter_relation_prune_keeps_only_source_extensions(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">rec0 path=stale\nGGGG\n"
+                ">rec1 path=source|rank=1\nAAACCC\n"
+            )
+            records = root / "records.tsv"
+            write_tsv(
+                records,
+                [
+                    {
+                        "candidate_id": "keep_suffix",
+                        "record_idx": "0",
+                        "record_path": "source|rank=1",
+                        "component_id": "c1",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "compatible_support": "2",
+                        "trimmed_extension_bases": "3",
+                        "extension_bases": "3",
+                        "candidate_sequence": "AAACCCTTT",
+                    },
+                    {
+                        "candidate_id": "drop_contained",
+                        "record_idx": "1",
+                        "record_path": "source|rank=1",
+                        "component_id": "c1",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "compatible_support": "2",
+                        "trimmed_extension_bases": "3",
+                        "extension_bases": "3",
+                        "candidate_sequence": "AAAC",
+                    },
+                ],
+            )
+            filter_path = root / "filter.tsv"
+            write_tsv(
+                filter_path,
+                [
+                    {
+                        "candidate_id": "keep_suffix",
+                        "record_idx": "0",
+                        "record_path": "source|rank=1",
+                        "component_id": "c1",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "compatible_support": "2",
+                        "trimmed_extension_bases": "3",
+                        "extension_bases": "3",
+                    },
+                    {
+                        "candidate_id": "drop_contained",
+                        "record_idx": "1",
+                        "record_path": "source|rank=1",
+                        "component_id": "c1",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "compatible_support": "2",
+                        "trimmed_extension_bases": "3",
+                        "extension_bases": "3",
+                    },
+                ],
+            )
+
+            result = compare.prune_support_rejected_partial_target_filter_by_relation(
+                filter_path,
+                records,
+                component,
+                resolve_by_path=True,
+            )
+
+            kept = read_tsv(filter_path)
+            audit = read_tsv(filter_path.with_suffix(".relation_audit.tsv"))
+            self.assertEqual(result["raw_rows"], "2")
+            self.assertEqual(result["relation_kept_rows"], "1")
+            self.assertEqual(result["relation_pruned_rows"], "1")
+            self.assertEqual(kept[0]["candidate_id"], "keep_suffix")
+            self.assertEqual(
+                kept[0]["replay_candidate_sequence_relation"],
+                "suffix_added",
+            )
+            self.assertEqual(kept[0]["replay_candidate_sequence_added_bases"], "3")
+            self.assertEqual(kept[0]["replay_source_resolution"], "path_exact")
+            self.assertEqual(len(audit), 2)
+            self.assertIn(
+                "candidate_contained_by_source:1",
+                result["relation_counts"],
+            )
+
     def test_source_sink_terminal_tail_replay_request_enables_required_sidecars(
         self,
     ) -> None:
@@ -962,6 +1056,23 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "--mintx-component-read-terminal-extend-suffix-min-contained-records 1",
                 result["read_terminal_candidate_summary_recommended_panel_arg"],
             )
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
 
 
 if __name__ == "__main__":

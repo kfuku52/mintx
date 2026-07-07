@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 595 Performance Snapshot
+
+Cycle 595 returns from backend benchmarking to the partial-to-full replay
+pipeline. The same-run partial target filter introduced in Cycle592 now gets a
+replayability pass before it is handed to
+`bench/replay_read_terminal_support_rejected.py`: `bench/compare.py` joins the
+truth-derived filter rows back to the read-terminal candidate records, resolves
+the source component record with the same path-aware logic as the replayer, and
+keeps only concrete `prefix_added`/`suffix_added` candidates with positive
+added bases. It writes a sidecar `*.relation_audit.tsv` so pruned rows remain
+inspectable.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle595-replay-extension-filter/summary.tsv`
+- Current pruned filter:
+  `work/cycle595-replay-extension-filter/mintx.component_read_terminal_support_rejected_replay.partial_target_filter.tsv`
+- Current relation audit:
+  `work/cycle595-replay-extension-filter/mintx.component_read_terminal_support_rejected_replay.partial_target_filter.relation_audit.tsv`
+- Current replay rejected rows:
+  `work/cycle595-replay-extension-filter/mintx.component_read_terminal_support_rejected_replay.rejected.tsv`
+- Previous-cycle benchmark:
+  `work/cycle594-swissprot-backend-matrix-panel/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle585-read-terminal-partial-target-diagnostic-standard/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | partial filter rows | raw filter rows | relation kept | relation pruned | replay selected | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 585 | 10-cycle baseline | arabidopsis | mintx | 24.979 | 100.3 | 0.5600 | 0.7800 | 0.7504 | 0.8200 | 0.9994 | n/a | n/a | n/a | n/a | n/a | read-terminal partial target diagnostic |
+| Cycle 594 | previous cycle | arabidopsis | mintx_swissprot_sketch_internal | 20.436 | 105.3 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | n/a | n/a | n/a | n/a | n/a | backend matrix panel row |
+| Cycle 595 | current | arabidopsis | mintx + replay extension filter | 20.825 | 105.8 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | 24 | 0 | 24 | 0 | all truth-derived rows were contained, not extensions |
+
+Cycle595 does not improve full/partial recall. It instead closes a misleading
+benchmark-helper path: Cycle592 generated `24` truth-derived replay filter rows,
+but all were rejected later as `candidate_contained_by_source`. Cycle595 now
+detects that before replay. The pruned filter has `0` rows, the relation audit
+contains the original `24` rows, and
+`read_terminal_support_rejected_replay_partial_target_filter_relation_counts`
+is `candidate_contained_by_source:24`. The next partial-to-full cycle should
+move upstream and generate or select actual `suffix_added`/`prefix_added`
+candidate rows for those high-partial targets, because the current same-run
+partial target rows do not extend the resolved source record.
+
 ## Cycle 594 Performance Snapshot
 
 Cycle 594 extends `bench/run_swissprot_backend_matrix.py` from a single input
