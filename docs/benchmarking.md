@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 582 Performance Snapshot
+
+Cycle 582 adds an opt-in symmetric read-terminal full-chase preset,
+`degraded-both1-partial-shared-terminal-full-chase`, and fixes component preset
+application so an explicitly supplied `--component-read-terminal-extend-preset`
+is no longer overwritten by `--component-preset`. The new preset is intentionally
+diagnostic: it lets both prefix and suffix terminal extension use support-1
+evidence with a `240` bp cap per side, so right-terminal partial targets from
+Cycle581 can be stress-tested without changing the default noisy profile.
+
+On the strict degraded Arabidopsis seed1 standard benchmark, the corrected
+opt-in run confirms that the symmetric support-1 full-chase setting is too
+permissive for default use. It increases terminal extension activity from `49`
+to `99` paths and suffix accepted candidates from `32` to `362`, but full recall
+drops from `0.5600` to `0.4000`, mean transcript coverage drops from `0.7504`
+to `0.6671`, and uncontained contigs increase from `25` to `38`. The useful
+implementation result is therefore the CLI/preset override fix plus a concrete
+negative probe: suffix full-chase needs source/local support or containment
+guards before it can be used for partial-to-full conversion.
+
+Artifacts:
+
+- Current: `work/cycle582-symmetric-terminal-full-chase-corrected-standard/summary.tsv`
+- Current per-transcript targets:
+  `work/cycle582-symmetric-terminal-full-chase-corrected-standard/mintx.per_transcript.tsv`
+- Previous: `work/cycle581-partial-action-labels-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle572-read-terminal-context-len-fastpath/summary.tsv`
+
+| cycle | role | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | read-terminal preset | extended paths | prefix bp | suffix bp | extension steps | suffix accepted |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| Cycle 572 | 10-cycle baseline | 23.197 | n/a | 0.139 | 81.9 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-prefix1-partial-shared-prefix-shared-increase-source-loose | 49 | 173 | 8 | 57 | 32 |
+| Cycle 581 | previous cycle | 23.865 | 24.007 | 0.142 | 83.2 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-prefix1-partial-shared-prefix-shared-increase-source-loose | 49 | 173 | 8 | 57 | 32 |
+| Cycle 582 | current opt-in probe | 34.709 | 34.858 | 0.149 | 89.1 | 0.4000 | 0.4000 | 0.8000 | 0.4000 | 0.2600 | 0.0600 | 0.0800 | 0.6671 | 0.8872 | 0.9935 | 38 | 187 | degraded-both1-partial-shared-terminal-full-chase | 99 | 1310 | 4344 | 223 | 362 |
+
+| cycle | partial class | action | transcripts |
+|---|---|---|---:|
+| Cycle 582 | high_partial | extend_left | 4 |
+| Cycle 582 | high_partial | extend_right | 4 |
+| Cycle 582 | high_partial | extend_mixed_then_stitch | 5 |
+| Cycle 582 | mid_partial | extend_right | 1 |
+| Cycle 582 | mid_partial | extend_mixed_then_stitch | 2 |
+| Cycle 582 | low_partial | extend_right | 1 |
+| Cycle 582 | low_partial | extend_mixed_then_stitch | 3 |
+
 ## Cycle 581 Performance Snapshot
 
 Cycle 581 adds action labels to the per-transcript partial target worklist.

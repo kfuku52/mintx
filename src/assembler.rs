@@ -1379,6 +1379,8 @@ pub enum ReadTerminalExtendPreset {
     DegradedPrefix1PartialSharedPrefixSharedIncreaseSource,
     /// Looser prefix-add cap for noisy full-chase recall search.
     DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose,
+    /// Symmetric terminal full-chase probe with support-1 prefix and suffix extension.
+    DegradedBoth1PartialSharedTerminalFullChase,
     /// Contained-record guarded version of degraded-prefix1-longest-source.
     DegradedPrefix1LongestContainedSource,
     /// Contained-record guarded probe that also requires terminal path relation evidence.
@@ -3686,8 +3688,10 @@ fn apply_degraded_recall_component_preset(args: &mut AssembleArgs, aggressive: b
         args.component_source_sink_rescue_restore_sequence = true;
         args.component_source_sink_selected_tail_replay_max_tail_bases = 180;
         args.component_source_sink_selected_similar_promote_max_added_bases = 720;
-        args.component_read_terminal_extend_preset =
-            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource;
+        if args.component_read_terminal_extend_preset == ReadTerminalExtendPreset::Manual {
+            args.component_read_terminal_extend_preset =
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource;
+        }
 
         args.component_boundary_join_max_patches = 16;
         args.component_boundary_join_stage = BoundaryJoinStage::PreContainment;
@@ -3709,6 +3713,8 @@ fn apply_degraded_recall_component_preset(args: &mut AssembleArgs, aggressive: b
 }
 
 fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleArgs) {
+    let read_terminal_extend_preset_was_manual =
+        args.component_read_terminal_extend_preset == ReadTerminalExtendPreset::Manual;
     apply_degraded_recall_component_preset(args, true);
     args.min_len = 80;
     args.component_paths_per_component = 8;
@@ -3719,8 +3725,10 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_bubble_merge_max_patches = 12;
     args.component_source_sink_selected_tail_replay_max_tail_bases = 240;
     args.component_source_sink_selected_similar_promote_max_added_bases = 900;
-    args.component_read_terminal_extend_preset =
-        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
+    if read_terminal_extend_preset_was_manual {
+        args.component_read_terminal_extend_preset =
+            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
+    }
     args.component_boundary_join_max_patches = 24;
     args.component_boundary_join_max_join_novel_kmers = 16;
     args.component_boundary_join_max_output_bases = 3000;
@@ -4126,6 +4134,36 @@ fn read_terminal_extend_preset_values(
                 suffix_max_same_component_shared_fraction: 0.90,
                 prefix_max_same_component_shared_fraction_increase: 0.05,
                 suffix_max_same_component_shared_fraction_increase: 0.0,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        }
+        ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 120,
+                min_support: 1,
+                suffix_min_support: 1,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 0.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: false,
+                max_iters: 20,
+                max_add_per_side: 240,
+                suffix_max_add_per_side: 240,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_max_same_component_shared_fraction_increase: 0.05,
+                suffix_max_same_component_shared_fraction_increase: 0.05,
                 require_max_shared_path_relation: None,
                 prefix_min_contained_records: None,
                 suffix_min_contained_records: None,
@@ -10606,6 +10644,9 @@ fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'stati
         }
         ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose => {
             "degraded-prefix1-partial-shared-prefix-shared-increase-source-loose"
+        }
+        ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase => {
+            "degraded-both1-partial-shared-terminal-full-chase"
         }
         ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource => {
             "degraded-prefix1-longest-contained-source"
@@ -33397,6 +33438,12 @@ mod tests {
         );
         assert_eq!(
             read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase
+            ),
+            "degraded-both1-partial-shared-terminal-full-chase"
+        );
+        assert_eq!(
+            read_terminal_extend_preset_name(
                 ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource
             ),
             "degraded-prefix1-longest-contained-source"
@@ -33623,6 +33670,40 @@ mod tests {
                 ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose
             ),
             Some(loose_increase_expected)
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase
+            ),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 120,
+                min_support: 1,
+                suffix_min_support: 1,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 0.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: false,
+
+                max_iters: 20,
+                max_add_per_side: 240,
+                suffix_max_add_per_side: 240,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_max_same_component_shared_fraction_increase: 0.05,
+                suffix_max_same_component_shared_fraction_increase: 0.05,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
         );
         assert_eq!(
             read_terminal_extend_preset_values(
@@ -41722,6 +41803,42 @@ mod tests {
             ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose
         );
         assert_eq!(args.component_boundary_join_max_patches, 24);
+    }
+
+    #[test]
+    fn component_preset_preserves_explicit_read_terminal_extend_preset() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+
+        let mut args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-o",
+                    "out.fa",
+                    "--component-preset",
+                    "degraded-recall-full-chase-noisy",
+                    "--component-read-terminal-extend-preset",
+                    "degraded-both1-partial-shared-terminal-full-chase",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        apply_component_preset(&mut args);
+
+        assert_eq!(
+            args.component_read_terminal_extend_preset,
+            ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase
+        );
     }
 
     #[test]
