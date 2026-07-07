@@ -1136,12 +1136,10 @@ fn run_swissprot_sketch_batch(
             return Ok(());
         }
         for_each_peptide_kmer(&protein.seq, |kmer| {
-            if query_postings.contains_key(&kmer) {
+            if query_postings.contains_key(&kmer) && !matching_kmers.contains(&kmer) {
                 matching_kmers.push(kmer);
             }
         });
-        matching_kmers.sort_unstable();
-        matching_kmers.dedup();
         for kmer in &matching_kmers {
             if let Some(query_ids) = query_postings.get(kmer) {
                 for query_idx in query_ids {

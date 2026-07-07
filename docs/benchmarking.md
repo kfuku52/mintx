@@ -530,6 +530,27 @@ Cycle534 preserves Cycle533 quality metrics exactly and lowers peak RSS from
 The next speed/RAM cycle should either recover that small time loss or revert
 this specific dedup strategy if it does not hold up across repeated runs.
 
+## Cycle 535 Linear Matched-Kmer Dedup Snapshot
+
+Cycle 535 removes the `sort_unstable`/`dedup` pass from the Cycle534
+matched-kmer vector and instead keeps that vector unique with a small linear
+membership check while scanning each Swiss-Prot protein. This recovers the
+small wall-time regression from Cycle534, but on this run it gives back some of
+the RSS win, so the next cycle should re-balance this point.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle535:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle525 | 10-cycle baseline: replay selected-truth summary | 46.326 | 384.6 | 36481 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/n/a/n/a/n/a |
+| Cycle534 | previous: matched-kmer sort/dedup | 27.694 | 132.9 | 17659 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle535 | current: linear matched-kmer dedup | 27.489 | 147.4 | 17674 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+Cycle535 keeps all recall and precision metrics unchanged and improves wall
+time versus Cycle534 (`27.694 s` to `27.489 s`), while still staying far ahead
+of Cycle525. The drawback is RSS (`132.9 MB` to `147.4 MB`), so this is a
+speed-favoring point rather than a clear Pareto improvement.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
