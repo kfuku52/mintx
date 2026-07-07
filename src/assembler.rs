@@ -1381,6 +1381,8 @@ pub enum ReadTerminalExtendPreset {
     DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose,
     /// Symmetric terminal full-chase probe with support-1 prefix and suffix extension.
     DegradedBoth1PartialSharedTerminalFullChase,
+    /// Source-gated suffix full-chase probe for right-terminal partial recovery.
+    DegradedSuffix1PartialSharedSourceFullChase,
     /// Contained-record guarded version of degraded-prefix1-longest-source.
     DegradedPrefix1LongestContainedSource,
     /// Contained-record guarded probe that also requires terminal path relation evidence.
@@ -4159,6 +4161,36 @@ fn read_terminal_extend_preset_values(
                 singleton_require_source_local: false,
                 max_iters: 20,
                 max_add_per_side: 240,
+                suffix_max_add_per_side: 240,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_max_same_component_shared_fraction_increase: 0.05,
+                suffix_max_same_component_shared_fraction_increase: 0.05,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        }
+        ReadTerminalExtendPreset::DegradedSuffix1PartialSharedSourceFullChase => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 120,
+                min_support: 1,
+                suffix_min_support: 1,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 0.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 44.0,
+                singleton_require_source_local: true,
+                max_iters: 20,
+                max_add_per_side: 12,
                 suffix_max_add_per_side: 240,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -10647,6 +10679,9 @@ fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'stati
         }
         ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase => {
             "degraded-both1-partial-shared-terminal-full-chase"
+        }
+        ReadTerminalExtendPreset::DegradedSuffix1PartialSharedSourceFullChase => {
+            "degraded-suffix1-partial-shared-source-full-chase"
         }
         ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource => {
             "degraded-prefix1-longest-contained-source"
@@ -33444,6 +33479,12 @@ mod tests {
         );
         assert_eq!(
             read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedSuffix1PartialSharedSourceFullChase
+            ),
+            "degraded-suffix1-partial-shared-source-full-chase"
+        );
+        assert_eq!(
+            read_terminal_extend_preset_name(
                 ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource
             ),
             "degraded-prefix1-longest-contained-source"
@@ -33695,6 +33736,40 @@ mod tests {
 
                 max_iters: 20,
                 max_add_per_side: 240,
+                suffix_max_add_per_side: 240,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_max_same_component_shared_fraction_increase: 0.05,
+                suffix_max_same_component_shared_fraction_increase: 0.05,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedSuffix1PartialSharedSourceFullChase
+            ),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 120,
+                min_support: 1,
+                suffix_min_support: 1,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 0.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 44.0,
+                singleton_require_source_local: true,
+
+                max_iters: 20,
+                max_add_per_side: 12,
                 suffix_max_add_per_side: 240,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -41825,7 +41900,7 @@ mod tests {
                     "--component-preset",
                     "degraded-recall-full-chase-noisy",
                     "--component-read-terminal-extend-preset",
-                    "degraded-both1-partial-shared-terminal-full-chase",
+                    "degraded-suffix1-partial-shared-source-full-chase",
                 ])
                 .args
             })
@@ -41837,7 +41912,7 @@ mod tests {
 
         assert_eq!(
             args.component_read_terminal_extend_preset,
-            ReadTerminalExtendPreset::DegradedBoth1PartialSharedTerminalFullChase
+            ReadTerminalExtendPreset::DegradedSuffix1PartialSharedSourceFullChase
         );
     }
 

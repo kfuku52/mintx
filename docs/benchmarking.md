@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 583 Performance Snapshot
+
+Cycle 583 adds a guarded follow-up to Cycle582's over-permissive terminal
+probe: `degraded-suffix1-partial-shared-source-full-chase`. This preset keeps
+the default noisy profile's short prefix cap, lets suffix extension use
+support-1 evidence up to `240` bp, and requires support-1 terminal extensions
+to pass the source-local gate. It is an opt-in diagnostic preset, not the new
+default.
+
+On the strict degraded Arabidopsis seed1 standard benchmark, the source guard
+substantially reduces the Cycle582 damage. Suffix accepted candidates drop from
+`362` to `49`, suffix-added bases drop from `4344` to `500`, full recall
+recovers from `0.4000` to `0.5200`, mean transcript coverage recovers from
+`0.6671` to `0.7104`, and uncontained contigs drop from `38` to `28`. However,
+it still trails the Cycle573/Cycle581 default profile (`0.5600` full recall and
+`0.7504` mean coverage). The likely issue is that
+`singleton_require_source_local=true` also weakens useful prefix-side rescue;
+the next useful probe should apply the source gate more selectively to suffix
+support-1 extensions or restore the default prefix behavior while keeping the
+suffix guard.
+
+Artifacts:
+
+- Current: `work/cycle583-suffix-source-full-chase-standard/summary.tsv`
+- Current per-transcript targets:
+  `work/cycle583-suffix-source-full-chase-standard/mintx.per_transcript.tsv`
+- Previous: `work/cycle582-symmetric-terminal-full-chase-corrected-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle573-read-terminal-candidate-context-len-fastpath/summary.tsv`
+
+| cycle | role | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | read-terminal preset | extended paths | prefix bp | suffix bp | extension steps | prefix accepted | suffix accepted |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| Cycle 573 | 10-cycle baseline | 23.453 | n/a | 0.138 | 86.0 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-prefix1-partial-shared-prefix-shared-increase-source-loose | 49 | 173 | 8 | 57 | 233 | 32 |
+| Cycle 582 | previous cycle | 34.709 | 34.858 | 0.149 | 89.1 | 0.4000 | 0.4000 | 0.8000 | 0.4000 | 0.2600 | 0.0600 | 0.0800 | 0.6671 | 0.8872 | 0.9935 | 38 | 187 | degraded-both1-partial-shared-terminal-full-chase | 99 | 1310 | 4344 | 223 | 233 | 362 |
+| Cycle 583 | current opt-in probe | 23.100 | 23.258 | 0.158 | 88.6 | 0.5200 | 0.5200 | 0.8200 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7104 | 0.8758 | 0.9983 | 28 | 187 | degraded-suffix1-partial-shared-source-full-chase | 22 | 30 | 500 | 28 | 30 | 49 |
+
+| cycle | partial class | action | transcripts |
+|---|---|---|---:|
+| Cycle 583 | high_partial | extend_left | 3 |
+| Cycle 583 | high_partial | extend_right | 4 |
+| Cycle 583 | high_partial | extend_mixed_then_stitch | 4 |
+| Cycle 583 | mid_partial | extend_mixed_then_stitch | 1 |
+| Cycle 583 | low_partial | extend_left | 1 |
+| Cycle 583 | low_partial | extend_mixed_then_stitch | 2 |
+
 ## Cycle 582 Performance Snapshot
 
 Cycle 582 adds an opt-in symmetric read-terminal full-chase preset,
