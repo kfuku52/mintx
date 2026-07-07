@@ -20748,6 +20748,17 @@ fn best_read_prefix_extension(
         let Some(read_indices) = evidence.suffix_index.get(anchor) else {
             continue;
         };
+        let matching_reads = read_indices
+            .iter()
+            .filter(|&&read_idx| {
+                let read = &evidence.reads[read_idx];
+                read.len() > overlap && read[read.len() - overlap..] == seq[..overlap]
+            })
+            .take(config.min_support)
+            .count();
+        if matching_reads < config.min_support {
+            continue;
+        }
         let mut candidates = Vec::<&[u8]>::new();
         for &read_idx in read_indices {
             let read = &evidence.reads[read_idx];
@@ -20855,6 +20866,18 @@ fn best_read_suffix_extension(
         let Some(read_indices) = evidence.prefix_index.get(anchor) else {
             continue;
         };
+        let suffix_min_support = config.effective_suffix_min_support();
+        let matching_reads = read_indices
+            .iter()
+            .filter(|&&read_idx| {
+                let read = &evidence.reads[read_idx];
+                read.len() > overlap && read[..overlap] == seq[seq.len() - overlap..]
+            })
+            .take(suffix_min_support)
+            .count();
+        if matching_reads < suffix_min_support {
+            continue;
+        }
         let mut candidates = Vec::<&[u8]>::new();
         for &read_idx in read_indices {
             let read = &evidence.reads[read_idx];
@@ -20865,10 +20888,9 @@ fn best_read_suffix_extension(
                 candidates.push(&read[overlap..]);
             }
         }
-        let Some(chosen) = choose_compatible_suffix_extension_slice(
-            &candidates,
-            config.effective_suffix_min_support(),
-        ) else {
+        let Some(chosen) =
+            choose_compatible_suffix_extension_slice(&candidates, suffix_min_support)
+        else {
             continue;
         };
         if chosen.support == 1

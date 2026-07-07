@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle502 keeps the 50tx/10k core panel on the read-terminal hot path and
+  skips compatible-extension allocation when an overlap cannot possibly meet
+  side-specific support. Before building the borrowed candidate-slice vector
+  and sorting/deduplicating compatible extensions, prefix/suffix extension
+  search now counts exact overlap-matching reads only up to the required
+  support and continues immediately when the count is too low. On
+  `work/cycle502-match-count-prefilter/aggregate_comparison.tsv`, mean wall
+  time improves from Cycle501's `10.917` seconds to `10.698` seconds and
+  read-terminal time drops from `10060.8 ms` to `9857.0 ms`. Assembly metrics
+  are unchanged: full+contained recall `0.3300`, path full `0.0050`, truth
+  contained `0.0050`, mean transcript coverage `0.5618`, k-mer recall
+  `0.8578`, k-mer precision `0.9804`, and `28.00` uncontained contigs. Mean
+  RSS rises slightly from `28.0 MB` to `28.7 MB`, so this is a small speed win
+  rather than a RAM win, while still below Cycle500's `30.3 MB`.
+
 - Cycle501 keeps the 50tx/10k core speed/RAM panel and trims another
   read-terminal context hot path. Full diagnostic context still reports the
   same best-record path relations, but

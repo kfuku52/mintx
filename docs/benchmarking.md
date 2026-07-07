@@ -423,6 +423,38 @@ python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/g
 python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle501-lazy-path-relation/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle502 keeps the same 50tx/10k core panel and targets read-terminal
+compatible-extension allocation. Prefix/suffix extension search now counts
+exact overlap-matching reads up to the required side-specific support before
+building the candidate-slice vector and sorting/deduplicating compatible
+extensions. If the exact-match count cannot reach support, that overlap is
+skipped immediately. The retained rows are in
+`work/cycle502-match-count-prefilter/`, with aggregate results in
+`work/cycle502-match-count-prefilter/aggregate_comparison.tsv`.
+
+This is a small speed win with unchanged assembly metrics. Mean RSS regresses
+slightly versus Cycle501, but remains below Cycle500.
+
+| reported cycle | measured cycle | panel | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle501 | 501 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 10.917 | 28.0 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 10060.8 | 562.0 |
+| Cycle502 | 502 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 10.698 | 28.7 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 9857.0 | 540.5 |
+
+Cycle502 verification included:
+
+```zsh
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle502-match-count-prefilter/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/ensembl-plants-arabidopsis/degraded/seed1/reads.transcripts.fa --outdir work/cycle502-match-count-prefilter/ensembl-plants-arabidopsis/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle502-match-count-prefilter/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle502-match-count-prefilter/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle492 verification included:
 
 ```zsh
