@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle498 tightens degraded read-terminal presets from `max_overlap=140` to
+  `120`. The 50tx/10k core probe with explicit
+  `--mintx-component-read-terminal-extend-max-overlap 120` preserved every
+  assembly metric and extension outcome while improving mean wall time
+  `13.075 -> 12.895` seconds, but the final no-option single-repeat rerun in
+  `work/cycle498-read-terminal-overlap120/aggregate_comparison.tsv` was noisy:
+  mean seconds `13.151`, mean RSS `31.0 MB`, full+contained recall `0.3300`,
+  mean transcript coverage `0.5618`, k-mer recall `0.8578`, k-mer precision
+  `0.9804`, and `28.00` uncontained contigs. The important retained result is
+  that the narrower overlap cap keeps the same accepted read-terminal paths,
+  added bases, output FASTA metrics, and truth metrics on this panel. Treat
+  Cycle498 as a candidate-preserving search-space calibration, not a clear
+  headline speed/RAM win; the next cycle should use repeated timing or a more
+  direct context-scoring optimization before claiming a runtime gain.
+
 - Cycle497 recovers part of the Cycle496 wall-clock regression while keeping
   the lower read-terminal memory profile. In normal apply mode, MinTx no
   longer builds the read-terminal preflight candidate map when no candidate
