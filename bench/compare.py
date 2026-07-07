@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import itertools
 import math
 import os
 import re
@@ -5458,14 +5459,19 @@ def read_oriented_read_sequences_for_compare(args: argparse.Namespace) -> list[s
 
 
 def read_fastx_sequences_for_compare(path: Path) -> list[str]:
+    return list(iter_fastx_sequences_for_compare(path))
+
+
+def iter_fastx_sequences_for_compare(path: Path):
     with open_text_maybe_gzip(path) as handle:
         first = handle.readline()
         if not first:
-            return []
+            return
         handle.seek(0)
         if first.startswith("@"):
-            return read_fastq_sequences_for_compare(handle)
-        return read_fasta_sequences_for_compare(handle)
+            yield from iter_fastq_sequences_for_compare(handle)
+        else:
+            yield from iter_fasta_sequences_for_compare(handle)
 
 
 def open_text_maybe_gzip(path: Path):
@@ -5473,29 +5479,40 @@ def open_text_maybe_gzip(path: Path):
 
 
 def read_fasta_sequences_for_compare(handle) -> list[str]:
-    records = []
+    return list(iter_fasta_sequences_for_compare(handle))
+
+
+def iter_fasta_sequences_for_compare(handle):
     parts: list[str] = []
 
-    def finish_record() -> None:
+    def finish_record() -> str | None:
         nonlocal parts
         if parts:
-            records.append("".join(parts).upper())
+            record = "".join(parts).upper()
             parts = []
+            return record
+        return None
 
     for raw_line in handle:
         line = raw_line.strip()
         if not line:
             continue
         if line.startswith(">"):
-            finish_record()
+            record = finish_record()
+            if record is not None:
+                yield record
         else:
             parts.append(line)
-    finish_record()
-    return records
+    record = finish_record()
+    if record is not None:
+        yield record
 
 
 def read_fastq_sequences_for_compare(handle) -> list[str]:
-    reads = []
+    return list(iter_fastq_sequences_for_compare(handle))
+
+
+def iter_fastq_sequences_for_compare(handle):
     while True:
         name = handle.readline()
         if not name:
@@ -5505,8 +5522,7 @@ def read_fastq_sequences_for_compare(handle) -> list[str]:
         qual = handle.readline()
         if not seq or not plus or not qual:
             break
-        reads.append(seq.strip().upper())
-    return reads
+        yield seq.strip().upper()
 
 
 def orient_read_for_compare(seq: str, revcomp: bool) -> str:
@@ -5520,6 +5536,12 @@ def reverse_complement_for_compare(seq: str) -> str:
 
 def is_acgt_sequence(seq: str) -> bool:
     return bool(seq) and all(base in "ACGT" for base in seq.upper())
+
+
+def iter_valid_fastx_sequences_for_compare(path: Path):
+    for seq in iter_fastx_sequences_for_compare(path):
+        if is_acgt_sequence(seq):
+            yield seq
 
 
 def write_tsv_rows(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
@@ -10732,27 +10754,23 @@ def run_internal_exact_read_remap(
             for seq in read_fastx_sequences_for_compare(assembly)
             if is_acgt_sequence(seq)
         ]
-        left_reads = [
-            seq
-            for seq in read_fastx_sequences_for_compare(Path(args.left))
-            if is_acgt_sequence(seq)
-        ]
-        reads = list(left_reads)
-        right_reads: list[str] = []
-        if args.right:
-            right_reads = [
-                seq
-                for seq in read_fastx_sequences_for_compare(Path(args.right))
-                if is_acgt_sequence(seq)
-            ]
-            reads.extend(right_reads)
         queries_by_len: dict[int, set[str]] = {}
-        for read in reads:
-            if not read:
-                continue
+
+        def add_query(read: str) -> None:
             queries = queries_by_len.setdefault(len(read), set())
             queries.add(read)
             queries.add(reverse_complement_for_compare(read))
+
+        left_n = 0
+        for read in iter_valid_fastx_sequences_for_compare(Path(args.left)):
+            left_n += 1
+            add_query(read)
+        right_n = 0
+        if args.right:
+            for read in iter_valid_fastx_sequences_for_compare(Path(args.right)):
+                right_n += 1
+                add_query(read)
+
         matched_queries_by_len: dict[int, set[str]] = {
             length: set() for length in queries_by_len
         }
@@ -10771,30 +10789,46 @@ def run_internal_exact_read_remap(
                             break
                 if len(matched_queries) == len(queries):
                     break
-        matched_flags = []
-        for read in reads:
+
+        def read_matches(read: str) -> bool:
             matched_queries = matched_queries_by_len.get(len(read), set())
-            matched_flags.append(
+            return (
                 read in matched_queries
                 or reverse_complement_for_compare(read) in matched_queries
             )
-        matched = sum(1 for flag in matched_flags if flag)
-        total = len(reads)
+
+        matched = 0
+        if args.right:
+            pair_total = min(left_n, right_n)
+            pair_any = 0
+            pair_both = 0
+            left_iter = iter_valid_fastx_sequences_for_compare(Path(args.left))
+            right_iter = iter_valid_fastx_sequences_for_compare(Path(args.right))
+            for index, pair in enumerate(
+                itertools.zip_longest(left_iter, right_iter, fillvalue=None)
+            ):
+                left_read, right_read = pair
+                left_hit = read_matches(left_read) if left_read is not None else False
+                right_hit = read_matches(right_read) if right_read is not None else False
+                if left_read is not None:
+                    matched += 1 if left_hit else 0
+                if right_read is not None:
+                    matched += 1 if right_hit else 0
+                if index < pair_total:
+                    pair_any += 1 if left_hit or right_hit else 0
+                    pair_both += 1 if left_hit and right_hit else 0
+        else:
+            pair_total = 0
+            pair_any = 0
+            pair_both = 0
+            for read in iter_valid_fastx_sequences_for_compare(Path(args.left)):
+                matched += 1 if read_matches(read) else 0
+        total = left_n + right_n
         result["remap_query_unit"] = "mates" if args.right else "reads"
         result["remap_query_records"] = str(total)
         result["remap_bowtie2_input_reads"] = str(total)
         result["remap_overall_alignment_rate"] = format_number(matched / total if total else 0.0)
         if args.right:
-            left_n = len(left_reads)
-            right_n = len(right_reads)
-            pair_total = min(left_n, right_n)
-            left_flags = matched_flags[:left_n]
-            right_flags = matched_flags[left_n : left_n + right_n]
-            pair_any = 0
-            pair_both = 0
-            for left_hit, right_hit in zip(left_flags, right_flags):
-                pair_any += 1 if left_hit or right_hit else 0
-                pair_both += 1 if left_hit and right_hit else 0
             result["remap_query_pairs"] = str(pair_total)
             result["remap_pair_any_mate_rate"] = format_number(
                 pair_any / pair_total if pair_total else 0.0
@@ -10810,6 +10844,7 @@ def run_internal_exact_read_remap(
                     f"assembly: {assembly}",
                     f"contigs: {len(contigs)}",
                     f"reads: {total}",
+                    "read_storage: streamed_two_pass",
                     f"unique_query_orientations: {sum(len(v) for v in queries_by_len.values())}",
                     f"scanned_windows: {scanned_windows}",
                     f"matched: {matched}",

@@ -146,8 +146,37 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertEqual(result["remap_query_records"], "3")
             self.assertEqual(result["remap_overall_alignment_rate"], "0.666666666667")
             log_text = (tmp_path / "mintx.remap.log").read_text()
+            self.assertIn("read_storage: streamed_two_pass", log_text)
             self.assertIn("unique_query_orientations:", log_text)
             self.assertIn("scanned_windows:", log_text)
+
+    def test_internal_paired_remap_counts_unbalanced_valid_mates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assembly = tmp_path / "assembly.fa"
+            left = tmp_path / "reads_1.fq"
+            right = tmp_path / "reads_2.fq"
+            assembly.write_text(">a\nACGTACGTACGT\n")
+            left.write_text(
+                "@r1\nACGT\n+\n!!!!\n"
+                "@r2\nTTTT\n+\n!!!!\n"
+                "@r3\nCGTA\n+\n!!!!\n"
+            )
+            right.write_text("@r1\nACGT\n+\n!!!!\n@r2\nNNNN\n+\n!!!!\n")
+            args = argparse.Namespace(
+                read_remap_method="internal",
+                left=str(left),
+                right=str(right),
+            )
+
+            result = compare.run_read_remap("mintx", assembly, args, tmp_path, 1)
+
+            self.assertEqual(result["remap_status"], "ok")
+            self.assertEqual(result["remap_query_records"], "4")
+            self.assertEqual(result["remap_query_pairs"], "1")
+            self.assertEqual(result["remap_overall_alignment_rate"], "0.75")
+            self.assertEqual(result["remap_pair_any_mate_rate"], "1")
+            self.assertEqual(result["remap_pair_both_mates_rate"], "1")
 
     def test_timing_efficiency_stats_keep_assembler_and_workflow_times(self) -> None:
         result = compare.assembly_efficiency_stats(

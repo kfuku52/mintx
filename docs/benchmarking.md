@@ -11,6 +11,43 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 591 Performance Snapshot
+
+Cycle 591 finishes the internal exact-remap memory-shape cleanup started in
+Cycle590. `bench/compare.py` now exposes streaming FASTA/FASTQ iterators and
+uses a two-pass read scan for the internal remapper: the first pass builds only
+unique read/RC query sets, and the second pass recomputes mate and pair hit
+rates from the matched query sets. This removes the previous full read-list and
+per-read matched-flag arrays from the remap fallback while preserving exact
+read/RC containment semantics, including unbalanced valid paired reads.
+
+Artifacts:
+
+- Current benchmark: `work/cycle591-internal-remap-read-stream/summary.tsv`
+- Current remap log:
+  `work/cycle591-internal-remap-read-stream/mintx_swissprot_sketch_internal.remap.log`
+- Previous-cycle benchmark:
+  `work/cycle590-internal-remap-query-scan/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle581-partial-action-labels-standard/summary.tsv`
+
+| cycle | role | tool/profile | remap method | remap status | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records |
+|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 581 | 10-cycle baseline | mintx | internal exact | ok | 23.865 | 24.007 | 0.142 | 83.2 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+| Cycle 590 | previous cycle | mintx_swissprot_sketch_internal | internal exact query-scan | ok | 20.825 | 21.000 | 0.175 | 106.6 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 |
+| Cycle 591 | current | mintx_swissprot_sketch_internal | internal exact read-stream | ok | 20.756 | 21.048 | 0.292 | 106.4 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 |
+
+Cycle591 is assembly-quality identical to Cycle590:
+full/full+contained `0.5000`, partial-or-full `0.8400`, mean transcript
+coverage `0.6572`, k-mer recall `0.8954`, precision `0.9966`, and `21`
+uncontained contigs. The small benchmark does not show a peak-RSS drop because
+the measured process peak is still dominated by assembly and Swiss-Prot sketch
+work, not the fallback remap. The remap fallback itself now logs
+`read_storage: streamed_two_pass`, `unique_query_orientations=32558`, and
+`scanned_windows=71883`. The expected cost is extra FASTQ I/O: remap time rose
+from `0.175s` to `0.292s` on this small input, which is acceptable for a
+low-RAM fallback path and still far below the assembler runtime.
+
 ## Cycle 590 Performance Snapshot
 
 Cycle 590 reduces the memory shape of the internal exact read-remap fallback.
