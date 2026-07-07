@@ -51,6 +51,41 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 518 Swiss-Prot Sketch Candidate Annotation Snapshot
+
+Cycle 518 routes automatically generated read-terminal candidate Swiss-Prot
+annotation through the selected Swiss-Prot guide mode. In particular,
+`--mintx-swissprot-guide sketch` now reaches the internal candidate annotation
+path as `mintx swissprot annotate --mode sketch`, instead of silently using the
+DIAMOND-backed annotate path for read-terminal candidates.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle518:
+
+| cycle | Swiss-Prot guide | read remap | remap status | seconds | RSS MB | Swiss-Prot ms | replay selected | protein-guidance filtered | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle508 | sketch, no replay | internal | ok | 58.127 | 3221.0 | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 |
+| Cycle517 | sketch, strong replay as assembly | internal | ok | 16.778 | 40.5 | n/a | 120 | 129 | 369 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 |
+| Cycle518 | sketch auto read-terminal replay | internal | ok | 47.464 | 386.4 | 36866 | 3590 | 1054 | 3777 | 0.60 | 0.60 | 0.7709 | 0.8733 | 0.9974 | 1333 |
+| Cycle518 | DIAMOND auto read-terminal replay | internal | ok | 43.159 | 941.1 | 32884 | 3593 | 1089 | 3780 | 0.60 | 0.60 | 0.7709 | 0.8733 | 0.9974 | 1330 |
+| Cycle518 | sketch auto read-terminal replay | Bowtie2 | missing_tool | 46.246 | 387.4 | 36163 | 3590 | 1054 | 3777 | 0.60 | 0.60 | 0.7709 | 0.8733 | 0.9974 | 1333 |
+| Cycle518 | DIAMOND auto read-terminal replay | Bowtie2 | missing_tool | 43.076 | 944.0 | 32999 | 3593 | 1089 | 3780 | 0.60 | 0.60 | 0.7709 | 0.8733 | 0.9974 | 1330 |
+
+Cycle518 confirms that the internal Swiss-Prot sketch path can annotate the
+auto read-terminal candidate FASTA without DIAMOND and with substantially lower
+RSS than the DIAMOND path (`386-387 MB` versus `941-944 MB` in this benchmark).
+Assembly quality is effectively identical between sketch and DIAMOND on this
+candidate set, but the aggressive auto read-terminal replay is not acceptable
+as-is: full recall drops from the Cycle517 controlled replay `0.62` to `0.60`,
+mean transcript coverage drops from `0.8847` to `0.7709`, and uncontained
+contigs jump from `0` to about `1330`. The result is useful as a stress test for
+protein-guided candidate gating, not as a default-quality improvement.
+
+Bowtie2 was not available on this machine (`bowtie2` and `bowtie2-build` were
+missing from `PATH`), so the Bowtie2 rows report assembly-side metrics but do
+not contain read-remap rates. The internal exact remapper completed with a
+`0.71885` overall alignment rate for both sketch and DIAMOND internal-remap
+rows.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

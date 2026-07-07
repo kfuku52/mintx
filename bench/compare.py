@@ -6548,6 +6548,8 @@ def run_swissprot_read_terminal_candidate_annotation(
         "annotate",
         "--query",
         str(assembly_path),
+        "--mode",
+        mintx_swissprot_guide_mode(args),
         "--evidence-out",
         str(primary_evidence_path),
         "--candidate-fasta",
