@@ -1050,7 +1050,6 @@ fn run_diamond_blastx(
 
 const SWISSPROT_SKETCH_K: usize = 5;
 const SWISSPROT_SKETCH_MAX_TARGETS: usize = 5;
-const SWISSPROT_SKETCH_LINEAR_DEDUP_KMERS: usize = 64;
 
 #[derive(Debug, Clone)]
 struct FastaRecord {
@@ -1127,36 +1126,20 @@ fn run_swissprot_sketch_batch(
         )?;
     }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
-    let mut matching_kmers = Vec::<u64>::new();
-    let mut sort_matching_kmers = false;
+    let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
     let mut touched_queries = Vec::<usize>::new();
     for_each_fasta_record(swissprot_fasta, |protein| {
-        matching_kmers.clear();
-        sort_matching_kmers = false;
+        seen_matching_kmers.clear();
         touched_queries.clear();
         if protein.seq.len() < SWISSPROT_SKETCH_K {
             return Ok(());
         }
         for_each_peptide_kmer(&protein.seq, |kmer| {
-            if !query_postings.contains_key(&kmer) {
-                return;
-            }
-            if sort_matching_kmers {
-                matching_kmers.push(kmer);
-            } else if !matching_kmers.contains(&kmer) {
-                matching_kmers.push(kmer);
-                if matching_kmers.len() > SWISSPROT_SKETCH_LINEAR_DEDUP_KMERS {
-                    sort_matching_kmers = true;
+            if let Some(query_ids) = query_postings.get(&kmer) {
+                if !seen_matching_kmers.insert(kmer) {
+                    return;
                 }
-            }
-        });
-        if sort_matching_kmers {
-            matching_kmers.sort_unstable();
-            matching_kmers.dedup();
-        }
-        for kmer in &matching_kmers {
-            if let Some(query_ids) = query_postings.get(kmer) {
                 for query_idx in query_ids {
                     let query_idx = *query_idx as usize;
                     if query_scores[query_idx] == 0 {
@@ -1165,7 +1148,7 @@ fn run_swissprot_sketch_batch(
                     query_scores[query_idx] += 1;
                 }
             }
-        }
+        });
         for query_idx in &touched_queries {
             let score = query_scores[*query_idx];
             query_scores[*query_idx] = 0;

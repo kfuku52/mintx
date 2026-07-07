@@ -574,6 +574,27 @@ Cycle526, but not a clear improvement over both Cycle534 and Cycle535; the next
 cycle should either tune the threshold with repeated runs or simplify back to
 the better measured point.
 
+## Cycle 537 Restored HashSet Matched-Kmer Dedup Snapshot
+
+Cycle 537 removes the Cycle536 hybrid matched-kmer threshold and returns the
+Swiss-Prot protein scan to a simple per-protein `HashSet<u64>` for suppressing
+duplicate matched k-mers. This reduces implementation complexity and recovers
+most of the low-RSS profile, but this single run is slower than the hybrid
+Cycle536 row.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle537:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle527 | 10-cycle baseline: batched sketch + internal remap | 29.305 | 400.6 | 19517 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/n/a/n/a/n/a |
+| Cycle536 | previous: hybrid matched-kmer dedup | 27.674 | 143.5 | 17702 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle537 | current: restored HashSet dedup | 28.124 | 133.6 | 17933 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+Cycle537 keeps recall and precision unchanged, lowers RSS versus Cycle536
+(`143.5 MB` to `133.6 MB`), and remains much lower-memory than Cycle527.
+However, wall time regresses from `27.674 s` to `28.124 s`, so this cycle
+chooses simpler/lower-RSS behavior over the fastest measured variant.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
