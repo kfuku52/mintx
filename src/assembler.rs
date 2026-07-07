@@ -6246,6 +6246,26 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_sketch_query_posting_kmers\t{}",
+            swissprot.sketch_query_posting_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_edges\t{}",
+            swissprot.sketch_query_posting_edges
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_capacity\t{}",
+            swissprot.sketch_query_posting_capacity
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_max_fanout\t{}",
+            swissprot.sketch_query_posting_max_fanout
+        )?;
+        writeln!(
+            writer,
             "swissprot_sketch_matching_kmer_events\t{}",
             swissprot.sketch_matching_kmer_events
         )?;

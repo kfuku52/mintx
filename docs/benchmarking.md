@@ -693,6 +693,32 @@ RSS drops from `152.1 MB` to `131.6 MB`, lower than both Cycle540 and the
 Cycle531 10-cycle baseline. The trade-off is wall time: `28.335 s` is slower
 than Cycle540's `27.178 s`, but still faster than Cycle531's `30.056 s`.
 
+## Cycle 542 Swiss-Prot Query Posting Diagnostics Snapshot
+
+Cycle 542 first tested shrinking the Swiss-Prot sketch query-posting vectors
+before scanning Swiss-Prot, but that raised peak RSS in the measured run, so
+the shrink behavior was not kept. The accepted change is diagnostic: MinTx now
+reports the number of query-posting k-mer keys, total query-posting edges,
+stored posting capacity, and maximum fanout per k-mer. This exposes the real
+memory surface without changing sketch scoring or replay selection.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle542:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | materialized | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | posting kmers | posting edges | posting capacity | max fanout |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle532 | 10-cycle baseline: rolling query translation kmers | 29.703 | 139.5 | 19454 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a |
+| Cycle541 | previous: restored query HashSet | 28.335 | 131.6 | 18087 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a |
+| Cycle542 | current: query posting diagnostics | 27.670 | 133.5 | 17667 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 19266500 | 2890 |
+
+Cycle542 keeps Swiss-Prot hit counts, replay selection, and assembly metrics
+identical to Cycle541. The new diagnostics show that query postings carry
+`12020525` stored edges but `19266500` edge slots of capacity
+(`1.60x` capacity/edge ratio), with a maximum fanout of `2890` query records
+for one peptide k-mer. A direct `shrink_to_fit` pass is not the right fix
+because it increased measured peak RSS; the next memory cycle should instead
+avoid over-allocation while building postings, for example by using smaller
+inline/specialized posting storage or a two-pass edge count.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

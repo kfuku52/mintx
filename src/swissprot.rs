@@ -245,6 +245,10 @@ pub struct SwissProtAnnotationStats {
     pub hits: usize,
     pub queries_with_hits: usize,
     pub sketch_proteins_scanned: usize,
+    pub sketch_query_posting_kmers: usize,
+    pub sketch_query_posting_edges: usize,
+    pub sketch_query_posting_capacity: usize,
+    pub sketch_query_posting_max_fanout: usize,
     pub sketch_matching_kmer_events: usize,
     pub sketch_unique_matching_kmers: usize,
     pub sketch_max_unique_matching_kmers_per_protein: usize,
@@ -645,6 +649,10 @@ pub fn annotate_output_with_swissprot(
             hits: primary.hits,
             queries_with_hits: primary.queries_with_hits,
             sketch_proteins_scanned: sketch_stats[0].proteins_scanned,
+            sketch_query_posting_kmers: sketch_stats[0].query_posting_kmers,
+            sketch_query_posting_edges: sketch_stats[0].query_posting_edges,
+            sketch_query_posting_capacity: sketch_stats[0].query_posting_capacity,
+            sketch_query_posting_max_fanout: sketch_stats[0].query_posting_max_fanout,
             sketch_matching_kmer_events: sketch_stats[0].matching_kmer_events,
             sketch_unique_matching_kmers: sketch_stats[0].unique_matching_kmers,
             sketch_max_unique_matching_kmers_per_protein: sketch_stats[0]
@@ -718,6 +726,10 @@ pub fn annotate_output_with_swissprot(
         hits: primary.hits,
         queries_with_hits: primary.queries_with_hits,
         sketch_proteins_scanned: 0,
+        sketch_query_posting_kmers: 0,
+        sketch_query_posting_edges: 0,
+        sketch_query_posting_capacity: 0,
+        sketch_query_posting_max_fanout: 0,
         sketch_matching_kmer_events: 0,
         sketch_unique_matching_kmers: 0,
         sketch_max_unique_matching_kmers_per_protein: 0,
@@ -1101,6 +1113,10 @@ struct SketchAnnotationRunStats {
     hits: usize,
     queries_with_hits: usize,
     proteins_scanned: usize,
+    query_posting_kmers: usize,
+    query_posting_edges: usize,
+    query_posting_capacity: usize,
+    query_posting_max_fanout: usize,
     matching_kmer_events: usize,
     unique_matching_kmers: usize,
     max_unique_matching_kmers_per_protein: usize,
@@ -1142,6 +1158,7 @@ fn run_swissprot_sketch_batch(
             &mut query_postings,
         )?;
     }
+    let posting_stats = summarize_query_postings(&query_postings);
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
@@ -1206,6 +1223,10 @@ fn run_swissprot_sketch_batch(
     let mut run_stats = vec![SketchAnnotationRunStats::default(); inputs.len()];
     for stats in &mut run_stats {
         stats.proteins_scanned = proteins_scanned;
+        stats.query_posting_kmers = posting_stats.kmers;
+        stats.query_posting_edges = posting_stats.edges;
+        stats.query_posting_capacity = posting_stats.capacity;
+        stats.query_posting_max_fanout = posting_stats.max_fanout;
         stats.matching_kmer_events = matching_kmer_events;
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
@@ -1274,6 +1295,27 @@ fn append_query_sketches(
         });
         Ok(())
     })
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct QueryPostingStats {
+    kmers: usize,
+    edges: usize,
+    capacity: usize,
+    max_fanout: usize,
+}
+
+fn summarize_query_postings(query_postings: &HashMap<u64, Vec<u32>>) -> QueryPostingStats {
+    let mut stats = QueryPostingStats {
+        kmers: query_postings.len(),
+        ..QueryPostingStats::default()
+    };
+    for query_ids in query_postings.values() {
+        stats.edges += query_ids.len();
+        stats.capacity += query_ids.capacity();
+        stats.max_fanout = stats.max_fanout.max(query_ids.len());
+    }
+    stats
 }
 
 fn insert_sketch_hit(hits: &mut Vec<SketchHit>, hit: SketchHit) {
