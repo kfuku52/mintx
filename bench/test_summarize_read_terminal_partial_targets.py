@@ -139,6 +139,7 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             per_tx = root / "per_transcript.tsv"
             records = root / "records.tsv"
             component = root / "component.fa"
+            truth = root / "truth.fa"
             out = root / "summary.tsv"
             details = root / "details.tsv"
             replay = root / "replay.tsv"
@@ -171,6 +172,7 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                 ">stale path=stale\nGGGG\n"
                 ">source path=source|rank=1\nAAACCC\n"
             )
+            truth.write_text(">tx_right\nTTTCCGG\n")
             write_tsv(
                 records,
                 [
@@ -245,6 +247,10 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                     "--component-fasta",
                     str(component),
                     "--resolve-record-idx-by-path",
+                    "--truth-fasta",
+                    str(truth),
+                    "-k",
+                    "2",
                 ],
                 check=True,
             )
@@ -254,6 +260,10 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             self.assertEqual(row["expected_side_replay_extension_candidate_rows"], "1")
             self.assertEqual(row["expected_side_replay_post_apply_contained_rows"], "1")
             self.assertEqual(row["max_replay_post_apply_source_overhang_bases"], "2")
+            self.assertEqual(
+                row["max_replay_post_apply_overhang_truth_kmer_fraction"],
+                "1.000000",
+            )
             detail = read_tsv(details)[0]
             self.assertIn(
                 "candidate_contained_by_source:1",

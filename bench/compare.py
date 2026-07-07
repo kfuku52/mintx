@@ -9401,6 +9401,10 @@ def run_support_rejected_partial_target_filter(
         str(filter_path),
         "--component-fasta",
         str(component_fasta_path),
+        "--truth-fasta",
+        args.truth,
+        "-k",
+        str(args.eval_k or args.k),
     ]
     if getattr(
         args,

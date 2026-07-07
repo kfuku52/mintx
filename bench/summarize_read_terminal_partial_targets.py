@@ -31,6 +31,7 @@ SUMMARY_FIELDS = [
     "max_replay_candidate_extension_bases",
     "max_replay_extension_candidate_added_bases",
     "max_replay_post_apply_source_overhang_bases",
+    "max_replay_post_apply_overhang_truth_kmer_fraction",
 ]
 
 DETAIL_FIELDS = [
@@ -54,6 +55,7 @@ DETAIL_FIELDS = [
     "max_replay_candidate_extension_bases",
     "max_replay_extension_candidate_added_bases",
     "max_replay_post_apply_source_overhang_bases",
+    "max_replay_post_apply_overhang_truth_kmer_fraction",
     "best_expected_side_status",
     "best_expected_side_candidate_id",
     "best_expected_side_truth_kmer_coverage",
@@ -88,6 +90,7 @@ REPLAY_FIELDS = [
     "replay_candidate_sequence_relation",
     "replay_candidate_sequence_added_bases",
     "replay_candidate_source_overhang_bases",
+    "replay_candidate_source_overhang_truth_kmer_fraction",
     "replay_source_resolution",
     "replay_resolved_record_idx",
     "recommendation_reason",
@@ -103,6 +106,8 @@ def main() -> int:
     parser.add_argument("--replay-candidates-out", type=Path)
     parser.add_argument("--component-fasta", type=Path)
     parser.add_argument("--resolve-record-idx-by-path", action="store_true")
+    parser.add_argument("--truth-fasta", type=Path)
+    parser.add_argument("-k", "--kmer-size", type=int, default=31)
     args = parser.parse_args()
 
     targets = read_partial_targets(args.per_transcript)
@@ -112,6 +117,8 @@ def main() -> int:
             candidates,
             args.component_fasta,
             args.resolve_record_idx_by_path,
+            read_fasta_map(args.truth_fasta) if args.truth_fasta is not None else {},
+            args.kmer_size,
         )
     details = [summarize_target(target, candidates.get(target["transcript"], [])) for target in targets]
     summary = summarize_details(details)
@@ -176,6 +183,15 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         ),
         default=0,
     )
+    max_post_apply_truth_kmer_fraction = max(
+        (
+            parse_float(
+                row.get("replay_candidate_source_overhang_truth_kmer_fraction", "0")
+            )
+            for row in post_apply_contained_rows
+        ),
+        default=0.0,
+    )
     return {
         "transcript": target.get("transcript", ""),
         "partial_class": target.get("partial_completion_class", ""),
@@ -199,6 +215,9 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         "max_replay_candidate_extension_bases": str(max_replay_extension),
         "max_replay_extension_candidate_added_bases": str(max_replay_added),
         "max_replay_post_apply_source_overhang_bases": str(max_post_apply_overhang),
+        "max_replay_post_apply_overhang_truth_kmer_fraction": format_float(
+            max_post_apply_truth_kmer_fraction
+        ),
         "best_expected_side_status": best.get("status", ""),
         "best_expected_side_candidate_id": best.get("candidate_id", ""),
         "best_expected_side_truth_kmer_coverage": best.get("truth_best_truth_kmer_coverage", ""),
@@ -316,6 +335,8 @@ def annotate_candidate_replay_relations(
     candidates: dict[str, list[dict[str, str]]],
     component_fasta: Path,
     resolve_by_path: bool,
+    truth_sequences: dict[str, str],
+    k: int,
 ) -> None:
     records = read_fasta_records(component_fasta)
     path_index = component_record_path_index(records)
@@ -326,7 +347,12 @@ def annotate_candidate_replay_relations(
                 path_index,
                 resolve_by_path,
             )
-            relation, added_bases, source_overhang_bases = candidate_sequence_relation(
+            (
+                relation,
+                added_bases,
+                source_overhang_bases,
+                source_overhang_sequence,
+            ) = candidate_sequence_relation(
                 row,
                 records,
                 resolved_idx,
@@ -334,6 +360,15 @@ def annotate_candidate_replay_relations(
             row["replay_candidate_sequence_relation"] = relation
             row["replay_candidate_sequence_added_bases"] = added_bases
             row["replay_candidate_source_overhang_bases"] = source_overhang_bases
+            row["replay_candidate_source_overhang_truth_kmer_fraction"] = format_float(
+                sequence_kmer_fraction(
+                    source_overhang_sequence,
+                    truth_sequences.get(
+                        row.get("truth_best_truth_kmer_transcript", ""), ""
+                    ),
+                    k,
+                )
+            )
             row["replay_source_resolution"] = source_resolution
             row["replay_resolved_record_idx"] = str(resolved_idx)
 
@@ -364,6 +399,10 @@ def read_fasta_records(path: Path) -> list[tuple[str, str, str]]:
                 parts.append(line)
     finish_record()
     return records
+
+
+def read_fasta_map(path: Path) -> dict[str, str]:
+    return {name: seq for name, _header, seq in read_fasta_records(path)}
 
 
 def component_record_path_index(
@@ -436,32 +475,56 @@ def candidate_sequence_relation(
     row: dict[str, str],
     records: list[tuple[str, str, str]],
     record_idx: int,
-) -> tuple[str, str, str]:
+) -> tuple[str, str, str, str]:
     if record_idx < 0 or record_idx >= len(records):
-        return "record_idx_invalid", "", ""
+        return "record_idx_invalid", "", "", ""
     source = records[record_idx][2].upper()
     candidate_sequence = row.get("candidate_sequence", "").upper()
     side = row.get("side", "")
     if side == "prefix" and candidate_sequence.endswith(source):
-        return "prefix_added", str(len(candidate_sequence) - len(source)), "0"
+        return "prefix_added", str(len(candidate_sequence) - len(source)), "0", ""
     if side == "suffix" and candidate_sequence.startswith(source):
-        return "suffix_added", str(len(candidate_sequence) - len(source)), "0"
+        return "suffix_added", str(len(candidate_sequence) - len(source)), "0", ""
     if candidate_sequence.startswith(source):
-        return "starts_with_source", str(len(candidate_sequence) - len(source)), "0"
+        return "starts_with_source", str(len(candidate_sequence) - len(source)), "0", ""
     if candidate_sequence.endswith(source):
-        return "ends_with_source", str(len(candidate_sequence) - len(source)), "0"
+        return "ends_with_source", str(len(candidate_sequence) - len(source)), "0", ""
     if source and source in candidate_sequence:
-        return "contains_source_internal", "", "0"
+        return "contains_source_internal", "", "0", ""
     if candidate_sequence and candidate_sequence in source:
         pos = source.find(candidate_sequence)
         if side == "prefix":
             overhang = pos
+            overhang_sequence = source[:pos]
         elif side == "suffix":
             overhang = len(source) - pos - len(candidate_sequence)
+            overhang_sequence = source[pos + len(candidate_sequence) :]
         else:
-            overhang = max(pos, len(source) - pos - len(candidate_sequence))
-        return "candidate_contained_by_source", "", str(max(0, overhang))
-    return "no_source_subsequence", "", "0"
+            left_overhang = pos
+            right_overhang = len(source) - pos - len(candidate_sequence)
+            if left_overhang >= right_overhang:
+                overhang = left_overhang
+                overhang_sequence = source[:pos]
+            else:
+                overhang = right_overhang
+                overhang_sequence = source[pos + len(candidate_sequence) :]
+        return "candidate_contained_by_source", "", str(max(0, overhang)), overhang_sequence
+    return "no_source_subsequence", "", "0", ""
+
+
+def sequence_kmer_fraction(query: str, target: str, k: int) -> float:
+    if not query or not target or k <= 0 or len(query) < k:
+        return 0.0
+    total = len(query) - k + 1
+    if total <= 0:
+        return 0.0
+    target_kmers = {target[idx : idx + k] for idx in range(0, len(target) - k + 1)}
+    if not target_kmers:
+        return 0.0
+    hits = sum(
+        1 for idx in range(0, total) if query[idx : idx + k] in target_kmers
+    )
+    return hits / total
 
 
 def collect_replay_candidates(
@@ -520,6 +583,9 @@ def replay_output_row(target: dict[str, str], row: dict[str, str]) -> dict[str, 
         ),
         "replay_candidate_source_overhang_bases": row.get(
             "replay_candidate_source_overhang_bases", ""
+        ),
+        "replay_candidate_source_overhang_truth_kmer_fraction": row.get(
+            "replay_candidate_source_overhang_truth_kmer_fraction", ""
         ),
         "replay_source_resolution": row.get("replay_source_resolution", ""),
         "replay_resolved_record_idx": row.get("replay_resolved_record_idx", ""),
@@ -606,6 +672,19 @@ def summarize_details(details: list[dict[str, str]]) -> list[dict[str, str]]:
                         default=0,
                     )
                 ),
+                "max_replay_post_apply_overhang_truth_kmer_fraction": format_float(
+                    max(
+                        (
+                            parse_float(
+                                r[
+                                    "max_replay_post_apply_overhang_truth_kmer_fraction"
+                                ]
+                            )
+                            for r in rows
+                        ),
+                        default=0.0,
+                    )
+                ),
             }
         )
     return summary
@@ -627,6 +706,10 @@ def parse_float(value: str) -> float:
 
 def format_counts(counts: Counter[str]) -> str:
     return ";".join(f"{key}:{counts[key]}" for key in sorted(counts) if key)
+
+
+def format_float(value: float) -> str:
+    return f"{value:.6f}"
 
 
 def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:

@@ -11,6 +11,44 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 598 Performance Snapshot
+
+Cycle 598 extends the post-apply containment diagnostic from Cycle597 with a
+truth-k-mer check. `bench/summarize_read_terminal_partial_targets.py` now accepts
+`--truth-fasta` and `-k/--kmer-size`, and for post-apply-contained candidates it
+reports the fraction of terminal source-overhang k-mers present in the matched
+truth transcript. `bench/compare.py` forwards the truth FASTA and evaluation
+k-mer size when it generates same-run partial-target replay filters.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle598-post-apply-overhang-truth/summary.tsv`
+- Current partial target summary:
+  `work/cycle598-post-apply-overhang-truth/mintx.component_read_terminal_support_rejected_replay.partial_targets.summary.tsv`
+- Current partial target details:
+  `work/cycle598-post-apply-overhang-truth/mintx.component_read_terminal_support_rejected_replay.partial_targets.details.tsv`
+- Previous-cycle benchmark:
+  `work/cycle597-post-apply-contained-partial-targets/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle588-targeted-support-rejected-suffix-replay/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | post-apply contained | max source overhang | max overhang truth k-mer fraction | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 588 | 10-cycle baseline | arabidopsis | mintx targeted support-rejected suffix replay | 21.181 | 100.6 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | n/a | n/a | n/a | targeted replay baseline |
+| Cycle 597 | previous cycle | arabidopsis | mintx + post-apply containment diagnostic | 20.840 | 104.3 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 24 | 214 | n/a | post-apply contained count |
+| Cycle 598 | current | arabidopsis | mintx + overhang truth-kmer diagnostic | 20.917 | 103.4 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 24 | 214 | 1.0000 | overhangs match target truth k-mers |
+
+Cycle598 still does not improve recall, but it changes the interpretation of
+the blocker. The post-apply source overhangs for `AT3G48330.3` and
+`AT3G48330.4` are not random or obviously wrong tails: both have maximum
+overhang truth-k-mer fraction `1.000000` at `k=31`. The remaining failure is
+therefore likely not "wrong tail was appended"; it is that even the correct
+post-apply tail is not enough to make those transcripts full. The next cycle
+should compare the post-apply source interval against the truth interval for
+these two transcripts and identify the remaining missing segment after the
+accepted overhang.
+
 ## Cycle 597 Performance Snapshot
 
 Cycle 597 adds a post-apply containment diagnostic to
