@@ -11,6 +11,38 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 608 Swiss-Prot / Remap Backend Matrix
+
+Cycle 608 starts the backend-replacement comparison requested for the
+Swiss-Prot and read-remap paths. The implementation surface already exposes two
+Swiss-Prot backends through `bench/compare.py`: `annotate` uses DIAMOND BLASTX,
+while `sketch` uses MinTx's internal translated k-mer sketch. The same compare
+matrix also exposes read-remap profiles for Bowtie2 and the internal exact
+read/rc containment remapper.
+
+Artifact: `work/cycle608-swissprot-remap-backend-matrix/summary.tsv`.
+This run used the Arabidopsis degraded 50-transcript/10k-read panel, 4 threads,
+explicit cached Swiss-Prot FASTA, and the Cycle607 additive mate-union preset.
+`bowtie2` and `bowtie2-build` were not available on this machine, so the Bowtie2
+remap rows show `missing_tool`; their assembly/Swiss-Prot timings are still
+valid, but Bowtie2 remap timing and rate need a rerun after installing Bowtie2.
+
+| cycle | tool | Swiss-Prot backend | remap backend | status | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | remap status | remap seconds | remap rate | Swiss-Prot hits/query-hit records |
+|---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| 608 | mintx_swissprot_diamond_bowtie2 | DIAMOND annotate | Bowtie2 | ok | 13.497 | 822.8 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | missing_tool | n/a | n/a | 234/70 |
+| 608 | mintx_swissprot_diamond_internal | DIAMOND annotate | internal exact | ok | 13.531 | 828.2 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | ok | 0.276 | 0.72365 | 234/70 |
+| 608 | mintx_swissprot_sketch_bowtie2 | internal sketch | Bowtie2 | ok | 10.115 | 35.6 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | missing_tool | n/a | n/a | 755/151 |
+| 608 | mintx_swissprot_sketch_internal | internal sketch | internal exact | ok | 9.986 | 37.2 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | ok | 0.296 | 0.72365 | 755/151 |
+
+Interpretation: the internal Swiss-Prot sketch is already the faster/lower-RAM
+path on this panel, at about `10.0s` and `36-37 MiB` versus `13.5s` and
+`823-828 MiB` for DIAMOND annotate. The assembly metrics are unchanged across
+backends here, which means this benchmark is measuring backend cost and evidence
+coverage, not yet a Swiss-Prot-guided recall gain. The internal exact remapper
+works and is cheap on this panel, but it is exact containment only; the Bowtie2
+comparison must be rerun in an environment with Bowtie2 installed before treating
+it as a replacement-quality decision.
+
 ## Cycle 607 Additive Mate-Union Promotion
 
 Cycle 607 adds `--mintx-component-read-terminal-mate-union-preset
