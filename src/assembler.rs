@@ -6241,6 +6241,26 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_sketch_proteins_scanned\t{}",
+            swissprot.sketch_proteins_scanned
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_matching_kmer_events\t{}",
+            swissprot.sketch_matching_kmer_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_unique_matching_kmers\t{}",
+            swissprot.sketch_unique_matching_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_max_unique_matching_kmers_per_protein\t{}",
+            swissprot.sketch_max_unique_matching_kmers_per_protein
+        )?;
+        writeln!(
+            writer,
             "swissprot_records\t{}",
             swissprot.primary_guidance.records
         )?;

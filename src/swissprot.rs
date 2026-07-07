@@ -244,6 +244,10 @@ pub struct SwissProtAnnotationStats {
     pub diamond_db_created: bool,
     pub hits: usize,
     pub queries_with_hits: usize,
+    pub sketch_proteins_scanned: usize,
+    pub sketch_matching_kmer_events: usize,
+    pub sketch_unique_matching_kmers: usize,
+    pub sketch_max_unique_matching_kmers_per_protein: usize,
     pub primary_guidance: SwissProtGuidanceStats,
     pub candidate_annotations: Vec<SwissProtQueryAnnotationStats>,
     pub candidate_summary: Option<SwissProtCandidateSummaryStats>,
@@ -640,6 +644,11 @@ pub fn annotate_output_with_swissprot(
             diamond_db_created: false,
             hits: primary.hits,
             queries_with_hits: primary.queries_with_hits,
+            sketch_proteins_scanned: sketch_stats[0].proteins_scanned,
+            sketch_matching_kmer_events: sketch_stats[0].matching_kmer_events,
+            sketch_unique_matching_kmers: sketch_stats[0].unique_matching_kmers,
+            sketch_max_unique_matching_kmers_per_protein: sketch_stats[0]
+                .max_unique_matching_kmers_per_protein,
             primary_guidance,
             candidate_annotations,
             candidate_summary,
@@ -708,6 +717,10 @@ pub fn annotate_output_with_swissprot(
             .unwrap_or(false),
         hits: primary.hits,
         queries_with_hits: primary.queries_with_hits,
+        sketch_proteins_scanned: 0,
+        sketch_matching_kmer_events: 0,
+        sketch_unique_matching_kmers: 0,
+        sketch_max_unique_matching_kmers_per_protein: 0,
         primary_guidance,
         candidate_annotations,
         candidate_summary,
@@ -1087,6 +1100,10 @@ struct SketchAnnotationInput {
 struct SketchAnnotationRunStats {
     hits: usize,
     queries_with_hits: usize,
+    proteins_scanned: usize,
+    matching_kmer_events: usize,
+    unique_matching_kmers: usize,
+    max_unique_matching_kmers_per_protein: usize,
 }
 
 fn run_swissprot_sketch(
@@ -1129,14 +1146,20 @@ fn run_swissprot_sketch_batch(
     let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
     let mut touched_queries = Vec::<usize>::new();
+    let mut proteins_scanned = 0_usize;
+    let mut matching_kmer_events = 0_usize;
+    let mut unique_matching_kmers = 0_usize;
+    let mut max_unique_matching_kmers_per_protein = 0_usize;
     for_each_fasta_record(swissprot_fasta, |protein| {
         seen_matching_kmers.clear();
         touched_queries.clear();
         if protein.seq.len() < SWISSPROT_SKETCH_K {
             return Ok(());
         }
+        proteins_scanned += 1;
         for_each_peptide_kmer(&protein.seq, |kmer| {
             if let Some(query_ids) = query_postings.get(&kmer) {
+                matching_kmer_events += 1;
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
@@ -1149,6 +1172,9 @@ fn run_swissprot_sketch_batch(
                 }
             }
         });
+        unique_matching_kmers += seen_matching_kmers.len();
+        max_unique_matching_kmers_per_protein =
+            max_unique_matching_kmers_per_protein.max(seen_matching_kmers.len());
         for query_idx in &touched_queries {
             let score = query_scores[*query_idx];
             query_scores[*query_idx] = 0;
@@ -1178,6 +1204,12 @@ fn run_swissprot_sketch_batch(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut run_stats = vec![SketchAnnotationRunStats::default(); inputs.len()];
+    for stats in &mut run_stats {
+        stats.proteins_scanned = proteins_scanned;
+        stats.matching_kmer_events = matching_kmer_events;
+        stats.unique_matching_kmers = unique_matching_kmers;
+        stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
+    }
     for (query, hits) in queries.iter().zip(query_hits.iter_mut()) {
         hits.sort_by(|left, right| {
             right
