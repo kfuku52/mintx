@@ -1284,7 +1284,7 @@ fn append_query_sketches(
         for kmer in query_kmers {
             query_postings
                 .entry(kmer)
-                .or_default()
+                .or_insert_with(|| Vec::with_capacity(1))
                 .push(query_idx as u32);
         }
         sketches.push(QuerySketch {

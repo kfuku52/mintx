@@ -719,6 +719,29 @@ because it increased measured peak RSS; the next memory cycle should instead
 avoid over-allocation while building postings, for example by using smaller
 inline/specialized posting storage or a two-pass edge count.
 
+## Cycle 543 Swiss-Prot Query Posting Cap-1 Init Snapshot
+
+Cycle 543 changes newly created Swiss-Prot sketch query-posting vectors from
+the default first-push allocation to `Vec::with_capacity(1)`. This targets the
+posting over-allocation exposed by Cycle542 without a post-build shrink pass,
+which had increased peak RSS.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle543:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | materialized | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | posting kmers | posting edges | posting capacity | cap/edge | max fanout |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle533 | 10-cycle baseline: rolling protein kmers | 27.486 | 134.8 | 17506 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a | n/a |
+| Cycle542 | previous: query posting diagnostics | 27.670 | 133.5 | 17667 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 19266500 | 1.6028 | 2890 |
+| Cycle543 | current: cap-1 posting init | 28.494 | 131.6 | 18320 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 19205597 | 1.5977 | 2890 |
+
+Cycle543 keeps Swiss-Prot hit counts, replay selection, full/full-contained
+recall, precision, and uncontained contigs unchanged. It lowers posting
+capacity by `60903` `u32` slots and peak RSS from `133.5 MB` to `131.6 MB`,
+but slows the run from `27.670 s` to `28.494 s`. The small capacity reduction
+shows that first-push over-allocation is only a minor part of the posting
+memory surface; a larger gain likely needs a real two-pass count/build or
+specialized posting storage rather than a different initial `Vec` capacity.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
