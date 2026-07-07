@@ -671,6 +671,28 @@ therefore a small speed-oriented trade-off rather than a memory improvement;
 the next memory cycle should either reduce the vector peak or prefer the older
 HashSet query build when RSS is the primary target.
 
+## Cycle 541 Restored Swiss-Prot Query HashSet Snapshot
+
+Cycle 541 reverts the Cycle540 vector query-kmer build and restores per-query
+`HashSet<u64>` deduplication for translated Swiss-Prot sketch queries. The
+Cycle540 vector path was slightly faster, but it increased peak RSS on the
+strict guarded replay benchmark. Restoring the HashSet path favors MinTx's
+low-memory target while keeping the same Swiss-Prot hits and replay selection.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle541:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | materialized | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | duplicate fraction |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle531 | 10-cycle baseline: streaming sketch postings | 30.056 | 135.9 | 19915 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | n/a |
+| Cycle540 | previous: vector query-kmer build | 27.178 | 152.1 | 17029 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 0.011317016926 |
+| Cycle541 | current: restored query HashSet | 28.335 | 131.6 | 18087 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 0.011317016926 |
+
+Cycle541 keeps all assembly-quality metrics, Swiss-Prot hit counts, selected
+replay records, and sketch matching-kmer totals identical to Cycle540. Peak
+RSS drops from `152.1 MB` to `131.6 MB`, lower than both Cycle540 and the
+Cycle531 10-cycle baseline. The trade-off is wall time: `28.335 s` is slower
+than Cycle540's `27.178 s`, but still faster than Cycle531's `30.056 s`.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
