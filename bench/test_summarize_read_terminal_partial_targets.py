@@ -133,6 +133,146 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                 "high_partial_right_support_rejected_suffix",
             )
 
+    def test_component_fasta_filters_replay_candidates_to_true_extensions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_tx = root / "per_transcript.tsv"
+            records = root / "records.tsv"
+            component = root / "component.fa"
+            out = root / "summary.tsv"
+            details = root / "details.tsv"
+            replay = root / "replay.tsv"
+            write_tsv(
+                per_tx,
+                [
+                    "transcript",
+                    "partial_completion_class",
+                    "partial_completion_action",
+                    "partial_missing_side",
+                    "interval_coverage",
+                    "left_gap_bases",
+                    "right_gap_bases",
+                    "largest_gap_bases",
+                ],
+                [
+                    {
+                        "transcript": "tx_right",
+                        "partial_completion_class": "high_partial",
+                        "partial_completion_action": "extend_right",
+                        "partial_missing_side": "right",
+                        "interval_coverage": "0.8",
+                        "left_gap_bases": "0",
+                        "right_gap_bases": "50",
+                        "largest_gap_bases": "50",
+                    },
+                ],
+            )
+            component.write_text(
+                ">stale path=stale\nGGGG\n"
+                ">source path=source|rank=1\nAAACCC\n"
+            )
+            write_tsv(
+                records,
+                [
+                    "candidate_id",
+                    "truth_best_truth_kmer_transcript",
+                    "record_idx",
+                    "record_path",
+                    "component_id",
+                    "side",
+                    "status",
+                    "compatible_support",
+                    "trimmed_extension_bases",
+                    "extension_bases",
+                    "candidate_sequence",
+                    "truth_class",
+                    "truth_status",
+                    "truth_novel_kmers",
+                    "truth_best_truth_kmer_coverage",
+                ],
+                [
+                    {
+                        "candidate_id": "rt_suffix_contained",
+                        "truth_best_truth_kmer_transcript": "tx_right",
+                        "record_idx": "1",
+                        "record_path": "source|rank=1",
+                        "component_id": "c1",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "compatible_support": "2",
+                        "trimmed_extension_bases": "40",
+                        "extension_bases": "40",
+                        "candidate_sequence": "AAAC",
+                        "truth_class": "truth_supported",
+                        "truth_status": "truth_contained",
+                        "truth_novel_kmers": "0",
+                        "truth_best_truth_kmer_coverage": "0.85",
+                    },
+                    {
+                        "candidate_id": "rt_suffix_added",
+                        "truth_best_truth_kmer_transcript": "tx_right",
+                        "record_idx": "0",
+                        "record_path": "source|rank=1",
+                        "component_id": "c1",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "compatible_support": "2",
+                        "trimmed_extension_bases": "3",
+                        "extension_bases": "3",
+                        "candidate_sequence": "AAACCCTTT",
+                        "truth_class": "truth_supported",
+                        "truth_status": "truth_contained",
+                        "truth_novel_kmers": "0",
+                        "truth_best_truth_kmer_coverage": "0.84",
+                    },
+                ],
+            )
+
+            subprocess.run(
+                [
+                    "python3",
+                    str(SCRIPT),
+                    "--per-transcript",
+                    str(per_tx),
+                    "--candidate-records",
+                    str(records),
+                    "--out",
+                    str(out),
+                    "--details-out",
+                    str(details),
+                    "--replay-candidates-out",
+                    str(replay),
+                    "--component-fasta",
+                    str(component),
+                    "--resolve-record-idx-by-path",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["expected_side_replay_candidate_rows"], "1")
+            self.assertEqual(row["expected_side_replay_extension_candidate_rows"], "1")
+            detail = read_tsv(details)[0]
+            self.assertIn(
+                "candidate_contained_by_source:1",
+                detail["replay_candidate_relation_counts"],
+            )
+            self.assertEqual(
+                detail["best_replay_extension_candidate_id"],
+                "rt_suffix_added",
+            )
+            replay_rows = read_tsv(replay)
+            self.assertEqual(len(replay_rows), 1)
+            self.assertEqual(replay_rows[0]["candidate_id"], "rt_suffix_added")
+            self.assertEqual(
+                replay_rows[0]["replay_candidate_sequence_relation"],
+                "suffix_added",
+            )
+            self.assertEqual(
+                replay_rows[0]["replay_candidate_sequence_added_bases"],
+                "3",
+            )
+
 
 def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
     with path.open("w", newline="") as handle:

@@ -9399,7 +9399,15 @@ def run_support_rejected_partial_target_filter(
         str(details_path),
         "--replay-candidates-out",
         str(filter_path),
+        "--component-fasta",
+        str(component_fasta_path),
     ]
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_resolve_record_idx_by_path",
+        False,
+    ):
+        cmd.append("--resolve-record-idx-by-path")
     result["read_terminal_support_rejected_replay_partial_target_filter_command"] = " ".join(
         cmd
     )

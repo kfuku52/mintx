@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -24,8 +25,10 @@ SUMMARY_FIELDS = [
     "expected_side_accepted_rows",
     "expected_side_support_rejected_rows",
     "expected_side_replay_candidate_rows",
+    "expected_side_replay_extension_candidate_rows",
     "max_expected_side_extension_bases",
     "max_replay_candidate_extension_bases",
+    "max_replay_extension_candidate_added_bases",
 ]
 
 DETAIL_FIELDS = [
@@ -43,11 +46,16 @@ DETAIL_FIELDS = [
     "expected_side_accepted_rows",
     "expected_side_support_rejected_rows",
     "expected_side_replay_candidate_rows",
+    "expected_side_replay_extension_candidate_rows",
     "max_expected_side_extension_bases",
     "max_replay_candidate_extension_bases",
+    "max_replay_extension_candidate_added_bases",
     "best_expected_side_status",
     "best_expected_side_candidate_id",
     "best_expected_side_truth_kmer_coverage",
+    "replay_candidate_relation_counts",
+    "best_replay_extension_candidate_id",
+    "best_replay_extension_candidate_added_bases",
 ]
 
 REPLAY_FIELDS = [
@@ -73,6 +81,10 @@ REPLAY_FIELDS = [
     "source_bridge_support_sum",
     "candidate_max_same_component_shared_fraction",
     "candidate_terminal_same_component_shared_fraction",
+    "replay_candidate_sequence_relation",
+    "replay_candidate_sequence_added_bases",
+    "replay_source_resolution",
+    "replay_resolved_record_idx",
     "recommendation_reason",
 ]
 
@@ -84,10 +96,18 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--details-out", type=Path)
     parser.add_argument("--replay-candidates-out", type=Path)
+    parser.add_argument("--component-fasta", type=Path)
+    parser.add_argument("--resolve-record-idx-by-path", action="store_true")
     args = parser.parse_args()
 
     targets = read_partial_targets(args.per_transcript)
     candidates = read_candidate_records(args.candidate_records)
+    if args.component_fasta is not None:
+        annotate_candidate_replay_relations(
+            candidates,
+            args.component_fasta,
+            args.resolve_record_idx_by_path,
+        )
     details = [summarize_target(target, candidates.get(target["transcript"], [])) for target in targets]
     summary = summarize_details(details)
     write_tsv(args.out, SUMMARY_FIELDS, summary)
@@ -127,10 +147,20 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
     expected_rows = [row for row in rows if row.get("side") in expected]
     accepted = [row for row in expected_rows if row.get("status") == "accepted"]
     support_rejected = [row for row in expected_rows if row.get("status") == "support_rejected"]
-    replay_rows = replay_candidate_rows(target, expected_rows)
+    raw_replay_rows = replay_candidate_rows(
+        target,
+        expected_rows,
+        require_replay_extension_relation=False,
+    )
+    replay_rows = [
+        row for row in raw_replay_rows if is_replay_candidate_relation_allowed(row)
+    ]
+    replay_extension_rows = [row for row in replay_rows if is_replay_extension_candidate(row)]
     best = best_expected_candidate(expected_rows)
+    best_replay_extension = best_replay_extension_candidate(replay_extension_rows)
     max_extension = max((parse_int(row.get("trimmed_extension_bases", "0")) for row in expected_rows), default=0)
     max_replay_extension = max((parse_int(row.get("trimmed_extension_bases", "0")) for row in replay_rows), default=0)
+    max_replay_added = max((parse_int(row.get("replay_candidate_sequence_added_bases", "0")) for row in replay_extension_rows), default=0)
     return {
         "transcript": target.get("transcript", ""),
         "partial_class": target.get("partial_completion_class", ""),
@@ -146,11 +176,20 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         "expected_side_accepted_rows": str(len(accepted)),
         "expected_side_support_rejected_rows": str(len(support_rejected)),
         "expected_side_replay_candidate_rows": str(len(replay_rows)),
+        "expected_side_replay_extension_candidate_rows": str(len(replay_extension_rows)),
         "max_expected_side_extension_bases": str(max_extension),
         "max_replay_candidate_extension_bases": str(max_replay_extension),
+        "max_replay_extension_candidate_added_bases": str(max_replay_added),
         "best_expected_side_status": best.get("status", ""),
         "best_expected_side_candidate_id": best.get("candidate_id", ""),
         "best_expected_side_truth_kmer_coverage": best.get("truth_best_truth_kmer_coverage", ""),
+        "replay_candidate_relation_counts": format_counts(
+            Counter(row.get("replay_candidate_sequence_relation", "") for row in raw_replay_rows)
+        ),
+        "best_replay_extension_candidate_id": best_replay_extension.get("candidate_id", ""),
+        "best_replay_extension_candidate_added_bases": best_replay_extension.get(
+            "replay_candidate_sequence_added_bases", ""
+        ),
     }
 
 
@@ -177,14 +216,32 @@ def best_expected_candidate(rows: list[dict[str, str]]) -> dict[str, str]:
     )
 
 
+def best_replay_extension_candidate(rows: list[dict[str, str]]) -> dict[str, str]:
+    if not rows:
+        return {}
+    return max(
+        rows,
+        key=lambda row: (
+            parse_int(row.get("replay_candidate_sequence_added_bases", "0")),
+            parse_int(row.get("trimmed_extension_bases", "0")),
+            parse_float(row.get("truth_best_truth_kmer_coverage", "0")),
+        ),
+    )
+
+
 def replay_candidate_rows(
     target: dict[str, str],
     expected_rows: list[dict[str, str]],
+    require_replay_extension_relation: bool = True,
 ) -> list[dict[str, str]]:
     return [
         row
         for row in expected_rows
         if is_high_partial_right_support_rejected_suffix_candidate(target, row)
+        and (
+            not require_replay_extension_relation
+            or is_replay_candidate_relation_allowed(row)
+        )
     ]
 
 
@@ -210,6 +267,166 @@ def is_high_partial_right_support_rejected_suffix_candidate(
     if right_gap > 0 and parse_int(row.get("trimmed_extension_bases", "0")) > right_gap:
         return False
     return True
+
+
+def is_replay_candidate_relation_allowed(row: dict[str, str]) -> bool:
+    if "replay_candidate_sequence_relation" not in row:
+        return True
+    return is_replay_extension_candidate(row)
+
+
+def is_replay_extension_candidate(row: dict[str, str]) -> bool:
+    relation = row.get("replay_candidate_sequence_relation", "")
+    side = row.get("side", "")
+    if parse_int(row.get("replay_candidate_sequence_added_bases", "0")) <= 0:
+        return False
+    return (side == "prefix" and relation == "prefix_added") or (
+        side == "suffix" and relation == "suffix_added"
+    )
+
+
+def annotate_candidate_replay_relations(
+    candidates: dict[str, list[dict[str, str]]],
+    component_fasta: Path,
+    resolve_by_path: bool,
+) -> None:
+    records = read_fasta_records(component_fasta)
+    path_index = component_record_path_index(records)
+    for rows in candidates.values():
+        for row in rows:
+            resolved_idx, source_resolution = resolve_component_record_idx(
+                row,
+                path_index,
+                resolve_by_path,
+            )
+            relation, added_bases = candidate_sequence_relation(
+                row,
+                records,
+                resolved_idx,
+            )
+            row["replay_candidate_sequence_relation"] = relation
+            row["replay_candidate_sequence_added_bases"] = added_bases
+            row["replay_source_resolution"] = source_resolution
+            row["replay_resolved_record_idx"] = str(resolved_idx)
+
+
+def read_fasta_records(path: Path) -> list[tuple[str, str, str]]:
+    records: list[tuple[str, str, str]] = []
+    header = ""
+    parts: list[str] = []
+
+    def finish_record() -> None:
+        nonlocal header, parts
+        if not header:
+            return
+        name = header.split()[0] if header.split() else header
+        records.append((name, header, "".join(parts).upper()))
+        header = ""
+        parts = []
+
+    with path.open() as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                finish_record()
+                header = line[1:]
+            else:
+                parts.append(line)
+    finish_record()
+    return records
+
+
+def component_record_path_index(
+    records: list[tuple[str, str, str]]
+) -> tuple[dict[str, int], set[str], dict[str, int], set[str]]:
+    exact_positions: dict[str, list[int]] = defaultdict(list)
+    normalized_positions: dict[str, list[int]] = defaultdict(list)
+    for idx, (_name, header, _seq) in enumerate(records):
+        record_path = component_record_path_from_header(header)
+        if not record_path:
+            continue
+        exact_positions[record_path].append(idx)
+        normalized = normalize_component_record_path(record_path)
+        if normalized:
+            normalized_positions[normalized].append(idx)
+    exact = {
+        record_path: positions[0]
+        for record_path, positions in exact_positions.items()
+        if len(positions) == 1
+    }
+    exact_ambiguous = {
+        record_path for record_path, positions in exact_positions.items() if len(positions) > 1
+    }
+    normalized = {
+        record_path: positions[0]
+        for record_path, positions in normalized_positions.items()
+        if len(positions) == 1
+    }
+    normalized_ambiguous = {
+        record_path
+        for record_path, positions in normalized_positions.items()
+        if len(positions) > 1
+    }
+    return exact, exact_ambiguous, normalized, normalized_ambiguous
+
+
+def component_record_path_from_header(header: str) -> str:
+    match = re.search(r"(?:^|\s)path=([^\s]+)", header)
+    return match.group(1) if match else ""
+
+
+def normalize_component_record_path(record_path: str) -> str:
+    return record_path.strip().split("|", 1)[0]
+
+
+def resolve_component_record_idx(
+    row: dict[str, str],
+    path_index: tuple[dict[str, int], set[str], dict[str, int], set[str]],
+    resolve_by_path: bool,
+) -> tuple[int, str]:
+    original_idx = parse_int(row.get("record_idx", "-1"))
+    if resolve_by_path:
+        exact, exact_ambiguous, normalized, normalized_ambiguous = path_index
+        row_path = row.get("record_path", "").strip()
+        if row_path:
+            if row_path in exact_ambiguous:
+                return original_idx, "path_ambiguous"
+            if row_path in exact:
+                return exact[row_path], "path_exact"
+            normalized_path = normalize_component_record_path(row_path)
+            if normalized_path in normalized_ambiguous:
+                return original_idx, "path_normalized_ambiguous"
+            if normalized_path in normalized:
+                return normalized[normalized_path], "path_normalized"
+            return original_idx, "path_missing"
+    return original_idx, "record_idx"
+
+
+def candidate_sequence_relation(
+    row: dict[str, str],
+    records: list[tuple[str, str, str]],
+    record_idx: int,
+) -> tuple[str, str]:
+    if record_idx < 0 or record_idx >= len(records):
+        return "record_idx_invalid", ""
+    source = records[record_idx][2].upper()
+    candidate_sequence = row.get("candidate_sequence", "").upper()
+    side = row.get("side", "")
+    if side == "prefix" and candidate_sequence.endswith(source):
+        return "prefix_added", str(len(candidate_sequence) - len(source))
+    if side == "suffix" and candidate_sequence.startswith(source):
+        return "suffix_added", str(len(candidate_sequence) - len(source))
+    if candidate_sequence.startswith(source):
+        return "starts_with_source", str(len(candidate_sequence) - len(source))
+    if candidate_sequence.endswith(source):
+        return "ends_with_source", str(len(candidate_sequence) - len(source))
+    if source and source in candidate_sequence:
+        return "contains_source_internal", ""
+    if candidate_sequence and candidate_sequence in source:
+        return "candidate_contained_by_source", ""
+    return "no_source_subsequence", ""
 
 
 def collect_replay_candidates(
@@ -260,6 +477,14 @@ def replay_output_row(target: dict[str, str], row: dict[str, str]) -> dict[str, 
         "candidate_terminal_same_component_shared_fraction": row.get(
             "candidate_terminal_same_component_shared_fraction", ""
         ),
+        "replay_candidate_sequence_relation": row.get(
+            "replay_candidate_sequence_relation", ""
+        ),
+        "replay_candidate_sequence_added_bases": row.get(
+            "replay_candidate_sequence_added_bases", ""
+        ),
+        "replay_source_resolution": row.get("replay_source_resolution", ""),
+        "replay_resolved_record_idx": row.get("replay_resolved_record_idx", ""),
         "recommendation_reason": "high_partial_right_support_rejected_suffix",
     }
 
@@ -307,11 +532,26 @@ def summarize_details(details: list[dict[str, str]]) -> list[dict[str, str]]:
                 "expected_side_replay_candidate_rows": str(
                     sum(parse_int(r["expected_side_replay_candidate_rows"]) for r in rows)
                 ),
+                "expected_side_replay_extension_candidate_rows": str(
+                    sum(
+                        parse_int(r["expected_side_replay_extension_candidate_rows"])
+                        for r in rows
+                    )
+                ),
                 "max_expected_side_extension_bases": str(
                     max((parse_int(r["max_expected_side_extension_bases"]) for r in rows), default=0)
                 ),
                 "max_replay_candidate_extension_bases": str(
                     max((parse_int(r["max_replay_candidate_extension_bases"]) for r in rows), default=0)
+                ),
+                "max_replay_extension_candidate_added_bases": str(
+                    max(
+                        (
+                            parse_int(r["max_replay_extension_candidate_added_bases"])
+                            for r in rows
+                        ),
+                        default=0,
+                    )
                 ),
             }
         )
@@ -330,6 +570,10 @@ def parse_float(value: str) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def format_counts(counts: Counter[str]) -> str:
+    return ";".join(f"{key}:{counts[key]}" for key in sorted(counts) if key)
 
 
 def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:

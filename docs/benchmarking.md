@@ -11,6 +11,49 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 596 Performance Snapshot
+
+Cycle 596 moves the Cycle595 replayability check upstream into
+`bench/summarize_read_terminal_partial_targets.py`. The summarizer can now take
+`--component-fasta` plus `--resolve-record-idx-by-path`, annotate candidate rows
+with the same source-resolution and sequence-relation labels used by replay,
+and count only true `prefix_added`/`suffix_added` rows as replay candidates.
+`bench/compare.py` forwards the current component FASTA when generating the
+same-run partial-target filter, so non-extension rows are excluded before the
+filter TSV is written. The detail TSV still records raw relation counts, which
+keeps the missing-extension reason visible.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle596-relation-aware-partial-targets/summary.tsv`
+- Current relation-aware partial target summary:
+  `work/cycle596-relation-aware-partial-targets/mintx.component_read_terminal_support_rejected_replay.partial_targets.summary.tsv`
+- Current relation-aware partial target details:
+  `work/cycle596-relation-aware-partial-targets/mintx.component_read_terminal_support_rejected_replay.partial_targets.details.tsv`
+- Current replay filter:
+  `work/cycle596-relation-aware-partial-targets/mintx.component_read_terminal_support_rejected_replay.partial_target_filter.tsv`
+- Previous-cycle benchmark:
+  `work/cycle595-replay-extension-filter/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle586-read-terminal-replay-candidates-standard/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | filter rows | raw filter rows | replay extension rows | relation detail | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Cycle 586 | 10-cycle baseline | arabidopsis | mintx | 25.077 | 94.9 | 0.5600 | 0.7800 | 0.7504 | n/a | n/a | n/a | n/a | n/a | n/a | read-terminal replay candidate baseline |
+| Cycle 595 | previous cycle | arabidopsis | mintx + extension-pruned filter | 20.825 | 105.8 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | 24 | 0 | `candidate_contained_by_source:24` | pruned after filter generation |
+| Cycle 596 | current | arabidopsis | mintx + relation-aware target summary | 20.921 | 108.1 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | 0 | 0 | `AT3G48330.3:12 contained; AT3G48330.4:12 contained` | excluded before filter generation |
+
+Cycle596 does not improve recall, but it narrows the next full-recall work more
+cleanly than Cycle595. For the high-partial right-extension targets
+`AT3G48330.3` and `AT3G48330.4`, the candidate records contain `12` raw
+support-rejected suffix rows each, but every one resolves to
+`candidate_contained_by_source`; the relation-aware replay filter therefore has
+`0` rows from the start. The next implementation cycle should target candidate
+generation/materialization itself: these transcripts need a candidate sequence
+that actually extends the resolved component source, not another shorter
+sequence contained in it.
+
 ## Cycle 595 Performance Snapshot
 
 Cycle 595 returns from backend benchmarking to the partial-to-full replay
