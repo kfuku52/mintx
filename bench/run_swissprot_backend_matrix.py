@@ -20,6 +20,7 @@ PROFILES = [
 ]
 
 FIELDS = [
+    "dataset_label",
     "tool",
     "swissprot_backend",
     "swissprot_uses_diamond",
@@ -41,13 +42,25 @@ FIELDS = [
     "remap_status",
     "remap_method",
     "skip_reason",
+    "left",
+    "right",
+    "truth",
     "command",
 ]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--left", required=True)
+    parser.add_argument(
+        "--dataset",
+        action="append",
+        default=[],
+        help=(
+            "dataset in LABEL=LEFT,RIGHT,TRUTH form; RIGHT or TRUTH may be empty. "
+            "May be repeated. When omitted, --left/--right/--truth are used."
+        ),
+    )
+    parser.add_argument("--left")
     parser.add_argument("--right")
     parser.add_argument("--truth")
     parser.add_argument("--outdir", type=Path, required=True)
@@ -76,38 +89,95 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
+    datasets = dataset_specs(args)
     args.outdir.mkdir(parents=True, exist_ok=True)
-    runnable, skipped = partition_profiles(args)
-    compare_summary = args.outdir / "summary.compare.tsv"
-    command = build_compare_command(args, runnable, compare_summary.parent)
 
     if args.dry_run:
-        write_text(args.outdir / "command.txt", shlex.join(command) + "\n")
-        rows = [dry_run_row(profile, command) for profile in runnable]
-        rows.extend(skipped)
+        rows: list[dict[str, str]] = []
+        commands: list[str] = []
+        for dataset in datasets:
+            runnable, skipped = partition_profiles(args, dataset)
+            command = build_compare_command(
+                args,
+                dataset,
+                runnable,
+                dataset_outdir(args.outdir, dataset, len(datasets)),
+            )
+            commands.append(shlex.join(command))
+            rows.extend(dry_run_row(profile, command, dataset) for profile in runnable)
+            rows.extend(skipped)
+        write_text(args.outdir / "command.txt", "\n".join(commands) + "\n")
         write_matrix(args.outdir / "summary.tsv", rows)
         print(args.outdir / "summary.tsv")
         return 0
 
-    compare_rows: list[dict[str, str]] = []
-    if runnable:
-        proc = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        write_text(args.outdir / "compare.log", proc.stdout + proc.stderr)
-        if proc.returncode != 0:
-            raise SystemExit(proc.returncode)
-        produced = args.outdir / "summary.tsv"
-        if produced != compare_summary:
-            produced.replace(compare_summary)
-        compare_rows = read_tsv(compare_summary)
-
-    rows = [matrix_row(row) for row in compare_rows]
-    rows.extend(skipped)
+    rows = []
+    for dataset in datasets:
+        runnable, skipped = partition_profiles(args, dataset)
+        run_outdir = dataset_outdir(args.outdir, dataset, len(datasets))
+        compare_summary = run_outdir / "summary.compare.tsv"
+        command = build_compare_command(args, dataset, runnable, run_outdir)
+        compare_rows: list[dict[str, str]] = []
+        if runnable:
+            proc = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            write_text(run_outdir / "compare.log", proc.stdout + proc.stderr)
+            if proc.returncode != 0:
+                raise SystemExit(proc.returncode)
+            produced = run_outdir / "summary.tsv"
+            if produced != compare_summary:
+                produced.replace(compare_summary)
+            compare_rows = read_tsv(compare_summary)
+        rows.extend(matrix_row(row, dataset) for row in compare_rows)
+        rows.extend(skipped)
     write_matrix(args.outdir / "summary.tsv", rows)
     print(args.outdir / "summary.tsv")
     return 0
 
 
-def partition_profiles(args: argparse.Namespace) -> tuple[list[str], list[dict[str, str]]]:
+class DatasetSpec:
+    def __init__(self, label: str, left: str, right: str = "", truth: str = "") -> None:
+        self.label = label
+        self.left = left
+        self.right = right
+        self.truth = truth
+
+
+def dataset_specs(args: argparse.Namespace) -> list[DatasetSpec]:
+    if args.dataset:
+        return [parse_dataset_spec(spec) for spec in args.dataset]
+    if not args.left:
+        raise SystemExit("--left is required when --dataset is not used")
+    return [DatasetSpec("dataset", args.left, args.right or "", args.truth or "")]
+
+
+def parse_dataset_spec(spec: str) -> DatasetSpec:
+    if "=" not in spec:
+        raise SystemExit(f"dataset must be LABEL=LEFT,RIGHT,TRUTH: {spec}")
+    label, paths = spec.split("=", 1)
+    if not label:
+        raise SystemExit(f"dataset label is empty: {spec}")
+    parts = paths.split(",")
+    if len(parts) > 3 or not parts[0]:
+        raise SystemExit(f"dataset must be LABEL=LEFT,RIGHT,TRUTH: {spec}")
+    parts.extend([""] * (3 - len(parts)))
+    return DatasetSpec(label, parts[0], parts[1], parts[2])
+
+
+def dataset_outdir(root: Path, dataset: DatasetSpec, dataset_count: int) -> Path:
+    if dataset_count == 1:
+        return root
+    return root / safe_path_part(dataset.label)
+
+
+def safe_path_part(value: str) -> str:
+    safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in value.strip())
+    return safe or "dataset"
+
+
+def partition_profiles(
+    args: argparse.Namespace,
+    dataset: DatasetSpec,
+) -> tuple[list[str], list[dict[str, str]]]:
     runnable: list[str] = []
     skipped: list[dict[str, str]] = []
     bowtie2_ok = executable_available(args.bowtie2)
@@ -119,7 +189,7 @@ def partition_profiles(args: argparse.Namespace) -> tuple[list[str], list[dict[s
                 reason.append(f"missing {args.bowtie2}")
             if not bowtie2_build_ok:
                 reason.append(f"missing {args.bowtie2_build}")
-            row = matrix_row({"tool": profile, "status": "skipped"})
+            row = matrix_row({"tool": profile, "status": "skipped"}, dataset)
             row["skip_reason"] = "; ".join(reason)
             skipped.append(row)
         else:
@@ -136,6 +206,7 @@ def executable_available(value: str) -> bool:
 
 def build_compare_command(
     args: argparse.Namespace,
+    dataset: DatasetSpec,
     profiles: list[str],
     outdir: Path,
 ) -> list[str]:
@@ -143,7 +214,7 @@ def build_compare_command(
         sys.executable,
         str(Path(__file__).with_name("compare.py")),
         "--left",
-        args.left,
+        dataset.left,
         "--outdir",
         str(outdir),
         "--tools",
@@ -164,10 +235,10 @@ def build_compare_command(
         "--bowtie2-build",
         args.bowtie2_build,
     ]
-    if args.right:
-        cmd.extend(["--right", args.right])
-    if args.truth:
-        cmd.extend(["--truth", args.truth])
+    if dataset.right:
+        cmd.extend(["--right", dataset.right])
+    if dataset.truth:
+        cmd.extend(["--truth", dataset.truth])
     if args.mintx_revcomp_right:
         cmd.append("--mintx-revcomp-right")
     if args.mintx_revcomp_left:
@@ -198,19 +269,24 @@ def build_compare_command(
     return cmd
 
 
-def dry_run_row(profile: str, command: list[str]) -> dict[str, str]:
-    row = matrix_row({"tool": profile, "status": "dry_run"})
+def dry_run_row(
+    profile: str,
+    command: list[str],
+    dataset: DatasetSpec,
+) -> dict[str, str]:
+    row = matrix_row({"tool": profile, "status": "dry_run"}, dataset)
     row["command"] = shlex.join(command)
     return row
 
 
-def matrix_row(row: dict[str, str]) -> dict[str, str]:
+def matrix_row(row: dict[str, str], dataset: DatasetSpec) -> dict[str, str]:
     tool = row.get("tool", "")
     swissprot_backend = "diamond" if "_diamond_" in tool else "sketch"
     remap_backend = "bowtie2" if tool.endswith("_bowtie2") else "internal"
     out = {field: "" for field in FIELDS}
     out.update(
         {
+            "dataset_label": dataset.label,
             "tool": tool,
             "swissprot_backend": swissprot_backend,
             "swissprot_uses_diamond": "true" if swissprot_backend == "diamond" else "false",
@@ -218,6 +294,9 @@ def matrix_row(row: dict[str, str]) -> dict[str, str]:
             "read_remap_uses_bowtie2": "true" if remap_backend == "bowtie2" else "false",
             "status": row.get("status", ""),
             "remap_method": remap_backend,
+            "left": dataset.left,
+            "right": dataset.right,
+            "truth": dataset.truth,
         }
     )
     for field in FIELDS:

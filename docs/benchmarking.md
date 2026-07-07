@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 594 Performance Snapshot
+
+Cycle 594 extends `bench/run_swissprot_backend_matrix.py` from a single input
+comparison into a small panel runner. Repeated
+`--dataset LABEL=LEFT,RIGHT,TRUTH` arguments now run the same Swiss-Prot/remap
+backend matrix across multiple datasets, preserve `dataset_label`, `left`,
+`right`, and `truth` in the output TSV, and keep one raw `summary.compare.tsv`
+and `compare.log` per dataset subdirectory. The legacy single-dataset
+`--left/--right/--truth` mode remains supported.
+
+Artifacts:
+
+- Current backend panel:
+  `work/cycle594-swissprot-backend-matrix-panel/summary.tsv`
+- Current Arabidopsis raw compare summary:
+  `work/cycle594-swissprot-backend-matrix-panel/arabidopsis/summary.compare.tsv`
+- Current yeast raw compare summary:
+  `work/cycle594-swissprot-backend-matrix-panel/yeast/summary.compare.tsv`
+- Previous-cycle benchmark:
+  `work/cycle593-swissprot-backend-matrix/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle584-suffix2-long-cap-standard/summary.tsv`
+
+| cycle | role | dataset | tool/profile | Swiss-Prot backend | remap backend | status | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | note |
+|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 584 | 10-cycle baseline | arabidopsis | mintx | none | internal exact | ok | 24.183 | 79.6 | 0.5600 | 0.7800 | 0.7504 | 0.8200 | 0.9994 | suffix2 long-cap standard |
+| Cycle 593 | previous cycle | arabidopsis | mintx_swissprot_sketch_internal | sketch | internal exact | ok | 19.621 | 107.5 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | single-dataset matrix |
+| Cycle 593 | previous cycle | arabidopsis | mintx_swissprot_diamond_internal | DIAMOND | internal exact | ok | 37.669 | 887.5 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | single-dataset matrix |
+| Cycle 594 | current | arabidopsis | mintx_swissprot_sketch_internal | sketch | internal exact | ok | 20.436 | 105.3 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | panel row |
+| Cycle 594 | current | arabidopsis | mintx_swissprot_diamond_internal | DIAMOND | internal exact | ok | 38.250 | 904.4 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | panel row |
+| Cycle 594 | current | yeast | mintx_swissprot_sketch_internal | sketch | internal exact | ok | 9.261 | 39.3 | 0.7600 | 0.9000 | 0.8673 | 0.6600 | 0.9977 | new panel dataset |
+| Cycle 594 | current | yeast | mintx_swissprot_diamond_internal | DIAMOND | internal exact | ok | 32.077 | 826.5 | 0.7600 | 0.9000 | 0.8673 | 0.6600 | 0.9977 | new panel dataset |
+| Cycle 594 | current | arabidopsis/yeast | *_bowtie2 | sketch/DIAMOND | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing `bowtie2`; missing `bowtie2-build` |
+
+The Cycle594 panel strengthens the Cycle593 conclusion across species. On both
+Arabidopsis and yeast, internal Swiss-Prot sketch and DIAMOND annotation produce
+identical quality metrics in this benchmark matrix. Resource usage is not
+close: sketch is `1.87x` faster and `8.59x` lower-RSS than DIAMOND on
+Arabidopsis, and `3.46x` faster and `21.0x` lower-RSS on yeast. That supports
+keeping the internal sketch backend as the default low-RAM Swiss-Prot path,
+while reserving DIAMOND for explicit compatibility/diagnostic runs. Bowtie2
+remap rows still require a Bowtie2 installation; the runner now keeps them
+visible as skipped rows for each dataset.
+
 ## Cycle 593 Performance Snapshot
 
 Cycle 593 adds `bench/run_swissprot_backend_matrix.py`, a thin benchmark

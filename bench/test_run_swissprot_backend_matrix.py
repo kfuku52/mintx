@@ -50,8 +50,43 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             self.assertEqual(rows["mintx_swissprot_sketch_internal"]["status"], "dry_run")
             self.assertEqual(rows["mintx_swissprot_diamond_internal"]["swissprot_backend"], "diamond")
             self.assertEqual(rows["mintx_swissprot_sketch_internal"]["read_remap_backend"], "internal")
+            self.assertEqual(rows["mintx_swissprot_sketch_internal"]["dataset_label"], "dataset")
             self.assertEqual(rows["mintx_swissprot_sketch_bowtie2"]["status"], "skipped")
             self.assertIn("missing", rows["mintx_swissprot_diamond_bowtie2"]["skip_reason"])
+
+    def test_dry_run_accepts_multiple_dataset_specs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "matrix"
+            missing = root / "missing-bowtie2"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--dataset",
+                    f"arabidopsis={root / 'a_1.fq'},{root / 'a_2.fq'},{root / 'a.fa'}",
+                    "--dataset",
+                    f"yeast={root / 'y_1.fq'},{root / 'y_2.fq'},{root / 'y.fa'}",
+                    "--outdir",
+                    str(outdir),
+                    "--dry-run",
+                    "--bowtie2",
+                    str(missing),
+                    "--bowtie2-build",
+                    str(missing),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(outdir / "summary.tsv")
+            labels = {row["dataset_label"] for row in rows}
+            self.assertEqual(labels, {"arabidopsis", "yeast"})
+            self.assertEqual(len(rows), 8)
+            arabidopsis = [row for row in rows if row["dataset_label"] == "arabidopsis"]
+            self.assertTrue(all(row["left"].endswith("a_1.fq") for row in arabidopsis))
+            command_text = (outdir / "command.txt").read_text()
+            self.assertIn("arabidopsis", command_text)
+            self.assertIn("yeast", command_text)
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
