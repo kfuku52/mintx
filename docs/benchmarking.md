@@ -11,6 +11,46 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 555 Performance Snapshot
+
+Cycle 555 adds fanout-bucket diagnostics for Swiss-Prot sketch score updates.
+The report now splits `swissprot_sketch_query_score_update_events` into
+fanout buckets matching the posting diagnostics:
+`fanout1`, `fanout2`, `fanout3_4`, `fanout5_8`, `fanout9_16`, and
+`fanout17_plus`. This keeps assembly selection unchanged while identifying
+which posting fanout class creates the `1.67B` score-update workload.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality metrics remain unchanged. The new
+diagnostic shows the bottleneck very clearly: `1,655,204,169` score updates
+(`98.84%`) come from fanout `17+` postings. That means the next speed cycle
+should target high-fanout peptide k-mers directly, for example by capping,
+down-weighting, or deferring those postings, rather than spending more effort
+on one/two-entry posting mechanics.
+
+Artifacts:
+
+- Current: `work/cycle555-score-update-fanout-diagnostics/summary.tsv`
+- Previous: `work/cycle554-restore-usize-touched-queries/summary.tsv`
+- 10-cycle baseline: `work/cycle545-inline-small-postings/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | protein scan ms | score updates | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 545 | 27.974 | 125.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | 1.4110 |
+| Cycle 554 | 28.949 | 104.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15753 | 1674705998 | 1.0000 |
+| Cycle 555 | 28.306 | 113.5 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15254 | 1674705998 | 1.0000 |
+
+Cycle555 score-update fanout split:
+
+| fanout bucket | score updates | fraction |
+|---|---:|---:|
+| 1 | 2583465 | 0.1543% |
+| 2 | 11403888 | 0.6809% |
+| 3-4 | 1658440 | 0.0990% |
+| 5-8 | 271918 | 0.0162% |
+| 9-16 | 3584118 | 0.2140% |
+| 17+ | 1655204169 | 98.8355% |
+
 ## Cycle 554 Performance Snapshot
 
 Cycle 554 reverts the Cycle553 compact `u32` touched-query scratch list back to

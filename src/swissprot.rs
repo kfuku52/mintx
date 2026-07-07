@@ -259,6 +259,12 @@ pub struct SwissProtAnnotationStats {
     pub sketch_unique_matching_kmers: usize,
     pub sketch_max_unique_matching_kmers_per_protein: usize,
     pub sketch_query_score_update_events: usize,
+    pub sketch_query_score_update_fanout1_events: usize,
+    pub sketch_query_score_update_fanout2_events: usize,
+    pub sketch_query_score_update_fanout3_4_events: usize,
+    pub sketch_query_score_update_fanout5_8_events: usize,
+    pub sketch_query_score_update_fanout9_16_events: usize,
+    pub sketch_query_score_update_fanout17_plus_events: usize,
     pub sketch_max_touched_queries_per_protein: usize,
     pub sketch_query_count_ms: u128,
     pub sketch_posting_alloc_ms: u128,
@@ -677,6 +683,18 @@ pub fn annotate_output_with_swissprot(
             sketch_max_unique_matching_kmers_per_protein: sketch_stats[0]
                 .max_unique_matching_kmers_per_protein,
             sketch_query_score_update_events: sketch_stats[0].query_score_update_events,
+            sketch_query_score_update_fanout1_events: sketch_stats[0]
+                .query_score_update_fanout1_events,
+            sketch_query_score_update_fanout2_events: sketch_stats[0]
+                .query_score_update_fanout2_events,
+            sketch_query_score_update_fanout3_4_events: sketch_stats[0]
+                .query_score_update_fanout3_4_events,
+            sketch_query_score_update_fanout5_8_events: sketch_stats[0]
+                .query_score_update_fanout5_8_events,
+            sketch_query_score_update_fanout9_16_events: sketch_stats[0]
+                .query_score_update_fanout9_16_events,
+            sketch_query_score_update_fanout17_plus_events: sketch_stats[0]
+                .query_score_update_fanout17_plus_events,
             sketch_max_touched_queries_per_protein: sketch_stats[0].max_touched_queries_per_protein,
             sketch_query_count_ms: sketch_stats[0].query_count_ms,
             sketch_posting_alloc_ms: sketch_stats[0].posting_alloc_ms,
@@ -765,6 +783,12 @@ pub fn annotate_output_with_swissprot(
         sketch_unique_matching_kmers: 0,
         sketch_max_unique_matching_kmers_per_protein: 0,
         sketch_query_score_update_events: 0,
+        sketch_query_score_update_fanout1_events: 0,
+        sketch_query_score_update_fanout2_events: 0,
+        sketch_query_score_update_fanout3_4_events: 0,
+        sketch_query_score_update_fanout5_8_events: 0,
+        sketch_query_score_update_fanout9_16_events: 0,
+        sketch_query_score_update_fanout17_plus_events: 0,
         sketch_max_touched_queries_per_protein: 0,
         sketch_query_count_ms: 0,
         sketch_posting_alloc_ms: 0,
@@ -1164,6 +1188,12 @@ struct SketchAnnotationRunStats {
     unique_matching_kmers: usize,
     max_unique_matching_kmers_per_protein: usize,
     query_score_update_events: usize,
+    query_score_update_fanout1_events: usize,
+    query_score_update_fanout2_events: usize,
+    query_score_update_fanout3_4_events: usize,
+    query_score_update_fanout5_8_events: usize,
+    query_score_update_fanout9_16_events: usize,
+    query_score_update_fanout17_plus_events: usize,
     max_touched_queries_per_protein: usize,
     query_count_ms: u128,
     posting_alloc_ms: u128,
@@ -1241,6 +1271,12 @@ fn run_swissprot_sketch_batch(
     let mut unique_matching_kmers = 0_usize;
     let mut max_unique_matching_kmers_per_protein = 0_usize;
     let mut query_score_update_events = 0_usize;
+    let mut query_score_update_fanout1_events = 0_usize;
+    let mut query_score_update_fanout2_events = 0_usize;
+    let mut query_score_update_fanout3_4_events = 0_usize;
+    let mut query_score_update_fanout5_8_events = 0_usize;
+    let mut query_score_update_fanout9_16_events = 0_usize;
+    let mut query_score_update_fanout17_plus_events = 0_usize;
     let mut max_touched_queries_per_protein = 0_usize;
     let protein_scan_start = Instant::now();
     for_each_fasta_record(swissprot_fasta, |protein| {
@@ -1256,11 +1292,32 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                query_score_update_events += query_ids.add_to_scores(
+                let score_updates = query_ids.add_to_scores(
                     &query_posting_edges,
                     &mut query_scores,
                     &mut touched_queries,
                 );
+                query_score_update_events += score_updates;
+                match query_ids.fanout_bucket(&query_posting_edges) {
+                    QueryPostingFanoutBucket::Fanout1 => {
+                        query_score_update_fanout1_events += score_updates
+                    }
+                    QueryPostingFanoutBucket::Fanout2 => {
+                        query_score_update_fanout2_events += score_updates
+                    }
+                    QueryPostingFanoutBucket::Fanout3To4 => {
+                        query_score_update_fanout3_4_events += score_updates
+                    }
+                    QueryPostingFanoutBucket::Fanout5To8 => {
+                        query_score_update_fanout5_8_events += score_updates
+                    }
+                    QueryPostingFanoutBucket::Fanout9To16 => {
+                        query_score_update_fanout9_16_events += score_updates
+                    }
+                    QueryPostingFanoutBucket::Fanout17Plus => {
+                        query_score_update_fanout17_plus_events += score_updates
+                    }
+                }
             }
         });
         unique_matching_kmers += seen_matching_kmers.len();
@@ -1314,6 +1371,12 @@ fn run_swissprot_sketch_batch(
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
         stats.query_score_update_events = query_score_update_events;
+        stats.query_score_update_fanout1_events = query_score_update_fanout1_events;
+        stats.query_score_update_fanout2_events = query_score_update_fanout2_events;
+        stats.query_score_update_fanout3_4_events = query_score_update_fanout3_4_events;
+        stats.query_score_update_fanout5_8_events = query_score_update_fanout5_8_events;
+        stats.query_score_update_fanout9_16_events = query_score_update_fanout9_16_events;
+        stats.query_score_update_fanout17_plus_events = query_score_update_fanout17_plus_events;
         stats.max_touched_queries_per_protein = max_touched_queries_per_protein;
         stats.query_count_ms = query_count_ms;
         stats.posting_alloc_ms = posting_alloc_ms;
@@ -1520,6 +1583,17 @@ impl QueryPostingList {
         }
     }
 
+    fn fanout_bucket(&self, edges: &[u32]) -> QueryPostingFanoutBucket {
+        match self.len(edges) {
+            0 | 1 => QueryPostingFanoutBucket::Fanout1,
+            2 => QueryPostingFanoutBucket::Fanout2,
+            3..=4 => QueryPostingFanoutBucket::Fanout3To4,
+            5..=8 => QueryPostingFanoutBucket::Fanout5To8,
+            9..=16 => QueryPostingFanoutBucket::Fanout9To16,
+            _ => QueryPostingFanoutBucket::Fanout17Plus,
+        }
+    }
+
     fn add_to_scores(
         &self,
         edges: &[u32],
@@ -1604,6 +1678,16 @@ impl QueryPostingList {
             | ((len as u128) << QUERY_POSTING_SHIFT_B);
         Self { packed }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum QueryPostingFanoutBucket {
+    Fanout1,
+    Fanout2,
+    Fanout3To4,
+    Fanout5To8,
+    Fanout9To16,
+    Fanout17Plus,
 }
 
 fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<usize>) {

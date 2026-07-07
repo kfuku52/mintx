@@ -6330,6 +6330,36 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_sketch_query_score_update_fanout1_events\t{}",
+            swissprot.sketch_query_score_update_fanout1_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_score_update_fanout2_events\t{}",
+            swissprot.sketch_query_score_update_fanout2_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_score_update_fanout3_4_events\t{}",
+            swissprot.sketch_query_score_update_fanout3_4_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_score_update_fanout5_8_events\t{}",
+            swissprot.sketch_query_score_update_fanout5_8_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_score_update_fanout9_16_events\t{}",
+            swissprot.sketch_query_score_update_fanout9_16_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_score_update_fanout17_plus_events\t{}",
+            swissprot.sketch_query_score_update_fanout17_plus_events
+        )?;
+        writeln!(
+            writer,
             "swissprot_sketch_max_touched_queries_per_protein\t{}",
             swissprot.sketch_max_touched_queries_per_protein
         )?;
