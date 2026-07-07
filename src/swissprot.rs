@@ -1248,8 +1248,10 @@ fn append_query_sketches(
     query_postings: &mut HashMap<u64, Vec<u32>>,
 ) -> Result<()> {
     for_each_fasta_record(query_fasta, |query| {
-        let mut query_kmers = HashSet::<u64>::new();
+        let mut query_kmers = Vec::<u64>::new();
         let best_frame = add_translated_query_kmers(&query.seq, &mut query_kmers);
+        query_kmers.sort_unstable();
+        query_kmers.dedup();
         if query_kmers.is_empty() {
             return Ok(());
         }
@@ -1358,7 +1360,7 @@ fn fasta_reader(path: &Path) -> Result<Box<dyn BufRead>> {
     }
 }
 
-fn add_translated_query_kmers(seq: &[u8], kmers: &mut HashSet<u64>) -> i8 {
+fn add_translated_query_kmers(seq: &[u8], kmers: &mut Vec<u64>) -> i8 {
     let mut best_frame = 1_i8;
     let mut best_frame_len = 0_usize;
     for offset in 0..3 {
@@ -1380,7 +1382,7 @@ fn add_translated_query_kmers(seq: &[u8], kmers: &mut HashSet<u64>) -> i8 {
     best_frame
 }
 
-fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize {
+fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut Vec<u64>) -> usize {
     let mut pos = offset;
     let mut translated = 0_usize;
     let mut rolling = 0_u64;
@@ -1391,7 +1393,7 @@ fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize
                 translated += 1;
                 rolling = ((rolling << 8) | u64::from(aa)) & mask;
                 if translated >= SWISSPROT_SKETCH_K {
-                    kmers.insert(rolling);
+                    kmers.push(rolling);
                 }
             }
         }
@@ -1400,7 +1402,7 @@ fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize
     translated
 }
 
-fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize {
+fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut Vec<u64>) -> usize {
     let mut pos = offset;
     let mut translated = 0_usize;
     let mut rolling = 0_u64;
@@ -1417,7 +1419,7 @@ fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) 
                 translated += 1;
                 rolling = ((rolling << 8) | u64::from(aa)) & mask;
                 if translated >= SWISSPROT_SKETCH_K {
-                    kmers.insert(rolling);
+                    kmers.push(rolling);
                 }
             }
         }

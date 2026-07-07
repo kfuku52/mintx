@@ -645,6 +645,32 @@ and uncontained-contig counts unchanged. The new duplicate fraction is only
 default on this benchmark: it paid extra allocation cost for most proteins
 without enough duplicate pressure to offset it.
 
+## Cycle 540 Vector Swiss-Prot Query-Kmer Build Snapshot
+
+Cycle 540 changes the internal Swiss-Prot sketch query build from per-query
+`HashSet<u64>` insertion to `Vec<u64>` collection followed by
+`sort_unstable`/`dedup`. This keeps the query k-mer set identical while
+avoiding hashing during translated query sketch construction. The strict
+guarded replay benchmark uses the same Arabidopsis degraded 50tx/10k seed1
+inputs and the same stitch/replay guards as Cycle539.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle540:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | materialized | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | duplicate fraction |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle530 | 10-cycle baseline: selected-truth worklist | 29.067 | 328.3 | 19197 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | n/a |
+| Cycle539 | previous: duplicate sketch scan diagnostics | 27.281 | 136.2 | 17347 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 0.011317016926 |
+| Cycle540 | current: vector query-kmer build | 27.178 | 152.1 | 17029 | 53 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 0.011317016926 |
+
+Cycle540 keeps the replay selection, materialized selected records, full/full
+contained recall, coverage, precision, uncontained contigs, and sketch
+matching-kmer totals identical to Cycle539. Wall time improves slightly
+(`27.281 s` to `27.178 s`) and the Swiss-Prot phase drops from `17347 ms` to
+`17029 ms`, but peak RSS regresses from `136.2 MB` to `152.1 MB`. The change is
+therefore a small speed-oriented trade-off rather than a memory improvement;
+the next memory cycle should either reduce the vector peak or prefer the older
+HashSet query build when RSS is the primary target.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
