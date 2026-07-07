@@ -2475,10 +2475,28 @@ def main() -> int:
         help="maximum allowed replay minus baseline uncontained_contigs increase for eval-safe promotion",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-max-uncontained-increase-per-full-plus-delta",
+        type=float,
+        default=0.0,
+        help=(
+            "maximum allowed uncontained_contigs increase divided by "
+            "full+contained recall gain; zero disables"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-max-path-chimeric-rate-increase",
         type=float,
         default=0.0,
         help="maximum allowed replay minus baseline path_chimeric_rate increase for eval-safe promotion",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-max-path-chimeric-rate-increase-per-full-plus-delta",
+        type=float,
+        default=0.0,
+        help=(
+            "maximum allowed path_chimeric_rate increase divided by "
+            "full+contained recall gain; zero disables"
+        ),
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-require-recommendation",
@@ -3379,8 +3397,18 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         )
         set_default_arg(
             args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase_per_full_plus_delta",
+            300.0,
+        )
+        set_default_arg(
+            args,
             "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase",
             0.04,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase_per_full_plus_delta",
+            2.0,
         )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records", 2.0)
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records", 1.0)
@@ -6995,6 +7023,7 @@ def read_terminal_mate_union_rescue_replay_eval_safe_gate(
             ),
         ),
     ]
+    deltas: dict[str, float] = {}
     for label, baseline_key, replay_key, min_delta, max_delta in checks:
         baseline_value = float_metric(baseline_result, baseline_key)
         replay_value = float_metric(result, replay_key)
@@ -7004,6 +7033,7 @@ def read_terminal_mate_union_rescue_replay_eval_safe_gate(
             ] = f"missing_metric:{label}"
             return False
         delta = replay_value - baseline_value
+        deltas[label] = delta
         result[
             f"read_terminal_mate_union_rescue_replay_as_assembly_delta_{label}"
         ] = format_number(delta)
@@ -7013,6 +7043,45 @@ def read_terminal_mate_union_rescue_replay_eval_safe_gate(
             ] = f"failed_{label}_delta"
             return False
         if max_delta is not None and delta > float(max_delta):
+            result[
+                "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+            ] = f"failed_{label}_delta"
+            return False
+
+    full_plus_delta = deltas.get("full_plus", 0.0)
+    ratio_checks = [
+        (
+            "uncontained_per_full_plus",
+            "uncontained",
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase_per_full_plus_delta",
+                0.0,
+            ),
+        ),
+        (
+            "path_chimeric_rate_per_full_plus",
+            "path_chimeric_rate",
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase_per_full_plus_delta",
+                0.0,
+            ),
+        ),
+    ]
+    for label, delta_label, max_ratio in ratio_checks:
+        if not max_ratio or deltas.get(delta_label, 0.0) <= 0.0:
+            continue
+        if full_plus_delta <= 0.0:
+            result[
+                "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
+            ] = f"failed_{label}_delta"
+            return False
+        ratio = deltas[delta_label] / full_plus_delta
+        result[
+            f"read_terminal_mate_union_rescue_replay_as_assembly_delta_{label}"
+        ] = format_number(ratio)
+        if ratio > float(max_ratio):
             result[
                 "read_terminal_mate_union_rescue_replay_as_assembly_gate_status"
             ] = f"failed_{label}_delta"
@@ -12175,7 +12244,9 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_as_assembly_delta_kmer_recall",
             "read_terminal_mate_union_rescue_replay_as_assembly_delta_precision",
             "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus",
             "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate",
+            "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate_per_full_plus",
             "read_terminal_mate_union_rescue_replay_base_assembly_mode",
             "read_terminal_mate_union_rescue_replay_base_assembly",
             "read_terminal_mate_union_rescue_replay_records",

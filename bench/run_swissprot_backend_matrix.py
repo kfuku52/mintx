@@ -34,6 +34,7 @@ FIELDS = [
     "peak_rss_bytes",
     "eval_full_interval_recall",
     "eval_full_interval_or_truth_contained_recall",
+    "eval_partial_or_full_transcript_recall",
     "eval_interval_covered_75_recall",
     "eval_mean_transcript_coverage",
     "eval_full_transcript_kmer_recall",
@@ -73,6 +74,33 @@ COMPARISON_FIELDS = [
     "sketch_mean_transcript_coverage",
     "diamond_mean_transcript_coverage",
     "diamond_minus_sketch_mean_transcript_coverage",
+    "skip_reason",
+]
+
+REMAP_COMPARISON_FIELDS = [
+    "cycle",
+    "dataset_label",
+    "swissprot_backend",
+    "status",
+    "internal_tool",
+    "bowtie2_tool",
+    "internal_status",
+    "bowtie2_status",
+    "internal_seconds",
+    "bowtie2_seconds",
+    "bowtie2_to_internal_seconds_ratio",
+    "internal_peak_rss_mib",
+    "bowtie2_peak_rss_mib",
+    "bowtie2_to_internal_rss_ratio",
+    "internal_full_contained_recall",
+    "bowtie2_full_contained_recall",
+    "bowtie2_minus_internal_full_contained_recall",
+    "internal_partial_or_full_recall",
+    "bowtie2_partial_or_full_recall",
+    "bowtie2_minus_internal_partial_or_full_recall",
+    "internal_mean_transcript_coverage",
+    "bowtie2_mean_transcript_coverage",
+    "bowtie2_minus_internal_mean_transcript_coverage",
     "skip_reason",
 ]
 
@@ -148,6 +176,10 @@ def main() -> int:
             args.outdir / "backend_comparison.tsv",
             backend_comparison_rows(rows),
         )
+        write_remap_comparison(
+            args.outdir / "remap_backend_comparison.tsv",
+            remap_backend_comparison_rows(rows),
+        )
         print(args.outdir / "summary.tsv")
         return 0
 
@@ -173,6 +205,10 @@ def main() -> int:
     write_comparison(
         args.outdir / "backend_comparison.tsv",
         backend_comparison_rows(rows),
+    )
+    write_remap_comparison(
+        args.outdir / "remap_backend_comparison.tsv",
+        remap_backend_comparison_rows(rows),
     )
     print(args.outdir / "summary.tsv")
     return 0
@@ -393,6 +429,27 @@ def backend_comparison_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return out
 
 
+def remap_backend_comparison_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    by_dataset_swissprot_backend: dict[tuple[str, str], dict[str, dict[str, str]]] = {}
+    for row in rows:
+        dataset = row.get("dataset_label", "")
+        swissprot = row.get("swissprot_backend", "")
+        remap_backend = row.get("read_remap_backend", "")
+        if remap_backend not in {"internal", "bowtie2"}:
+            continue
+        by_dataset_swissprot_backend.setdefault((dataset, swissprot), {})[
+            remap_backend
+        ] = row
+    out: list[dict[str, str]] = []
+    for (dataset, swissprot), pair in sorted(by_dataset_swissprot_backend.items()):
+        internal = pair.get("internal")
+        bowtie2 = pair.get("bowtie2")
+        if not internal or not bowtie2:
+            continue
+        out.append(remap_backend_comparison_row(dataset, swissprot, internal, bowtie2))
+    return out
+
+
 def backend_comparison_row(
     dataset: str,
     remap: str,
@@ -418,9 +475,15 @@ def backend_comparison_row(
                 "eval_full_interval_or_truth_contained_recall", ""
             ),
             "sketch_partial_or_full_recall": sketch.get(
+                "eval_partial_or_full_transcript_recall", ""
+            )
+            or sketch.get(
                 "eval_interval_covered_75_recall", ""
             ),
             "diamond_partial_or_full_recall": diamond.get(
+                "eval_partial_or_full_transcript_recall", ""
+            )
+            or diamond.get(
                 "eval_interval_covered_75_recall", ""
             ),
             "sketch_mean_transcript_coverage": sketch.get(
@@ -452,8 +515,10 @@ def backend_comparison_row(
         sketch.get("eval_full_interval_or_truth_contained_recall", ""),
     )
     row["diamond_minus_sketch_partial_or_full_recall"] = delta_field(
-        diamond.get("eval_interval_covered_75_recall", ""),
-        sketch.get("eval_interval_covered_75_recall", ""),
+        diamond.get("eval_partial_or_full_transcript_recall", "")
+        or diamond.get("eval_interval_covered_75_recall", ""),
+        sketch.get("eval_partial_or_full_transcript_recall", "")
+        or sketch.get("eval_interval_covered_75_recall", ""),
     )
     row["diamond_minus_sketch_mean_transcript_coverage"] = delta_field(
         diamond.get("eval_mean_transcript_coverage", ""),
@@ -462,8 +527,96 @@ def backend_comparison_row(
     return row
 
 
+def remap_backend_comparison_row(
+    dataset: str,
+    swissprot: str,
+    internal: dict[str, str],
+    bowtie2: dict[str, str],
+) -> dict[str, str]:
+    row = {field: "" for field in REMAP_COMPARISON_FIELDS}
+    row.update(
+        {
+            "cycle": internal.get("cycle") or bowtie2.get("cycle", ""),
+            "dataset_label": dataset,
+            "swissprot_backend": swissprot,
+            "internal_tool": internal.get("tool", ""),
+            "bowtie2_tool": bowtie2.get("tool", ""),
+            "internal_status": internal.get("status", ""),
+            "bowtie2_status": bowtie2.get("status", ""),
+            "internal_seconds": internal.get("seconds", ""),
+            "bowtie2_seconds": bowtie2.get("seconds", ""),
+            "internal_full_contained_recall": internal.get(
+                "eval_full_interval_or_truth_contained_recall", ""
+            ),
+            "bowtie2_full_contained_recall": bowtie2.get(
+                "eval_full_interval_or_truth_contained_recall", ""
+            ),
+            "internal_partial_or_full_recall": internal.get(
+                "eval_partial_or_full_transcript_recall", ""
+            )
+            or internal.get(
+                "eval_interval_covered_75_recall", ""
+            ),
+            "bowtie2_partial_or_full_recall": bowtie2.get(
+                "eval_partial_or_full_transcript_recall", ""
+            )
+            or bowtie2.get(
+                "eval_interval_covered_75_recall", ""
+            ),
+            "internal_mean_transcript_coverage": internal.get(
+                "eval_mean_transcript_coverage", ""
+            ),
+            "bowtie2_mean_transcript_coverage": bowtie2.get(
+                "eval_mean_transcript_coverage", ""
+            ),
+        }
+    )
+    row["status"] = remap_comparison_status(internal, bowtie2)
+    row["skip_reason"] = "; ".join(
+        unique_nonempty(
+            [internal.get("skip_reason", ""), bowtie2.get("skip_reason", "")]
+        )
+    )
+    row["bowtie2_to_internal_seconds_ratio"] = ratio_field(
+        bowtie2.get("seconds", ""),
+        internal.get("seconds", ""),
+    )
+    row["internal_peak_rss_mib"] = mib_field(internal.get("peak_rss_bytes", ""))
+    row["bowtie2_peak_rss_mib"] = mib_field(bowtie2.get("peak_rss_bytes", ""))
+    row["bowtie2_to_internal_rss_ratio"] = ratio_field(
+        bowtie2.get("peak_rss_bytes", ""),
+        internal.get("peak_rss_bytes", ""),
+    )
+    row["bowtie2_minus_internal_full_contained_recall"] = delta_field(
+        bowtie2.get("eval_full_interval_or_truth_contained_recall", ""),
+        internal.get("eval_full_interval_or_truth_contained_recall", ""),
+    )
+    row["bowtie2_minus_internal_partial_or_full_recall"] = delta_field(
+        bowtie2.get("eval_partial_or_full_transcript_recall", "")
+        or bowtie2.get("eval_interval_covered_75_recall", ""),
+        internal.get("eval_partial_or_full_transcript_recall", "")
+        or internal.get("eval_interval_covered_75_recall", ""),
+    )
+    row["bowtie2_minus_internal_mean_transcript_coverage"] = delta_field(
+        bowtie2.get("eval_mean_transcript_coverage", ""),
+        internal.get("eval_mean_transcript_coverage", ""),
+    )
+    return row
+
+
 def comparison_status(sketch: dict[str, str], diamond: dict[str, str]) -> str:
     statuses = {sketch.get("status", ""), diamond.get("status", "")}
+    if statuses == {"ok"}:
+        return "ok"
+    if "skipped" in statuses:
+        return "skipped"
+    if statuses == {"dry_run"}:
+        return "dry_run"
+    return "partial"
+
+
+def remap_comparison_status(internal: dict[str, str], bowtie2: dict[str, str]) -> str:
+    statuses = {internal.get("status", ""), bowtie2.get("status", "")}
     if statuses == {"ok"}:
         return "ok"
     if "skipped" in statuses:
@@ -520,6 +673,14 @@ def write_comparison(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=COMPARISON_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_remap_comparison(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=REMAP_COMPARISON_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
 

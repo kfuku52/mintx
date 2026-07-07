@@ -70,6 +70,20 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             self.assertEqual(internal["cycle"], "Cycle604")
             self.assertEqual(internal["sketch_status"], "dry_run")
             self.assertEqual(internal["diamond_status"], "dry_run")
+            remap_comparisons = read_tsv(outdir / "remap_backend_comparison.tsv")
+            self.assertEqual(
+                {
+                    (row["swissprot_backend"], row["status"])
+                    for row in remap_comparisons
+                },
+                {("sketch", "skipped"), ("diamond", "skipped")},
+            )
+            sketch = [
+                row for row in remap_comparisons if row["swissprot_backend"] == "sketch"
+            ][0]
+            self.assertEqual(sketch["cycle"], "Cycle604")
+            self.assertEqual(sketch["internal_status"], "dry_run")
+            self.assertEqual(sketch["bowtie2_status"], "skipped")
 
     def test_dry_run_accepts_multiple_dataset_specs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,6 +168,56 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
         self.assertEqual(row["diamond_minus_sketch_full_contained_recall"], "0.05")
         self.assertEqual(row["diamond_minus_sketch_partial_or_full_recall"], "0.05")
         self.assertEqual(row["diamond_minus_sketch_mean_transcript_coverage"], "0.02")
+
+    def test_remap_backend_comparison_rows_report_ratios_and_deltas(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("matrix", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+
+        rows = module.remap_backend_comparison_rows(
+            [
+                {
+                    "cycle": "Cycle616",
+                    "dataset_label": "arabidopsis",
+                    "tool": "mintx_swissprot_sketch_internal",
+                    "swissprot_backend": "sketch",
+                    "read_remap_backend": "internal",
+                    "status": "ok",
+                    "seconds": "10",
+                    "peak_rss_bytes": str(20 * 1024 * 1024),
+                    "eval_full_interval_or_truth_contained_recall": "0.5",
+                    "eval_interval_covered_75_recall": "0.75",
+                    "eval_mean_transcript_coverage": "0.7",
+                },
+                {
+                    "cycle": "Cycle616",
+                    "dataset_label": "arabidopsis",
+                    "tool": "mintx_swissprot_sketch_bowtie2",
+                    "swissprot_backend": "sketch",
+                    "read_remap_backend": "bowtie2",
+                    "status": "ok",
+                    "seconds": "15",
+                    "peak_rss_bytes": str(30 * 1024 * 1024),
+                    "eval_full_interval_or_truth_contained_recall": "0.5",
+                    "eval_interval_covered_75_recall": "0.76",
+                    "eval_mean_transcript_coverage": "0.71",
+                },
+            ]
+        )
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["bowtie2_to_internal_seconds_ratio"], "1.5")
+        self.assertEqual(row["internal_peak_rss_mib"], "20.0")
+        self.assertEqual(row["bowtie2_peak_rss_mib"], "30.0")
+        self.assertEqual(row["bowtie2_to_internal_rss_ratio"], "1.5")
+        self.assertEqual(row["bowtie2_minus_internal_full_contained_recall"], "0")
+        self.assertEqual(row["bowtie2_minus_internal_partial_or_full_recall"], "0.01")
+        self.assertEqual(row["bowtie2_minus_internal_mean_transcript_coverage"], "0.01")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

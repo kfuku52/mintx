@@ -347,8 +347,16 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             6.0,
         )
         self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase_per_full_plus_delta,
+            300.0,
+        )
+        self.assertEqual(
             args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase,
             0.04,
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase_per_full_plus_delta,
+            2.0,
         )
 
     def test_mate_union_preset_preserves_explicit_boolean_overrides(self) -> None:
@@ -444,6 +452,63 @@ class CompareMinTxProfilesTest(unittest.TestCase):
         self.assertEqual(
             result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"],
             "failed_partial_or_full_delta",
+        )
+
+    def test_mate_union_eval_safe_gate_rejects_uncontained_per_full_gain(self) -> None:
+        module = load_compare_module()
+        args = type(
+            "Args",
+            (),
+            {
+                "truth": "truth.fa",
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_full_plus_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_partial_or_full_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_mean_coverage_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_kmer_recall_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss": 0.001,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase": 10.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase_per_full_plus_delta": 200.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase": 0.1,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase_per_full_plus_delta": 0.0,
+            },
+        )()
+        result = {
+            "read_terminal_mate_union_rescue_replay_eval_status": "ok",
+            "read_terminal_mate_union_rescue_replay_eval_full_interval_or_truth_contained_recall": "0.52",
+            "read_terminal_mate_union_rescue_replay_eval_partial_or_full_transcript_recall": "0.84",
+            "read_terminal_mate_union_rescue_replay_eval_mean_transcript_coverage": "0.66",
+            "read_terminal_mate_union_rescue_replay_eval_kmer_recall": "0.91",
+            "read_terminal_mate_union_rescue_replay_eval_kmer_precision": "0.996",
+            "read_terminal_mate_union_rescue_replay_eval_uncontained_contigs": "27",
+            "read_terminal_mate_union_rescue_replay_eval_path_chimeric_rate": "0.27",
+        }
+        baseline = {
+            "eval_status": "ok",
+            "eval_full_interval_or_truth_contained_recall": "0.50",
+            "eval_partial_or_full_transcript_recall": "0.84",
+            "eval_mean_transcript_coverage": "0.65",
+            "eval_kmer_recall": "0.90",
+            "eval_kmer_precision": "0.996",
+            "eval_uncontained_contigs": "21",
+            "eval_path_chimeric_rate": "0.24",
+        }
+
+        self.assertFalse(
+            module.read_terminal_mate_union_rescue_replay_eval_safe_gate(
+                args,
+                result,
+                baseline,
+            )
+        )
+        self.assertEqual(
+            result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"],
+            "failed_uncontained_per_full_plus_delta",
+        )
+        self.assertEqual(
+            result[
+                "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus"
+            ],
+            "300",
         )
 
     def test_read_terminal_posthoc_paths_use_profile_stem(self) -> None:

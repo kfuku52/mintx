@@ -11,6 +11,51 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 616 Swiss-Prot/Remap Backend Comparison
+
+Cycle 616 extends `bench/run_swissprot_backend_matrix.py` so one matrix run now
+writes both Swiss-Prot backend comparisons and read-remap backend comparisons:
+
+- `backend_comparison.tsv`: DIAMOND annotation versus internal Swiss-Prot
+  sketch, grouped by remap backend.
+- `remap_backend_comparison.tsv`: Bowtie2 remap versus MinTx internal exact
+  remap, grouped by Swiss-Prot backend.
+
+The runner now carries `eval_partial_or_full_transcript_recall` through
+`summary.tsv` and uses it for the partial/full deltas, falling back to the older
+`eval_interval_covered_75_recall` field only for legacy summaries. The
+eval-safe mate-union replay gate also records optional noise-efficiency ratio
+checks: uncontained-contig increase per full+contained gain, and path-chimeric
+rate increase per full+contained gain. The additive preset defaults keep the
+Cycle615 promotion but make the noise budget explicit (`300.0` uncontained per
+full+contained gain, `2.0` path-chimeric-rate per full+contained gain).
+
+Artifacts:
+
+- Current matrix: `work/cycle616-swissprot-remap-backend-comparison/summary.tsv`
+- Current DIAMOND/sketch comparison:
+  `work/cycle616-swissprot-remap-backend-comparison/backend_comparison.tsv`
+- Current Bowtie2/internal-remap comparison:
+  `work/cycle616-swissprot-remap-backend-comparison/remap_backend_comparison.tsv`
+- Previous cycle: `work/cycle615-terminal-minlen-gate/summary.tsv`
+- 10-cycle baseline: `work/cycle606-mate-union-preset/summary.tsv`
+
+| cycle | role | artifact | tool/profile | Swiss-Prot backend | remap backend | status | seconds | RSS MiB | full+contained | partial/full | covered>=75 | mean transcript coverage | k-mer precision | records | note |
+|---:|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 606 | 10-cycle baseline | `work/cycle606-mate-union-preset/summary.tsv` | mintx | off | n/a | ok | 20.394 | 108.7 | 0.4800 | 0.8600 | 0.6000 | 0.6451 | 0.9966 | 89 | same degraded Arabidopsis panel, before Swiss-Prot backend matrix defaults |
+| 615 | previous | `work/cycle615-terminal-minlen-gate/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 6.664 | 39.5 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | terminal min-length gate promoted |
+| 616 | current | `work/cycle616-swissprot-remap-backend-comparison/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 17.047 | 99.9 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | internal Swiss-Prot sketch path |
+| 616 | current | `work/cycle616-swissprot-remap-backend-comparison/summary.tsv` | mintx_swissprot_diamond_internal | DIAMOND | internal | ok | 39.038 | 891.3 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | same quality, higher DIAMOND cost |
+| 616 | current | `work/cycle616-swissprot-remap-backend-comparison/summary.tsv` | mintx_swissprot_sketch_bowtie2 | sketch | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing `bowtie2`; missing `bowtie2-build` |
+| 616 | current | `work/cycle616-swissprot-remap-backend-comparison/summary.tsv` | mintx_swissprot_diamond_bowtie2 | DIAMOND | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing `bowtie2`; missing `bowtie2-build` |
+
+On the measured internal-remap rows, DIAMOND and internal sketch have identical
+quality metrics. DIAMOND is `2.29002x` slower and `8.92373x` higher-RSS than
+the internal sketch backend on this run. Bowtie2 is not installed in the local
+environment, so the runner preserves both Bowtie2 rows as skipped rows and
+also reports that state in `remap_backend_comparison.tsv`; installing Bowtie2
+will make the same command produce direct Bowtie2-versus-internal ratios.
+
 ## Cycle 615 Terminal Extension Minimum-Length Gate
 
 Cycle 615 turns the Cycle614 diagnosis into a guarded partial-to-full
