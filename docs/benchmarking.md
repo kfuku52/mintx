@@ -44,7 +44,14 @@ If a historical cycle number is only recoverable approximately, pick the
 traceable number used by the saved artifact or commit history and keep it
 consistent across the table, docs, and commit message.
 
-Cycle486 promotes the recall-oriented direct MinTx benchmark alias. In
+Cycle487 aligns the MinTx body default with that benchmark alias:
+`mintx assemble` now defaults `--component-preset` to
+`degraded-recall-full-chase-noisy`. The raw untuned option set remains
+available by explicitly passing `--component-preset default`, and
+`auto-degraded` still falls back to that raw preset when its preflight gates do
+not detect degraded-like reads.
+
+Cycle486 promoted the recall-oriented direct MinTx benchmark alias. In
 `bench/compare.py`, `--tools mintx` now resolves `--mintx-component-preset
 default` to `degraded-recall-full-chase-noisy`, while `--tools mintx_precise`
 keeps the former conservative `degraded-recall` profile. Explicit non-default
@@ -9605,7 +9612,7 @@ Built-in panels:
 - `eukaryote-core`: GENCODE human/mouse plus Arabidopsis and yeast.
 - `eukaryote-extended`: the core panel plus Ensembl Genomes metazoa Drosophila and protists Dictyostelium.
 
-The default scenarios are `fresh:uniform:0` and `degraded:exponential-3prime:3`, so the output compares normal fragment placement against a simple degraded-RNA 3' enrichment model. The runner writes `panel_manifest.tsv`, `panel_commands.tsv`, and `panel_summary.tsv`. The summary prepends `panel_id`, provider/division/species, scenario, positional-bias, degradation strength, seed, compare variant, and input paths to every `bench/compare.py` row, so runtime/RSS, retained output footprint, truth metrics, fragment-supported and fragment-weighted recall, gene-level recall, duplicate/copy-specific metrics, redundancy metrics, and optional read-remap metrics can be grouped by species and degradation condition. Public panel comparisons use the conservative MinTx `--mintx-component-preset default` unless another preset is explicitly requested; the larger synthetic skew-tuned `large-skew` preset can add output and runtime without improving this public panel.
+The default scenarios are `fresh:uniform:0` and `degraded:exponential-3prime:3`, so the output compares normal fragment placement against a simple degraded-RNA 3' enrichment model. The runner writes `panel_manifest.tsv`, `panel_commands.tsv`, and `panel_summary.tsv`. The summary prepends `panel_id`, provider/division/species, scenario, positional-bias, degradation strength, seed, compare variant, and input paths to every `bench/compare.py` row, so runtime/RSS, retained output footprint, truth metrics, fragment-supported and fragment-weighted recall, gene-level recall, duplicate/copy-specific metrics, redundancy metrics, and optional read-remap metrics can be grouped by species and degradation condition. Public panel comparisons now use the recall-oriented MinTx default (`degraded-recall-full-chase-noisy`) unless another preset is explicitly requested; use `--mintx-component-preset degraded-recall` or the `mintx_precise` alias when a conservative direct profile is needed. The larger synthetic skew-tuned `large-skew` preset can add output and runtime without improving this public panel.
 
 For a custom panel, write a tab-separated reference file:
 

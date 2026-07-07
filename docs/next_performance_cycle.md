@@ -6,11 +6,19 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle487 aligns the MinTx body default with the Cycle486 benchmark alias:
+  `mintx assemble` now defaults `--component-preset` to
+  `degraded-recall-full-chase-noisy`. The explicit
+  `--component-preset default` value remains available for the raw untuned
+  option set, and `auto-degraded` still falls back to that raw preset when its
+  preflight gates do not detect degraded-like reads. This makes ordinary MinTx
+  invocations match the reported `mintx` row, while the conservative behavior
+  remains reachable through `--component-preset degraded-recall` or the
+  benchmark-side `mintx_precise` alias.
+
 - Cycle486 flips the direct benchmark alias semantics so current comparison
   reports use `mintx` for the recall-oriented full-chase profile and
-  `mintx_precise` for the former conservative profile. The implementation keeps
-  raw MinTx CLI component presets intact; the change is in `bench/compare.py`
-  and the real-panel wrapper documentation. On the quick degraded
+  `mintx_precise` for the former conservative profile. On the quick degraded
   Arabidopsis/yeast panel, the rerun direct alias aggregate is
   `work/cycle486-default-profile-comparison/aggregate_comparison.tsv`:
   `mintx` now reports full+contained recall `0.6200`, mean transcript coverage

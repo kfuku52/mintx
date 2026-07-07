@@ -224,7 +224,7 @@ pub struct AssembleArgs {
     pub component_source_sink_candidate_records: Option<PathBuf>,
 
     /// Convenience tuning preset for component-path transcript inference.
-    #[arg(long, value_enum, default_value_t = ComponentPreset::Default)]
+    #[arg(long, value_enum, default_value_t = ComponentPreset::DegradedRecallFullChaseNoisy)]
     pub component_preset: ComponentPreset,
 
     /// Convenience pruning preset for exact-delete component alternatives.
@@ -1326,7 +1326,7 @@ pub enum ComponentPreset {
     DegradedRecallAggressive,
     /// Alias for the opt-in full-recall chase preset that tolerates noisier degraded-RNA candidates.
     DegradedRecallFullChase,
-    /// Extra opt-in full-recall chase preset that emits a broader/noisier candidate set.
+    /// Default full-recall chase preset that emits a broader/noisier candidate set.
     DegradedRecallFullChaseNoisy,
 }
 
@@ -40662,7 +40662,42 @@ mod tests {
     }
 
     #[test]
-    fn degraded_recall_full_chase_component_presets_are_opt_in() {
+    fn default_component_preset_is_noisy_full_chase() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+
+        let mut args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from(["test", "-1", "reads.fq", "-o", "out.fa"])
+                    .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        assert_eq!(
+            args.component_preset,
+            ComponentPreset::DegradedRecallFullChaseNoisy
+        );
+        apply_component_preset(&mut args);
+
+        assert_eq!(args.min_count, 2);
+        assert_eq!(args.min_len, 80);
+        assert_eq!(args.component_paths_per_component, 8);
+        assert_eq!(args.component_prefix_graft_max_patches, 24);
+        assert_eq!(
+            args.component_read_terminal_extend_preset,
+            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose
+        );
+        assert_eq!(args.component_boundary_join_max_patches, 24);
+    }
+
+    #[test]
+    fn degraded_recall_full_chase_component_presets_remain_named_profiles() {
         #[derive(clap::Parser)]
         struct TestCli {
             #[command(flatten)]
@@ -40725,7 +40760,7 @@ mod tests {
     }
 
     #[test]
-    fn degraded_recall_full_chase_noisy_component_preset_is_separate() {
+    fn degraded_recall_full_chase_noisy_component_preset_is_default_profile() {
         #[derive(clap::Parser)]
         struct TestCli {
             #[command(flatten)]
