@@ -523,6 +523,52 @@ git diff --check
 cargo build --release --quiet
 ```
 
+Cycle505 keeps the same 50tx/10k core speed/RAM panel and targets the
+largest remaining read-terminal context cost seen on human/mouse-heavy rows.
+`longest_end_contained_bases` previously checked every candidate prefix or
+suffix length and called `sequence_contains` for each trial segment. It now
+scans matching terminal-base positions in the existing sequence once and uses
+the bounded prefix/suffix comparison helpers to keep the same longest
+contained-end score without repeatedly rescanning the existing record.
+
+The retained rows are recorded under `work/cycle505-end-contained-scan/`, with
+aggregate results in `work/cycle505-end-contained-scan/aggregate_comparison.tsv`.
+This is a large wall-clock speedup with unchanged assembly metrics. RSS is
+slightly higher on the single-repeat aggregate, so it is not claimed as a RAM
+win.
+
+| reported cycle | measured cycle | panel | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle503 | 503 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 10.586 | 27.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 9749.8 | 545.2 |
+| Cycle505 | 505 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 5.511 | 28.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 4724.5 | 482.5 |
+
+Per-dataset Cycle505 speed/RAM probe:
+
+| dataset | Cycle503 seconds | Cycle505 seconds | speedup | Cycle503 RSS MB | Cycle505 RSS MB | Cycle503 read-terminal ms | Cycle505 read-terminal ms | full+contained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| ensembl-fungi-yeast | 0.533 | 0.435 | 1.23x | 28.3 | 26.7 | 244 | 168 | 0.760 |
+| ensembl-plants-arabidopsis | 2.985 | 2.126 | 1.40x | 28.0 | 32.2 | 2109 | 1240 | 0.480 |
+| gencode-human | 30.403 | 14.062 | 2.16x | 24.4 | 24.1 | 29850 | 13506 | 0.040 |
+| gencode-mouse | 8.424 | 5.421 | 1.55x | 28.7 | 30.0 | 6796 | 3984 | 0.040 |
+
+Cycle505 verification included:
+
+```zsh
+cargo test --quiet longest_end_contained_bases_matches_embedded_candidate_ends
+cargo test --quiet read_terminal
+cargo test --quiet boundary
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+python3 bench/aggregate_cycle_panel.py --outdir work/cycle505-end-contained-scan --cycle 505
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle505-end-contained-scan/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/ensembl-plants-arabidopsis/degraded/seed1/reads.transcripts.fa --outdir work/cycle505-end-contained-scan/ensembl-plants-arabidopsis/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle505-end-contained-scan/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle505-end-contained-scan/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle492 verification included:
 
 ```zsh

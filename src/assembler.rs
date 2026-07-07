@@ -23586,18 +23586,48 @@ fn longest_boundary_join_end_contained_bases(
 }
 
 fn longest_end_contained_bases(candidate: &[u8], existing: &[u8], prefix: bool) -> usize {
+    if candidate.is_empty() || existing.is_empty() {
+        return 0;
+    }
+    if prefix {
+        longest_prefix_contained_bases(candidate, existing)
+    } else {
+        longest_suffix_contained_bases(candidate, existing)
+    }
+}
+
+fn longest_prefix_contained_bases(candidate: &[u8], existing: &[u8]) -> usize {
     let max_len = candidate.len().min(existing.len());
-    for len in (1..=max_len).rev() {
-        let segment = if prefix {
-            &candidate[..len]
-        } else {
-            &candidate[candidate.len() - len..]
-        };
-        if sequence_contains(existing, segment) {
-            return len;
+    let first = candidate[0];
+    let mut best = 0_usize;
+    for pos in 0..existing.len() {
+        if existing[pos] != first {
+            continue;
+        }
+        let shared = common_prefix_len(candidate, &existing[pos..], max_len).min(max_len);
+        best = best.max(shared);
+        if best == max_len {
+            break;
         }
     }
-    0
+    best
+}
+
+fn longest_suffix_contained_bases(candidate: &[u8], existing: &[u8]) -> usize {
+    let max_len = candidate.len().min(existing.len());
+    let last = candidate[candidate.len() - 1];
+    let mut best = 0_usize;
+    for end in 1..=existing.len() {
+        if existing[end - 1] != last {
+            continue;
+        }
+        let shared = common_suffix_len_before(candidate, candidate.len(), existing, end, max_len);
+        best = best.max(shared);
+        if best == max_len {
+            break;
+        }
+    }
+    best
 }
 
 fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
@@ -32373,6 +32403,24 @@ mod tests {
         }
         run.last_kmer = dna::encode_kmer(&seq[seq.len() - k..]).unwrap();
         run
+    }
+
+    #[test]
+    fn longest_end_contained_bases_matches_embedded_candidate_ends() {
+        assert_eq!(
+            longest_end_contained_bases(b"ACGTTA", b"GGACGTTCC", true),
+            5
+        );
+        assert_eq!(
+            longest_end_contained_bases(b"TTACGT", b"CCTACGTGG", false),
+            5
+        );
+        assert_eq!(
+            longest_end_contained_bases(b"ACGTTA", b"TTACGTTACC", true),
+            6
+        );
+        assert_eq!(longest_end_contained_bases(b"ACGT", b"TTTT", true), 0);
+        assert_eq!(longest_end_contained_bases(b"", b"ACGT", false), 0);
     }
 
     fn component_state(unitigs: Vec<usize>, score: i64) -> ComponentPathState {

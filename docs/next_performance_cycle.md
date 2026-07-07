@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle505 keeps the 50tx/10k core speed/RAM panel and removes a major
+  read-terminal context bottleneck. The previous terminal-containment helper
+  tried candidate prefix/suffix lengths from longest to shortest and called
+  `sequence_contains` for each length, repeatedly scanning the same existing
+  sequence. It now scans candidate-compatible positions in the existing
+  sequence once and computes the longest shared prefix/suffix with the
+  existing bounded comparison helpers. On
+  `work/cycle505-end-contained-scan/aggregate_comparison.tsv`, mean wall time
+  improves from Cycle503's retained assembler baseline `10.586` seconds to
+  `5.511` seconds and read-terminal time drops from `9749.8 ms` to
+  `4724.5 ms`. Assembly metrics are unchanged: full+contained recall
+  `0.3300`, path full `0.0050`, truth contained `0.0050`, mean transcript
+  coverage `0.5618`, k-mer recall `0.8578`, k-mer precision `0.9804`, and
+  `28.00` uncontained contigs. Mean RSS is `28.3 MB` versus Cycle503's
+  `27.3 MB` on this single-repeat panel, so treat Cycle505 as a clear speed
+  win with neutral/noisy RSS rather than a RAM win.
+
 - Cycle504 turns the manual 50tx/10k core aggregation step into a reusable
   benchmark utility. `bench/aggregate_cycle_panel.py` reads per-dataset
   `summary.tsv` files and writes the same numbered
