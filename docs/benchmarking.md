@@ -621,6 +621,30 @@ k-mer pressure, but a small tail can still make purely linear dedup risky. This
 single run also improves measured wall time and RSS versus Cycle537, though the
 main value of the cycle is the new tuning evidence.
 
+## Cycle 539 Duplicate Swiss-Prot Sketch Scan Diagnostics Snapshot
+
+Cycle 539 tested pre-sizing the per-protein matched-kmer `HashSet` from the
+Cycle538 maximum unique-match observation, but the measured run increased RSS
+and did not improve wall time, so that implementation change was reverted. The
+accepted change instead extends the report with
+`swissprot_sketch_duplicate_matching_kmer_events` and
+`swissprot_sketch_duplicate_matching_kmer_fraction`, making the duplicate
+pressure explicit without changing assembly selection.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle539:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | sketch events | sketch unique matches | sketch duplicate events | duplicate fraction | sketch max/protein |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle529 | 10-cycle baseline: selected-truth records | 30.425 | 319.0 | 20155 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a | n/a |
+| Cycle538 | previous: sketch scan diagnostics | 27.416 | 130.4 | 17442 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 11975594 | 11840066 | n/a | n/a | 1506 |
+| Cycle539 | current: duplicate sketch scan diagnostics | 27.281 | 136.2 | 17347 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 11975594 | 11840066 | 135528 | 0.011317016926 | 1506 |
+
+Cycle539 keeps full/full-contained recall, coverage, k-mer recall, precision,
+and uncontained-contig counts unchanged. The new duplicate fraction is only
+`1.13%`, which explains why pre-sizing for the rare maximum case was not a good
+default on this benchmark: it paid extra allocation cost for most proteins
+without enough duplicate pressure to offset it.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

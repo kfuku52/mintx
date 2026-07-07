@@ -6254,6 +6254,20 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_sketch_unique_matching_kmers\t{}",
             swissprot.sketch_unique_matching_kmers
         )?;
+        let duplicate_matching_kmers = swissprot
+            .sketch_matching_kmer_events
+            .saturating_sub(swissprot.sketch_unique_matching_kmers);
+        writeln!(
+            writer,
+            "swissprot_sketch_duplicate_matching_kmer_events\t{}",
+            duplicate_matching_kmers
+        )?;
+        let matching_kmer_events = swissprot.sketch_matching_kmer_events.max(1) as f64;
+        writeln!(
+            writer,
+            "swissprot_sketch_duplicate_matching_kmer_fraction\t{:.12}",
+            duplicate_matching_kmers as f64 / matching_kmer_events
+        )?;
         writeln!(
             writer,
             "swissprot_sketch_max_unique_matching_kmers_per_protein\t{}",
