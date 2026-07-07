@@ -11,6 +11,33 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 565 Performance Snapshot
+
+Cycle 565 reverts the Cycle564 unchecked query-score increment back to checked
+slice indexing while keeping the Cycle563 inline hot-helper annotations. The
+Cycle564 unsafe access slightly improved the isolated protein scan timer, but
+the full benchmark showed worse RSS and no end-to-end speed win, so this cycle
+restores the safer score update path.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Compared with Cycle564,
+peak RSS improves from `96.9 MB` to `89.4 MB`; wall time is essentially flat
+(`22.701` s to `22.733` s), and protein scan time regresses slightly from
+`10393` ms to `10524` ms. Treat this as restoring the safer/lower-RAM choice
+after the unfavorable Cycle564 tradeoff.
+
+Artifacts:
+
+- Current: `work/cycle565-restore-checked-query-score-update/summary.tsv`
+- Previous: `work/cycle564-unchecked-query-score-update/summary.tsv`
+- 10-cycle baseline: `work/cycle555-score-update-fanout-diagnostics/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 555 | 10-cycle baseline | 28.306 | 119.0 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 1674705998 | 15254 |
+| Cycle 564 | previous cycle | 22.701 | 96.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10393 |
+| Cycle 565 | current, checked score update restored | 22.733 | 89.4 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10524 |
+
 ## Cycle 564 Performance Snapshot
 
 Cycle 564 removes the bounds check from the Swiss-Prot sketch query-score update

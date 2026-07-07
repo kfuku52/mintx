@@ -1750,12 +1750,10 @@ impl QueryPostingFanoutBucket {
 
 #[inline(always)]
 fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<usize>) {
-    debug_assert!(query_idx < query_scores.len());
-    let score = unsafe { query_scores.get_unchecked_mut(query_idx) };
-    if *score == 0 {
+    if query_scores[query_idx] == 0 {
         touched_queries.push(query_idx);
     }
-    *score += 1;
+    query_scores[query_idx] += 1;
 }
 
 const PROTEIN_KMER_DEDUPER_SMALL_LIMIT: usize = 64;
