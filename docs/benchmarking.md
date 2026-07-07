@@ -11,6 +11,38 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 573 Performance Snapshot
+
+Cycle 573 keeps the Cycle572 assembler code path and adds a focused regression
+test for the singleton-component read-terminal selection-context fast path. The
+test covers `partial-shared` selection with only the source record in the
+source component and confirms that selection stats remain empty. Two code probes
+were measured and rejected before retaining the test-only change: a
+candidate-context singleton fast path and trusting the component index to skip
+the source-component validation scan. Both preserved quality but worsened this
+benchmark's wall time/RSS/read-terminal phase, so they are not retained.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality and read-terminal extension/rejection
+counts remain unchanged. Since the retained change is test-only, performance is
+expected to match Cycle572 aside from measurement noise. This single run is
+slower than Cycle572 (`23.197` s to `23.415` s), has higher peak RSS
+(`81.9 MiB` to `87.8 MiB`), and has a slower read-terminal phase (`8530` ms to
+`8699` ms), so Cycle573 should be treated as guardrail/test coverage plus
+negative probe evidence rather than a performance win.
+
+Artifacts:
+
+- Current: `work/cycle573-read-terminal-singleton-context-test/summary.tsv`
+- Previous: `work/cycle572-read-terminal-context-len-fastpath/summary.tsv`
+- 10-cycle baseline: `work/cycle563-inline-swissprot-hot-helpers/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal paths | read-terminal ms | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 563 | 10-cycle baseline | 22.570 | 84.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8426 | 10421 |
+| Cycle 572 | previous cycle | 23.197 | 81.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8530 | 10949 |
+| Cycle 573 | current, singleton-context regression test | 23.415 | 87.8 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8699 | 10709 |
+
 ## Cycle 572 Performance Snapshot
 
 Cycle 572 tightens the Cycle571 read-terminal selection-context fast path. For

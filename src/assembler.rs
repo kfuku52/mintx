@@ -34746,6 +34746,69 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_selection_stats_skip_singleton_component_context() {
+        let records = vec![
+            test_path_sequence_record(0, b"CCCGGGTTT", "record"),
+            test_path_sequence_record(1, b"AAACCCGGGTTT", "other_component"),
+        ];
+        let context_indices = component_record_indices(&records);
+        let singleton_indices = context_indices.get(&0).map(Vec::as_slice).unwrap();
+        let extension = b"AAACCC";
+        let stats = read_terminal_extension_selection_stats(
+            ReadTerminalExtendConfig {
+                left: Path::new("left.fq"),
+                right: None,
+                revcomp_left: false,
+                revcomp_right: false,
+                k: 3,
+                min_anchor: 3,
+                max_overlap: 6,
+                min_support: 1,
+                suffix_min_support: 0,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 0.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: -1.0,
+                singleton_require_source_local: false,
+                max_iters: 1,
+                max_add_per_side: 20,
+                suffix_max_add_per_side: 0,
+                prefix_max_same_component_shared_fraction: 0.0,
+                suffix_max_same_component_shared_fraction: 0.0,
+                prefix_max_same_component_shared_fraction_increase: 0.0,
+                suffix_max_same_component_shared_fraction_increase: 0.0,
+                prefix_max_terminal_same_component_shared_fraction: 0.0,
+                suffix_max_terminal_same_component_shared_fraction: 0.0,
+                prefix_min_contained_records: 0,
+                suffix_min_contained_records: 0,
+                require_max_shared_path_relation: ReadTerminalPathRelationGuard::Any,
+                direction: ReadTerminalExtendDirection::Prefix,
+                select_mode: ReadTerminalExtendSelectMode::PartialShared,
+                apply_extensions: true,
+                candidate_path: None,
+                applied_path: None,
+            },
+            &records,
+            0,
+            singleton_indices,
+            &records[0].seq,
+            extension,
+            true,
+        );
+
+        assert_eq!(stats.contains_same_component_records, 0);
+        assert_eq!(stats.contains_same_component_bases, 0);
+        assert_eq!(stats.contained_by_same_component_records, 0);
+        assert_eq!(stats.contained_by_same_component_bases, 0);
+        assert_eq!(stats.terminal_shared_bases, 0);
+        assert_eq!(stats.extension_shared_bases, 0);
+        assert_eq!(stats.max_shared_bases, 0);
+    }
+
+    #[test]
     fn read_terminal_preflight_source_gate_can_qualify_local_rescue() {
         let fastq = write_test_fastq(
             "read-terminal-preflight-source-local",
