@@ -11,6 +11,33 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 559 Performance Snapshot
+
+Cycle 559 replaces the per-protein Swiss-Prot sketch duplicate-kmer `HashSet`
+with a hybrid deduper: small matching-kmer sets use a compact `Vec` and only
+promote to `HashSet` after `64` unique k-mers. This keeps hit scoring
+unchanged while avoiding hash-table setup for the many proteins with only a
+small number of query-relevant peptide k-mers.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality is unchanged. End-to-end wall time improves
+slightly from Cycle558's `24.055` s to `23.868` s, and peak RSS drops from
+`97.2 MB` to `95.5 MB`. The isolated protein scan timer is effectively flat
+(`11140` ms to `11158` ms), so this should be treated as a small overhead/RSS
+cleanup rather than a major scan-speed win.
+
+Artifacts:
+
+- Current: `work/cycle559-hybrid-protein-kmer-deduper/summary.tsv`
+- Previous: `work/cycle558-prune-sketch-fanout-postings-built/summary.tsv`
+- 10-cycle baseline: `work/cycle549-sketch-phase-timing/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | matching events | duplicate fraction | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 549 | 10-cycle baseline | 29.163 | 112.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 11975594 | 0.0113 | n/a | 15927 |
+| Cycle 558 | previous cycle | 24.055 | 97.2 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 11046132 | 0.0101 | 622089867 | 11140 |
+| Cycle 559 | current, hybrid deduper | 23.868 | 95.5 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 11046132 | 0.0101 | 622089867 | 11158 |
+
 ## Cycle 558 Performance Snapshot
 
 Cycle 558 moves the Swiss-Prot sketch fanout cap earlier in the pipeline. When

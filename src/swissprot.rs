@@ -1293,7 +1293,7 @@ fn run_swissprot_sketch_batch(
     let posting_stats = summarize_query_postings(&query_postings, &query_posting_edges);
     let query_fill_ms = query_fill_start.elapsed().as_millis();
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
-    let mut seen_matching_kmers = HashSet::<u64>::new();
+    let mut seen_matching_kmers = ProteinKmerDeduper::default();
     let mut query_scores = vec![0_u32; queries.len()];
     let mut touched_queries = Vec::<usize>::new();
     let mut proteins_scanned = 0_usize;
@@ -1750,6 +1750,43 @@ fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: 
         touched_queries.push(query_idx);
     }
     query_scores[query_idx] = query_scores[query_idx].saturating_add(1);
+}
+
+const PROTEIN_KMER_DEDUPER_SMALL_LIMIT: usize = 64;
+
+#[derive(Debug, Default)]
+struct ProteinKmerDeduper {
+    small: Vec<u64>,
+    large: HashSet<u64>,
+}
+
+impl ProteinKmerDeduper {
+    fn clear(&mut self) {
+        self.small.clear();
+        self.large.clear();
+    }
+
+    fn insert(&mut self, kmer: u64) -> bool {
+        if self.large.is_empty() && self.small.len() < PROTEIN_KMER_DEDUPER_SMALL_LIMIT {
+            if self.small.contains(&kmer) {
+                return false;
+            }
+            self.small.push(kmer);
+            return true;
+        }
+        if self.large.is_empty() {
+            self.large.extend(self.small.iter().copied());
+        }
+        self.large.insert(kmer)
+    }
+
+    fn len(&self) -> usize {
+        if self.large.is_empty() {
+            self.small.len()
+        } else {
+            self.large.len()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -3029,6 +3066,21 @@ mod tests {
                 encode_test_peptide_kmer(b"FGHIJ")
             ]
         );
+    }
+
+    #[test]
+    fn protein_kmer_deduper_keeps_small_and_large_uniques() {
+        let mut deduper = ProteinKmerDeduper::default();
+        assert!(deduper.insert(7));
+        assert!(!deduper.insert(7));
+        for kmer in 8..80 {
+            assert!(deduper.insert(kmer));
+        }
+        assert!(!deduper.insert(42));
+        assert_eq!(deduper.len(), 73);
+        deduper.clear();
+        assert_eq!(deduper.len(), 0);
+        assert!(deduper.insert(42));
     }
 
     fn encode_test_peptide_kmer(kmer: &[u8]) -> u64 {
