@@ -618,6 +618,54 @@ git diff --check
 cargo build --release --quiet
 ```
 
+Cycle507 extends the numbered comparison renderer with
+`--override-cycle ROW:CYCLE:MEASURED`. This is for cycles where the reported
+cycle number should be shown explicitly, but the assembler measurement is a
+retained earlier cycle because all assembler probes were rejected.
+
+Cycle507 tested three assembler probes on the human-heavy 50tx/10k row. All
+preserved full+contained recall, mean transcript coverage, k-mer
+recall/precision, and uncontained contigs, but none improved the retained
+Cycle505 row:
+
+| probe | Cycle505 human seconds | probe seconds | Cycle505 RSS MB | probe RSS MB | Cycle505 read-terminal ms | probe read-terminal ms |
+|---|---:|---:|---:|---:|---:|---:|
+| avoid read-terminal `sequence_after` clone without applied rows | 14.062 | 14.069 | 24.1 | 24.4 | 13506 | 13533 |
+| first-base skip in `find_subsequence_from` | 14.062 | 14.859 | 24.1 | 23.8 | 13506 | 14270 |
+| skip unused read-terminal novelty k-mer stats | 14.062 | 14.530 | 24.1 | 24.3 | 13506 | 13941 |
+
+No assembler hot-path change was retained in Cycle507. The retained assembler
+performance remains Cycle505, and the renderer now makes that explicit:
+
+```zsh
+python3 bench/render_cycle_comparison.py \
+  work/cycle497-skip-apply-preflight/aggregate_comparison.tsv \
+  work/cycle505-end-contained-scan/aggregate_comparison.tsv \
+  work/cycle505-end-contained-scan/aggregate_comparison.tsv \
+  --override-cycle 3:Cycle507:505 \
+  --out work/cycle507-reporting-override/cycle497_cycle505_cycle507.md
+```
+
+| cycle | measured cycle | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle497 | 497 | 13.075 | 29.2 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 12164.0 | 599.0 |
+| Cycle505 | 505 | 5.511 | 28.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 4724.5 | 482.5 |
+| Cycle507 | 505 | 5.511 | 28.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 4724.5 | 482.5 |
+
+Cycle507 verification included:
+
+```zsh
+python3 -m unittest bench.test_render_cycle_comparison
+python3 bench/render_cycle_comparison.py work/cycle497-skip-apply-preflight/aggregate_comparison.tsv work/cycle505-end-contained-scan/aggregate_comparison.tsv work/cycle505-end-contained-scan/aggregate_comparison.tsv --override-cycle 3:Cycle507:505 --out work/cycle507-reporting-override/cycle497_cycle505_cycle507.md
+cargo test --quiet read_terminal
+cargo test --quiet boundary
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+```
+
 Cycle492 verification included:
 
 ```zsh

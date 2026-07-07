@@ -43,6 +43,25 @@ def read_aggregate(path):
     return rows[0]
 
 
+def apply_cycle_overrides(rows, overrides):
+    for override in overrides:
+        try:
+            index_text, cycle, measured_cycle = override.split(":", 2)
+            row_idx = int(index_text) - 1
+        except ValueError as exc:
+            raise SystemExit(
+                f"invalid --override-cycle {override!r}; expected ROW:CYCLE:MEASURED"
+            ) from exc
+        if row_idx < 0 or row_idx >= len(rows):
+            raise SystemExit(
+                f"invalid --override-cycle {override!r}; row {row_idx + 1} is out of range"
+            )
+        rows[row_idx]["cycle"] = cycle
+        rows[row_idx]["measured_cycle"] = measured_cycle
+        rows[row_idx]["reported_cycle"] = cycle
+        rows[row_idx]["measurement_cycle_num"] = measured_cycle
+
+
 def format_value(row, key, fmt):
     value = row.get(key, "")
     if value == "":
@@ -85,12 +104,23 @@ def parse_args():
         type=Path,
         help="optional output path; defaults to stdout",
     )
+    parser.add_argument(
+        "--override-cycle",
+        action="append",
+        default=[],
+        metavar="ROW:CYCLE:MEASURED",
+        help=(
+            "override a 1-based row's reported cycle and measured cycle, useful "
+            "when a tooling cycle reuses the previous assembler measurement"
+        ),
+    )
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
     rows = [read_aggregate(path) for path in args.aggregates]
+    apply_cycle_overrides(rows, args.override_cycle)
     table = render_markdown(rows)
     if args.out:
         args.out.write_text(table + "\n")

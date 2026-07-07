@@ -83,6 +83,27 @@ class RenderCycleComparisonTest(unittest.TestCase):
             self.assertIn("| Cycle496 | 496 | 13.415 | 32.9 | 0.3300 |", result.stdout)
             self.assertIn("| 12557.8 | 553.8 |", result.stdout)
 
+    def test_overrides_reported_cycle_for_reused_measurement_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aggregate = Path(tmp) / "cycle505.tsv"
+            self._write_aggregate(aggregate, "Cycle505", "505", "5.510999")
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(aggregate),
+                    "--override-cycle",
+                    "1:Cycle507:505",
+                ],
+                check=True,
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertIn("| Cycle507 | 505 | 5.511 |", result.stdout)
+            self.assertNotIn("| Cycle505 | 505 |", result.stdout)
+
     def _write_aggregate(self, path, cycle, measured_cycle, seconds):
         fields = {
             "cycle": cycle,

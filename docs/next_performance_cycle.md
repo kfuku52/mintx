@@ -6,6 +6,20 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle507 extends `bench/render_cycle_comparison.py` with
+  `--override-cycle ROW:CYCLE:MEASURED`, so reporting-only or rejected-probe
+  cycles can still be shown as explicit cycle-numbered rows while preserving
+  the measured assembler cycle that supplied the metrics. Three assembler
+  probes were tested on the human-heavy 50tx/10k row and rejected because they
+  preserved quality but slowed Cycle505's retained row: avoiding
+  read-terminal `sequence_after` clones when applied TSV rows are not needed
+  (`14.062 -> 14.069` seconds), first-base skipping inside
+  `find_subsequence_from` (`14.062 -> 14.859` seconds), and skipping
+  read-terminal novelty k-mer stats when novelty gates/applied diagnostics are
+  not active (`14.062 -> 14.530` seconds). The retained assembler performance
+  therefore remains Cycle505, and Cycle507 reports it explicitly with measured
+  cycle `505`.
+
 - Cycle506 adds `bench/render_cycle_comparison.py`, a small reporting helper
   that renders one or more `aggregate_comparison.tsv` files as a numbered
   Markdown comparison table. It accepts both the current Cycle504+ aggregate
