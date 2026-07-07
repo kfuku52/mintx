@@ -233,6 +233,36 @@ next full-recall step should move beyond order slack and inspect whether these
 stitched records are too short, still contained, or need base replacement
 rather than append-only materialization.
 
+## Cycle 524 Swiss-Prot Stitch-Only Materialization Snapshot
+
+Cycle 524 adds `--drop-unstitched-selected-when-stitching` to
+`bench/replay_swissprot_candidates.py` and forwards it from `bench/compare.py`
+as
+`--mintx-swissprot-candidate-replay-drop-unstitched-selected-when-stitching`.
+When stitch mode is active, this emits only successfully stitched selected
+records and drops one-sided or guard-rejected selected candidates. The base
+assembly remains retained.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle524:
+
+| cycle | configuration | seconds | RSS MB | stitched records | unstitched selected dropped | materialized selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle514 | 10-cycle baseline: guidance fractions, no replay | 8.477 | 31.4 | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 |
+| Cycle523 | previous: order slack `20` + rejected stitch audit | 48.024 | 396.0 | 11 | n/a | 19 | 206 | 0.56 | 0.56 | 0.7506 | 0.8774 | 0.9988 | 27 | 0.71960 |
+| Cycle524 | current: stitch-only materialization | 48.711 | 387.7 | 11 | 8 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 |
+
+Cycle524 further cleans the read-terminal replay surface without improving full
+recall. Dropping unstitched selected candidates removes `8` selected records;
+the materialized selected set becomes `11/11` truth-supported in the simulated
+audit, compared with Cycle523's `17` truth-supported / `2` truth-uncontained.
+Assembly-level uncontained contigs fall from `27` to `25`, and precision rises
+from `0.9988` to `0.9994`. Full/full-contained recall remains `0.56`, and
+mean transcript coverage changes only marginally. This confirms that the
+remaining Swiss-Prot/read-terminal replay candidates are mostly safe contained
+extensions, but they are not long enough to recover additional full transcripts.
+The next cycle should therefore target longer extension or base replacement
+around the high-coverage stitched records rather than additional filtering.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

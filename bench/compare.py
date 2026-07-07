@@ -851,6 +851,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-drop-unstitched-selected-when-stitching",
+        action="store_true",
+        help=(
+            "forward --drop-unstitched-selected-when-stitching to Swiss-Prot "
+            "candidate replay"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-require-protein-guidance-class",
         action="append",
         default=[],
@@ -7164,6 +7172,12 @@ def run_swissprot_candidate_replay(
         cmd.append("--dedupe-selected-contained")
     if getattr(args, "mintx_swissprot_candidate_replay_drop_base_contained_by_selected", False):
         cmd.append("--drop-base-contained-by-selected")
+    if getattr(
+        args,
+        "mintx_swissprot_candidate_replay_drop_unstitched_selected_when_stitching",
+        False,
+    ):
+        cmd.append("--drop-unstitched-selected-when-stitching")
     for protein_class in getattr(
         args,
         "mintx_swissprot_candidate_replay_require_protein_guidance_class",

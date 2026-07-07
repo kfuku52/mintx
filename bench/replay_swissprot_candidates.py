@@ -83,6 +83,8 @@ SUMMARY_FIELDS = [
     "stitch_contained_base_flanks_recommendation_right_window_max_bases",
     "dropped_selected_stitched_records",
     "dropped_selected_stitched_bases",
+    "dropped_unstitched_selected_records",
+    "dropped_unstitched_selected_bases",
     "missing_candidate_fasta_records",
     "missing_candidate_sequence_records",
     "retained_base_records",
@@ -232,6 +234,14 @@ def main() -> int:
         help=(
             "drop base assembly records whose sequence is contained in a "
             "retained selected candidate"
+        ),
+    )
+    parser.add_argument(
+        "--drop-unstitched-selected-when-stitching",
+        action="store_true",
+        help=(
+            "when stitching is enabled, emit only successfully stitched selected "
+            "records and drop unstitched selected candidates"
         ),
     )
     parser.add_argument(
@@ -801,6 +811,13 @@ def write_outputs(
             dedupe_contained=True,
         )
     materialized = renumber_selected_records(materialized)
+    materialized, unstitched_drop_summary = drop_unstitched_selected_records(
+        materialized,
+        drop=(
+            stitch_enabled
+            and getattr(args, "drop_unstitched_selected_when_stitching", False)
+        ),
+    )
     retained_base_records, base_drop_summary = retain_base_records(
         base_records,
         materialized,
@@ -808,6 +825,7 @@ def write_outputs(
     )
     summary.update(selected_drop_summary)
     summary.update(stitch_summary)
+    summary.update(unstitched_drop_summary)
     summary["materialized_selected_records"] = str(len(materialized))
     summary["materialized_selected_bases"] = str(
         sum(len(row.get("sequence", "")) for row in materialized)
@@ -2020,6 +2038,29 @@ def renumber_selected_records(selected: list[dict[str, str]]) -> list[dict[str, 
         copy["output_id"] = f"swissprot_candidate_replay_{index}"
         out.append(copy)
     return out
+
+
+def drop_unstitched_selected_records(
+    selected: list[dict[str, str]],
+    *,
+    drop: bool,
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    if not drop:
+        return selected, {
+            "dropped_unstitched_selected_records": "0",
+            "dropped_unstitched_selected_bases": "0",
+        }
+    retained: list[dict[str, str]] = []
+    dropped_bases = 0
+    for row in selected:
+        if row.get("record_id", "").startswith("stitch_"):
+            retained.append(row)
+        else:
+            dropped_bases += len(row.get("sequence", ""))
+    return retained, {
+        "dropped_unstitched_selected_records": str(len(selected) - len(retained)),
+        "dropped_unstitched_selected_bases": str(dropped_bases),
+    }
 
 
 def retain_base_records(

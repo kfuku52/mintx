@@ -430,6 +430,72 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_records"], "3")
             self.assertEqual(summary_row["materialized_selected_records"], "2")
 
+    def test_can_drop_unstitched_selected_when_stitching(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tleft\t12\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|LEFT\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tright\t12\t1.000000\tstrong_unique\tP2\t"
+                "sp|P2|RIGHT\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t0\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">left\nAAABASESEQ\n>right\nBASESEQTTT\n")
+            base = root / "base.fa"
+            base.write_text(">base1\nBASESEQ\n")
+            replay = root / "replay.fa"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--recommendation",
+                    str(recommendation),
+                    "--candidate-fasta",
+                    f"manual={candidates}",
+                    "--base-assembly",
+                    str(base),
+                    "--out",
+                    str(replay),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                    "--stitch-contained-base-flanks",
+                    "--stitch-contained-base-flanks-require-same-top-accession",
+                    "--drop-unstitched-selected-when-stitching",
+                ],
+                check=True,
+            )
+
+            replay_text = replay.read_text()
+            self.assertIn(">base1", replay_text)
+            self.assertNotIn("record_id=left", replay_text)
+            self.assertNotIn("record_id=right", replay_text)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["stitched_selected_records"], "0")
+            self.assertEqual(summary_row["dropped_unstitched_selected_records"], "2")
+            self.assertEqual(summary_row["materialized_selected_records"], "0")
+
     def test_prefers_recommended_row_and_filters_matching_run_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
