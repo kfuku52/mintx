@@ -26,15 +26,21 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             per_record = root / "per_record.tsv"
             per_record.write_text(
                 "record\tstatus\tcontains_truth\tbest_truth_kmer_coverage\t"
-                "best_truth_record_kmer_fraction\ttruth_kmer_precision\n"
-                "swissprot_candidate_replay_1\ttruth_contained\t0\t0.95\t0.90\t1.0\n"
-                "swissprot_candidate_replay_2\tuncontained\t1\t0.55\t0.60\t0.8\n"
+                "best_truth_record_kmer_fraction\ttruth_kmer_precision\t"
+                "best_truth_kmer_transcript\tcontained_in_truth\trecord_kmers\t"
+                "truth_kmer_hits\tnovel_kmers\n"
+                "swissprot_candidate_replay_1\ttruth_contained\t0\t0.95\t0.90\t1.0\t"
+                "tx1\t1\t20\t19\t0\n"
+                "swissprot_candidate_replay_2\tuncontained\t1\t0.55\t0.60\t0.8\t"
+                "tx2\t0\t20\t11\t2\n"
                 "base_1\tuncontained\t0\t1.0\t1.0\t0.7\n"
             )
+            records_out = root / "selected_truth.tsv"
 
             summary = compare.summarize_swissprot_candidate_replay_selected_truth(
                 selected,
                 per_record,
+                records_out,
             )
 
             self.assertEqual(summary["selected_truth_records"], "2")
@@ -43,6 +49,14 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertEqual(summary["selected_truth_uncontained_records"], "1")
             self.assertEqual(summary["selected_truth_contains_truth_records"], "1")
             self.assertEqual(summary["selected_truth_near_full_records"], "1")
+            self.assertEqual(
+                summary["selected_truth_near_full_output_ids"],
+                "swissprot_candidate_replay_1",
+            )
+            self.assertEqual(
+                summary["selected_truth_min_best_truth_kmer_coverage"],
+                "0.55",
+            )
             self.assertEqual(
                 summary["selected_truth_mean_best_truth_kmer_coverage"],
                 "0.75",
@@ -59,6 +73,13 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 summary["selected_truth_mean_truth_kmer_precision"],
                 "0.9",
             )
+            with records_out.open(newline="") as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[0]["output_id"], "swissprot_candidate_replay_1")
+            self.assertEqual(rows[0]["selected_truth_status"], "truth_contained")
+            self.assertEqual(rows[0]["best_truth_kmer_transcript"], "tx1")
+            self.assertEqual(rows[2]["selected_truth_status"], "missing_truth_eval")
 
     def test_summary_fields_include_swissprot_replay_stitch_policy_counters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

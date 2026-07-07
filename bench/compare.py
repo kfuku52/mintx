@@ -7100,6 +7100,9 @@ def run_swissprot_candidate_replay(
     log_path = run_dir / "mintx.swissprot_candidate_replay.log"
     truth_eval_path = run_dir / "mintx.swissprot_candidate_replay.eval.tsv"
     truth_per_record_path = run_dir / "mintx.swissprot_candidate_replay.per_record.tsv"
+    selected_truth_records_path = (
+        run_dir / "mintx.swissprot_candidate_replay.selected_truth.tsv"
+    )
     truth_eval_log_path = run_dir / "mintx.swissprot_candidate_replay.evaluate_sim.log"
     result = {
         "swissprot_candidate_replay_status": "",
@@ -7131,6 +7134,9 @@ def run_swissprot_candidate_replay(
         "swissprot_candidate_replay_selected_truth_eval": str(truth_eval_path),
         "swissprot_candidate_replay_selected_truth_per_record": str(
             truth_per_record_path
+        ),
+        "swissprot_candidate_replay_selected_truth_records_out": str(
+            selected_truth_records_path
         ),
         "swissprot_candidate_replay_log": str(log_path),
         "swissprot_candidate_replay_command": "",
@@ -7492,6 +7498,7 @@ def run_swissprot_candidate_replay(
             selected_path,
             truth_eval_path,
             truth_per_record_path,
+            selected_truth_records_path,
             truth_eval_log_path,
         )
     )
@@ -7528,12 +7535,14 @@ def run_swissprot_candidate_replay_selected_truth_summary(
     selected_path: Path,
     eval_path: Path,
     per_record_path: Path,
+    records_out_path: Path,
     log_path: Path,
 ) -> dict[str, str]:
     result = {
         "swissprot_candidate_replay_selected_truth_status": "",
         "swissprot_candidate_replay_selected_truth_eval": str(eval_path),
         "swissprot_candidate_replay_selected_truth_per_record": str(per_record_path),
+        "swissprot_candidate_replay_selected_truth_records_out": str(records_out_path),
         "swissprot_candidate_replay_selected_truth_command": "",
     }
     truth = getattr(args, "truth", "")
@@ -7576,6 +7585,7 @@ def run_swissprot_candidate_replay_selected_truth_summary(
             summarize_swissprot_candidate_replay_selected_truth(
                 selected_path,
                 per_record_path,
+                records_out_path,
             ),
             "swissprot_candidate_replay_",
         )
@@ -7586,17 +7596,32 @@ def run_swissprot_candidate_replay_selected_truth_summary(
 def summarize_swissprot_candidate_replay_selected_truth(
     selected_path: Path,
     per_record_path: Path,
+    records_out_path: Path | None = None,
 ) -> dict[str, str]:
-    selected_ids = {
-        row.get("output_id", "")
-        for row in read_tsv_rows(selected_path)
-        if row.get("output_id", "")
-    }
-    rows = [
-        row
+    selected_rows = [
+        row for row in read_tsv_rows(selected_path) if row.get("output_id", "")
+    ]
+    selected_ids = {row.get("output_id", "") for row in selected_rows}
+    per_record_by_id = {
+        row.get("record", "").split()[0]: row
         for row in read_tsv_rows(per_record_path)
         if row.get("record", "").split()[0] in selected_ids
+    }
+    rows = [
+        per_record_by_id[row["output_id"]]
+        for row in selected_rows
+        if row["output_id"] in per_record_by_id
     ]
+    joined_rows = swissprot_candidate_replay_selected_truth_joined_rows(
+        selected_rows,
+        per_record_by_id,
+    )
+    if records_out_path is not None:
+        write_tsv_rows(
+            records_out_path,
+            joined_rows,
+            SWISSPROT_CANDIDATE_REPLAY_SELECTED_TRUTH_FIELDS,
+        )
     coverages = [
         float(row["best_truth_kmer_coverage"])
         for row in rows
@@ -7632,6 +7657,15 @@ def summarize_swissprot_candidate_replay_selected_truth(
         "selected_truth_near_full_records": str(
             sum(1 for value in coverages if value >= 0.9)
         ),
+        "selected_truth_near_full_output_ids": ",".join(
+            row["output_id"]
+            for row in joined_rows
+            if is_number(row.get("best_truth_kmer_coverage", ""))
+            and float(row["best_truth_kmer_coverage"]) >= 0.9
+        ),
+        "selected_truth_min_best_truth_kmer_coverage": (
+            format_number(min(coverages)) if coverages else ""
+        ),
         "selected_truth_mean_best_truth_kmer_coverage": (
             format_number(statistics.fmean(coverages)) if coverages else ""
         ),
@@ -7655,6 +7689,79 @@ def summarize_swissprot_candidate_replay_selected_truth(
             format_number(min(truth_precisions)) if truth_precisions else ""
         ),
     }
+
+
+SWISSPROT_CANDIDATE_REPLAY_SELECTED_TRUTH_FIELDS = [
+    "candidate_label",
+    "run_label",
+    "record_id",
+    "output_id",
+    "sequence_bases",
+    "protein_guidance_class",
+    "top_accession",
+    "top_query_cover_fraction",
+    "top_subject_span_aa",
+    "read_terminal_side",
+    "read_terminal_source_mean_cov",
+    "truth_status",
+    "truth_class",
+    "selected_truth_status",
+    "contains_truth",
+    "contained_in_truth",
+    "best_truth_kmer_transcript",
+    "best_truth_kmer_coverage",
+    "best_truth_record_kmer_fraction",
+    "truth_kmer_precision",
+    "record_kmers",
+    "truth_kmer_hits",
+    "novel_kmers",
+]
+
+
+def swissprot_candidate_replay_selected_truth_joined_rows(
+    selected_rows: list[dict[str, str]],
+    per_record_by_id: dict[str, dict[str, str]],
+) -> list[dict[str, str]]:
+    joined = []
+    for selected in selected_rows:
+        truth = per_record_by_id.get(selected.get("output_id", ""), {})
+        joined.append(
+            {
+                "candidate_label": selected.get("candidate_label", ""),
+                "run_label": selected.get("run_label", ""),
+                "record_id": selected.get("record_id", ""),
+                "output_id": selected.get("output_id", ""),
+                "sequence_bases": selected.get("sequence_bases", ""),
+                "protein_guidance_class": selected.get("protein_guidance_class", ""),
+                "top_accession": selected.get("top_accession", ""),
+                "top_query_cover_fraction": selected.get("top_query_cover_fraction", ""),
+                "top_subject_span_aa": selected.get("top_subject_span_aa", ""),
+                "read_terminal_side": selected.get("read_terminal_side", ""),
+                "read_terminal_source_mean_cov": selected.get(
+                    "read_terminal_source_mean_cov",
+                    "",
+                ),
+                "truth_status": selected.get("truth_status", ""),
+                "truth_class": selected.get("truth_class", ""),
+                "selected_truth_status": truth.get("status", "missing_truth_eval"),
+                "contains_truth": truth.get("contains_truth", ""),
+                "contained_in_truth": truth.get("contained_in_truth", ""),
+                "best_truth_kmer_transcript": truth.get(
+                    "best_truth_kmer_transcript",
+                    "",
+                ),
+                "best_truth_kmer_coverage": truth.get("best_truth_kmer_coverage", ""),
+                "best_truth_record_kmer_fraction": truth.get(
+                    "best_truth_record_kmer_fraction",
+                    "",
+                ),
+                "truth_kmer_precision": truth.get("truth_kmer_precision", ""),
+                "record_kmers": truth.get("record_kmers", ""),
+                "truth_kmer_hits": truth.get("truth_kmer_hits", ""),
+                "novel_kmers": truth.get("novel_kmers", ""),
+            }
+        )
+    return joined
 
 
 def run_swissprot_candidate_replay_stitch_audit_summary(
@@ -10673,12 +10780,15 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_selected_truth_status",
             "swissprot_candidate_replay_selected_truth_eval",
             "swissprot_candidate_replay_selected_truth_per_record",
+            "swissprot_candidate_replay_selected_truth_records_out",
             "swissprot_candidate_replay_selected_truth_records",
             "swissprot_candidate_replay_selected_truth_missing_records",
             "swissprot_candidate_replay_selected_truth_contained_records",
             "swissprot_candidate_replay_selected_truth_uncontained_records",
             "swissprot_candidate_replay_selected_truth_contains_truth_records",
             "swissprot_candidate_replay_selected_truth_near_full_records",
+            "swissprot_candidate_replay_selected_truth_near_full_output_ids",
+            "swissprot_candidate_replay_selected_truth_min_best_truth_kmer_coverage",
             "swissprot_candidate_replay_selected_truth_mean_best_truth_kmer_coverage",
             "swissprot_candidate_replay_selected_truth_max_best_truth_kmer_coverage",
             "swissprot_candidate_replay_selected_truth_mean_best_truth_record_kmer_fraction",
@@ -11988,6 +12098,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_selected_truth_uncontained_records",
         "swissprot_candidate_replay_selected_truth_contains_truth_records",
         "swissprot_candidate_replay_selected_truth_near_full_records",
+        "swissprot_candidate_replay_selected_truth_min_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_mean_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_max_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_mean_best_truth_record_kmer_fraction",
@@ -12290,6 +12401,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_selected_truth_uncontained_records",
         "swissprot_candidate_replay_selected_truth_contains_truth_records",
         "swissprot_candidate_replay_selected_truth_near_full_records",
+        "swissprot_candidate_replay_selected_truth_near_full_output_ids",
+        "swissprot_candidate_replay_selected_truth_min_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_mean_best_truth_kmer_coverage",
         "swissprot_candidate_replay_selected_truth_max_best_truth_kmer_coverage",
         "swissprot_candidate_replay_recommendation_label",

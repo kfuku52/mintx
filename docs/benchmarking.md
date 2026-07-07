@@ -371,6 +371,31 @@ batched sketch, but full/full-contained recall is still `0.56`; the next
 quality cycle should return to converting the safe contained selected records
 into longer/full records.
 
+## Cycle 529 Swiss-Prot Replay Selected-Truth Records Snapshot
+
+Cycle 529 adds a per-selected-record truth diagnostic for Swiss-Prot replay.
+`bench/compare.py` now writes
+`mintx.swissprot_candidate_replay.selected_truth.tsv`, joining the replay
+selected TSV with the per-record `evaluate_sim.py` truth metrics. The summary
+also records the near-full selected output IDs and the minimum best truth k-mer
+coverage, making the next partial-to-full target set explicit.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle529:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth-contained | selected uncontained | selected near-full | selected mean best truth cov |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle519 | 10-cycle baseline: read-terminal label gates | 46.880 | 374.3 | 36802 | 383 | 570 | 0.56 | 0.56 | 0.7560 | 0.8892 | 0.9869 | 241 | 0.72420 | n/a | n/a | n/a | n/a |
+| Cycle528 | previous: compact `u32` sketch postings | 30.238 | 324.5 | 19945 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 | 4 | 0.7099 |
+| Cycle529 | current: selected-truth records | 30.425 | 319.0 | 20155 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 | 4 | 0.7099 |
+
+The selected-truth record file identifies the near-full safe targets as
+`swissprot_candidate_replay_1`, `_2`, `_3`, and `_4`, with best truth k-mer
+coverage from `0.9477` to `0.9618` and precision `1.0`. The selected set's
+minimum best truth coverage is `0.1741`, so the materialized candidates split
+into a small near-full group and a lower-coverage group. Cycle529 keeps the
+Cycle528 assembly metrics unchanged while making this split directly available
+for the next bridge/extend/stitch implementation.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
