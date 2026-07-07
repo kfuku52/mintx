@@ -11,6 +11,48 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 580 Performance Snapshot
+
+Cycle 580 turns the partial-recall bands from Cycle579 into per-transcript
+targets. `bench/evaluate_sim.py` now writes `partial_completion_class` and
+`partial_completion_priority` in `--per-transcript-out`. Classes are `full`,
+`high_partial`, `mid_partial`, `low_partial`, and `missing`; priorities are
+`1`, `2`, and `3` for high/mid/low partial targets, with `0` for full or
+missing records. This makes the partial-to-full backlog directly actionable by
+transcript ID.
+
+On the strict degraded Arabidopsis seed1 standard benchmark with
+`--per-transcript-details`, quality is unchanged from Cycle579. The generated
+`mintx.per_transcript.tsv` contains `11` high-partial priority-1 transcripts,
+`1` mid-partial priority-2 transcript, `3` low-partial priority-3 transcripts,
+`28` full transcripts, and `7` missing transcripts. The first high-partial
+targets are `AT4G32100.1`, `AT2G43120.2`, `AT1G30814.4`, `AT3G18710.1`,
+`AT3G07950.1`, `AT4G03450.2`, `AT3G18310.1`, `AT4G08535.2`, `AT5G46240.1`,
+and `AT5G62260.1`. Full recall remains `0.5600`; partial-or-full recall remains
+`0.8600`.
+
+Artifacts:
+
+- Current: `work/cycle580-partial-target-classes-standard/summary.tsv`
+- Current per-transcript targets:
+  `work/cycle580-partial-target-classes-standard/mintx.per_transcript.tsv`
+- Previous: `work/cycle579-partial-recall-bands-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle570-revert-score-update-total-precompute/summary.tsv`
+
+| cycle | role | seconds | assembler seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 570 | 10-cycle baseline | 23.700 | n/a | n/a | 0.144 | 83.9 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+| Cycle 579 | previous cycle | 23.999 | 23.999 | 24.154 | 0.155 | 95.1 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+| Cycle 580 | current | 24.252 | 24.252 | 24.389 | 0.137 | 90.6 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 |
+
+| cycle | partial class | priority | transcripts |
+|---|---|---:|---:|
+| Cycle 580 | high_partial | 1 | 11 |
+| Cycle 580 | mid_partial | 2 | 1 |
+| Cycle 580 | low_partial | 3 | 3 |
+| Cycle 580 | missing | 0 | 7 |
+| Cycle 580 | full | 0 | 28 |
+
 ## Cycle 579 Performance Snapshot
 
 Cycle 579 makes partial transcript recovery explicit in the evaluation output.

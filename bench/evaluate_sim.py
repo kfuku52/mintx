@@ -903,6 +903,8 @@ def write_per_transcript_tsv(
                 "fragment_fraction",
                 "length",
                 "status",
+                "partial_completion_class",
+                "partial_completion_priority",
                 "interval_coverage",
                 "single_record_coverage",
                 "kmer_coverage",
@@ -933,6 +935,7 @@ def write_per_transcript_tsv(
             covered_bases, uncovered_bases, left_gap, right_gap, largest_gap = gap_stats(
                 intervals, len(seq)
             )
+            partial_class = partial_completion_class(interval_frac, full_threshold)
             writer.writerow(
                 [
                     name,
@@ -944,6 +947,8 @@ def write_per_transcript_tsv(
                     metadata.get("fragment_fraction", ""),
                     len(seq),
                     transcript_status(interval_frac, full_threshold),
+                    partial_class,
+                    partial_completion_priority(partial_class),
                     interval_frac,
                     single_record_frac,
                     kmer_frac,
@@ -1102,6 +1107,27 @@ def transcript_status(interval_frac: float, full_threshold: float) -> str:
     if interval_frac > 0.0:
         return "partial"
     return "missing"
+
+
+def partial_completion_class(interval_frac: float, full_threshold: float) -> str:
+    if interval_frac >= full_threshold:
+        return "full"
+    if interval_frac >= 0.75:
+        return "high_partial"
+    if interval_frac >= 0.50:
+        return "mid_partial"
+    if interval_frac > 0.0:
+        return "low_partial"
+    return "missing"
+
+
+def partial_completion_priority(partial_class: str) -> int:
+    priorities = {
+        "high_partial": 1,
+        "mid_partial": 2,
+        "low_partial": 3,
+    }
+    return priorities.get(partial_class, 0)
 
 
 def format_intervals(intervals: list[tuple[int, int]]) -> str:

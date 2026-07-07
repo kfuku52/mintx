@@ -44,6 +44,7 @@ class EvaluateSimTest(unittest.TestCase):
             )
 
             metrics = read_metric_tsv(out)
+            details = root / "details.tsv"
             self.assertEqual(float(metrics["full_transcript_recall"]), 0.5)
             self.assertEqual(int(float(metrics["interval_covered_transcripts"])), 2)
             self.assertEqual(float(metrics["interval_covered_recall"]), 1.0)
@@ -65,6 +66,31 @@ class EvaluateSimTest(unittest.TestCase):
             self.assertEqual(float(metrics["interval_covered_75_recall"]), 0.5)
             self.assertEqual(float(metrics["single_record_full_recall"]), 0.5)
             self.assertEqual(float(metrics["mean_single_record_coverage"]), 0.75)
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--truth",
+                    str(truth),
+                    "--assembly",
+                    str(assembly),
+                    "--out",
+                    str(out),
+                    "--per-transcript-out",
+                    str(details),
+                    "-k",
+                    "3",
+                ],
+                check=True,
+            )
+            detail_rows = {row["transcript"]: row for row in read_tsv(details)}
+            self.assertEqual(detail_rows["tx_full"]["partial_completion_class"], "full")
+            self.assertEqual(detail_rows["tx_full"]["partial_completion_priority"], "0")
+            self.assertEqual(
+                detail_rows["tx_partial"]["partial_completion_class"], "mid_partial"
+            )
+            self.assertEqual(detail_rows["tx_partial"]["partial_completion_priority"], "2")
 
     def test_fragment_supported_metrics_ignore_unobserved_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
