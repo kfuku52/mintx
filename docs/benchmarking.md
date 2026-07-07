@@ -51,6 +51,28 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 514 Swiss-Prot Guidance Fraction Snapshot
+
+Cycle 514 adds fraction metrics for the primary-output Swiss-Prot guidance
+classes reported in Cycle513: `swissprot_strong_unique_fraction`,
+`swissprot_ambiguous_top_hit_fraction`, `swissprot_discordant_hsps_fraction`,
+and `swissprot_no_hit_fraction`. These make protein-guided candidate gates
+easier to compare across datasets with different assembly record counts.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle514:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | records | strong unique | strong fraction | ambiguous top hit | ambiguous fraction | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle504 reported / Cycle503 measured | sketch not implemented; 50tx/10k core context | 10.5863 | 27.3 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle513 | sketch primary guidance | 8.593 | 32.0 | 8462 | 249 | 120 | n/a | 129 | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle514 | sketch guidance fractions | 8.477 | 31.4 | 8348 | 249 | 120 | 0.4819 | 129 | 0.5181 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle514 is a reporting/plumbing cycle. Assembly quality is unchanged, but the
+protein-guidance split is now directly normalized: `48.19%` strong-unique and
+`51.81%` ambiguous-top-hit on this row. That normalized signal can be used as a
+dataset-level sanity check while future candidate-level replay gates use the
+same guidance classes to promote safer partial-to-full extensions.
+
 ## Cycle 513 Swiss-Prot Primary Guidance Snapshot
 
 Cycle 513 adds primary-output Swiss-Prot guidance class counts to the MinTx

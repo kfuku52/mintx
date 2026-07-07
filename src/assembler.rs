@@ -6254,10 +6254,21 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_strong_unique_records\t{}",
             swissprot.primary_guidance.strong_unique_records
         )?;
+        let swissprot_records = swissprot.primary_guidance.records.max(1) as f64;
+        writeln!(
+            writer,
+            "swissprot_strong_unique_fraction\t{:.12}",
+            swissprot.primary_guidance.strong_unique_records as f64 / swissprot_records
+        )?;
         writeln!(
             writer,
             "swissprot_ambiguous_top_hit_records\t{}",
             swissprot.primary_guidance.ambiguous_top_hit_records
+        )?;
+        writeln!(
+            writer,
+            "swissprot_ambiguous_top_hit_fraction\t{:.12}",
+            swissprot.primary_guidance.ambiguous_top_hit_records as f64 / swissprot_records
         )?;
         writeln!(
             writer,
@@ -6266,8 +6277,18 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_discordant_hsps_fraction\t{:.12}",
+            swissprot.primary_guidance.discordant_hsps_records as f64 / swissprot_records
+        )?;
+        writeln!(
+            writer,
             "swissprot_no_hit_records\t{}",
             swissprot.primary_guidance.no_hit_records
+        )?;
+        writeln!(
+            writer,
+            "swissprot_no_hit_fraction\t{:.12}",
+            swissprot.primary_guidance.no_hit_records as f64 / swissprot_records
         )?;
         writeln!(
             writer,
