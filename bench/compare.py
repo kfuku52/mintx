@@ -40,15 +40,27 @@ MINTX_DIRECT_TOOLS = {
     "mintx",
     "mintx_precise",
     "mintx_swissprot_diamond",
+    "mintx_swissprot_diamond_bowtie2",
+    "mintx_swissprot_diamond_internal",
     "mintx_swissprot_sketch",
+    "mintx_swissprot_sketch_bowtie2",
+    "mintx_swissprot_sketch_internal",
     "mintx_remap_bowtie2",
     "mintx_remap_internal",
 }
 MINTX_PROFILE_SWISSPROT_GUIDES = {
     "mintx_swissprot_diamond": "annotate",
+    "mintx_swissprot_diamond_bowtie2": "annotate",
+    "mintx_swissprot_diamond_internal": "annotate",
     "mintx_swissprot_sketch": "sketch",
+    "mintx_swissprot_sketch_bowtie2": "sketch",
+    "mintx_swissprot_sketch_internal": "sketch",
 }
 MINTX_PROFILE_REMAP_METHODS = {
+    "mintx_swissprot_diamond_bowtie2": "bowtie2",
+    "mintx_swissprot_diamond_internal": "internal",
+    "mintx_swissprot_sketch_bowtie2": "bowtie2",
+    "mintx_swissprot_sketch_internal": "internal",
     "mintx_remap_bowtie2": "bowtie2",
     "mintx_remap_internal": "internal",
 }
@@ -613,8 +625,10 @@ def main() -> int:
         help=(
             "comma-separated tools to include: "
             "mintx,mintx_precise,mintx_swissprot_diamond,mintx_swissprot_sketch,"
-            "mintx_remap_bowtie2,mintx_remap_internal,mintx_adaptive,"
-            "mintx_multimin,mintx_readext,rnaspades,trinity,rnabloom,translig"
+            "mintx_swissprot_diamond_bowtie2,mintx_swissprot_diamond_internal,"
+            "mintx_swissprot_sketch_bowtie2,mintx_swissprot_sketch_internal,"
+            "mintx_remap_bowtie2,mintx_remap_internal,mintx_adaptive,mintx_multimin,"
+            "mintx_readext,rnaspades,trinity,rnabloom,translig"
         ),
     )
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
@@ -3045,7 +3059,7 @@ def main() -> int:
                 if assembly is not None:
                     row["assembly"] = str(assembly)
                     row.update(assembly_stats(assembly))
-                if args.read_remap:
+                if args.read_remap or mintx_profile_requests_read_remap(name):
                     if assembly is None:
                         row["remap_status"] = "missing_assembly"
                     else:
@@ -3095,7 +3109,7 @@ def main() -> int:
                         assembly = Path(assembly_override)
                         row["assembly"] = str(assembly)
                         row.update(assembly_stats(assembly))
-                        if args.read_remap:
+                        if args.read_remap or mintx_profile_requests_read_remap(name):
                             row.update(
                                 run_read_remap(
                                     name,
@@ -3142,6 +3156,10 @@ def mintx_profile_read_remap_method(args: argparse.Namespace, tool: str) -> str:
         tool,
         getattr(args, "read_remap_method", "bowtie2"),
     )
+
+
+def mintx_profile_requests_read_remap(tool: str) -> bool:
+    return tool in MINTX_PROFILE_REMAP_METHODS
 
 
 def mintx_args_with_swissprot_guide(
@@ -3929,7 +3947,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
         )
         for tool in (
             "mintx_swissprot_diamond",
+            "mintx_swissprot_diamond_bowtie2",
+            "mintx_swissprot_diamond_internal",
             "mintx_swissprot_sketch",
+            "mintx_swissprot_sketch_bowtie2",
+            "mintx_swissprot_sketch_internal",
             "mintx_remap_bowtie2",
             "mintx_remap_internal",
         )
@@ -13209,7 +13231,11 @@ def parse_tool_selection(value: str) -> set[str]:
         "mintx",
         "mintx_precise",
         "mintx_swissprot_diamond",
+        "mintx_swissprot_diamond_bowtie2",
+        "mintx_swissprot_diamond_internal",
         "mintx_swissprot_sketch",
+        "mintx_swissprot_sketch_bowtie2",
+        "mintx_swissprot_sketch_internal",
         "mintx_remap_bowtie2",
         "mintx_remap_internal",
         "mintx_adaptive",

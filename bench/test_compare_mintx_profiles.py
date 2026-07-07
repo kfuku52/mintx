@@ -165,9 +165,76 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                 {"mintx_remap_bowtie2", "mintx_remap_internal"},
             )
 
+    def test_swissprot_remap_matrix_profiles_select_both_backends(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "compare"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--left",
+                    str(root / "reads_1.fq"),
+                    "--outdir",
+                    str(outdir),
+                    "--tools",
+                    (
+                        "mintx_swissprot_diamond_bowtie2,"
+                        "mintx_swissprot_diamond_internal,"
+                        "mintx_swissprot_sketch_bowtie2,"
+                        "mintx_swissprot_sketch_internal"
+                    ),
+                    "--check-tools-only",
+                    "--mintx-bin",
+                    str(root / "missing-mintx"),
+                    "--mintx-swissprot-fasta",
+                    str(root / "swissprot.fa.gz"),
+                ],
+                check=True,
+            )
+
+            rows = {
+                row["tool"]: row
+                for row in read_tsv(outdir / "summary.tsv")
+            }
+            self.assertEqual(
+                set(rows),
+                {
+                    "mintx_swissprot_diamond_bowtie2",
+                    "mintx_swissprot_diamond_internal",
+                    "mintx_swissprot_sketch_bowtie2",
+                    "mintx_swissprot_sketch_internal",
+                },
+            )
+            for tool, guide, remap in [
+                ("mintx_swissprot_diamond_bowtie2", "annotate", "bowtie2"),
+                ("mintx_swissprot_diamond_internal", "annotate", "internal"),
+                ("mintx_swissprot_sketch_bowtie2", "sketch", "bowtie2"),
+                ("mintx_swissprot_sketch_internal", "sketch", "internal"),
+            ]:
+                cmd = shlex.split(rows[tool]["command"])
+                self.assertEqual(flag_value(cmd, "--swissprot-guide"), guide)
+                self.assertEqual(
+                    compare_profile_remap_method(tool),
+                    remap,
+                )
+
 
 def flag_value(cmd: list[str], flag: str) -> str:
     return cmd[cmd.index(flag) + 1]
+
+
+def compare_profile_remap_method(tool: str) -> str:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("compare", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module.mintx_profile_read_remap_method(
+        type("Args", (), {"read_remap_method": "bowtie2"})(),
+        tool,
+    )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

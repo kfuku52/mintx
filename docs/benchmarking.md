@@ -11,6 +11,45 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 587 Performance Snapshot
+
+Cycle 587 adds direct `bench/compare.py` 2x2 MinTx profile aliases for the
+Swiss-Prot and read-remap backend matrix:
+`mintx_swissprot_diamond_bowtie2`, `mintx_swissprot_diamond_internal`,
+`mintx_swissprot_sketch_bowtie2`, and `mintx_swissprot_sketch_internal`.
+The remap-specific profiles now request remap automatically, so the matrix can
+be run with a single `--tools` list instead of separate DIAMOND/sketch and
+Bowtie2/internal invocations.
+
+The smoke benchmark below used `work/swissprot-asm-smoke` with the cached
+Swiss-Prot FASTA (`93,706,469` bytes) and DIAMOND DB. Bowtie2 is not installed
+on this machine, so the Bowtie2 rows record `remap_status=missing_tool` after
+assembly and Swiss-Prot evidence generation. The internal remap rows complete
+and give the same exact-containment remap rates for DIAMOND and sketch because
+the assembled FASTA is unchanged.
+
+Artifacts:
+
+- Current: `work/cycle587-swissprot-remap-2x2-smoke/summary.tsv`
+- Bowtie2 missing-tool logs:
+  `work/cycle587-swissprot-remap-2x2-smoke/mintx_swissprot_diamond_bowtie2.remap.log`
+  and
+  `work/cycle587-swissprot-remap-2x2-smoke/mintx_swissprot_sketch_bowtie2.remap.log`
+
+| cycle | tool | Swiss-Prot backend | remap backend | status | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | records | Swiss-Prot hits | queries with hits | remap status | remap seconds | remap overall | pair any | pair both |
+|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| Cycle 587 | mintx_swissprot_diamond_bowtie2 | DIAMOND BLASTX | Bowtie2 | ok | 10.548 | 824.4 | 1.0000 | 1.0000 | 0.9537 | 0.9450 | 1.0000 | 14 | 0 | 0 | missing_tool | n/a | n/a | n/a | n/a |
+| Cycle 587 | mintx_swissprot_diamond_internal | DIAMOND BLASTX | internal exact | ok | 10.502 | 818.5 | 1.0000 | 1.0000 | 0.9537 | 0.9450 | 1.0000 | 14 | 0 | 0 | ok | 0.012 | 0.7635 | 0.9520 | 0.5750 |
+| Cycle 587 | mintx_swissprot_sketch_bowtie2 | internal sketch | Bowtie2 | ok | 6.039 | 9.7 | 1.0000 | 1.0000 | 0.9537 | 0.9450 | 1.0000 | 14 | 70 | 14 | missing_tool | n/a | n/a | n/a | n/a |
+| Cycle 587 | mintx_swissprot_sketch_internal | internal sketch | internal exact | ok | 6.053 | 9.3 | 1.0000 | 1.0000 | 0.9537 | 0.9450 | 1.0000 | 14 | 70 | 14 | ok | 0.012 | 0.7635 | 0.9520 | 0.5750 |
+
+On this smoke input, the internal Swiss-Prot sketch is about `1.7x` faster than
+DIAMOND BLASTX and uses roughly `9-10 MiB` peak RSS instead of `818-824 MiB`.
+This is not a biological-sensitivity claim: DIAMOND found no hits on these
+synthetic transcripts while the sketch emitted approximate 5-aa k-mer hits.
+It does confirm that the comparison harness can now measure the intended
+DIAMOND/no-DIAMOND and Bowtie2/no-Bowtie2 matrix directly.
+
 ## Cycle 586 Performance Snapshot
 
 Cycle 586 extends `bench/summarize_read_terminal_partial_targets.py` with
@@ -460,6 +499,13 @@ commands. New tool aliases are `mintx_swissprot_diamond`
 (`--swissprot-guide sketch`, DIAMOND-free), `mintx_remap_bowtie2`, and
 `mintx_remap_internal`. The aliases reuse the default noisy degraded-recall
 MinTx preset unless an explicit `--mintx-component-preset` is supplied.
+Cycle 587 extends this profile family with direct 2x2 backend aliases:
+`mintx_swissprot_diamond_bowtie2`, `mintx_swissprot_diamond_internal`,
+`mintx_swissprot_sketch_bowtie2`, and `mintx_swissprot_sketch_internal`.
+These rows force the requested read-remap backend, so one `--tools` list can
+compare DIAMOND versus the internal Swiss-Prot sketch and Bowtie2 versus the
+internal exact remap backend without splitting the run into separate harness
+invocations.
 
 On the strict degraded Arabidopsis seed1 backend-profile benchmark with
 Swiss-Prot candidate summaries enabled, assembly quality is unchanged between
