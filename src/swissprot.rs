@@ -1003,15 +1003,23 @@ fn run_swissprot_sketch(
         }
     }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
-    let mut protein_kmers = HashSet::<u64>::new();
+    let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
     let mut touched_queries = Vec::<usize>::new();
     for_each_fasta_record(swissprot_fasta, |protein| {
-        protein_kmers.clear();
+        seen_matching_kmers.clear();
         touched_queries.clear();
-        add_peptide_kmers(&protein.seq, SWISSPROT_SKETCH_K, &mut protein_kmers);
-        for kmer in &protein_kmers {
-            if let Some(query_ids) = query_postings.get(kmer) {
+        if protein.seq.len() < SWISSPROT_SKETCH_K {
+            return Ok(());
+        }
+        for window in protein.seq.windows(SWISSPROT_SKETCH_K) {
+            let Some(kmer) = encode_peptide_kmer(window) else {
+                continue;
+            };
+            if let Some(query_ids) = query_postings.get(&kmer) {
+                if !seen_matching_kmers.insert(kmer) {
+                    continue;
+                }
                 for query_idx in query_ids {
                     if query_scores[*query_idx] == 0 {
                         touched_queries.push(*query_idx);

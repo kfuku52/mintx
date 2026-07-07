@@ -51,6 +51,30 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 511 Swiss-Prot Sketch Matching-Kmer Snapshot
+
+Cycle 511 keeps the Cycle510 score-buffer design but stops building a full
+per-protein k-mer `HashSet`. The internal Swiss-Prot sketch now streams each
+protein k-mer, checks whether it appears in the query posting map, and only
+deduplicates matching k-mers within the current protein. This avoids hashing
+large numbers of Swiss-Prot k-mers that cannot affect any query score.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle511:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | remap backend | remap seconds | remap rate | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle501 | sketch not implemented; 50tx/10k core context | 10.9165 | 28.0 | n/a | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle510 | sketch score buffer | 16.182 | 31.1 | 16038 | internal exact | 0.141 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle511 | sketch matching-kmer only | 8.858 | 30.0 | 8727 | internal exact | 0.138 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle508 | DIAMOND annotate reference | 10.720 | 866.8 | 10597 | internal exact | 0.143 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle511 improves the no-DIAMOND sketch path from Cycle510's `16.182` seconds
+to `8.858` seconds while keeping RSS near `30 MB` and preserving assembly
+quality. On this row it is now faster and much lower-RAM than the DIAMOND
+annotate reference (`10.720` seconds, `866.8 MB`). This is still an evidence
+annotation path rather than a demonstrated full-recall improvement path, but it
+makes Swiss-Prot-guided candidate scoring cheap enough to continue developing.
+
 ## Cycle 510 Swiss-Prot Sketch Score-Buffer Snapshot
 
 Cycle 510 keeps the Cycle509 query-posting Swiss-Prot sketch shape, but removes
