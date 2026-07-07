@@ -264,7 +264,10 @@ pub struct SwissProtCandidateSummaryStats {
     pub path: PathBuf,
     pub records: usize,
     pub records_with_hits: usize,
+    pub strong_unique_records: usize,
     pub ambiguous_records: usize,
+    pub discordant_hsps_records: usize,
+    pub no_hit_records: usize,
     pub monotonic_records: usize,
 }
 
@@ -1400,7 +1403,10 @@ fn write_candidate_summary(
         path: path.to_path_buf(),
         records: 0,
         records_with_hits: 0,
+        strong_unique_records: 0,
         ambiguous_records: 0,
+        discordant_hsps_records: 0,
+        no_hit_records: 0,
         monotonic_records: 0,
     };
     for annotation in annotations {
@@ -1421,6 +1427,13 @@ fn write_candidate_summary(
             }
             if summary.top_subject_monotonic {
                 stats.monotonic_records += 1;
+            }
+            match summary.protein_guidance_class {
+                "strong_unique" => stats.strong_unique_records += 1,
+                "ambiguous_top_hit" => {}
+                "discordant_hsps" => stats.discordant_hsps_records += 1,
+                "no_hit" => stats.no_hit_records += 1,
+                _ => {}
             }
             writeln!(
                 writer,
@@ -2285,7 +2298,10 @@ mod tests {
         .unwrap();
         assert_eq!(stats.records, 3);
         assert_eq!(stats.records_with_hits, 2);
+        assert_eq!(stats.strong_unique_records, 1);
         assert_eq!(stats.ambiguous_records, 1);
+        assert_eq!(stats.discordant_hsps_records, 0);
+        assert_eq!(stats.no_hit_records, 1);
         assert_eq!(stats.monotonic_records, 2);
 
         let summary = std::fs::read_to_string(&summary_path).unwrap();

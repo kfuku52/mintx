@@ -51,6 +51,29 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 515 Swiss-Prot Candidate Guidance Fraction Snapshot
+
+Cycle 515 extends the Swiss-Prot candidate summary stats with the same guidance
+class counts and fractions used for primary assembly records. Candidate summary
+reports now include strong-unique, ambiguous, discordant-HSP, and no-hit counts
+plus normalized fractions, making candidate replay gates easier to tune without
+parsing the per-record TSV manually.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle515:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | primary strong frac | primary ambiguous frac | candidate records | candidate strong frac | candidate ambiguous frac | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle505 | sketch not implemented; 50tx/10k core context | 5.5110 | 28.3 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle514 | sketch guidance fractions | 8.477 | 31.4 | 8348 | 0.4819 | 0.5181 | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle515 | sketch candidate guidance fractions | 17.027 | 40.7 | 16898 | 0.4819 | 0.5181 | 249 | 0.4819 | 0.5181 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+The Cycle515 benchmark intentionally annotates an extra candidate FASTA, so the
+Swiss-Prot phase roughly doubles versus Cycle514. The important new signal is
+that candidate-level guidance fractions are now available in the normal report:
+on this same candidate set, `48.19%` are strong-unique and `51.81%` are
+ambiguous-top-hit. That gives the next replay/gating cycle a dataset-level
+sanity check before applying per-record protein-guidance filters.
+
 ## Cycle 514 Swiss-Prot Guidance Fraction Snapshot
 
 Cycle 514 adds fraction metrics for the primary-output Swiss-Prot guidance

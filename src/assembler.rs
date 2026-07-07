@@ -6311,10 +6311,46 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
                 "swissprot_candidate_summary_records_with_hits\t{}",
                 summary.records_with_hits
             )?;
+            let candidate_summary_records = summary.records.max(1) as f64;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_strong_unique_records\t{}",
+                summary.strong_unique_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_strong_unique_fraction\t{:.12}",
+                summary.strong_unique_records as f64 / candidate_summary_records
+            )?;
             writeln!(
                 writer,
                 "swissprot_candidate_summary_ambiguous_records\t{}",
                 summary.ambiguous_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_ambiguous_fraction\t{:.12}",
+                summary.ambiguous_records as f64 / candidate_summary_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_discordant_hsps_records\t{}",
+                summary.discordant_hsps_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_discordant_hsps_fraction\t{:.12}",
+                summary.discordant_hsps_records as f64 / candidate_summary_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_no_hit_records\t{}",
+                summary.no_hit_records
+            )?;
+            writeln!(
+                writer,
+                "swissprot_candidate_summary_no_hit_fraction\t{:.12}",
+                summary.no_hit_records as f64 / candidate_summary_records
             )?;
             writeln!(
                 writer,
