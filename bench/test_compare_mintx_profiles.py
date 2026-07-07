@@ -219,22 +219,107 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                     remap,
                 )
 
+    def test_mate_union_preset_expands_probe_and_rescue_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "compare"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--left",
+                    str(root / "reads_1.fq"),
+                    "--right",
+                    str(root / "reads_2.fq"),
+                    "--outdir",
+                    str(outdir),
+                    "--tools",
+                    "mintx",
+                    "--check-tools-only",
+                    "--mintx-bin",
+                    str(root / "missing-mintx"),
+                    "--mintx-component-read-terminal-mate-union-preset",
+                    "one-ended-full-chase",
+                ],
+                check=True,
+            )
+
+            [row] = read_tsv(outdir / "summary.tsv")
+            cmd = shlex.split(row["command"])
+            self.assertIn("--component-read-terminal-applied", cmd)
+
+    def test_mate_union_preset_sets_posthoc_defaults(self) -> None:
+        module = load_compare_module()
+        args = type(
+            "Args",
+            (),
+            {
+                "mintx_component_read_terminal_mate_union_preset": "one-ended-full-chase",
+                "mintx_component_read_terminal_mate_union_mate_kind": [],
+            },
+        )()
+
+        module.apply_mintx_mate_union_preset(args)
+
+        self.assertEqual(args.mintx_component_read_terminal_applied_summary, "auto")
+        self.assertEqual(args.mintx_component_read_terminal_mate_union_summary, "auto")
+        self.assertEqual(args.mintx_component_read_terminal_mate_union_min_overlap, 12)
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_component_mate_scan,
+            "one_ended_terminal",
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_mate_kind,
+            ["sequence_after_max_shared", "extension_shared"],
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_fasta_include_contained
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_summary_require_recommendation
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay,
+            "auto",
+        )
+        self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate,
+            "eval-safe",
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records
+        )
+
 
 def flag_value(cmd: list[str], flag: str) -> str:
     return cmd[cmd.index(flag) + 1]
 
 
 def compare_profile_remap_method(tool: str) -> str:
+    module = load_compare_module()
+    return module.mintx_profile_read_remap_method(
+        type("Args", (), {"read_remap_method": "bowtie2"})(),
+        tool,
+    )
+
+
+def load_compare_module():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("compare", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    return module.mintx_profile_read_remap_method(
-        type("Args", (), {"read_remap_method": "bowtie2"})(),
-        tool,
-    )
+    return module
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

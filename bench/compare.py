@@ -2336,6 +2336,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-preset",
+        choices=["off", "one-ended-full-chase"],
+        default="off",
+        help=(
+            "apply a bundled read-terminal mate-union probe/replay setting; "
+            "one-ended-full-chase enables guarded mate-union rescue replay for "
+            "partial-to-full benchmark cycles"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-min-overlap",
         type=int,
         default=25,
@@ -3004,6 +3014,7 @@ def main() -> int:
     parser.add_argument("--min-count", type=int, default=4)
     parser.add_argument("--min-len", type=int, default=200)
     args = parser.parse_args()
+    apply_mintx_mate_union_preset(args)
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -3241,6 +3252,98 @@ def mintx_component_preset_for_tool(args: argparse.Namespace, tool: str) -> str:
     if tool == "mintx_precise":
         return MINTX_PRECISE_COMPONENT_PRESET
     return MINTX_DEFAULT_COMPONENT_PRESET
+
+
+def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
+    preset = getattr(args, "mintx_component_read_terminal_mate_union_preset", "off")
+    if preset in ("", "off", None):
+        return
+    if preset != "one-ended-full-chase":
+        raise ValueError(f"unknown mate-union preset: {preset}")
+
+    set_default_arg(args, "mintx_component_read_terminal_applied_summary", "auto")
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary", "auto")
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_min_overlap", 12)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_alignment_mode", "anchor")
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_component_mate_scan",
+        "one_ended_terminal",
+    )
+    append_default_values(
+        args,
+        "mintx_component_read_terminal_mate_union_mate_kind",
+        ["sequence_after_max_shared", "extension_shared"],
+    )
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_require_path_relation",
+        "terminal_extension_or_overlap",
+    )
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_fasta_include_contained", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_require_recommendation", False)
+
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_candidate_truth_evaluated", 2.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_candidate_truth_supported", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_truth", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_component_records", 2.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_extra_component_records", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_extra_anchor_score", 50.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_candidate_truth_supported", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_truth_class_improved", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_terminal_gap_improved", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_coverage_improved", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_same_truth_hit", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_truth_class_improved", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_terminal_gap_improved", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_min_coverage_delta_median", 0.01)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_terminal_gap_worsened", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_candidate_truth_uncontained", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_candidate_truth_uncontained", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_truth_class_worsened", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_terminal_gap_worsened", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_coverage_worsened", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_changed_truth_hit", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_rows", 0.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_divergence_units", 6.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_summary_max_candidate_uncontained_novel", 0.0)
+
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay", "auto")
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation", False)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate", "eval-safe")
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records", 2.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records", 1.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score", 50.0)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap", 80)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap", 25)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records_min_overlap", 25)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_component_path_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records", True)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap", 50)
+    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records", True)
+
+
+def set_default_arg(args: argparse.Namespace, name: str, value: object) -> None:
+    setattr(args, name, value)
+
+
+def append_default_values(
+    args: argparse.Namespace,
+    name: str,
+    values: list[str],
+) -> None:
+    current = list(getattr(args, name, []) or [])
+    for value in values:
+        if value not in current:
+            current.append(value)
+    setattr(args, name, current)
 
 
 def mintx_profile_swissprot_guide(tool: str) -> str | None:

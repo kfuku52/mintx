@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 606 Mate-Union Full-Chase Preset
+
+Cycle 606 adds a compare-level
+`--mintx-component-read-terminal-mate-union-preset one-ended-full-chase`
+shortcut. The preset enables the read-terminal applied summary, mate-union
+candidate probe, candidate truth summary, guarded rescue replay, exact-overlap
+stitching, terminal k-mer extension, and eval-safe promotion gate without
+requiring a long option bundle in every benchmark command. Recommendation
+absence is treated as a measured no-op instead of a hard harness failure, so the
+same preset can be used across datasets while still reporting why no rescue was
+promoted.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle606-mate-union-preset-readext/summary.tsv`
+- Current mate-union summary:
+  `work/cycle606-mate-union-preset-readext/mintx.component_read_terminal_mate_union.summary.tsv`
+- Current rescue replay summary:
+  `work/cycle606-mate-union-preset-readext/mintx.component_read_terminal_mate_union_rescue_replay.summary.tsv`
+- Previous-cycle benchmark:
+  `work/cycle605-swissprot-backend-comparison/summary.tsv`
+- Previous partial/full benchmark:
+  `work/cycle603-contained-source-prefix-stitch-max160/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle596-relation-aware-partial-targets/summary.tsv`
+
+| cycle | role | dataset | profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | assembly records | mate-union replay | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Cycle 596 | 10-cycle baseline | arabidopsis | relation-aware partial targets | 20.921 | 108.1 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 89 | n/a | same partial/full plateau |
+| Cycle 603 | previous partial/full cycle | arabidopsis | contained-source prefix/suffix stitch | 20.201 | 97.6 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 91 | n/a | exact stitch did not move recall |
+| Cycle 605 | previous cycle | smoke | Swiss-Prot backend comparison | 10.724 | 20.4 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | n/a | backend-only smoke comparison |
+| Cycle 606 | current | arabidopsis | mate-union preset + read-terminal extend | 21.304 | 102.5 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 89 | not promoted | headline unchanged |
+| Cycle 606 | diagnostic replay | arabidopsis | mate-union rescue replay eval | n/a | n/a | 0.5200 | 0.5800 | 0.5445 | 0.8800 | 0.9963 | 78 | eval-safe rejected | full gain but partial/coverage loss |
+
+The mate-union preset exposes a useful but unsafe branch: the diagnostic replay
+raises full+contained recall from `0.50` to `0.52` and full transcript k-mer
+recall from `0.86` to `0.88`, but partial-or-full recall drops from `0.64` to
+`0.58`, mean transcript coverage drops to `0.5445`, and precision also slips
+slightly. The eval-safe gate therefore correctly refuses promotion. The next
+fullization cycle should keep the selected truth-supported mate-union rescue
+rows but make the output additive or less pruning-heavy, because the current
+replay loses too much partial coverage while chasing a small full-recall gain.
+
 ## Cycle 605 Swiss-Prot Backend Comparison Summary
 
 Cycle 605 adds a derived comparison output to
