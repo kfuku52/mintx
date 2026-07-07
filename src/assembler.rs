@@ -20097,9 +20097,10 @@ fn read_terminal_candidate_context_stats_with_indices(
             continue;
         }
         stats.same_component_records += 1;
-        let path_relation = read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
         let max_shared_bases = longest_shared_substring_bases(candidate_sequence, &record.seq);
         if max_shared_bases > stats.max_shared_bases {
+            let path_relation =
+                read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
             stats.max_shared_bases = max_shared_bases;
             stats.max_shared_record_idx = Some(idx);
             stats.max_shared_record_path = record.path.clone();
@@ -20108,6 +20109,8 @@ fn read_terminal_candidate_context_stats_with_indices(
         let terminal_shared_bases =
             longest_end_contained_bases(candidate_sequence, &record.seq, prefix);
         if terminal_shared_bases > stats.terminal_shared_bases {
+            let path_relation =
+                read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
             stats.terminal_shared_bases = terminal_shared_bases;
             stats.terminal_shared_record_idx = Some(idx);
             stats.terminal_shared_record_path = record.path.clone();
@@ -20115,6 +20118,8 @@ fn read_terminal_candidate_context_stats_with_indices(
         }
         let extension_shared_bases = longest_shared_substring_bases(extension, &record.seq);
         if extension_shared_bases > stats.extension_shared_bases {
+            let path_relation =
+                read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
             stats.extension_shared_bases = extension_shared_bases;
             stats.extension_shared_record_idx = Some(idx);
             stats.extension_shared_record_path = record.path.clone();
@@ -20124,6 +20129,8 @@ fn read_terminal_candidate_context_stats_with_indices(
             stats.contains_same_component_records += 1;
             stats.contains_same_component_bases += record.seq.len();
             if record.seq.len() > stats.contains_best_record_bases {
+                let path_relation =
+                    read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
                 stats.contains_best_record_idx = Some(idx);
                 stats.contains_best_record_path = record.path.clone();
                 stats.contains_best_record_path_relation = path_relation.to_string();
@@ -20136,6 +20143,8 @@ fn read_terminal_candidate_context_stats_with_indices(
             if stats.contained_by_best_record_bases == 0
                 || record.seq.len() < stats.contained_by_best_record_bases
             {
+                let path_relation =
+                    read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
                 stats.contained_by_best_record_idx = Some(idx);
                 stats.contained_by_best_record_path = record.path.clone();
                 stats.contained_by_best_record_path_relation = path_relation.to_string();

@@ -6,6 +6,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle501 keeps the 50tx/10k core speed/RAM panel and trims another
+  read-terminal context hot path. Full diagnostic context still reports the
+  same best-record path relations, but
+  `read_terminal_candidate_context_stats_with_indices` now computes each
+  unitig-path relation only when that record actually becomes the best
+  contains/contained/shared record. This avoids relation work for the common
+  same-component records that do not win any diagnostic field. On
+  `work/cycle501-lazy-path-relation/aggregate_comparison.tsv`, mean wall time
+  improves from Cycle500's `11.212` seconds to `10.917` seconds and mean RSS
+  drops from `30.3 MB` to `28.0 MB`; read-terminal time moves from
+  `10379.3 ms` to `10060.8 ms`. Assembly metrics are unchanged:
+  full+contained recall `0.3300`, path full `0.0050`, truth contained
+  `0.0050`, mean transcript coverage `0.5618`, k-mer recall `0.8578`, k-mer
+  precision `0.9804`, and `28.00` uncontained contigs. Treat this as a small
+  speed/RAM win that preserves the Cycle500 recall profile.
+
 - Cycle500 keeps the speed/RAM probe on the larger 50tx/10k core panel and
   targets the read-terminal context bottleneck directly. The shared-substring
   scorer used by read-terminal same-component context now reuses one dynamic
