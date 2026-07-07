@@ -16,6 +16,7 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             records = root / "records.tsv"
             out = root / "summary.tsv"
             details = root / "details.tsv"
+            replay = root / "replay.tsv"
             write_tsv(
                 per_tx,
                 [
@@ -59,6 +60,10 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                     "side",
                     "status",
                     "trimmed_extension_bases",
+                    "extension_bases",
+                    "truth_class",
+                    "truth_status",
+                    "truth_novel_kmers",
                     "truth_best_truth_kmer_coverage",
                 ],
                 [
@@ -68,6 +73,10 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                         "side": "prefix",
                         "status": "accepted",
                         "trimmed_extension_bases": "100",
+                        "extension_bases": "100",
+                        "truth_class": "truth_supported",
+                        "truth_status": "truth_contained",
+                        "truth_novel_kmers": "0",
                         "truth_best_truth_kmer_coverage": "0.9",
                     },
                     {
@@ -76,6 +85,10 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                         "side": "suffix",
                         "status": "support_rejected",
                         "trimmed_extension_bases": "40",
+                        "extension_bases": "40",
+                        "truth_class": "truth_supported",
+                        "truth_status": "truth_contained",
+                        "truth_novel_kmers": "0",
                         "truth_best_truth_kmer_coverage": "0.85",
                     },
                 ],
@@ -93,6 +106,8 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                     str(out),
                     "--details-out",
                     str(details),
+                    "--replay-candidates-out",
+                    str(replay),
                 ],
                 check=True,
             )
@@ -106,8 +121,17 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             self.assertEqual(row["expected_side_candidate_rows"], "1")
             self.assertEqual(row["expected_side_accepted_rows"], "0")
             self.assertEqual(row["expected_side_support_rejected_rows"], "1")
+            self.assertEqual(row["expected_side_replay_candidate_rows"], "1")
             detail = read_tsv(details)[0]
             self.assertEqual(detail["best_expected_side_candidate_id"], "rt_suffix")
+            self.assertEqual(detail["expected_side_replay_candidate_rows"], "1")
+            replay_rows = read_tsv(replay)
+            self.assertEqual(len(replay_rows), 1)
+            self.assertEqual(replay_rows[0]["candidate_id"], "rt_suffix")
+            self.assertEqual(
+                replay_rows[0]["recommendation_reason"],
+                "high_partial_right_support_rejected_suffix",
+            )
 
 
 def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:

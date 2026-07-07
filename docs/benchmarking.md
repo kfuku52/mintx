@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 586 Performance Snapshot
+
+Cycle 586 extends `bench/summarize_read_terminal_partial_targets.py` with
+`--replay-candidates-out`. The new output selects support-rejected suffix rows
+that are tied specifically to high-partial `extend_right` targets, are
+truth-supported in the benchmark diagnostic, and do not exceed the target's
+right terminal gap. This turns the Cycle585 observation into a replay-ready
+candidate TSV for the next implementation cycle.
+
+On the strict degraded Arabidopsis seed1 standard benchmark with the
+`degraded-suffix2-partial-shared-long-cap` preset, assembly quality is unchanged
+from Cycle585. The replay-candidate diagnostic narrows the partial-to-full
+opportunity to `14` support-rejected suffix rows across all `4` high-partial
+right-extension targets. The largest candidate adds `65` bp, while the largest
+right gap among this group remains `185` bp, so the next step should materialize
+these rows and measure whether combining support-1 suffix extension with the
+existing Swiss-Prot/replay guards improves terminal gaps without adding
+uncontained contigs.
+
+Artifacts:
+
+- Current: `work/cycle586-read-terminal-replay-candidates-standard/summary.tsv`
+- Current partial-target diagnostic:
+  `work/cycle586-read-terminal-replay-candidates-standard/read_terminal_partial_targets.summary.tsv`
+- Current replay candidates:
+  `work/cycle586-read-terminal-replay-candidates-standard/read_terminal_partial_targets.replay_candidates.tsv`
+- Previous: `work/cycle585-read-terminal-partial-target-diagnostic-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle576-remap-unit-standard/summary.tsv`
+
+| cycle | role | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | read-terminal preset | suffix bp | suffix accepted |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| Cycle 576 | 10-cycle baseline | 23.663 | n/a | 0.146 | 78.3 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-prefix1-partial-shared-prefix-shared-increase-source-loose | 8 | 32 |
+| Cycle 585 | previous cycle | 24.979 | 25.124 | 0.145 | 100.3 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-suffix2-partial-shared-long-cap | 380 | 32 |
+| Cycle 586 | current | 25.077 | 25.231 | 0.154 | 94.9 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-suffix2-partial-shared-long-cap | 380 | 32 |
+
+| cycle | partial class | action | missing side | targets | with expected-side candidates | with expected-side accepted | with replay candidates | expected-side rows | support-rejected rows | replay candidate rows | max replay extension bp |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 586 | high_partial | extend_left | left | 3 | 2 | 2 | 0 | 5 | 0 | 0 | 0 |
+| Cycle 586 | high_partial | extend_right | right | 4 | 4 | 1 | 4 | 22 | 20 | 14 | 65 |
+| Cycle 586 | high_partial | extend_mixed_then_stitch | mixed | 4 | 4 | 4 | 0 | 99 | 55 | 0 | 0 |
+| Cycle 586 | mid_partial | extend_mixed_then_stitch | mixed | 1 | 1 | 1 | 0 | 51 | 31 | 0 | 0 |
+| Cycle 586 | low_partial | extend_left | left | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Cycle 586 | low_partial | extend_mixed_then_stitch | mixed | 2 | 2 | 2 | 0 | 17 | 7 | 0 | 0 |
+
 ## Cycle 585 Performance Snapshot
 
 Cycle 585 adds `bench/summarize_read_terminal_partial_targets.py`, a diagnostic
