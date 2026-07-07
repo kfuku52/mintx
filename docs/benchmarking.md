@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 585 Performance Snapshot
+
+Cycle 585 adds `bench/summarize_read_terminal_partial_targets.py`, a diagnostic
+that joins per-transcript partial targets to read-terminal candidate records via
+`truth_best_truth_kmer_transcript`. It reports whether each partial target has
+candidates on the side needed for completion, and whether those expected-side
+candidates are accepted or mostly support-rejected.
+
+On the strict degraded Arabidopsis seed1 standard benchmark with the Cycle584
+`degraded-suffix2-partial-shared-long-cap` preset, assembly quality is unchanged
+from Cycle584. The new diagnostic explains why the extra suffix bases do not
+yet increase full recall: all `4` high-partial `extend_right` targets have
+suffix-side candidates, but only `1` target has any accepted suffix candidate
+and only `2` of `22` expected-side rows are accepted; `20` are
+`support_rejected`. In contrast, left-extension high partial targets already
+have accepted prefix candidates. The next implementation target is therefore
+not a broader suffix cap, but a guarded replay path for support-rejected suffix
+rows that are tied to high-partial right gaps.
+
+Artifacts:
+
+- Current: `work/cycle585-read-terminal-partial-target-diagnostic-standard/summary.tsv`
+- Current partial-target diagnostic:
+  `work/cycle585-read-terminal-partial-target-diagnostic-standard/read_terminal_partial_targets.summary.tsv`
+- Current diagnostic details:
+  `work/cycle585-read-terminal-partial-target-diagnostic-standard/read_terminal_partial_targets.details.tsv`
+- Previous: `work/cycle584-suffix2-long-cap-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle575-backend-profile-ablation/summary.tsv`
+
+| cycle | role | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | read-terminal preset | suffix bp | suffix accepted |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| Cycle 575 | 10-cycle baseline | 43.156 | n/a | 0.160 | 904.2 | 0.5400 | 0.5400 | n/a | 0.3200 | n/a | n/a | n/a | 0.7487 | 0.8733 | 0.9994 | 25 | 187 | degraded-prefix1-partial-shared-prefix-shared-increase-source-loose | 8 | 32 |
+| Cycle 584 | previous cycle | 24.183 | 24.343 | 0.160 | 79.6 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-suffix2-partial-shared-long-cap | 380 | 32 |
+| Cycle 585 | current | 24.979 | 25.124 | 0.145 | 100.3 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-suffix2-partial-shared-long-cap | 380 | 32 |
+
+| cycle | partial class | action | missing side | targets | with expected-side candidates | with expected-side accepted | expected-side rows | accepted rows | support-rejected rows | max expected-side extension bp |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 585 | high_partial | extend_left | left | 3 | 2 | 2 | 5 | 5 | 0 | 31 |
+| Cycle 585 | high_partial | extend_right | right | 4 | 4 | 1 | 22 | 2 | 20 | 65 |
+| Cycle 585 | high_partial | extend_mixed_then_stitch | mixed | 4 | 4 | 4 | 99 | 44 | 55 | 64 |
+| Cycle 585 | mid_partial | extend_mixed_then_stitch | mixed | 1 | 1 | 1 | 51 | 20 | 31 | 64 |
+| Cycle 585 | low_partial | extend_left | left | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Cycle 585 | low_partial | extend_mixed_then_stitch | mixed | 2 | 2 | 2 | 17 | 10 | 7 | 61 |
+
 ## Cycle 584 Performance Snapshot
 
 Cycle 584 adds `degraded-suffix2-partial-shared-long-cap`, a conservative

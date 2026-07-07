@@ -1,0 +1,126 @@
+import csv
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_read_terminal_partial_targets.py")
+
+
+class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
+    def test_counts_expected_side_candidates_for_partial_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_tx = root / "per_transcript.tsv"
+            records = root / "records.tsv"
+            out = root / "summary.tsv"
+            details = root / "details.tsv"
+            write_tsv(
+                per_tx,
+                [
+                    "transcript",
+                    "partial_completion_class",
+                    "partial_completion_action",
+                    "partial_missing_side",
+                    "interval_coverage",
+                    "left_gap_bases",
+                    "right_gap_bases",
+                    "largest_gap_bases",
+                ],
+                [
+                    {
+                        "transcript": "tx_right",
+                        "partial_completion_class": "high_partial",
+                        "partial_completion_action": "extend_right",
+                        "partial_missing_side": "right",
+                        "interval_coverage": "0.8",
+                        "left_gap_bases": "0",
+                        "right_gap_bases": "50",
+                        "largest_gap_bases": "50",
+                    },
+                    {
+                        "transcript": "tx_full",
+                        "partial_completion_class": "full",
+                        "partial_completion_action": "none",
+                        "partial_missing_side": "",
+                        "interval_coverage": "1.0",
+                        "left_gap_bases": "0",
+                        "right_gap_bases": "0",
+                        "largest_gap_bases": "0",
+                    },
+                ],
+            )
+            write_tsv(
+                records,
+                [
+                    "candidate_id",
+                    "truth_best_truth_kmer_transcript",
+                    "side",
+                    "status",
+                    "trimmed_extension_bases",
+                    "truth_best_truth_kmer_coverage",
+                ],
+                [
+                    {
+                        "candidate_id": "rt_prefix",
+                        "truth_best_truth_kmer_transcript": "tx_right",
+                        "side": "prefix",
+                        "status": "accepted",
+                        "trimmed_extension_bases": "100",
+                        "truth_best_truth_kmer_coverage": "0.9",
+                    },
+                    {
+                        "candidate_id": "rt_suffix",
+                        "truth_best_truth_kmer_transcript": "tx_right",
+                        "side": "suffix",
+                        "status": "support_rejected",
+                        "trimmed_extension_bases": "40",
+                        "truth_best_truth_kmer_coverage": "0.85",
+                    },
+                ],
+            )
+
+            subprocess.run(
+                [
+                    "python3",
+                    str(SCRIPT),
+                    "--per-transcript",
+                    str(per_tx),
+                    "--candidate-records",
+                    str(records),
+                    "--out",
+                    str(out),
+                    "--details-out",
+                    str(details),
+                ],
+                check=True,
+            )
+
+            summary_rows = read_tsv(out)
+            self.assertEqual(len(summary_rows), 1)
+            row = summary_rows[0]
+            self.assertEqual(row["target_transcripts"], "1")
+            self.assertEqual(row["expected_sides"], "suffix")
+            self.assertEqual(row["candidate_rows"], "2")
+            self.assertEqual(row["expected_side_candidate_rows"], "1")
+            self.assertEqual(row["expected_side_accepted_rows"], "0")
+            self.assertEqual(row["expected_side_support_rejected_rows"], "1")
+            detail = read_tsv(details)[0]
+            self.assertEqual(detail["best_expected_side_candidate_id"], "rt_suffix")
+
+
+def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()
