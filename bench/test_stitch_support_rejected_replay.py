@@ -140,6 +140,68 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
                 summary_row["source_extension_copy_source_added_bases"], "4"
             )
 
+    def test_contained_source_copy_can_prefix_stitch_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">left_piece len=8 path=left\n"
+                "GGGGAAAA\n"
+                ">source len=8 path=source\n"
+                "AAAACCCC\n"
+                ">contained_source_copy_rt1 len=8 source_record_idx=1 relation=candidate_contained_by_source\n"
+                "AAAACCCC\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tsequence_mode\t"
+                "added_bases\n"
+                "rt1\t1\tMinTx_u1\tsuffix\tcopy_contained_source\t8\n"
+            )
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            selected_out = root / "stitched.selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--min-overlap-bases",
+                    "4",
+                    "--contained-source-copy-sources",
+                    "--allow-prefix-stitches",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[2][1], "GGGGAAAACCCC")
+            self.assertIn("support_rejected_stitch_direction=prefix", parsed[2][0])
+
+            stitched_row = read_tsv(selected_out)[0]
+            self.assertEqual(stitched_row["source_record_idx"], "2")
+            self.assertEqual(stitched_row["source_record_kind"], "contained_source_copy")
+            self.assertEqual(stitched_row["stitch_direction"], "prefix")
+            self.assertEqual(stitched_row["target_record_idx"], "0")
+            self.assertEqual(stitched_row["added_bases"], "4")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["contained_source_copy_sources"], "true")
+            self.assertEqual(summary_row["contained_source_copy_source_rows"], "1")
+            self.assertEqual(summary_row["contained_source_copy_source_stitched_rows"], "1")
+            self.assertEqual(summary_row["prefix_stitched_rows"], "1")
+            self.assertEqual(summary_row["prefix_stitched_added_bases"], "4")
+
     def test_source_extension_copy_overlap_must_cover_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

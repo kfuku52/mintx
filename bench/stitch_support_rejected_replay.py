@@ -38,6 +38,16 @@ SUMMARY_FIELDS = [
     "source_extension_copy_source_candidate_rows",
     "source_extension_copy_source_stitched_rows",
     "source_extension_copy_source_added_bases",
+    "contained_source_copy_sources",
+    "contained_source_copy_source_rows",
+    "contained_source_copy_source_candidate_rows",
+    "contained_source_copy_source_stitched_rows",
+    "contained_source_copy_source_added_bases",
+    "allow_prefix_stitches",
+    "prefix_stitched_rows",
+    "prefix_stitched_added_bases",
+    "suffix_stitched_rows",
+    "suffix_stitched_added_bases",
     "drop_targets",
     "dropped_target_records",
     "junction_read_supported_rows",
@@ -129,6 +139,7 @@ SELECTED_FIELDS = [
     "source_record_idx",
     "target_record_idx",
     "source_record_kind",
+    "stitch_direction",
     "source_record_path",
     "target_record_name",
     "overlap_bases",
@@ -167,6 +178,7 @@ CANDIDATE_FIELDS = [
     "source_record_idx",
     "target_record_idx",
     "source_record_kind",
+    "stitch_direction",
     "source_record_path",
     "target_record_name",
     "overlap_bases",
@@ -215,6 +227,7 @@ class StitchCandidate:
     source_idx: int
     target_idx: int
     source_kind: str
+    stitch_direction: str
     overlap: int
     added_bases: int
     junction_read_support: int
@@ -374,6 +387,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--contained-source-copy-sources",
+        action="store_true",
+        help=(
+            "when a selected row emitted a contained_source_copy_* record, stitch "
+            "from that copy instead of the original source record"
+        ),
+    )
+    parser.add_argument(
+        "--allow-prefix-stitches",
+        action="store_true",
+        help=(
+            "also try target-suffix/source-prefix exact overlaps, prepending "
+            "target-only sequence to the source record"
+        ),
+    )
+    parser.add_argument(
         "--require-overlap-covers-source-extension",
         action="store_true",
         help=(
@@ -431,289 +460,206 @@ def candidates_from_selected_row(
         return [], rejected, []
     source_idx, source_kind = resolve_source_idx(row, records, args)
     if source_idx < 0 or source_idx >= len(records):
-        key = (
-            "source_extension_copy_source"
-            if wants_source_extension_copy_source(row, args)
-            else "record_idx"
-        )
+        if wants_contained_source_copy_source(row, args):
+            key = "contained_source_copy_source"
+        elif wants_source_extension_copy_source(row, args):
+            key = "source_extension_copy_source"
+        else:
+            key = "record_idx"
         rejected[key] += 1
         return [], rejected, []
-    source = records[source_idx].seq
     context = source_context_for(row, source_context)
     out: list[StitchCandidate] = []
     reports: list[dict[str, str]] = []
-    best_overlap = 0
     for target_idx, target in enumerate(records):
         if target_idx == source_idx:
             continue
-        overlap = suffix_prefix_overlap(source, target.seq, args.max_overlap_bases)
-        best_overlap = max(best_overlap, overlap)
-        if overlap < args.min_overlap_bases:
-            continue
-        added_bases = len(target.seq) - overlap
-        if added_bases <= 0:
-            continue
-        consolidation = consolidation_stats(records, source_idx, target_idx, overlap)
-        if args.max_added_bases > 0 and added_bases > args.max_added_bases:
-            rejected["added_bases"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    empty_junction_support(),
-                    empty_junction_support(),
-                    consolidation,
-                    0,
-                    context,
-                    "rejected_added_bases",
-                )
-            )
-            continue
-        support = junction_read_support(
-            source,
-            target.seq,
-            overlap,
-            reads,
-            args.min_junction_anchor,
-            args.max_junction_anchor,
-        )
-        pair_support = junction_pair_support(
-            source,
-            target.seq,
-            overlap,
-            read_pairs,
-            args.min_junction_anchor,
-            args.max_junction_anchor,
-        )
-        bridge_score = consolidated_read_pair_bridge_score(
-            consolidation, support, pair_support
-        )
-        if (
-            args.require_overlap_covers_source_extension
-            and source_kind == "source_extension_copy"
-            and overlap < parse_int(row.get("added_bases", "0"))
-        ):
-            rejected["source_extension_overlap"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_source_extension_overlap",
-                )
-            )
-            continue
-        if consolidation.records < args.min_consolidated_records:
-            rejected["consolidated_records"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_consolidated_records",
-                )
-            )
-            continue
-        if consolidation.extra_records < args.min_consolidated_extra_records:
-            rejected["consolidated_extra_records"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_consolidated_extra_records",
-                )
-            )
-            continue
-        if support.read_support < args.min_junction_read_support:
-            rejected["junction_read_support"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_junction_read_support",
-                )
-            )
-            continue
-        if (
-            args.min_junction_supported_max_anchor > 0
-            and support.max_supported_anchor < args.min_junction_supported_max_anchor
-        ):
-            rejected["junction_supported_max_anchor"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_junction_supported_max_anchor",
-                )
-            )
-            continue
-        if pair_support.read_support < args.min_junction_pair_support:
-            rejected["junction_pair_support"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_junction_pair_support",
-                )
-            )
-            continue
-        if (
-            args.min_junction_pair_supported_max_anchor > 0
-            and pair_support.max_supported_anchor
-            < args.min_junction_pair_supported_max_anchor
-        ):
-            rejected["junction_pair_supported_max_anchor"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_junction_pair_supported_max_anchor",
-                )
-            )
-            continue
-        if bridge_score < args.min_consolidated_read_pair_bridge_score:
-            rejected["consolidated_read_pair_bridge_score"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    support,
-                    pair_support,
-                    consolidation,
-                    bridge_score,
-                    context,
-                    "rejected_consolidated_read_pair_bridge_score",
-                )
-            )
-            continue
-        reports.append(
-            candidate_report_row(
+        directions = ["suffix"]
+        if args.allow_prefix_stitches:
+            directions.append("prefix")
+        for direction in directions:
+            candidate, reject_key, report = evaluate_stitch_candidate(
                 row,
                 records,
                 source_idx,
                 target_idx,
                 source_kind,
-                overlap,
-                added_bases,
-                support,
-                pair_support,
-                consolidation,
-                bridge_score,
+                direction,
+                reads,
+                read_pairs,
                 context,
-                "candidate",
+                args,
             )
-        )
-        out.append(
-            StitchCandidate(
-                row=row,
-                source_idx=source_idx,
-                target_idx=target_idx,
-                source_kind=source_kind,
-                overlap=overlap,
-                added_bases=added_bases,
-                junction_read_support=support.read_support,
-                junction_anchor=support.anchor,
-                junction_bridge_sequence=support.bridge_sequence,
-                junction_supported_anchor_count=support.supported_anchor_count,
-                junction_min_supported_anchor=support.min_supported_anchor,
-                junction_max_supported_anchor=support.max_supported_anchor,
-                junction_support_profile=support.support_profile,
-                junction_pair_support=pair_support.read_support,
-                junction_pair_anchor=pair_support.anchor,
-                junction_pair_supported_anchor_count=pair_support.supported_anchor_count,
-                junction_pair_min_supported_anchor=pair_support.min_supported_anchor,
-                junction_pair_max_supported_anchor=pair_support.max_supported_anchor,
-                junction_pair_support_profile=pair_support.support_profile,
-                target_consolidated=consolidation.target_consolidated,
-                consolidated_records=consolidation.records,
-                consolidated_bases=consolidation.bases,
-                consolidated_extra_records=consolidation.extra_records,
-                consolidated_extra_bases=consolidation.extra_bases,
-                consolidated_read_pair_bridge_score=bridge_score,
-                source_context=context,
-            )
-        )
-    if not out and best_overlap < args.min_overlap_bases:
+            if candidate is None:
+                if reject_key != "overlap":
+                    rejected[reject_key] += 1
+                    reports.append(report)
+            else:
+                reports.append(report)
+                out.append(candidate)
+    if not out and not any(parse_int(report.get("overlap_bases", "0")) > 0 for report in reports):
         rejected["overlap"] += 1
     return out, rejected, reports
+
+
+def evaluate_stitch_candidate(
+    row: dict[str, str],
+    records: list[FastaRecord],
+    source_idx: int,
+    target_idx: int,
+    source_kind: str,
+    stitch_direction: str,
+    reads: list[str],
+    read_pairs: list[tuple[str, str]],
+    context: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[StitchCandidate | None, str, dict[str, str]]:
+    source = records[source_idx].seq
+    target = records[target_idx].seq
+    overlap = stitch_overlap(source, target, args.max_overlap_bases, stitch_direction)
+    added_bases = max(0, len(target) - overlap)
+    support_source, support_target = oriented_stitch_sequences(
+        source, target, stitch_direction
+    )
+    consolidation = consolidation_stats(
+        records, source_idx, target_idx, overlap, stitch_direction
+    )
+    support = (
+        junction_read_support(
+            support_source,
+            support_target,
+            overlap,
+            reads,
+            args.min_junction_anchor,
+            args.max_junction_anchor,
+        )
+        if overlap >= args.min_overlap_bases
+        else empty_junction_support()
+    )
+    pair_support = (
+        junction_pair_support(
+            support_source,
+            support_target,
+            overlap,
+            read_pairs,
+            args.min_junction_anchor,
+            args.max_junction_anchor,
+        )
+        if overlap >= args.min_overlap_bases
+        else empty_junction_support()
+    )
+    bridge_score = consolidated_read_pair_bridge_score(
+        consolidation, support, pair_support
+    )
+    status = stitch_reject_status(
+        row,
+        source_kind,
+        overlap,
+        added_bases,
+        consolidation,
+        support,
+        pair_support,
+        bridge_score,
+        args,
+    )
+    report = candidate_report_row(
+        row,
+        records,
+        source_idx,
+        target_idx,
+        source_kind,
+        stitch_direction,
+        overlap,
+        added_bases,
+        support,
+        pair_support,
+        consolidation,
+        bridge_score,
+        context,
+        status or "candidate",
+    )
+    if status:
+        return None, status.removeprefix("rejected_"), report
+    return (
+        StitchCandidate(
+            row=row,
+            source_idx=source_idx,
+            target_idx=target_idx,
+            source_kind=source_kind,
+            stitch_direction=stitch_direction,
+            overlap=overlap,
+            added_bases=added_bases,
+            junction_read_support=support.read_support,
+            junction_anchor=support.anchor,
+            junction_bridge_sequence=support.bridge_sequence,
+            junction_supported_anchor_count=support.supported_anchor_count,
+            junction_min_supported_anchor=support.min_supported_anchor,
+            junction_max_supported_anchor=support.max_supported_anchor,
+            junction_support_profile=support.support_profile,
+            junction_pair_support=pair_support.read_support,
+            junction_pair_anchor=pair_support.anchor,
+            junction_pair_supported_anchor_count=pair_support.supported_anchor_count,
+            junction_pair_min_supported_anchor=pair_support.min_supported_anchor,
+            junction_pair_max_supported_anchor=pair_support.max_supported_anchor,
+            junction_pair_support_profile=pair_support.support_profile,
+            target_consolidated=consolidation.target_consolidated,
+            consolidated_records=consolidation.records,
+            consolidated_bases=consolidation.bases,
+            consolidated_extra_records=consolidation.extra_records,
+            consolidated_extra_bases=consolidation.extra_bases,
+            consolidated_read_pair_bridge_score=bridge_score,
+            source_context=context,
+        ),
+        "",
+        report,
+    )
+
+
+def stitch_reject_status(
+    row: dict[str, str],
+    source_kind: str,
+    overlap: int,
+    added_bases: int,
+    consolidation: ConsolidationStats,
+    support: JunctionSupport,
+    pair_support: JunctionSupport,
+    bridge_score: int,
+    args: argparse.Namespace,
+) -> str:
+    if overlap < args.min_overlap_bases:
+        return "rejected_overlap"
+    if added_bases <= 0:
+        return "rejected_added_bases"
+    if args.max_added_bases > 0 and added_bases > args.max_added_bases:
+        return "rejected_added_bases"
+    if (
+        args.require_overlap_covers_source_extension
+        and source_kind == "source_extension_copy"
+        and overlap < parse_int(row.get("added_bases", "0"))
+    ):
+        return "rejected_source_extension_overlap"
+    if consolidation.records < args.min_consolidated_records:
+        return "rejected_consolidated_records"
+    if consolidation.extra_records < args.min_consolidated_extra_records:
+        return "rejected_consolidated_extra_records"
+    if support.read_support < args.min_junction_read_support:
+        return "rejected_junction_read_support"
+    if (
+        args.min_junction_supported_max_anchor > 0
+        and support.max_supported_anchor < args.min_junction_supported_max_anchor
+    ):
+        return "rejected_junction_supported_max_anchor"
+    if pair_support.read_support < args.min_junction_pair_support:
+        return "rejected_junction_pair_support"
+    if (
+        args.min_junction_pair_supported_max_anchor > 0
+        and pair_support.max_supported_anchor
+        < args.min_junction_pair_supported_max_anchor
+    ):
+        return "rejected_junction_pair_supported_max_anchor"
+    if bridge_score < args.min_consolidated_read_pair_bridge_score:
+        return "rejected_consolidated_read_pair_bridge_score"
+    return ""
 
 
 def candidate_report_row(
@@ -722,6 +668,7 @@ def candidate_report_row(
     source_idx: int,
     target_idx: int,
     source_kind: str,
+    stitch_direction: str,
     overlap: int,
     added_bases: int,
     support: JunctionSupport,
@@ -740,6 +687,7 @@ def candidate_report_row(
         "source_record_idx": str(source_idx),
         "target_record_idx": str(target_idx),
         "source_record_kind": source_kind,
+        "stitch_direction": stitch_direction,
         "source_record_path": row.get("record_path", ""),
         "target_record_name": target.name,
         "overlap_bases": str(overlap),
@@ -781,6 +729,8 @@ def resolve_source_idx(
     records: list[FastaRecord],
     args: argparse.Namespace,
 ) -> tuple[int, str]:
+    if wants_contained_source_copy_source(row, args):
+        return contained_source_copy_record_idx(row, records), "contained_source_copy"
     if wants_source_extension_copy_source(row, args):
         return source_extension_copy_record_idx(row, records), "source_extension_copy"
     return parse_int(row.get("record_idx", "-1")), "record_idx"
@@ -795,11 +745,31 @@ def wants_source_extension_copy_source(
     ) == "copy_source_extension"
 
 
+def wants_contained_source_copy_source(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return bool(args.contained_source_copy_sources) and row.get(
+        "sequence_mode", ""
+    ) == "copy_contained_source"
+
+
 def source_extension_copy_record_idx(
     row: dict[str, str],
     records: list[FastaRecord],
 ) -> int:
     name = f"source_extension_copy_{row.get('candidate_id', '')}"
+    for idx, record in enumerate(records):
+        if record.name == name:
+            return idx
+    return -1
+
+
+def contained_source_copy_record_idx(
+    row: dict[str, str],
+    records: list[FastaRecord],
+) -> int:
+    name = f"contained_source_copy_{row.get('candidate_id', '')}"
     for idx, record in enumerate(records):
         if record.name == name:
             return idx
@@ -893,10 +863,11 @@ def consolidation_stats(
     source_idx: int,
     target_idx: int,
     overlap: int,
+    stitch_direction: str = "suffix",
 ) -> ConsolidationStats:
     source = records[source_idx].seq
     target = records[target_idx].seq
-    stitched = source + target[overlap:]
+    stitched = stitched_sequence(source, target, overlap, stitch_direction)
     consolidated_records = 0
     consolidated_bases = 0
     extra_records = 0
@@ -953,6 +924,52 @@ def suffix_prefix_overlap(source: str, target: str, max_overlap_bases: int) -> i
     return 0
 
 
+def prefix_suffix_overlap(source: str, target: str, max_overlap_bases: int) -> int:
+    limit = min(len(source), len(target))
+    if max_overlap_bases > 0:
+        limit = min(limit, max_overlap_bases)
+    for overlap in range(limit, 0, -1):
+        if target[-overlap:] == source[:overlap]:
+            return overlap
+    return 0
+
+
+def stitch_overlap(
+    source: str,
+    target: str,
+    max_overlap_bases: int,
+    stitch_direction: str,
+) -> int:
+    if stitch_direction == "prefix":
+        return prefix_suffix_overlap(source, target, max_overlap_bases)
+    return suffix_prefix_overlap(source, target, max_overlap_bases)
+
+
+def stitched_sequence(
+    source: str,
+    target: str,
+    overlap: int,
+    stitch_direction: str,
+) -> str:
+    if stitch_direction == "prefix":
+        return target[: len(target) - overlap] + source
+    return source + target[overlap:]
+
+
+def oriented_stitch_sequences(
+    source: str,
+    target: str,
+    stitch_direction: str,
+) -> tuple[str, str]:
+    if stitch_direction == "prefix":
+        return target, source
+    return source, target
+
+
+def empty_consolidation_stats() -> ConsolidationStats:
+    return ConsolidationStats(False, 0, 0, 0, 0)
+
+
 def select_nonconflicting(
     candidates: list[StitchCandidate],
     rejected: Counter[str],
@@ -1006,11 +1023,17 @@ def apply_stitches(
             out.append(record)
             continue
         target = records[candidate.target_idx]
-        seq = record.seq + target.seq[candidate.overlap :]
+        seq = stitched_sequence(
+            record.seq,
+            target.seq,
+            candidate.overlap,
+            candidate.stitch_direction,
+        )
         header = update_header(
             record.header,
             len(seq),
             candidate.target_idx,
+            candidate.stitch_direction,
             candidate.overlap,
             candidate.added_bases,
         )
@@ -1022,6 +1045,7 @@ def update_header(
     header: str,
     seq_len: int,
     target_idx: int,
+    stitch_direction: str,
     overlap: int,
     added_bases: int,
 ) -> str:
@@ -1031,6 +1055,7 @@ def update_header(
         header = f"{header} len={seq_len}"
     return (
         f"{header}|support_rejected_stitch_target={target_idx}"
+        f"|support_rejected_stitch_direction={stitch_direction}"
         f"|support_rejected_stitch_overlap={overlap}"
         f"|support_rejected_stitch_added={added_bases}"
     )
@@ -1180,6 +1205,7 @@ def write_selected(
                     "source_record_idx": candidate.source_idx,
                     "target_record_idx": candidate.target_idx,
                     "source_record_kind": candidate.source_kind,
+                    "stitch_direction": candidate.stitch_direction,
                     "source_record_path": row.get("record_path", ""),
                     "target_record_name": target.name,
                     "overlap_bases": candidate.overlap,
@@ -1326,6 +1352,58 @@ def write_summary(
                 candidate.added_bases
                 for candidate in stitched
                 if candidate.source_kind == "source_extension_copy"
+            )
+        ),
+        "contained_source_copy_sources": (
+            "true" if args.contained_source_copy_sources else "false"
+        ),
+        "contained_source_copy_source_rows": str(
+            sum(
+                1
+                for row_item in selected_rows
+                if wants_contained_source_copy_source(row_item, args)
+            )
+        ),
+        "contained_source_copy_source_candidate_rows": str(
+            sum(
+                1
+                for candidate in candidates
+                if candidate.source_kind == "contained_source_copy"
+            )
+        ),
+        "contained_source_copy_source_stitched_rows": str(
+            sum(
+                1
+                for candidate in stitched
+                if candidate.source_kind == "contained_source_copy"
+            )
+        ),
+        "contained_source_copy_source_added_bases": str(
+            sum(
+                candidate.added_bases
+                for candidate in stitched
+                if candidate.source_kind == "contained_source_copy"
+            )
+        ),
+        "allow_prefix_stitches": "true" if args.allow_prefix_stitches else "false",
+        "prefix_stitched_rows": str(
+            sum(1 for candidate in stitched if candidate.stitch_direction == "prefix")
+        ),
+        "prefix_stitched_added_bases": str(
+            sum(
+                candidate.added_bases
+                for candidate in stitched
+                if candidate.stitch_direction == "prefix"
+            )
+        ),
+        "suffix_stitched_rows": str(
+            sum(1 for candidate in stitched if candidate.stitch_direction == "suffix")
+        ),
+        "suffix_stitched_added_bases": str(
+            sum(
+                candidate.added_bases
+                for candidate in stitched
+                if candidate.stitch_direction == "suffix"
             )
         ),
         "drop_targets": "true" if args.drop_targets else "false",

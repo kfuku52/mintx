@@ -11,6 +11,89 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 604 Swiss-Prot/Remap Backend Matrix
+
+Cycle 604 makes the Swiss-Prot/remap backend comparison self-identifying by
+adding `--cycle` to `bench/run_swissprot_backend_matrix.py`. The runner now
+writes a `cycle` column into `summary.tsv`, so future backend tables can be
+tracked by explicit cycle number instead of inferred work-directory names.
+
+The smoke matrix compares Swiss-Prot evidence with DIAMOND
+(`--swissprot-guide annotate`) versus the internal Swiss-Prot sketch
+(`--swissprot-guide sketch`), and read-remap with Bowtie2 versus MinTx's
+internal exact read/rc containment remap. DIAMOND is installed locally, but
+Bowtie2 and `bowtie2-build` are not on `PATH`, so Bowtie2 rows are preserved as
+skipped rows in the matrix while internal-remap rows are measured.
+
+Artifacts:
+
+- Current backend matrix:
+  `work/cycle604-swissprot-remap-backend-matrix/summary.tsv`
+- Prior Arabidopsis/yeast panel:
+  `work/cycle594-swissprot-backend-matrix-panel/summary.tsv`
+
+| cycle | dataset | Swiss-Prot backend | remap backend | status | seconds | workflow seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | assembly records | note |
+|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 604 | smoke | DIAMOND | internal | ok | 81.765 | 81.801 | 816.9 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | same recall, high RSS |
+| Cycle 604 | smoke | internal sketch | internal | ok | 9.471 | 9.506 | 19.7 | 1.0000 | 1.0000 | 0.9907 | 1.0000 | 0.9779 | 8 | same recall, much faster/lower RSS |
+| Cycle 604 | smoke | internal sketch | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing bowtie2/bowtie2-build |
+| Cycle 604 | smoke | DIAMOND | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing bowtie2/bowtie2-build |
+| Cycle 594 | arabidopsis | DIAMOND | internal | ok | 38.250 | 38.519 | 904.4 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | 89 | prior panel |
+| Cycle 594 | arabidopsis | internal sketch | internal | ok | 20.436 | 20.718 | 105.3 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | 89 | prior panel |
+| Cycle 594 | yeast | DIAMOND | internal | ok | 32.077 | 32.381 | 826.5 | 0.7600 | 0.9000 | 0.8673 | 0.6600 | 0.9977 | 101 | prior panel |
+| Cycle 594 | yeast | internal sketch | internal | ok | 9.261 | 9.556 | 39.3 | 0.7600 | 0.9000 | 0.8673 | 0.6600 | 0.9977 | 101 | prior panel |
+
+On these measured rows, internal Swiss-Prot sketch preserves the recall metrics
+seen with DIAMOND while cutting wall time and peak RSS sharply. The Bowtie2
+comparison remains structurally included in the matrix, but local Bowtie2
+installation is needed before measuring Bowtie2-vs-internal remap on this
+machine.
+
+## Cycle 603 Performance Snapshot
+
+Cycle 603 probes the next partial-to-full branch after Cycle602 showed that
+single-read exact terminal overlap cannot recover the missing left tail. The
+support-rejected stitch replayer can now use emitted `contained_source_copy_*`
+records as stitch sources and can evaluate prefix-direction stitches, where a
+target suffix overlaps a source prefix and prepends target-only sequence to the
+source. `bench/compare.py` forwards both controls through
+`--mintx-component-read-terminal-support-rejected-stitch-contained-source-copy-sources`
+and
+`--mintx-component-read-terminal-support-rejected-stitch-allow-prefix-stitches`.
+
+The strict max-added `40` run found only no-op prefix overlaps. A wider
+max-added `160` probe selected two suffix stitches from contained-source copies,
+adding `198` bases and consolidating two records, but headline recall and
+precision did not move. This indicates that exact local overlap can safely add
+some right-side sequence, but it still does not expose the missing left-side
+fullization interval.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle603-contained-source-prefix-stitch-max160/summary.tsv`
+- Current stitch summary:
+  `work/cycle603-contained-source-prefix-stitch-max160/mintx.component_read_terminal_support_rejected_stitch.summary.tsv`
+- Current stitch selected rows:
+  `work/cycle603-contained-source-prefix-stitch-max160/mintx.component_read_terminal_support_rejected_stitch.selected.tsv`
+- Strict max-added diagnostic:
+  `work/cycle603-contained-source-prefix-stitch/summary.tsv`
+- Previous-cycle benchmark:
+  `work/cycle602-contained-source-terminal-readext-k17-rc/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle593-swissprot-backend-matrix/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | assembly records | assembly bases | stitch rows | prefix stitch rows | suffix stitch rows | stitch added bases | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 593 | 10-cycle baseline | arabidopsis | mintx_swissprot_sketch_internal | 19.621 | 107.5 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | 89 | n/a | n/a | n/a | n/a | n/a | Swiss-Prot/remap backend matrix |
+| Cycle 602 | previous cycle | arabidopsis | mintx + contained-source terminal read extension | 21.069 | 100.4 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 82541 | 0 | 0 | 0 | 0 | exact read extension suffix-only |
+| Cycle 603 | current | arabidopsis | mintx + contained-source prefix/suffix stitch | 20.201 | 97.6 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 82739 | 2 | 0 | 2 | 198 | safe suffix consolidation, no recall gain |
+
+Cycle603 is another negative but useful fullization result. Prefix exact
+overlap did not provide the missing 5' interval, so the next fullization work
+should move from exact overlap to mate/isoform-local path ordering or non-exact
+local bridge construction.
+
 ## Cycle 602 Performance Snapshot
 
 Cycle 602 tests whether the remaining left-side gap in the Cycle601 near-full

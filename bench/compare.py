@@ -2246,6 +2246,19 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-contained-source-copy-sources",
+        action="store_true",
+        help=(
+            "stitch from contained_source_copy_* records when selected replay rows "
+            "emitted contained source copies"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-allow-prefix-stitches",
+        action="store_true",
+        help="also try target-suffix/source-prefix support-rejected stitches",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
         action="store_true",
         help=(
@@ -9001,6 +9014,18 @@ def run_read_terminal_support_rejected_stitch(
         False,
     ):
         cmd.append("--source-extension-copy-sources")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_contained_source_copy_sources",
+        False,
+    ):
+        cmd.append("--contained-source-copy-sources")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_allow_prefix_stitches",
+        False,
+    ):
+        cmd.append("--allow-prefix-stitches")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_stitch_require_overlap_covers_source_extension",

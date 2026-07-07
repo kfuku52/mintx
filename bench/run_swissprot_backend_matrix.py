@@ -20,6 +20,7 @@ PROFILES = [
 ]
 
 FIELDS = [
+    "cycle",
     "dataset_label",
     "tool",
     "swissprot_backend",
@@ -64,6 +65,11 @@ def main() -> int:
     parser.add_argument("--right")
     parser.add_argument("--truth")
     parser.add_argument("--outdir", type=Path, required=True)
+    parser.add_argument(
+        "--cycle",
+        default="",
+        help="reported cycle label, for example Cycle604 or 604",
+    )
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--mintx-bin", default="./target/release/mintx")
     parser.add_argument("--mintx-revcomp-right", action="store_true")
@@ -104,7 +110,10 @@ def main() -> int:
                 dataset_outdir(args.outdir, dataset, len(datasets)),
             )
             commands.append(shlex.join(command))
-            rows.extend(dry_run_row(profile, command, dataset) for profile in runnable)
+            rows.extend(
+                dry_run_row(profile, command, dataset, args.cycle)
+                for profile in runnable
+            )
             rows.extend(skipped)
         write_text(args.outdir / "command.txt", "\n".join(commands) + "\n")
         write_matrix(args.outdir / "summary.tsv", rows)
@@ -127,7 +136,7 @@ def main() -> int:
             if produced != compare_summary:
                 produced.replace(compare_summary)
             compare_rows = read_tsv(compare_summary)
-        rows.extend(matrix_row(row, dataset) for row in compare_rows)
+        rows.extend(matrix_row(row, dataset, args.cycle) for row in compare_rows)
         rows.extend(skipped)
     write_matrix(args.outdir / "summary.tsv", rows)
     print(args.outdir / "summary.tsv")
@@ -189,7 +198,11 @@ def partition_profiles(
                 reason.append(f"missing {args.bowtie2}")
             if not bowtie2_build_ok:
                 reason.append(f"missing {args.bowtie2_build}")
-            row = matrix_row({"tool": profile, "status": "skipped"}, dataset)
+            row = matrix_row(
+                {"tool": profile, "status": "skipped"},
+                dataset,
+                args.cycle,
+            )
             row["skip_reason"] = "; ".join(reason)
             skipped.append(row)
         else:
@@ -273,19 +286,25 @@ def dry_run_row(
     profile: str,
     command: list[str],
     dataset: DatasetSpec,
+    cycle: str = "",
 ) -> dict[str, str]:
-    row = matrix_row({"tool": profile, "status": "dry_run"}, dataset)
+    row = matrix_row({"tool": profile, "status": "dry_run"}, dataset, cycle)
     row["command"] = shlex.join(command)
     return row
 
 
-def matrix_row(row: dict[str, str], dataset: DatasetSpec) -> dict[str, str]:
+def matrix_row(
+    row: dict[str, str],
+    dataset: DatasetSpec,
+    cycle: str = "",
+) -> dict[str, str]:
     tool = row.get("tool", "")
     swissprot_backend = "diamond" if "_diamond_" in tool else "sketch"
     remap_backend = "bowtie2" if tool.endswith("_bowtie2") else "internal"
     out = {field: "" for field in FIELDS}
     out.update(
         {
+            "cycle": cycle,
             "dataset_label": dataset.label,
             "tool": tool,
             "swissprot_backend": swissprot_backend,

@@ -28,6 +28,8 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
                     str(root / "reads_1.fq"),
                     "--outdir",
                     str(outdir),
+                    "--cycle",
+                    "Cycle604",
                     "--dry-run",
                     "--bowtie2",
                     str(missing),
@@ -48,6 +50,7 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
                 },
             )
             self.assertEqual(rows["mintx_swissprot_sketch_internal"]["status"], "dry_run")
+            self.assertEqual(rows["mintx_swissprot_sketch_internal"]["cycle"], "Cycle604")
             self.assertEqual(rows["mintx_swissprot_diamond_internal"]["swissprot_backend"], "diamond")
             self.assertEqual(rows["mintx_swissprot_sketch_internal"]["read_remap_backend"], "internal")
             self.assertEqual(rows["mintx_swissprot_sketch_internal"]["dataset_label"], "dataset")
