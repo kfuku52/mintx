@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle489 follows the Cycle488 read-terminal evidence reuse with lower-clone
+  data-structure cleanup. The extend loop now borrows original records for
+  immutable context instead of cloning the full record list, candidate
+  selection sorts references and clones only the chosen extension, and paired
+  read-terminal evidence stores mate read indexes instead of duplicate mate
+  sequences. On the quick degraded Arabidopsis/yeast panel,
+  `work/cycle489-refactor-speed-ram/aggregate_comparison.tsv` reports mean
+  seconds `2.354`, mean RSS `56.7 MB`, full+contained recall `0.6200`, mean
+  transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer precision
+  `0.9971`, and `17.00` uncontained contigs. The directly comparable Cycle488
+  default row was `2.396` seconds and `58.8 MB` with identical assembly
+  metrics. The next speed/RAM target remains boundary-join candidate generation
+  and containment filtering, especially Arabidopsis where boundary join still
+  spends about `855 ms` after this cycle.
+
 - Cycle488 reduces read-terminal extend overhead in the current recall-oriented
   default. The apply path now reuses the read-terminal evidence index for
   preflight candidate collection and raw k-mer trimming, instead of scanning

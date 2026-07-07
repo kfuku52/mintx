@@ -18344,7 +18344,7 @@ impl ReadTerminalExtendConfig<'_> {
 
 struct ReadTerminalExtendEvidence {
     reads: Vec<Vec<u8>>,
-    mate_reads: Vec<Option<Vec<u8>>>,
+    mate_reads: Vec<Option<usize>>,
     prefix_index: HashMap<Vec<u8>, Vec<usize>>,
     suffix_index: HashMap<Vec<u8>, Vec<usize>>,
     raw_kmer_counts: Vec<(u64, u32)>,
@@ -18352,7 +18352,7 @@ struct ReadTerminalExtendEvidence {
 
 struct ReadTerminalExtendEvidenceBuilder {
     reads: Vec<Vec<u8>>,
-    mate_reads: Vec<Option<Vec<u8>>>,
+    mate_reads: Vec<Option<usize>>,
     prefix_index: HashMap<Vec<u8>, Vec<usize>>,
     suffix_index: HashMap<Vec<u8>, Vec<usize>>,
     raw_kmers: Vec<u64>,
@@ -18552,10 +18552,11 @@ fn extend_path_sequence_prefixes_with_reads(
         || config.select_mode.needs_same_component_context()
         || config.same_component_shared_gate_enabled_for_side(true)
         || config.same_component_shared_gate_enabled_for_side(false);
+    let empty_context_records = Vec::new();
     let context_records = if need_context_records {
-        records.clone()
+        records.as_slice()
     } else {
-        Vec::new()
+        empty_context_records.as_slice()
     };
     let component_kmers = if collect_applied_rows {
         component_record_kmer_sets(&records, config.k)
@@ -18564,7 +18565,8 @@ fn extend_path_sequence_prefixes_with_reads(
     };
     let mut extended_records = Vec::with_capacity(records.len());
     let mut applied_rows = Vec::<ReadTerminalAppliedTsvRow>::new();
-    for (record_idx, mut record) in records.into_iter().enumerate() {
+    for (record_idx, source_record) in records.iter().enumerate() {
+        let mut record = source_record.clone();
         let mut added_prefix = 0_usize;
         let mut added_suffix = 0_usize;
         let mut steps = 0_usize;
@@ -18869,7 +18871,10 @@ fn read_terminal_prefix_extra_raw_guard_mate_rescued(
         if !prefix_extensions_compatible(extension, candidate_extension) {
             return false;
         }
-        let Some(Some(mate)) = evidence.mate_reads.get(read_idx) else {
+        let Some(Some(mate_idx)) = evidence.mate_reads.get(read_idx) else {
+            return false;
+        };
+        let Some(mate) = evidence.reads.get(*mate_idx) else {
             return false;
         };
         read_terminal_has_exact_subsequence_match(
@@ -20319,7 +20324,7 @@ fn add_read_terminal_extend_sequences(
     let mut seq = Vec::new();
     while reader.next_sequence_into(&mut seq)? {
         let oriented = orient_read_terminal_sequence(&seq, revcomp);
-        add_read_terminal_extend_sequence(oriented, None, config, evidence);
+        add_read_terminal_extend_sequence(oriented, config, evidence);
     }
     Ok(())
 }
@@ -20347,10 +20352,12 @@ fn add_paired_read_terminal_extend_sequences(
         }
         let left_oriented = orient_read_terminal_sequence(&left_seq, revcomp_left);
         let right_oriented = orient_read_terminal_sequence(&right_seq, revcomp_right);
-        let left_mate = is_acgt_sequence(&right_oriented).then_some(right_oriented.clone());
-        let right_mate = is_acgt_sequence(&left_oriented).then_some(left_oriented.clone());
-        add_read_terminal_extend_sequence(left_oriented, left_mate, config, evidence);
-        add_read_terminal_extend_sequence(right_oriented, right_mate, config, evidence);
+        let left_idx = add_read_terminal_extend_sequence(left_oriented, config, evidence);
+        let right_idx = add_read_terminal_extend_sequence(right_oriented, config, evidence);
+        if let (Some(left_idx), Some(right_idx)) = (left_idx, right_idx) {
+            evidence.mate_reads[left_idx] = Some(right_idx);
+            evidence.mate_reads[right_idx] = Some(left_idx);
+        }
     }
     Ok(())
 }
@@ -20367,12 +20374,11 @@ fn orient_read_terminal_sequence(seq: &[u8], revcomp: bool) -> Vec<u8> {
 
 fn add_read_terminal_extend_sequence(
     oriented: Vec<u8>,
-    mate: Option<Vec<u8>>,
     config: ReadTerminalExtendConfig<'_>,
     evidence: &mut ReadTerminalExtendEvidenceBuilder,
-) {
+) -> Option<usize> {
     if oriented.len() <= config.min_anchor || !is_acgt_sequence(&oriented) {
-        return;
+        return None;
     }
     add_raw_read_kmers(&oriented, config.k, &mut evidence.raw_kmers);
     let read_idx = evidence.reads.len();
@@ -20391,7 +20397,8 @@ fn add_read_terminal_extend_sequence(
             .push(read_idx);
     }
     evidence.reads.push(oriented);
-    evidence.mate_reads.push(mate);
+    evidence.mate_reads.push(None);
+    Some(read_idx)
 }
 
 fn is_acgt_sequence(seq: &[u8]) -> bool {
@@ -20896,15 +20903,15 @@ fn choose_compatible_prefix_extension(
     if candidates.is_empty() {
         return None;
     }
-    let mut unique = candidates.to_vec();
+    let mut unique = candidates.iter().collect::<Vec<_>>();
     unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
     unique.dedup();
     unique.truncate(64);
-    let mut best: Option<(usize, usize, Reverse<usize>, Vec<u8>)> = None;
+    let mut best: Option<(usize, usize, Reverse<usize>, &Vec<u8>)> = None;
     for candidate in unique {
         let support = candidates
             .iter()
-            .filter(|other| prefix_extensions_compatible(&candidate, other))
+            .filter(|other| prefix_extensions_compatible(candidate, other))
             .count();
         let conflicts = candidates.len().saturating_sub(support);
         let score = (support, candidate.len(), Reverse(conflicts), candidate);
@@ -20919,7 +20926,7 @@ fn choose_compatible_prefix_extension(
     if conflicts > 0 && support < conflicts.saturating_mul(2) {
         return None;
     }
-    Some(candidate)
+    Some(candidate.clone())
 }
 
 fn choose_compatible_suffix_extension(
@@ -20929,15 +20936,15 @@ fn choose_compatible_suffix_extension(
     if candidates.is_empty() {
         return None;
     }
-    let mut unique = candidates.to_vec();
+    let mut unique = candidates.iter().collect::<Vec<_>>();
     unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
     unique.dedup();
     unique.truncate(64);
-    let mut best: Option<(usize, usize, Reverse<usize>, Vec<u8>)> = None;
+    let mut best: Option<(usize, usize, Reverse<usize>, &Vec<u8>)> = None;
     for candidate in unique {
         let support = candidates
             .iter()
-            .filter(|other| suffix_extensions_compatible(&candidate, other))
+            .filter(|other| suffix_extensions_compatible(candidate, other))
             .count();
         let conflicts = candidates.len().saturating_sub(support);
         let score = (support, candidate.len(), Reverse(conflicts), candidate);
@@ -20952,7 +20959,7 @@ fn choose_compatible_suffix_extension(
     if conflicts > 0 && support < conflicts.saturating_mul(2) {
         return None;
     }
-    Some(candidate)
+    Some(candidate.clone())
 }
 
 fn prefix_extensions_compatible(left: &[u8], right: &[u8]) -> bool {
