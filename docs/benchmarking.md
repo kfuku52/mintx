@@ -11,6 +11,35 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 568 Performance Snapshot
+
+Cycle 568 removes the separate Swiss-Prot sketch `query_score_update_events`
+accumulator from the protein scan loop. The total update count is now derived
+from the already-maintained fanout counters when reporting run stats, so the
+hot loop no longer returns and adds a per-posting update count in addition to
+updating the fanout buckets. Score updates, fanout diagnostics, candidate
+selection, replay, and output policy are unchanged.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged and all fanout diagnostic
+totals match Cycle567. Compared with Cycle567, peak RSS improves from
+`85.1 MiB` to `76.5 MiB`, while wall time regresses from `22.469` s to
+`22.679` s and the isolated Swiss-Prot protein scan timer is essentially flat
+to slightly worse (`10361` ms to `10377` ms). Treat this as a low-RAM mixed
+result, not a speed win.
+
+Artifacts:
+
+- Current: `work/cycle568-derived-score-update-total/summary.tsv`
+- Previous: `work/cycle567-inline-score-fanout-counters/summary.tsv`
+- 10-cycle baseline: `work/cycle558-prune-sketch-fanout-postings-built/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | fanout1 | fanout2 | fanout3-4 | fanout5-8 | fanout9-16 | fanout17+ | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 558 | 10-cycle baseline | 24.055 | 92.7 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 2583465 | 11403888 | 1658440 | 271918 | 3584118 | 602588038 | 11140 |
+| Cycle 567 | previous cycle | 22.469 | 85.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 2583465 | 11403888 | 1658440 | 271918 | 3584118 | 602588038 | 10361 |
+| Cycle 568 | current, derived score update total | 22.679 | 76.5 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 2583465 | 11403888 | 1658440 | 271918 | 3584118 | 602588038 | 10377 |
+
 ## Cycle 567 Performance Snapshot
 
 Cycle 567 folds the Swiss-Prot sketch query-score fanout diagnostic update into

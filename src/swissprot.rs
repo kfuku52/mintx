@@ -1300,7 +1300,6 @@ fn run_swissprot_sketch_batch(
     let mut matching_kmer_events = 0_usize;
     let mut unique_matching_kmers = 0_usize;
     let mut max_unique_matching_kmers_per_protein = 0_usize;
-    let mut query_score_update_events = 0_usize;
     let mut query_score_update_fanouts = QueryScoreUpdateFanoutCounters::default();
     let skipped_high_fanout_kmers = 0_usize;
     let skipped_high_fanout_score_updates = 0_usize;
@@ -1319,13 +1318,12 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                let score_updates = query_ids.add_to_scores(
+                query_ids.add_to_scores(
                     &query_posting_edges,
                     &mut query_scores,
                     &mut touched_queries,
                     &mut query_score_update_fanouts,
                 );
-                query_score_update_events += score_updates;
             }
         });
         unique_matching_kmers += seen_matching_kmers.len();
@@ -1378,7 +1376,7 @@ fn run_swissprot_sketch_batch(
         stats.matching_kmer_events = matching_kmer_events;
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
-        stats.query_score_update_events = query_score_update_events;
+        stats.query_score_update_events = query_score_update_fanouts.total_events();
         stats.query_score_update_fanout1_events = query_score_update_fanouts.fanout1_events;
         stats.query_score_update_fanout2_events = query_score_update_fanouts.fanout2_events;
         stats.query_score_update_fanout3_4_events = query_score_update_fanouts.fanout3_4_events;
@@ -1616,19 +1614,17 @@ impl QueryPostingList {
         query_scores: &mut [u32],
         touched_queries: &mut Vec<usize>,
         fanouts: &mut QueryScoreUpdateFanoutCounters,
-    ) -> usize {
+    ) {
         match self.tag() {
-            QUERY_POSTING_TAG_EMPTY => 0,
+            QUERY_POSTING_TAG_EMPTY => {}
             QUERY_POSTING_TAG_ONE => {
                 add_query_score(self.first() as usize, query_scores, touched_queries);
                 fanouts.fanout1_events += 1;
-                1
             }
             QUERY_POSTING_TAG_TWO => {
                 add_query_score(self.first() as usize, query_scores, touched_queries);
                 add_query_score(self.second() as usize, query_scores, touched_queries);
                 fanouts.fanout2_events += 2;
-                2
             }
             QUERY_POSTING_TAG_MANY => {
                 let offset = self.many_offset();
@@ -1637,7 +1633,6 @@ impl QueryPostingList {
                     add_query_score(*query_idx as usize, query_scores, touched_queries);
                 }
                 fanouts.add_many_len(len);
-                len
             }
             _ => unreachable!(),
         }
@@ -1726,6 +1721,15 @@ impl QueryScoreUpdateFanoutCounters {
             9..=16 => self.fanout9_16_events += len,
             _ => self.fanout17_plus_events += len,
         }
+    }
+
+    fn total_events(&self) -> usize {
+        self.fanout1_events
+            + self.fanout2_events
+            + self.fanout3_4_events
+            + self.fanout5_8_events
+            + self.fanout9_16_events
+            + self.fanout17_plus_events
     }
 }
 
