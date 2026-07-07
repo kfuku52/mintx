@@ -11,6 +11,32 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 566 Performance Snapshot
+
+Cycle 566 keeps the safe checked Swiss-Prot sketch query-score update, but
+borrows each touched score slot once instead of indexing the score slice twice.
+This is a small scan-loop cleanup; it does not change candidate scoring,
+selection, replay, or assembly output policy.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Compared with Cycle565,
+wall time improves slightly from `22.733` s to `22.679` s, peak RSS improves
+from `85.3 MiB` to `81.3 MiB`, and the isolated Swiss-Prot protein scan timer
+improves from `10524` ms to `10382` ms. Treat this as a modest speed/RAM win in
+the Swiss-Prot sketch path, not a recall-moving cycle.
+
+Artifacts:
+
+- Current: `work/cycle566-single-borrow-query-score-update/summary.tsv`
+- Previous: `work/cycle565-restore-checked-query-score-update/summary.tsv`
+- 10-cycle baseline: `work/cycle556-sketch-fanout-cap1024/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 556 | 10-cycle baseline | 24.159 | 115.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 622089867 | 11149 |
+| Cycle 565 | previous cycle | 22.733 | 85.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10524 |
+| Cycle 566 | current, single score borrow | 22.679 | 81.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10382 |
+
 ## Cycle 565 Performance Snapshot
 
 Cycle 565 reverts the Cycle564 unchecked query-score increment back to checked
