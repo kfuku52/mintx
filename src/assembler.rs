@@ -21337,6 +21337,13 @@ fn read_terminal_extension_selection_stats(
     if !config.select_mode.needs_same_component_context() || context_records.is_empty() {
         return ReadTerminalExtensionSelectionStats::default();
     }
+    if !read_terminal_has_same_component_context_record(
+        context_records,
+        record_idx,
+        context_indices,
+    ) {
+        return ReadTerminalExtensionSelectionStats::default();
+    }
     let mut sequence_after = Vec::with_capacity(seq.len() + extension.len());
     if prefix {
         sequence_after.extend_from_slice(extension);
@@ -21353,6 +21360,23 @@ fn read_terminal_extension_selection_stats(
         extension,
         prefix,
     )
+}
+
+fn read_terminal_has_same_component_context_record(
+    records: &[PathSequenceRecord],
+    source_idx: usize,
+    same_component_indices: &[usize],
+) -> bool {
+    let Some(source) = records.get(source_idx) else {
+        return false;
+    };
+    same_component_indices.iter().any(|&idx| {
+        idx != source_idx
+            && records
+                .get(idx)
+                .map(|record| record.component_id == source.component_id)
+                .unwrap_or(false)
+    })
 }
 
 fn read_terminal_extension_selection_stats_with_sequence(

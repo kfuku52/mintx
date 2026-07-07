@@ -11,6 +11,36 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 571 Performance Snapshot
+
+Cycle 571 returns to the read-terminal partial-to-full path and skips
+same-component selection-context allocation for singleton components. When
+`partial-containing` or `partial-shared` read-terminal selection has no
+same-component record other than the source, the selection stats are guaranteed
+to be empty; the selector now detects that before allocating and populating the
+candidate `sequence_after` buffer. Extension choice, guard behavior, candidate
+replay, and output policy are unchanged.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality and read-terminal extension counts remain
+unchanged. Compared with Cycle570, wall time improves from `23.700` s to
+`23.513` s, peak RSS improves from `83.9 MiB` to `82.2 MiB`, and read-terminal
+extension phase time improves from `8984` ms to `8599` ms. The Swiss-Prot
+protein scan timer is noisier and regresses from `10751` ms to `10945` ms, so
+the net win appears to come from read-terminal work rather than protein scan.
+
+Artifacts:
+
+- Current: `work/cycle571-skip-singleton-read-terminal-selection-context/summary.tsv`
+- Previous: `work/cycle570-revert-score-update-total-precompute/summary.tsv`
+- 10-cycle baseline: `work/cycle561-direct-score-increment/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal paths | read-terminal ms | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 561 | 10-cycle baseline | 23.897 | 91.6 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | n/a | 11058 |
+| Cycle 570 | previous cycle | 23.700 | 83.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8984 | 10751 |
+| Cycle 571 | current, skip singleton selection context | 23.513 | 82.2 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8599 | 10945 |
+
 ## Cycle 570 Performance Snapshot
 
 Cycle 570 reverts the Cycle569 reporting-path precompute of
