@@ -11,6 +11,36 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 572 Performance Snapshot
+
+Cycle 572 tightens the Cycle571 read-terminal selection-context fast path. For
+`partial-containing` and `partial-shared` selection, a component index list with
+at most one record cannot contain any same-component comparison target beyond
+the source record, so the selector now returns empty selection stats before the
+more general context-record scan. This preserves extension choice, guard
+behavior, candidate replay, and output policy while shaving a small amount of
+per-candidate context work.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality and read-terminal extension/rejection
+counts remain unchanged. Compared with Cycle571, wall time improves from
+`23.513` s to `23.197` s, peak RSS improves from `82.2 MiB` to `81.9 MiB`, and
+read-terminal extension phase time improves from `8599` ms to `8530` ms. The
+Swiss-Prot protein scan timer is essentially unchanged/noisy (`10945` ms to
+`10949` ms).
+
+Artifacts:
+
+- Current: `work/cycle572-read-terminal-context-len-fastpath/summary.tsv`
+- Previous: `work/cycle571-skip-singleton-read-terminal-selection-context/summary.tsv`
+- 10-cycle baseline: `work/cycle562-drop-scan-fanout-check/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal paths | read-terminal ms | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 562 | 10-cycle baseline | 23.192 | 90.7 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8683 | 10617 |
+| Cycle 571 | previous cycle | 23.513 | 82.2 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8599 | 10945 |
+| Cycle 572 | current, context length fast path | 23.197 | 81.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8530 | 10949 |
+
 ## Cycle 571 Performance Snapshot
 
 Cycle 571 returns to the read-terminal partial-to-full path and skips

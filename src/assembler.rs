@@ -21337,6 +21337,9 @@ fn read_terminal_extension_selection_stats(
     if !config.select_mode.needs_same_component_context() || context_records.is_empty() {
         return ReadTerminalExtensionSelectionStats::default();
     }
+    if context_indices.len() <= 1 {
+        return ReadTerminalExtensionSelectionStats::default();
+    }
     if !read_terminal_has_same_component_context_record(
         context_records,
         record_idx,
