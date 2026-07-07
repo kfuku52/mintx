@@ -11,6 +11,42 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 610 Swiss-Prot Sketch Fast U64 Hashing
+
+Cycle 610 speeds up the internal Swiss-Prot sketch backend by replacing the
+default `HashMap<u64>` / `HashSet<u64>` hasher on peptide-kmer posting and
+dedupe tables with a local fast `u64` mixer. The first identity-hash attempt was
+rejected during benchmarking because its bucket distribution was poor for the
+encoded peptide k-mers; the committed version uses a lightweight splitmix-style
+finalizer and keeps no new external dependency. The posting table now also
+preallocates only retained k-mers after the max-fanout pruning decision.
+
+Artifacts:
+
+- Current two-row matrix:
+  `work/cycle610-swissprot-sketch-mix-hasher-diamond/summary.tsv`
+- Current sketch-only sanity run:
+  `work/cycle610-swissprot-sketch-mix-hasher/summary.tsv`
+- Previous cycle:
+  `work/cycle609-internal-remap-seed-bucket/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle600-contained-source-copy/summary.tsv`
+
+| cycle | role | tool | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | remap seconds | remap rate | sketch query/post/fill/scan ms |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 600 | 10-cycle baseline | mintx | 20.418 | 106.5 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 21 | 0.2308 | 0.288 | 0.72365 | 723/5/958/13617 |
+| 609 | previous DIAMOND+internal | mintx_swissprot_diamond_internal | 13.268 | 830.5 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | 0.279 | 0.72365 | 0/0/0/0 |
+| 609 | previous sketch+internal | mintx_swissprot_sketch_internal | 9.666 | 31.9 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | 0.294 | 0.72365 | 10/3/7/6961 |
+| 610 | current DIAMOND+internal | mintx_swissprot_diamond_internal | 13.606 | 825.2 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | 0.292 | 0.72365 | 0/0/0/0 |
+| 610 | current sketch+internal | mintx_swissprot_sketch_internal | 6.778 | 36.5 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | 0.317 | 0.72365 | 7/2/8/3948 |
+
+Interpretation: this is a speed/RAM cycle, not a recall cycle. The internal
+sketch path keeps identical full/partial recall and k-mer precision while
+cutting the sketch protein scan from `6961 ms` to `3948 ms` and total
+`mintx_swissprot_sketch_internal` wall time from `9.666s` to `6.778s` versus
+Cycle609. The DIAMOND row remains much higher-RAM (`~825 MiB`) and is unchanged
+apart from normal run noise.
+
 ## Cycle 609 Internal Remap Auto Seed Buckets
 
 Cycle 609 changes the internal exact read-remap backend from a single fixed

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{copy, create_dir_all, remove_file, rename, symlink_metadata, File, OpenOptions};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,6 +21,51 @@ const DEFAULT_LOCK_TIMEOUT_SECS: u64 = 600;
 const DEFAULT_LOCK_POLL_MS: u64 = 500;
 const DEFAULT_LOCK_STALE_SECS: u64 = 21_600;
 pub const DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN: f64 = 5.0;
+
+type U64FastBuildHasher = BuildHasherDefault<U64FastHasher>;
+type U64HashMap<V> = HashMap<u64, V, U64FastBuildHasher>;
+type U64HashSet = HashSet<u64, U64FastBuildHasher>;
+
+#[derive(Debug, Default)]
+struct U64FastHasher {
+    hash: u64,
+}
+
+impl Hasher for U64FastHasher {
+    #[inline(always)]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline(always)]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut hash = 0xcbf29ce484222325_u64;
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        self.hash = hash;
+    }
+
+    #[inline(always)]
+    fn write_u64(&mut self, value: u64) {
+        self.hash = mix_u64_for_hash(value);
+    }
+
+    #[inline(always)]
+    fn write_u32(&mut self, value: u32) {
+        self.hash = mix_u64_for_hash(u64::from(value));
+    }
+}
+
+#[inline(always)]
+fn mix_u64_for_hash(mut value: u64) -> u64 {
+    value ^= value >> 30;
+    value = value.wrapping_mul(0xbf58476d1ce4e5b9);
+    value ^= value >> 27;
+    value = value.wrapping_mul(0x94d049bb133111eb);
+    value ^ (value >> 31)
+}
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 pub enum SwissProtGuideMode {
@@ -1258,7 +1304,7 @@ fn run_swissprot_sketch_batch(
         }
     }
     let mut queries = Vec::<QuerySketch>::new();
-    let mut query_posting_counts = HashMap::<u64, u32>::new();
+    let mut query_posting_counts = U64HashMap::<u32>::default();
     let query_count_start = Instant::now();
     for (output_idx, input) in inputs.iter().enumerate() {
         append_query_sketch_counts(
@@ -1472,9 +1518,9 @@ fn append_query_sketch_counts(
     query_fasta: &Path,
     output_idx: usize,
     sketches: &mut Vec<QuerySketch>,
-    query_posting_counts: &mut HashMap<u64, u32>,
+    query_posting_counts: &mut U64HashMap<u32>,
 ) -> Result<()> {
-    let mut query_kmers = HashSet::<u64>::new();
+    let mut query_kmers = U64HashSet::default();
     for_each_fasta_record(query_fasta, |query| {
         reset_query_kmer_scratch(&mut query_kmers, query.seq.len());
         let best_frame = add_translated_query_kmers(&query.seq, &mut query_kmers);
@@ -1505,10 +1551,10 @@ fn append_query_sketch_counts(
 }
 
 fn allocate_query_postings(
-    query_posting_counts: HashMap<u64, u32>,
+    query_posting_counts: U64HashMap<u32>,
     max_query_fanout: usize,
 ) -> (
-    HashMap<u64, QueryPostingList>,
+    U64HashMap<QueryPostingList>,
     Vec<u32>,
     PrunedQueryPostingStats,
 ) {
@@ -1523,8 +1569,14 @@ fn allocate_query_postings(
         .sum();
     let edges = vec![0_u32; edge_count];
     let mut edge_offset = 0_usize;
-    let mut query_postings =
-        HashMap::<u64, QueryPostingList>::with_capacity(query_posting_counts.len());
+    let retained_count = query_posting_counts
+        .values()
+        .filter(|count| max_query_fanout == 0 || **count as usize <= max_query_fanout)
+        .count();
+    let mut query_postings = U64HashMap::<QueryPostingList>::with_capacity_and_hasher(
+        retained_count,
+        U64FastBuildHasher::default(),
+    );
     for (kmer, count) in query_posting_counts {
         if max_query_fanout > 0 && count as usize > max_query_fanout {
             pruned.kmers += 1;
@@ -1547,10 +1599,10 @@ fn allocate_query_postings(
 fn fill_query_sketch_postings(
     query_fasta: &Path,
     next_query_idx: &mut usize,
-    query_postings: &mut HashMap<u64, QueryPostingList>,
+    query_postings: &mut U64HashMap<QueryPostingList>,
     query_posting_edges: &mut [u32],
 ) -> Result<()> {
-    let mut query_kmers = HashSet::<u64>::new();
+    let mut query_kmers = U64HashSet::default();
     for_each_fasta_record(query_fasta, |query| {
         reset_query_kmer_scratch(&mut query_kmers, query.seq.len());
         add_translated_query_kmers(&query.seq, &mut query_kmers);
@@ -1573,13 +1625,13 @@ fn fill_query_sketch_postings(
     })
 }
 
-fn finalize_query_postings(query_postings: &mut HashMap<u64, QueryPostingList>) {
+fn finalize_query_postings(query_postings: &mut U64HashMap<QueryPostingList>) {
     for posting in query_postings.values_mut() {
         posting.finalize_counted();
     }
 }
 
-fn reset_query_kmer_scratch(kmers: &mut HashSet<u64>, nt_len: usize) {
+fn reset_query_kmer_scratch(kmers: &mut U64HashSet, nt_len: usize) {
     kmers.clear();
     let codons_per_strand = nt_len / 3;
     let per_strand_kmers = codons_per_strand.saturating_sub(SWISSPROT_SKETCH_K - 1);
@@ -1791,7 +1843,7 @@ const PROTEIN_KMER_DEDUPER_SMALL_LIMIT: usize = 64;
 struct ProteinKmerDeduper {
     small: [u64; PROTEIN_KMER_DEDUPER_SMALL_LIMIT],
     small_len: usize,
-    large: HashSet<u64>,
+    large: U64HashSet,
 }
 
 impl Default for ProteinKmerDeduper {
@@ -1799,7 +1851,7 @@ impl Default for ProteinKmerDeduper {
         Self {
             small: [0; PROTEIN_KMER_DEDUPER_SMALL_LIMIT],
             small_len: 0,
-            large: HashSet::new(),
+            large: U64HashSet::default(),
         }
     }
 }
@@ -1859,7 +1911,7 @@ struct QueryPostingStats {
 }
 
 fn summarize_query_postings(
-    query_postings: &HashMap<u64, QueryPostingList>,
+    query_postings: &U64HashMap<QueryPostingList>,
     edges: &[u32],
 ) -> QueryPostingStats {
     let mut stats = QueryPostingStats {
@@ -1966,7 +2018,7 @@ fn fasta_reader(path: &Path) -> Result<Box<dyn BufRead>> {
     }
 }
 
-fn add_translated_query_kmers(seq: &[u8], kmers: &mut HashSet<u64>) -> i8 {
+fn add_translated_query_kmers(seq: &[u8], kmers: &mut U64HashSet) -> i8 {
     let mut best_frame = 1_i8;
     let mut best_frame_len = 0_usize;
     for offset in 0..3 {
@@ -1988,7 +2040,7 @@ fn add_translated_query_kmers(seq: &[u8], kmers: &mut HashSet<u64>) -> i8 {
     best_frame
 }
 
-fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize {
+fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut U64HashSet) -> usize {
     let mut pos = offset;
     let mut translated = 0_usize;
     let mut rolling = 0_u64;
@@ -2008,7 +2060,7 @@ fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize
     translated
 }
 
-fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize {
+fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut U64HashSet) -> usize {
     let mut pos = offset;
     let mut translated = 0_usize;
     let mut rolling = 0_u64;
