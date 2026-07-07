@@ -573,6 +573,78 @@ pub fn annotate_output_with_swissprot(
     let evidence_path = options
         .evidence_out
         .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
+    if mode == SwissProtGuideMode::Sketch {
+        let mut sketch_inputs = vec![SketchAnnotationInput {
+            label: "primary_output".to_string(),
+            query_fasta: query_fasta.to_path_buf(),
+            evidence_path,
+        }];
+        for query in options.candidate_queries {
+            if existing_nonempty_file_size(&query.fasta_path)?.is_none() {
+                continue;
+            }
+            let evidence_path = query
+                .evidence_path
+                .unwrap_or_else(|| sidecar_path(&query.fasta_path, "swissprot.tsv"));
+            sketch_inputs.push(SketchAnnotationInput {
+                label: query.label,
+                query_fasta: query.fasta_path,
+                evidence_path,
+            });
+        }
+        let sketch_stats = run_swissprot_sketch_batch(&sketch_inputs, &resource.fasta_path)?;
+        let primary = SwissProtQueryAnnotationStats {
+            label: sketch_inputs[0].label.clone(),
+            query_path: sketch_inputs[0].query_fasta.clone(),
+            evidence_path: sketch_inputs[0].evidence_path.clone(),
+            hits: sketch_stats[0].hits,
+            queries_with_hits: sketch_stats[0].queries_with_hits,
+        };
+        let primary_guidance = summarize_query_annotation_guidance(
+            query_fasta,
+            &primary.evidence_path,
+            options.top_hit_min_bitscore_margin,
+        )?;
+        let candidate_annotations = sketch_inputs
+            .iter()
+            .zip(sketch_stats.iter())
+            .skip(1)
+            .map(|(input, stats)| SwissProtQueryAnnotationStats {
+                label: input.label.clone(),
+                query_path: input.query_fasta.clone(),
+                evidence_path: input.evidence_path.clone(),
+                hits: stats.hits,
+                queries_with_hits: stats.queries_with_hits,
+            })
+            .collect::<Vec<_>>();
+        let candidate_summary =
+            if !candidate_annotations.is_empty() || options.candidate_summary_out.is_some() {
+                let summary_path = options
+                    .candidate_summary_out
+                    .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"));
+                Some(write_candidate_summary(
+                    &summary_path,
+                    &candidate_annotations,
+                    options.top_hit_min_bitscore_margin,
+                )?)
+            } else {
+                None
+            };
+
+        return Ok(Some(SwissProtAnnotationStats {
+            mode,
+            resource,
+            diamond_bin: options.diamond_bin,
+            diamond_db_path: PathBuf::new(),
+            evidence_path: primary.evidence_path,
+            diamond_db_created: false,
+            hits: primary.hits,
+            queries_with_hits: primary.queries_with_hits,
+            primary_guidance,
+            candidate_annotations,
+            candidate_summary,
+        }));
+    }
     let primary = annotate_swissprot_query_with_mode(
         mode,
         "primary_output",
@@ -1002,6 +1074,20 @@ struct QuerySketch {
     len: usize,
     kmers: HashSet<u64>,
     best_frame: i8,
+    output_idx: usize,
+}
+
+#[derive(Debug, Clone)]
+struct SketchAnnotationInput {
+    label: String,
+    query_fasta: PathBuf,
+    evidence_path: PathBuf,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SketchAnnotationRunStats {
+    hits: usize,
+    queries_with_hits: usize,
 }
 
 fn run_swissprot_sketch(
@@ -1009,13 +1095,31 @@ fn run_swissprot_sketch(
     swissprot_fasta: &Path,
     evidence_path: &Path,
 ) -> Result<()> {
-    if let Some(parent) = evidence_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            create_dir_all(parent)
-                .with_context(|| format!("failed to create {}", parent.display()))?;
+    let input = SketchAnnotationInput {
+        label: "query".to_string(),
+        query_fasta: query_fasta.to_path_buf(),
+        evidence_path: evidence_path.to_path_buf(),
+    };
+    run_swissprot_sketch_batch(&[input], swissprot_fasta)?;
+    Ok(())
+}
+
+fn run_swissprot_sketch_batch(
+    inputs: &[SketchAnnotationInput],
+    swissprot_fasta: &Path,
+) -> Result<Vec<SketchAnnotationRunStats>> {
+    for input in inputs {
+        if let Some(parent) = input.evidence_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                create_dir_all(parent)
+                    .with_context(|| format!("failed to create {}", parent.display()))?;
+            }
         }
     }
-    let queries = build_query_sketches(query_fasta)?;
+    let mut queries = Vec::<QuerySketch>::new();
+    for (output_idx, input) in inputs.iter().enumerate() {
+        queries.extend(build_query_sketches(&input.query_fasta, output_idx)?);
+    }
     let mut query_postings = HashMap::<u64, Vec<usize>>::new();
     for (query_idx, query) in queries.iter().enumerate() {
         for kmer in &query.kmers {
@@ -1069,8 +1173,14 @@ fn run_swissprot_sketch(
         }
         Ok(())
     })?;
-    let mut writer = File::create(evidence_path)
-        .with_context(|| format!("failed to create {}", evidence_path.display()))?;
+    let mut writers = inputs
+        .iter()
+        .map(|input| {
+            File::create(&input.evidence_path)
+                .with_context(|| format!("failed to create {}", input.evidence_path.display()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut run_stats = vec![SketchAnnotationRunStats::default(); inputs.len()];
     for (query, hits) in queries.iter().zip(query_hits.iter_mut()) {
         hits.sort_by(|left, right| {
             right
@@ -1079,10 +1189,13 @@ fn run_swissprot_sketch(
                 .then_with(|| left.subject_id.cmp(&right.subject_id))
         });
         hits.truncate(SWISSPROT_SKETCH_MAX_TARGETS);
+        if !hits.is_empty() {
+            run_stats[query.output_idx].queries_with_hits += 1;
+        }
         for hit in hits {
             let aligned_nt = hit.query_len.min(hit.score.saturating_mul(3).max(1));
             writeln!(
-                writer,
+                writers[query.output_idx],
                 "{}\t{}\t100.0\t{}\t0\t0\t1\t{}\t1\t{}\t1e-5\t{}\t{}\t{}",
                 query.id,
                 hit.subject_id,
@@ -1093,12 +1206,13 @@ fn run_swissprot_sketch(
                 hit.frame,
                 sanitize_tsv_text(&hit.subject_title)
             )?;
+            run_stats[query.output_idx].hits += 1;
         }
     }
-    Ok(())
+    Ok(run_stats)
 }
 
-fn build_query_sketches(query_fasta: &Path) -> Result<Vec<QuerySketch>> {
+fn build_query_sketches(query_fasta: &Path, output_idx: usize) -> Result<Vec<QuerySketch>> {
     let queries = read_fasta_records(query_fasta)?;
     let mut sketches = Vec::new();
     for query in queries {
@@ -1120,6 +1234,7 @@ fn build_query_sketches(query_fasta: &Path) -> Result<Vec<QuerySketch>> {
             len: query.seq.len(),
             kmers: query_kmers,
             best_frame,
+            output_idx,
         });
     }
     Ok(sketches)
@@ -2219,6 +2334,56 @@ mod tests {
         let body = std::fs::read_to_string(&out).unwrap();
         assert!(body.contains("q1\tsp|P1|MATCH"));
         assert!(!body.contains("sp|P2|MISS"));
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn swissprot_sketch_batch_writes_multiple_outputs_with_one_call() {
+        let temp = unique_temp_dir("swissprot_sketch_batch");
+        let query_a = temp.join("query_a.fa");
+        let query_b = temp.join("query_b.fa");
+        let db = temp.join("sprot.fa.gz");
+        let out_a = temp.join("query_a.tsv");
+        let out_b = temp.join("query_b.tsv");
+        std::fs::write(
+            &query_a,
+            b">qa\nATGGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCT\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &query_b,
+            b">qb\nATGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
+        )
+        .unwrap();
+        write_gzip(
+            &db,
+            b">sp|P1|ALA Protein one\nMAAAAAAAAAAAAA\n>sp|P2|LYS Protein two\nMKKKKKKKKKKKK\n",
+        );
+
+        let stats = run_swissprot_sketch_batch(
+            &[
+                SketchAnnotationInput {
+                    label: "a".to_string(),
+                    query_fasta: query_a,
+                    evidence_path: out_a.clone(),
+                },
+                SketchAnnotationInput {
+                    label: "b".to_string(),
+                    query_fasta: query_b,
+                    evidence_path: out_b.clone(),
+                },
+            ],
+            &db,
+        )
+        .unwrap();
+
+        let body_a = std::fs::read_to_string(&out_a).unwrap();
+        let body_b = std::fs::read_to_string(&out_b).unwrap();
+        assert!(body_a.contains("qa\tsp|P1|ALA"));
+        assert!(body_b.contains("qb\tsp|P2|LYS"));
+        assert_eq!(stats.len(), 2);
+        assert_eq!(stats[0].queries_with_hits, 1);
+        assert_eq!(stats[1].queries_with_hits, 1);
         std::fs::remove_dir_all(temp).ok();
     }
 

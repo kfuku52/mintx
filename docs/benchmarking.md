@@ -318,6 +318,33 @@ selected uncontained records and raises assembly-level uncontained contigs from
 `25` to `31`. Bowtie2 could not be measured on this machine; the internal exact
 remap path is available and adds only about `0.16 s` in the successful rows.
 
+## Cycle 527 Batched Swiss-Prot Sketch Annotation Snapshot
+
+Cycle 527 batches internal Swiss-Prot sketch annotation across the primary
+assembly FASTA and candidate FASTAs. In sketch mode, MinTx now builds one
+combined translated query k-mer posting set, scans Swiss-Prot once, and writes
+the separate primary/candidate evidence files from that shared scan. DIAMOND
+annotation is unchanged.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle527:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth-contained | selected uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle517 | 10-cycle baseline: strong-unique replay | 16.778 | 40.5 | 16617 | 120 | 369 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 | n/a | n/a |
+| Cycle526 | previous: DIAMOND annotate + internal remap | 42.389 | 940.7 | 32670 | 19 | 206 | 0.56 | 0.56 | 0.7505 | 0.8771 | 0.9989 | 31 | 0.71960 | 13 | 6 |
+| Cycle527 | current: batched sketch + internal remap | 29.305 | 400.6 | 19517 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 |
+| Cycle525 | comparable old sketch + internal remap | 46.326 | 384.6 | 36481 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 |
+
+Cycle527 recovers the low-uncontained sketch behavior while becoming faster
+than the Cycle526 DIAMOND row: `29.305 s` versus `42.389 s`, with RSS reduced
+from `940.7 MB` to `400.6 MB`. Against the comparable old sketch/internal row,
+batching cuts wall time from `46.326 s` to `29.305 s` and Swiss-Prot phase time
+from `36481 ms` to `19517 ms`, while preserving full/full-contained recall
+(`0.56`), precision (`0.9994`), uncontained contigs (`25`), and selected replay
+safety (`11/11` truth-contained, `0` selected uncontained). The remaining
+recall deficit is still a partial-to-full extension problem rather than a
+Swiss-Prot backend problem.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
