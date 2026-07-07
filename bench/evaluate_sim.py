@@ -134,6 +134,15 @@ def main() -> int:
     partial_interval = sum(
         1 for frac in coverage_fracs.values() if 0.0 < frac < args.full_threshold
     )
+    high_partial_interval = sum(
+        1 for frac in coverage_fracs.values() if 0.75 <= frac < args.full_threshold
+    )
+    mid_partial_interval = sum(
+        1 for frac in coverage_fracs.values() if 0.50 <= frac < min(0.75, args.full_threshold)
+    )
+    low_partial_interval = sum(
+        1 for frac in coverage_fracs.values() if 0.0 < frac < min(0.50, args.full_threshold)
+    )
     interval_coverage_threshold_metrics = interval_threshold_metrics(
         coverage_fracs, len(truth), (0.25, 0.50, 0.75)
     )
@@ -274,8 +283,16 @@ def main() -> int:
         "full_transcript_recall": ratio(full_recovered, len(truth)),
         "interval_covered_transcripts": interval_covered,
         "interval_covered_recall": ratio(interval_covered, len(truth)),
+        "partial_or_full_transcripts": interval_covered,
+        "partial_or_full_transcript_recall": ratio(interval_covered, len(truth)),
         "partial_interval_transcripts": partial_interval,
         "partial_interval_recall": ratio(partial_interval, len(truth)),
+        "high_partial_interval_transcripts": high_partial_interval,
+        "high_partial_interval_recall": ratio(high_partial_interval, len(truth)),
+        "mid_partial_interval_transcripts": mid_partial_interval,
+        "mid_partial_interval_recall": ratio(mid_partial_interval, len(truth)),
+        "low_partial_interval_transcripts": low_partial_interval,
+        "low_partial_interval_recall": ratio(low_partial_interval, len(truth)),
         **interval_coverage_threshold_metrics,
         "mean_transcript_coverage": mean_tx_coverage,
         **single_record_coverage_threshold_metrics,

@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 579 Performance Snapshot
+
+Cycle 579 makes partial transcript recovery explicit in the evaluation output.
+`bench/evaluate_sim.py` now reports `partial_or_full_transcript_recall` and
+partial interval bands: `high_partial_interval_recall` for 75-90% interval
+coverage, `mid_partial_interval_recall` for 50-75%, and
+`low_partial_interval_recall` for below 50% but above zero. Existing
+`full_transcript_recall`, `partial_interval_recall`, and threshold coverage
+metrics are unchanged. `bench/compare.py` now keeps the new fields near the
+other preferred eval columns.
+
+On the strict degraded Arabidopsis seed1 standard benchmark, assembly quality is
+unchanged. The new metrics show why partial-to-full conversion remains the main
+opportunity: full recall is `0.5600`, while partial-or-full recall is `0.8600`.
+The partial pool is `0.3000` of truth transcripts, split into high partial
+`0.2200`, mid partial `0.0200`, and low partial `0.0600`. This cycle does not
+claim an assembler speed/RAM win; it makes the remaining partial reservoir
+visible for subsequent full-conversion work.
+
+Artifacts:
+
+- Current: `work/cycle579-partial-recall-bands-standard/summary.tsv`
+- Previous: `work/cycle578-skip-empty-swissprot-postings-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle569-precompute-score-update-total/summary.tsv`
+
+| cycle | role | seconds | assembler seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | read-terminal ms | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 569 | 10-cycle baseline | 23.208 | n/a | n/a | 0.148 | 84.1 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 8872 | 10584 |
+| Cycle 578 | previous cycle | 24.169 | 24.169 | 24.316 | 0.147 | 91.6 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 8984 | 11137 |
+| Cycle 579 | current | 23.999 | 23.999 | 24.154 | 0.155 | 95.1 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 9043 | 11032 |
+
 ## Cycle 578 Performance Snapshot
 
 Cycle 578 adds a Swiss-Prot sketch fast path for runs whose query postings are
