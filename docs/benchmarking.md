@@ -51,6 +51,33 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 509 Swiss-Prot Sketch Query-Posting Snapshot
+
+Cycle 509 changes the internal Swiss-Prot sketch from a full
+`protein k-mer -> Swiss-Prot proteins` in-memory posting index to a small
+`query k-mer -> query ids` map. MinTx now streams the Swiss-Prot FASTA once,
+scores only query-relevant protein k-mers, and keeps only top hits per query.
+This keeps the no-DIAMOND evidence path functional while avoiding the Cycle508
+multi-GB protein posting index.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle509:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | remap backend | remap seconds | remap rate | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle499 | sketch not implemented | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle508 | sketch full protein postings | 58.127 | 3221.0 | 57958 | internal exact | 0.138 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle509 | sketch query postings | 20.370 | 32.3 | 20220 | internal exact | 0.153 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle508 | DIAMOND annotate reference | 10.720 | 866.8 | 10597 | internal exact | 0.143 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle509 cuts the sketch path RSS from `3221.0 MB` to `32.3 MB` and wall time
+from `58.127` to `20.370` seconds, with unchanged assembly quality. It is still
+slower than DIAMOND annotate on this row, so the next sketch target is reducing
+full Swiss-Prot scan time rather than reducing memory. For the broader 50tx/10k
+core panel context, Cycle499's retained aggregate was `13.18075` seconds,
+`28.58 MB` RSS, full+contained recall `0.3300`, mean transcript coverage
+`0.5618`, k-mer recall `0.8578`, precision `0.9804`, and `28.00`
+uncontained contigs.
+
 ## Cycle 508 Swiss-Prot and Remap Backend Snapshot
 
 Cycle 508 adds two comparison toggles to `bench/compare.py`:

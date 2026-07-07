@@ -967,19 +967,6 @@ struct FastaRecord {
 }
 
 #[derive(Debug, Clone)]
-struct SwissProtProteinMeta {
-    id: String,
-    title: String,
-    len: usize,
-}
-
-#[derive(Debug, Default)]
-struct SwissProtSketchIndex {
-    proteins: Vec<SwissProtProteinMeta>,
-    postings: HashMap<u64, Vec<usize>>,
-}
-
-#[derive(Debug, Clone)]
 struct SketchHit {
     subject_id: String,
     subject_title: String,
@@ -987,6 +974,14 @@ struct SketchHit {
     query_len: usize,
     subject_len: usize,
     frame: i8,
+}
+
+#[derive(Debug, Clone)]
+struct QuerySketch {
+    id: String,
+    len: usize,
+    kmers: HashSet<u64>,
+    best_frame: i8,
 }
 
 fn run_swissprot_sketch(
@@ -1000,44 +995,45 @@ fn run_swissprot_sketch(
                 .with_context(|| format!("failed to create {}", parent.display()))?;
         }
     }
-    let queries = read_fasta_records(query_fasta)?;
-    let index = build_swissprot_sketch_index(swissprot_fasta)?;
-    let mut writer = File::create(evidence_path)
-        .with_context(|| format!("failed to create {}", evidence_path.display()))?;
-    for query in &queries {
-        let mut query_kmers = HashSet::<u64>::new();
-        let mut best_frame = 1_i8;
-        let mut best_frame_len = 0_usize;
-        for (frame, peptide) in translated_frames(&query.seq) {
-            if peptide.len() > best_frame_len {
-                best_frame = frame;
-                best_frame_len = peptide.len();
-            }
-            add_peptide_kmers(&peptide, SWISSPROT_SKETCH_K, &mut query_kmers);
+    let queries = build_query_sketches(query_fasta)?;
+    let mut query_postings = HashMap::<u64, Vec<usize>>::new();
+    for (query_idx, query) in queries.iter().enumerate() {
+        for kmer in &query.kmers {
+            query_postings.entry(*kmer).or_default().push(query_idx);
         }
-        if query_kmers.is_empty() {
-            continue;
-        }
-        let mut target_scores = HashMap::<usize, usize>::new();
-        for kmer in &query_kmers {
-            if let Some(targets) = index.postings.get(kmer) {
-                for target in targets {
-                    *target_scores.entry(*target).or_insert(0) += 1;
+    }
+    let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
+    let mut protein_kmers = HashSet::<u64>::new();
+    for_each_fasta_record(swissprot_fasta, |protein| {
+        protein_kmers.clear();
+        add_peptide_kmers(&protein.seq, SWISSPROT_SKETCH_K, &mut protein_kmers);
+        let mut query_scores = HashMap::<usize, usize>::new();
+        for kmer in &protein_kmers {
+            if let Some(query_ids) = query_postings.get(kmer) {
+                for query_idx in query_ids {
+                    *query_scores.entry(*query_idx).or_insert(0) += 1;
                 }
             }
         }
-        let mut hits = Vec::<SketchHit>::new();
-        for (target, score) in target_scores {
-            let protein = &index.proteins[target];
-            hits.push(SketchHit {
-                subject_id: protein.id.clone(),
-                subject_title: protein.title.clone(),
-                score,
-                query_len: query.seq.len(),
-                subject_len: protein.len,
-                frame: best_frame,
-            });
+        for (query_idx, score) in query_scores {
+            let query = &queries[query_idx];
+            insert_sketch_hit(
+                &mut query_hits[query_idx],
+                SketchHit {
+                    subject_id: protein.id.clone(),
+                    subject_title: protein.title.clone(),
+                    score,
+                    query_len: query.len,
+                    subject_len: protein.seq.len(),
+                    frame: query.best_frame,
+                },
+            );
         }
+        Ok(())
+    })?;
+    let mut writer = File::create(evidence_path)
+        .with_context(|| format!("failed to create {}", evidence_path.display()))?;
+    for (query, hits) in queries.iter().zip(query_hits.iter_mut()) {
         hits.sort_by(|left, right| {
             right
                 .score
@@ -1064,23 +1060,51 @@ fn run_swissprot_sketch(
     Ok(())
 }
 
-fn build_swissprot_sketch_index(path: &Path) -> Result<SwissProtSketchIndex> {
-    let mut index = SwissProtSketchIndex::default();
-    for_each_fasta_record(path, |protein| {
-        let protein_idx = index.proteins.len();
-        index.proteins.push(SwissProtProteinMeta {
-            id: protein.id,
-            title: protein.title,
-            len: protein.seq.len(),
-        });
-        let mut protein_kmers = HashSet::<u64>::new();
-        add_peptide_kmers(&protein.seq, SWISSPROT_SKETCH_K, &mut protein_kmers);
-        for kmer in protein_kmers {
-            index.postings.entry(kmer).or_default().push(protein_idx);
+fn build_query_sketches(query_fasta: &Path) -> Result<Vec<QuerySketch>> {
+    let queries = read_fasta_records(query_fasta)?;
+    let mut sketches = Vec::new();
+    for query in queries {
+        let mut query_kmers = HashSet::<u64>::new();
+        let mut best_frame = 1_i8;
+        let mut best_frame_len = 0_usize;
+        for (frame, peptide) in translated_frames(&query.seq) {
+            if peptide.len() > best_frame_len {
+                best_frame = frame;
+                best_frame_len = peptide.len();
+            }
+            add_peptide_kmers(&peptide, SWISSPROT_SKETCH_K, &mut query_kmers);
         }
-        Ok(())
-    })?;
-    Ok(index)
+        if query_kmers.is_empty() {
+            continue;
+        }
+        sketches.push(QuerySketch {
+            id: query.id,
+            len: query.seq.len(),
+            kmers: query_kmers,
+            best_frame,
+        });
+    }
+    Ok(sketches)
+}
+
+fn insert_sketch_hit(hits: &mut Vec<SketchHit>, hit: SketchHit) {
+    if hits.len() < SWISSPROT_SKETCH_MAX_TARGETS {
+        hits.push(hit);
+        return;
+    }
+    let mut worst_idx = 0;
+    for idx in 1..hits.len() {
+        if sketch_hit_better(&hits[worst_idx], &hits[idx]) {
+            worst_idx = idx;
+        }
+    }
+    if sketch_hit_better(&hit, &hits[worst_idx]) {
+        hits[worst_idx] = hit;
+    }
+}
+
+fn sketch_hit_better(left: &SketchHit, right: &SketchHit) -> bool {
+    left.score > right.score || (left.score == right.score && left.subject_id < right.subject_id)
 }
 
 fn read_fasta_records(path: &Path) -> Result<Vec<FastaRecord>> {
