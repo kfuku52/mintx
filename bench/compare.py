@@ -673,7 +673,13 @@ def main() -> int:
     parser.add_argument(
         "--read-remap",
         action="store_true",
-        help="map input reads back to each assembly with bowtie2 and record overall alignment metrics",
+        help="map input reads back to each assembly and record overall alignment metrics",
+    )
+    parser.add_argument(
+        "--read-remap-method",
+        choices=["bowtie2", "internal"],
+        default="bowtie2",
+        help="read remap backend: bowtie2 aligner or internal exact read/rc containment",
     )
     parser.add_argument(
         "--bowtie2",
@@ -690,10 +696,11 @@ def main() -> int:
     parser.add_argument("--mintx-revcomp-left", action="store_true")
     parser.add_argument(
         "--mintx-swissprot-guide",
-        choices=["off", "annotate"],
+        choices=["off", "annotate", "sketch"],
         default="off",
         help=(
-            "forward Swiss-Prot guidance to MinTx; annotate mode is also "
+            "forward Swiss-Prot guidance to MinTx; annotate mode uses DIAMOND, sketch uses "
+            "the internal translated k-mer sketch, and annotate is also "
             "auto-enabled when Swiss-Prot candidate summary calibration is requested"
         ),
     )
@@ -10039,10 +10046,14 @@ def run_read_remap(
     run_dir: Path,
     threads: int,
 ) -> dict[str, str]:
+    if args.read_remap_method == "internal":
+        return run_internal_exact_read_remap(tool, assembly, args, run_dir)
+
     bowtie2_build = resolve_executable(args.bowtie2_build)
     bowtie2 = resolve_executable(args.bowtie2)
     log = run_dir / f"{tool}.remap.log"
     result = {
+        "remap_method": "bowtie2",
         "remap_status": "",
         "remap_seconds": "",
         "remap_bowtie2": bowtie2 or "",
@@ -10113,6 +10124,82 @@ def run_read_remap(
     return result
 
 
+def run_internal_exact_read_remap(
+    tool: str,
+    assembly: Path,
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> dict[str, str]:
+    log = run_dir / f"{tool}.remap.log"
+    result = {
+        "remap_method": "internal",
+        "remap_status": "",
+        "remap_seconds": "",
+        "remap_bowtie2": "internal-exact",
+        "remap_bowtie2_build": "",
+        "remap_bowtie2_input_reads": "",
+        "remap_overall_alignment_rate": "",
+        "remap_log": str(log),
+        "remap_index_command": "",
+        "remap_command": "internal exact read/rc containment",
+    }
+    start = time.perf_counter()
+    try:
+        contigs = [
+            seq
+            for seq in read_fastx_sequences_for_compare(assembly)
+            if is_acgt_sequence(seq)
+        ]
+        reads = [
+            seq
+            for seq in read_fastx_sequences_for_compare(Path(args.left))
+            if is_acgt_sequence(seq)
+        ]
+        if args.right:
+            reads.extend(
+                seq
+                for seq in read_fastx_sequences_for_compare(Path(args.right))
+                if is_acgt_sequence(seq)
+            )
+        read_lengths = {len(read) for read in reads if read}
+        windows_by_len: dict[int, set[str]] = {}
+        for length in sorted(read_lengths):
+            windows: set[str] = set()
+            for contig in contigs:
+                if len(contig) < length:
+                    continue
+                for offset in range(0, len(contig) - length + 1):
+                    windows.add(contig[offset : offset + length])
+            windows_by_len[length] = windows
+        matched = 0
+        for read in reads:
+            windows = windows_by_len.get(len(read), set())
+            if read in windows or reverse_complement_for_compare(read) in windows:
+                matched += 1
+        total = len(reads)
+        result["remap_bowtie2_input_reads"] = str(total)
+        result["remap_overall_alignment_rate"] = format_number(matched / total if total else 0.0)
+        result["remap_status"] = "ok"
+        log.write_text(
+            "\n".join(
+                [
+                    "method: internal exact read/rc containment",
+                    f"assembly: {assembly}",
+                    f"contigs: {len(contigs)}",
+                    f"reads: {total}",
+                    f"matched: {matched}",
+                    f"overall_alignment_rate: {result['remap_overall_alignment_rate']}",
+                    "",
+                ]
+            )
+        )
+    except Exception as exc:
+        result["remap_status"] = "failed_internal"
+        log.write_text(f"failed_internal: {exc}\n")
+    result["remap_seconds"] = f"{time.perf_counter() - start:.3f}"
+    return result
+
+
 def parse_bowtie2_remap_log(text: str) -> dict[str, str]:
     metrics = {
         "remap_bowtie2_input_reads": "",
@@ -10165,6 +10252,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "assembly_mean_len",
             "assembly_gc_fraction",
             "eval_status",
+            "remap_method",
             "remap_status",
             "remap_seconds",
             "remap_bowtie2",

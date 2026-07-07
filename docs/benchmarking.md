@@ -51,6 +51,31 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 508 Swiss-Prot and Remap Backend Snapshot
+
+Cycle 508 adds two comparison toggles to `bench/compare.py`:
+`--mintx-swissprot-guide sketch` runs MinTx's internal translated Swiss-Prot
+5-aa k-mer sketch without DIAMOND, and `--read-remap-method internal|bowtie2`
+selects either exact read/reverse-complement containment or Bowtie2 for the
+read-remap metric. The direct `mintx swissprot annotate` subcommand also
+accepts `--mode sketch`.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle508:
+
+| configuration | seconds | RSS MB | Swiss-Prot ms | remap backend | remap seconds | remap rate | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| mintx off + internal remap | 0.130 | 17.8 | 0 | internal exact | 0.140 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| mintx sketch(no DIAMOND) + internal remap | 58.127 | 3221.0 | 57958 | internal exact | 0.138 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| mintx annotate(DIAMOND) + internal remap | 10.720 | 866.8 | 10597 | internal exact | 0.143 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| mintx off + Bowtie2 remap | 0.128 | 17.8 | 0 | Bowtie2 | 1.010 | 0.8034 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+The internal exact remap backend is deliberately stricter than Bowtie2, so its
+rate is not a drop-in alignment-rate replacement. The first Swiss-Prot sketch
+implementation is useful as a no-DIAMOND functional baseline, but it is slower
+and higher-RAM than DIAMOND on the full local Swiss-Prot cache; the next
+optimization should compact or persist the protein k-mer sketch instead of
+building a large in-memory posting index per run.
+
 Cycle488 reduces read-terminal extend overhead in the recall-oriented default
 without changing assembly calls on the quick degraded Arabidopsis/yeast panel.
 The apply path now builds read-terminal evidence once and reuses its prefix and

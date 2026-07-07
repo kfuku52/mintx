@@ -27,6 +27,8 @@ pub enum SwissProtGuideMode {
     Off,
     /// Annotate the primary output FASTA with Swiss-Prot/DIAMOND BLASTX hits.
     Annotate,
+    /// Annotate with an internal translated k-mer sketch instead of DIAMOND.
+    Sketch,
 }
 
 impl SwissProtGuideMode {
@@ -34,6 +36,7 @@ impl SwissProtGuideMode {
         match self {
             SwissProtGuideMode::Off => "off",
             SwissProtGuideMode::Annotate => "annotate",
+            SwissProtGuideMode::Sketch => "sketch",
         }
     }
 }
@@ -119,6 +122,10 @@ struct SwissProtAnnotateArgs {
     /// Primary query FASTA used to build the primary Swiss-Prot evidence sidecar.
     #[arg(long)]
     query: PathBuf,
+
+    /// Swiss-Prot evidence mode. annotate uses DIAMOND; sketch uses MinTx's internal translated sketch.
+    #[arg(long, value_enum, default_value_t = SwissProtGuideMode::Annotate)]
+    mode: SwissProtGuideMode,
 
     /// Optional DIAMOND outfmt6 TSV path for the primary query.
     #[arg(long)]
@@ -328,7 +335,7 @@ pub fn run_db(args: DbArgs) -> Result<()> {
 fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
     let stats = annotate_output_with_swissprot(
         &args.query,
-        SwissProtGuideMode::Annotate,
+        args.mode,
         SwissProtAnnotationOptions {
             ensure: SwissProtEnsureOptions::from_assemble_args(
                 args.db_dir.as_deref(),
@@ -520,7 +527,10 @@ pub fn annotate_output_with_swissprot(
     if mode == SwissProtGuideMode::Off {
         return Ok(None);
     }
-    if mode != SwissProtGuideMode::Annotate {
+    if !matches!(
+        mode,
+        SwissProtGuideMode::Annotate | SwissProtGuideMode::Sketch
+    ) {
         bail!("Swiss-Prot mode {} is not implemented yet", mode.as_str());
     }
     if !query_fasta.exists() {
@@ -534,21 +544,27 @@ pub fn annotate_output_with_swissprot(
     let lock_poll = options.ensure.lock_poll;
     let lock_stale = options.ensure.lock_stale;
     let resource = ensure_swissprot(options.ensure)?;
-    let db_build = ensure_diamond_db(
-        &resource,
-        &options.diamond_bin,
-        options.diamond_threads,
-        lock_timeout,
-        lock_poll,
-        lock_stale,
-    )?;
+    let db_build = if mode == SwissProtGuideMode::Annotate {
+        Some(ensure_diamond_db(
+            &resource,
+            &options.diamond_bin,
+            options.diamond_threads,
+            lock_timeout,
+            lock_poll,
+            lock_stale,
+        )?)
+    } else {
+        None
+    };
     let evidence_path = options
         .evidence_out
         .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
-    let primary = annotate_swissprot_query(
+    let primary = annotate_swissprot_query_with_mode(
+        mode,
         "primary_output",
         query_fasta,
-        &db_build.db_prefix_path,
+        &resource,
+        db_build.as_ref(),
         evidence_path,
         &options.diamond_bin,
         options.diamond_threads,
@@ -561,10 +577,12 @@ pub fn annotate_output_with_swissprot(
         let evidence_path = query
             .evidence_path
             .unwrap_or_else(|| sidecar_path(&query.fasta_path, "swissprot.tsv"));
-        candidate_annotations.push(annotate_swissprot_query(
+        candidate_annotations.push(annotate_swissprot_query_with_mode(
+            mode,
             &query.label,
             &query.fasta_path,
-            &db_build.db_prefix_path,
+            &resource,
+            db_build.as_ref(),
             evidence_path,
             &options.diamond_bin,
             options.diamond_threads,
@@ -588,9 +606,15 @@ pub fn annotate_output_with_swissprot(
         mode,
         resource,
         diamond_bin: options.diamond_bin,
-        diamond_db_path: db_build.db_path,
+        diamond_db_path: db_build
+            .as_ref()
+            .map(|build| build.db_path.clone())
+            .unwrap_or_default(),
         evidence_path: primary.evidence_path,
-        diamond_db_created: db_build.created,
+        diamond_db_created: db_build
+            .as_ref()
+            .map(|build| build.created)
+            .unwrap_or(false),
         hits: primary.hits,
         queries_with_hits: primary.queries_with_hits,
         candidate_annotations,
@@ -598,21 +622,32 @@ pub fn annotate_output_with_swissprot(
     }))
 }
 
-fn annotate_swissprot_query(
+fn annotate_swissprot_query_with_mode(
+    mode: SwissProtGuideMode,
     label: &str,
     query_fasta: &Path,
-    db_prefix_path: &Path,
+    resource: &SwissProtResource,
+    db_build: Option<&DiamondDbBuild>,
     evidence_path: PathBuf,
     diamond_bin: &Path,
     threads: usize,
 ) -> Result<SwissProtQueryAnnotationStats> {
-    run_diamond_blastx(
-        query_fasta,
-        db_prefix_path,
-        &evidence_path,
-        diamond_bin,
-        threads,
-    )?;
+    match mode {
+        SwissProtGuideMode::Annotate => {
+            let db_build = db_build.context("DIAMOND annotation requires a DIAMOND DB")?;
+            run_diamond_blastx(
+                query_fasta,
+                &db_build.db_prefix_path,
+                &evidence_path,
+                diamond_bin,
+                threads,
+            )?;
+        }
+        SwissProtGuideMode::Sketch => {
+            run_swissprot_sketch(query_fasta, &resource.fasta_path, &evidence_path)?;
+        }
+        SwissProtGuideMode::Off => bail!("Swiss-Prot off mode does not annotate queries"),
+    }
     let (hits, queries_with_hits) = summarize_diamond_outfmt6(&evidence_path)?;
     Ok(SwissProtQueryAnnotationStats {
         label: label.to_string(),
@@ -919,6 +954,296 @@ fn run_diamond_blastx(
         command.arg("--threads").arg(threads.to_string());
     }
     run_checked_command(command, "diamond blastx")
+}
+
+const SWISSPROT_SKETCH_K: usize = 5;
+const SWISSPROT_SKETCH_MAX_TARGETS: usize = 5;
+
+#[derive(Debug, Clone)]
+struct FastaRecord {
+    id: String,
+    title: String,
+    seq: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+struct SwissProtProteinMeta {
+    id: String,
+    title: String,
+    len: usize,
+}
+
+#[derive(Debug, Default)]
+struct SwissProtSketchIndex {
+    proteins: Vec<SwissProtProteinMeta>,
+    postings: HashMap<u64, Vec<usize>>,
+}
+
+#[derive(Debug, Clone)]
+struct SketchHit {
+    subject_id: String,
+    subject_title: String,
+    score: usize,
+    query_len: usize,
+    subject_len: usize,
+    frame: i8,
+}
+
+fn run_swissprot_sketch(
+    query_fasta: &Path,
+    swissprot_fasta: &Path,
+    evidence_path: &Path,
+) -> Result<()> {
+    if let Some(parent) = evidence_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            create_dir_all(parent)
+                .with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+    }
+    let queries = read_fasta_records(query_fasta)?;
+    let index = build_swissprot_sketch_index(swissprot_fasta)?;
+    let mut writer = File::create(evidence_path)
+        .with_context(|| format!("failed to create {}", evidence_path.display()))?;
+    for query in &queries {
+        let mut query_kmers = HashSet::<u64>::new();
+        let mut best_frame = 1_i8;
+        let mut best_frame_len = 0_usize;
+        for (frame, peptide) in translated_frames(&query.seq) {
+            if peptide.len() > best_frame_len {
+                best_frame = frame;
+                best_frame_len = peptide.len();
+            }
+            add_peptide_kmers(&peptide, SWISSPROT_SKETCH_K, &mut query_kmers);
+        }
+        if query_kmers.is_empty() {
+            continue;
+        }
+        let mut target_scores = HashMap::<usize, usize>::new();
+        for kmer in &query_kmers {
+            if let Some(targets) = index.postings.get(kmer) {
+                for target in targets {
+                    *target_scores.entry(*target).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut hits = Vec::<SketchHit>::new();
+        for (target, score) in target_scores {
+            let protein = &index.proteins[target];
+            hits.push(SketchHit {
+                subject_id: protein.id.clone(),
+                subject_title: protein.title.clone(),
+                score,
+                query_len: query.seq.len(),
+                subject_len: protein.len,
+                frame: best_frame,
+            });
+        }
+        hits.sort_by(|left, right| {
+            right
+                .score
+                .cmp(&left.score)
+                .then_with(|| left.subject_id.cmp(&right.subject_id))
+        });
+        hits.truncate(SWISSPROT_SKETCH_MAX_TARGETS);
+        for hit in hits {
+            let aligned_nt = hit.query_len.min(hit.score.saturating_mul(3).max(1));
+            writeln!(
+                writer,
+                "{}\t{}\t100.0\t{}\t0\t0\t1\t{}\t1\t{}\t1e-5\t{}\t{}\t{}",
+                query.id,
+                hit.subject_id,
+                hit.score,
+                aligned_nt,
+                hit.subject_len.min(hit.score.max(1)),
+                hit.score,
+                hit.frame,
+                sanitize_tsv_text(&hit.subject_title)
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn build_swissprot_sketch_index(path: &Path) -> Result<SwissProtSketchIndex> {
+    let mut index = SwissProtSketchIndex::default();
+    for_each_fasta_record(path, |protein| {
+        let protein_idx = index.proteins.len();
+        index.proteins.push(SwissProtProteinMeta {
+            id: protein.id,
+            title: protein.title,
+            len: protein.seq.len(),
+        });
+        let mut protein_kmers = HashSet::<u64>::new();
+        add_peptide_kmers(&protein.seq, SWISSPROT_SKETCH_K, &mut protein_kmers);
+        for kmer in protein_kmers {
+            index.postings.entry(kmer).or_default().push(protein_idx);
+        }
+        Ok(())
+    })?;
+    Ok(index)
+}
+
+fn read_fasta_records(path: &Path) -> Result<Vec<FastaRecord>> {
+    let mut records = Vec::<FastaRecord>::new();
+    for_each_fasta_record(path, |record| {
+        records.push(record);
+        Ok(())
+    })?;
+    Ok(records)
+}
+
+fn for_each_fasta_record<F>(path: &Path, mut callback: F) -> Result<()>
+where
+    F: FnMut(FastaRecord) -> Result<()>,
+{
+    let reader = fasta_reader(path)?;
+    let mut current_id = String::new();
+    let mut current_title = String::new();
+    let mut current_seq = Vec::<u8>::new();
+    for line in reader.lines() {
+        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
+        if let Some(header) = line.strip_prefix('>') {
+            if !current_id.is_empty() {
+                callback(FastaRecord {
+                    id: current_id,
+                    title: current_title,
+                    seq: current_seq,
+                })?;
+                current_seq = Vec::new();
+            }
+            current_title = header.to_string();
+            current_id = header
+                .split_whitespace()
+                .next()
+                .unwrap_or(header)
+                .to_string();
+        } else {
+            current_seq.extend(
+                line.trim()
+                    .as_bytes()
+                    .iter()
+                    .map(|base| base.to_ascii_uppercase()),
+            );
+        }
+    }
+    if !current_id.is_empty() {
+        callback(FastaRecord {
+            id: current_id,
+            title: current_title,
+            seq: current_seq,
+        })?;
+    }
+    Ok(())
+}
+
+fn fasta_reader(path: &Path) -> Result<Box<dyn BufRead>> {
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    if path.extension().and_then(OsStr::to_str) == Some("gz") {
+        Ok(Box::new(BufReader::new(MultiGzDecoder::new(file))))
+    } else {
+        Ok(Box::new(BufReader::new(file)))
+    }
+}
+
+fn translated_frames(seq: &[u8]) -> Vec<(i8, Vec<u8>)> {
+    let mut frames = Vec::new();
+    for offset in 0..3 {
+        frames.push(((offset + 1) as i8, translate_frame(seq, offset)));
+    }
+    let rc = reverse_complement_dna(seq);
+    for offset in 0..3 {
+        frames.push((-((offset + 1) as i8), translate_frame(&rc, offset)));
+    }
+    frames
+}
+
+fn translate_frame(seq: &[u8], offset: usize) -> Vec<u8> {
+    let mut peptide = Vec::new();
+    let mut pos = offset;
+    while pos + 3 <= seq.len() {
+        if let Some(aa) = translate_codon(&seq[pos..pos + 3]) {
+            if aa != b'*' {
+                peptide.push(aa);
+            }
+        }
+        pos += 3;
+    }
+    peptide
+}
+
+fn reverse_complement_dna(seq: &[u8]) -> Vec<u8> {
+    seq.iter()
+        .rev()
+        .map(|base| match base.to_ascii_uppercase() {
+            b'A' => b'T',
+            b'C' => b'G',
+            b'G' => b'C',
+            b'T' | b'U' => b'A',
+            _ => b'N',
+        })
+        .collect()
+}
+
+fn translate_codon(codon: &[u8]) -> Option<u8> {
+    let mut key = [0_u8; 3];
+    for (idx, base) in codon.iter().enumerate() {
+        key[idx] = match base.to_ascii_uppercase() {
+            b'U' => b'T',
+            b'A' | b'C' | b'G' | b'T' => base.to_ascii_uppercase(),
+            _ => return None,
+        };
+    }
+    Some(match &key {
+        b"TTT" | b"TTC" => b'F',
+        b"TTA" | b"TTG" | b"CTT" | b"CTC" | b"CTA" | b"CTG" => b'L',
+        b"ATT" | b"ATC" | b"ATA" => b'I',
+        b"ATG" => b'M',
+        b"GTT" | b"GTC" | b"GTA" | b"GTG" => b'V',
+        b"TCT" | b"TCC" | b"TCA" | b"TCG" | b"AGT" | b"AGC" => b'S',
+        b"CCT" | b"CCC" | b"CCA" | b"CCG" => b'P',
+        b"ACT" | b"ACC" | b"ACA" | b"ACG" => b'T',
+        b"GCT" | b"GCC" | b"GCA" | b"GCG" => b'A',
+        b"TAT" | b"TAC" => b'Y',
+        b"TAA" | b"TAG" | b"TGA" => b'*',
+        b"CAT" | b"CAC" => b'H',
+        b"CAA" | b"CAG" => b'Q',
+        b"AAT" | b"AAC" => b'N',
+        b"AAA" | b"AAG" => b'K',
+        b"GAT" | b"GAC" => b'D',
+        b"GAA" | b"GAG" => b'E',
+        b"TGT" | b"TGC" => b'C',
+        b"TGG" => b'W',
+        b"CGT" | b"CGC" | b"CGA" | b"CGG" | b"AGA" | b"AGG" => b'R',
+        b"GGT" | b"GGC" | b"GGA" | b"GGG" => b'G',
+        _ => return None,
+    })
+}
+
+fn add_peptide_kmers(seq: &[u8], k: usize, kmers: &mut HashSet<u64>) {
+    if k == 0 || seq.len() < k {
+        return;
+    }
+    for window in seq.windows(k) {
+        if let Some(encoded) = encode_peptide_kmer(window) {
+            kmers.insert(encoded);
+        }
+    }
+}
+
+fn encode_peptide_kmer(kmer: &[u8]) -> Option<u64> {
+    let mut encoded = 0_u64;
+    for aa in kmer {
+        let aa = aa.to_ascii_uppercase();
+        if !aa.is_ascii_alphabetic() {
+            return None;
+        }
+        encoded = (encoded << 8) | u64::from(aa);
+    }
+    Some(encoded)
+}
+
+fn sanitize_tsv_text(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
 }
 
 fn run_checked_command(mut command: Command, label: &str) -> Result<()> {
@@ -1765,6 +2090,26 @@ mod tests {
         assert_eq!(queries[0].fasta_path, PathBuf::from("/tmp/readterm.fa"));
         assert!(candidate_queries_from_specs(&["missing_equals".to_string()]).is_err());
         assert!(candidate_queries_from_specs(&["label=".to_string()]).is_err());
+    }
+
+    #[test]
+    fn swissprot_sketch_writes_diamond_like_hits_without_diamond() {
+        let temp = unique_temp_dir("swissprot_sketch");
+        let query = temp.join("query.fa");
+        let db = temp.join("sprot.fa.gz");
+        let out = temp.join("sketch.tsv");
+        std::fs::write(&query, b">q1\nATGGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCT\n").unwrap();
+        write_gzip(
+            &db,
+            b">sp|P1|MATCH Protein one\nMAAAAAAAAAAAAA\n>sp|P2|MISS Protein two\nMKKKKKKKKKKKK\n",
+        );
+
+        run_swissprot_sketch(&query, &db, &out).unwrap();
+
+        let body = std::fs::read_to_string(&out).unwrap();
+        assert!(body.contains("q1\tsp|P1|MATCH"));
+        assert!(!body.contains("sp|P2|MISS"));
+        std::fs::remove_dir_all(temp).ok();
     }
 
     #[test]
