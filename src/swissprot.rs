@@ -1317,8 +1317,9 @@ fn append_query_sketch_counts(
     sketches: &mut Vec<QuerySketch>,
     query_posting_counts: &mut HashMap<u64, u32>,
 ) -> Result<()> {
+    let mut query_kmers = HashSet::<u64>::new();
     for_each_fasta_record(query_fasta, |query| {
-        let mut query_kmers = HashSet::<u64>::new();
+        reset_query_kmer_scratch(&mut query_kmers, query.seq.len());
         let best_frame = add_translated_query_kmers(&query.seq, &mut query_kmers);
         if query_kmers.is_empty() {
             return Ok(());
@@ -1330,8 +1331,8 @@ fn append_query_sketch_counts(
                 query_idx + 1
             );
         }
-        for kmer in query_kmers {
-            let count = query_posting_counts.entry(kmer).or_insert(0);
+        for kmer in &query_kmers {
+            let count = query_posting_counts.entry(*kmer).or_insert(0);
             *count = count
                 .checked_add(1)
                 .context("Swiss-Prot sketch query posting count overflow")?;
@@ -1378,8 +1379,9 @@ fn fill_query_sketch_postings(
     query_postings: &mut HashMap<u64, QueryPostingList>,
     query_posting_edges: &mut [u32],
 ) -> Result<()> {
+    let mut query_kmers = HashSet::<u64>::new();
     for_each_fasta_record(query_fasta, |query| {
-        let mut query_kmers = HashSet::<u64>::new();
+        reset_query_kmer_scratch(&mut query_kmers, query.seq.len());
         add_translated_query_kmers(&query.seq, &mut query_kmers);
         if query_kmers.is_empty() {
             return Ok(());
@@ -1390,9 +1392,9 @@ fn fill_query_sketch_postings(
             "Swiss-Prot sketch has too many query records for compact postings: {}",
             query_idx + 1
         );
-        for kmer in query_kmers {
+        for kmer in &query_kmers {
             let posting = query_postings
-                .get_mut(&kmer)
+                .get_mut(kmer)
                 .with_context(|| format!("missing Swiss-Prot query posting for kmer {kmer}"))?;
             posting.push_counted(query_idx as u32, query_posting_edges)?;
         }
@@ -1404,6 +1406,16 @@ fn fill_query_sketch_postings(
 fn finalize_query_postings(query_postings: &mut HashMap<u64, QueryPostingList>) {
     for posting in query_postings.values_mut() {
         posting.finalize_counted();
+    }
+}
+
+fn reset_query_kmer_scratch(kmers: &mut HashSet<u64>, nt_len: usize) {
+    kmers.clear();
+    let codons_per_strand = nt_len / 3;
+    let per_strand_kmers = codons_per_strand.saturating_sub(SWISSPROT_SKETCH_K - 1);
+    let expected = per_strand_kmers.saturating_mul(2).min(16_384);
+    if kmers.capacity() < expected {
+        kmers.reserve(expected - kmers.capacity());
     }
 }
 

@@ -11,6 +11,33 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 548 Performance Snapshot
+
+Cycle 548 keeps the Cycle 547 exact-size flat Swiss-Prot sketch posting layout
+but reuses the translated-query k-mer scratch `HashSet` across FASTA records in
+both counting and filling passes. The scratch set is cleared instead of
+reallocated for each query and reserves an approximate capacity from transcript
+length, reducing allocation churn introduced by the counted two-pass builder.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, assembly quality is unchanged. Wall time recovers
+from Cycle 547's `29.571` s to `28.078` s and peak RSS improves from `115.8`
+MB to `113.2` MB. Cycle 548 remains slower than the Cycle 538 pre-flat-posting
+baseline, but uses less memory while retaining exact posting capacity
+(`cap/edge=1.0000`).
+
+Artifacts:
+
+- Current: `work/cycle548-reuse-query-kmer-scratch/summary.tsv`
+- Previous: `work/cycle547-direct-flat-query-postings/summary.tsv`
+- 10-cycle baseline: `work/cycle538-sketch-scan-diagnostics/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | posting edges | posting capacity | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 538 | 27.416 | 124.4 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a |
+| Cycle 547 | 29.571 | 115.8 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 12020525 | 12020525 | 1.0000 |
+| Cycle 548 | 28.078 | 113.2 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 12020525 | 12020525 | 1.0000 |
+
 ## Cycle 547 Performance Snapshot
 
 Cycle 547 replaces the Swiss-Prot sketch query posting builder with a counted
