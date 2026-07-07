@@ -11,6 +11,36 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 558 Performance Snapshot
+
+Cycle 558 moves the Swiss-Prot sketch fanout cap earlier in the pipeline. When
+`--swissprot-sketch-max-query-fanout` is set, query peptide k-mers above that
+fanout are now pruned while building the query posting table instead of being
+looked up, deduplicated, and skipped during every Swiss-Prot protein scan. The
+report records `swissprot_sketch_pruned_high_fanout_posting_kmers` and
+`swissprot_sketch_pruned_high_fanout_posting_edges`.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, Cycle558 preserves the Cycle556 quality profile and
+reduces peak RSS from `120.9 MB` to `97.2 MB`. Wall time is essentially flat
+but slightly better (`24.159` s to `24.055` s). The query posting table shrinks
+from `12,020,525` edges to `4,346,819` edges by pruning `6,608` high-fanout
+posting k-mers carrying `7,673,706` query edges.
+
+Artifacts:
+
+- Current: `work/cycle558-prune-sketch-fanout-postings-built/summary.tsv`
+- Previous cycle: `work/cycle557-swissprot-remap-matrix-annotate-internal-strict/summary.tsv`
+- Comparable previous sketch cap: `work/cycle556-sketch-fanout-cap1024/summary.tsv`
+- 10-cycle baseline: `work/cycle548-reuse-query-kmer-scratch/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | posting edges | pruned posting edges | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 548 | 10-cycle baseline | 28.078 | 118.7 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 12020525 | n/a | n/a | n/a |
+| Cycle 557 | previous cycle, DIAMOND strict comparison | 43.059 | 952.8 | 0.5600 | 0.5600 | 0.7400 | 0.8771 | 0.9989 | 27 | 187 | 71 | 19 | 0 | n/a | 0 | 0 |
+| Cycle 556 | comparable sketch cap before pruning | 24.159 | 120.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 12020525 | n/a | 622089867 | 11149 |
+| Cycle 558 | current, cap pruned during posting build | 24.055 | 97.2 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 4346819 | 7673706 | 622089867 | 11140 |
+
 ## Cycle 557 Swiss-Prot / Remap Backend Check
 
 Cycle 557 reruns the DIAMOND-backed Swiss-Prot annotate path under the same

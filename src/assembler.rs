@@ -6380,6 +6380,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_sketch_pruned_high_fanout_posting_kmers\t{}",
+            swissprot.sketch_pruned_high_fanout_posting_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_pruned_high_fanout_posting_edges\t{}",
+            swissprot.sketch_pruned_high_fanout_posting_edges
+        )?;
+        writeln!(
+            writer,
             "swissprot_sketch_max_touched_queries_per_protein\t{}",
             swissprot.sketch_max_touched_queries_per_protein
         )?;

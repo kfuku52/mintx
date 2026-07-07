@@ -271,6 +271,8 @@ pub struct SwissProtAnnotationStats {
     pub sketch_query_score_update_fanout17_plus_events: usize,
     pub sketch_skipped_high_fanout_kmers: usize,
     pub sketch_skipped_high_fanout_score_updates: usize,
+    pub sketch_pruned_high_fanout_posting_kmers: usize,
+    pub sketch_pruned_high_fanout_posting_edges: usize,
     pub sketch_max_touched_queries_per_protein: usize,
     pub sketch_query_count_ms: u128,
     pub sketch_posting_alloc_ms: u128,
@@ -710,6 +712,10 @@ pub fn annotate_output_with_swissprot(
             sketch_skipped_high_fanout_kmers: sketch_stats[0].skipped_high_fanout_kmers,
             sketch_skipped_high_fanout_score_updates: sketch_stats[0]
                 .skipped_high_fanout_score_updates,
+            sketch_pruned_high_fanout_posting_kmers: sketch_stats[0]
+                .pruned_high_fanout_posting_kmers,
+            sketch_pruned_high_fanout_posting_edges: sketch_stats[0]
+                .pruned_high_fanout_posting_edges,
             sketch_max_touched_queries_per_protein: sketch_stats[0].max_touched_queries_per_protein,
             sketch_query_count_ms: sketch_stats[0].query_count_ms,
             sketch_posting_alloc_ms: sketch_stats[0].posting_alloc_ms,
@@ -806,6 +812,8 @@ pub fn annotate_output_with_swissprot(
         sketch_query_score_update_fanout17_plus_events: 0,
         sketch_skipped_high_fanout_kmers: 0,
         sketch_skipped_high_fanout_score_updates: 0,
+        sketch_pruned_high_fanout_posting_kmers: 0,
+        sketch_pruned_high_fanout_posting_edges: 0,
         sketch_max_touched_queries_per_protein: 0,
         sketch_query_count_ms: 0,
         sketch_posting_alloc_ms: 0,
@@ -1213,6 +1221,8 @@ struct SketchAnnotationRunStats {
     query_score_update_fanout17_plus_events: usize,
     skipped_high_fanout_kmers: usize,
     skipped_high_fanout_score_updates: usize,
+    pruned_high_fanout_posting_kmers: usize,
+    pruned_high_fanout_posting_edges: usize,
     max_touched_queries_per_protein: usize,
     query_count_ms: u128,
     posting_alloc_ms: u128,
@@ -1260,8 +1270,8 @@ fn run_swissprot_sketch_batch(
     }
     let query_count_ms = query_count_start.elapsed().as_millis();
     let posting_alloc_start = Instant::now();
-    let (mut query_postings, mut query_posting_edges) =
-        allocate_query_postings(query_posting_counts);
+    let (mut query_postings, mut query_posting_edges, pruned_posting_stats) =
+        allocate_query_postings(query_posting_counts, max_query_fanout);
     let posting_alloc_ms = posting_alloc_start.elapsed().as_millis();
     let query_fill_start = Instant::now();
     let mut filled_queries = 0_usize;
@@ -1407,6 +1417,8 @@ fn run_swissprot_sketch_batch(
         stats.query_score_update_fanout17_plus_events = query_score_update_fanout17_plus_events;
         stats.skipped_high_fanout_kmers = skipped_high_fanout_kmers;
         stats.skipped_high_fanout_score_updates = skipped_high_fanout_score_updates;
+        stats.pruned_high_fanout_posting_kmers = pruned_posting_stats.kmers;
+        stats.pruned_high_fanout_posting_edges = pruned_posting_stats.edges;
         stats.max_touched_queries_per_protein = max_touched_queries_per_protein;
         stats.query_count_ms = query_count_ms;
         stats.posting_alloc_ms = posting_alloc_ms;
@@ -1482,10 +1494,19 @@ fn append_query_sketch_counts(
 
 fn allocate_query_postings(
     query_posting_counts: HashMap<u64, u32>,
-) -> (HashMap<u64, QueryPostingList>, Vec<u32>) {
+    max_query_fanout: usize,
+) -> (
+    HashMap<u64, QueryPostingList>,
+    Vec<u32>,
+    PrunedQueryPostingStats,
+) {
+    let mut pruned = PrunedQueryPostingStats::default();
     let edge_count = query_posting_counts
         .values()
-        .filter(|count| **count > 2)
+        .filter(|count| {
+            let fanout = **count as usize;
+            fanout > 2 && (max_query_fanout == 0 || fanout <= max_query_fanout)
+        })
         .map(|count| *count as usize)
         .sum();
     let edges = vec![0_u32; edge_count];
@@ -1493,6 +1514,11 @@ fn allocate_query_postings(
     let mut query_postings =
         HashMap::<u64, QueryPostingList>::with_capacity(query_posting_counts.len());
     for (kmer, count) in query_posting_counts {
+        if max_query_fanout > 0 && count as usize > max_query_fanout {
+            pruned.kmers += 1;
+            pruned.edges += count as usize;
+            continue;
+        }
         let posting = if count > 2 {
             let offset = edge_offset;
             edge_offset += count as usize;
@@ -1503,7 +1529,7 @@ fn allocate_query_postings(
         query_postings.insert(kmer, posting);
     }
     debug_assert_eq!(edge_offset, edges.len());
-    (query_postings, edges)
+    (query_postings, edges, pruned)
 }
 
 fn fill_query_sketch_postings(
@@ -1526,10 +1552,9 @@ fn fill_query_sketch_postings(
             query_idx + 1
         );
         for kmer in &query_kmers {
-            let posting = query_postings
-                .get_mut(kmer)
-                .with_context(|| format!("missing Swiss-Prot query posting for kmer {kmer}"))?;
-            posting.push_counted(query_idx as u32, query_posting_edges)?;
+            if let Some(posting) = query_postings.get_mut(kmer) {
+                posting.push_counted(query_idx as u32, query_posting_edges)?;
+            }
         }
         *next_query_idx += 1;
         Ok(())
@@ -1725,6 +1750,12 @@ fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: 
         touched_queries.push(query_idx);
     }
     query_scores[query_idx] = query_scores[query_idx].saturating_add(1);
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct PrunedQueryPostingStats {
+    kmers: usize,
+    edges: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -2952,6 +2983,38 @@ mod tests {
         assert_eq!(stats.len(), 2);
         assert_eq!(stats[0].queries_with_hits, 1);
         assert_eq!(stats[1].queries_with_hits, 1);
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn swissprot_sketch_prunes_high_fanout_query_postings_before_scan() {
+        let temp = unique_temp_dir("swissprot_sketch_prune_fanout");
+        let query = temp.join("query.fa");
+        let db = temp.join("sprot.fa.gz");
+        let out = temp.join("sketch.tsv");
+        std::fs::write(
+            &query,
+            b">q1\nATGGCTGCTGCTGCTGCTGCTGCT\n>q2\nATGGCTGCTGCTGCTGCTGCTGCT\n>q3\nATGGCTGCTGCTGCTGCTGCTGCT\n",
+        )
+        .unwrap();
+        write_gzip(&db, b">sp|P1|MATCH Protein one\nMAAAAAAAA\n");
+
+        let stats = run_swissprot_sketch_batch(
+            &[SketchAnnotationInput {
+                label: "query".to_string(),
+                query_fasta: query,
+                evidence_path: out.clone(),
+            }],
+            &db,
+            2,
+        )
+        .unwrap();
+
+        assert!(std::fs::read_to_string(&out).unwrap().is_empty());
+        assert!(stats[0].pruned_high_fanout_posting_kmers > 0);
+        assert!(stats[0].pruned_high_fanout_posting_edges > 0);
+        assert_eq!(stats[0].skipped_high_fanout_kmers, 0);
+        assert_eq!(stats[0].skipped_high_fanout_score_updates, 0);
         std::fs::remove_dir_all(temp).ok();
     }
 
