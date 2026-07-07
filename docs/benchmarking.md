@@ -11,6 +11,49 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 613 Internal Remap Sparse-Query Matcher
+
+Cycle 613 improves the internal exact read-remap fallback used when comparing
+MinTx profiles without Bowtie2. The previous internal matcher switched from
+direct exact window checks to seed buckets solely when the assembly window
+surface exceeded `250,000` windows. That is good for many-read comparisons, but
+it still scans every assembly window when the query set is small. The matcher
+now chooses a third mode, `query_find_exact`, when the estimated work of asking
+Python's optimized substring search to find each query in each contig is much
+smaller than enumerating all windows. The remap log records
+`window_matcher`, `query_find_checks`, `scanned_windows`,
+`seed_candidate_checks`, and `full_window_checks` so future speed/RAM cycles can
+identify which path was used.
+
+Artifacts:
+
+- Standard Arabidopsis degraded seed1 profile:
+  `work/cycle613-internal-remap-query-find/summary.tsv`
+- Sparse-query stress comparing Cycle612 code with Cycle613 code:
+  `work/cycle613-remap-query-find-stress/summary.tsv`
+
+Standard panel comparison:
+
+| cycle | role | tool | seconds | workflow+remap | remap seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | remap matcher |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 603 | 10-cycle baseline | mintx | 20.201 | 20.496 | 0.295 | 97.6 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 23 | 0.2527 | n/a |
+| 612 | previous | mintx_swissprot_sketch_internal | 6.822 | 7.116 | 0.294 | 33.7 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | direct_exact |
+| 613 | current | mintx_swissprot_sketch_internal | 6.862 | 7.200 | 0.338 | 36.7 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | direct_exact |
+
+Sparse-query remap stress:
+
+| cycle/code | matcher | remap seconds | wall seconds | alignment rate | estimated windows | query-find checks | scanned windows | seed candidate checks | full window checks |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle612 previous | seed_bucket_exact | 1.083 | 1.082646 | 0.5000 | 5000001 | 0 | 5000001 | 1 | 1 |
+| Cycle613 current | query_find_exact | 0.231 | 0.231200 | 0.5000 | 5000001 | 4 | 0 | 0 | 0 |
+
+Interpretation: the standard Arabidopsis panel is unchanged because its remap
+surface is small enough to remain on `direct_exact`; recall and precision are
+therefore identical to Cycle612. The new path matters for larger assemblies or
+diagnostic remap tasks with a small read/query set: in the synthetic sparse
+stress, Cycle613 avoids scanning `5,000,001` windows and cuts internal remap
+time from `1.083s` to `0.231s` at the same alignment rate.
+
 ## Cycle 612 Swiss-Prot And Remap Backend Matrix
 
 Cycle 612 makes the mate-union replay subfeature switches explicitly

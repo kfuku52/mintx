@@ -153,7 +153,7 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertIn("scanned_windows:", log_text)
             self.assertIn("full_window_checks:", log_text)
 
-    def test_internal_remap_uses_seed_bucket_for_large_window_surface(self) -> None:
+    def test_internal_remap_uses_query_find_for_sparse_large_window_surface(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             assembly = tmp_path / "assembly.fa"
@@ -175,8 +175,35 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertEqual(result["remap_status"], "ok")
             self.assertEqual(result["remap_overall_alignment_rate"], "0.5")
             log_text = (tmp_path / "mintx.remap.log").read_text()
-            self.assertIn("window_matcher: seed_bucket_exact", log_text)
-            self.assertIn("seed_candidate_checks:", log_text)
+            self.assertIn("window_matcher: query_find_exact", log_text)
+            self.assertIn("query_find_checks:", log_text)
+            self.assertIn("scanned_windows: 0", log_text)
+
+    def test_internal_remap_matcher_keeps_seed_bucket_for_dense_large_surface(self) -> None:
+        self.assertEqual(
+            compare.internal_exact_remap_matcher_mode(
+                estimated_windows=1_000_000,
+                query_orientations=200_000,
+                contigs=1,
+            ),
+            "seed_bucket_exact",
+        )
+        self.assertEqual(
+            compare.internal_exact_remap_matcher_mode(
+                estimated_windows=1_000_000,
+                query_orientations=100,
+                contigs=1,
+            ),
+            "query_find_exact",
+        )
+        self.assertEqual(
+            compare.internal_exact_remap_matcher_mode(
+                estimated_windows=100_000,
+                query_orientations=100,
+                contigs=1,
+            ),
+            "direct_exact",
+        )
 
     def test_internal_paired_remap_counts_unbalanced_valid_mates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

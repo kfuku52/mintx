@@ -11519,13 +11519,27 @@ def run_internal_exact_read_remap(
             for length in queries_by_len
             for contig in contigs
         )
-        use_seed_buckets = estimated_windows > 250_000
+        query_orientations = sum(len(queries) for queries in queries_by_len.values())
+        matcher_mode = internal_exact_remap_matcher_mode(
+            estimated_windows,
+            query_orientations,
+            len(contigs),
+        )
+        use_seed_buckets = matcher_mode == "seed_bucket_exact"
+        use_query_find = matcher_mode == "query_find_exact"
         seed_bucket_count = 0
         seed_candidate_checks = 0
         full_window_checks = 0
+        query_find_checks = 0
         scanned_windows = 0
         for length, queries in sorted(queries_by_len.items()):
             matched_queries = matched_queries_by_len[length]
+            if use_query_find:
+                for query in queries:
+                    query_find_checks += 1
+                    if any(query in contig for contig in contigs if len(contig) >= length):
+                        matched_queries.add(query)
+                continue
             seed_len = min(16, length)
             seed_buckets: dict[str, set[str]] = {}
             if use_seed_buckets:
@@ -11617,11 +11631,12 @@ def run_internal_exact_read_remap(
                     f"contigs: {len(contigs)}",
                     f"reads: {total}",
                     "read_storage: streamed_two_pass",
-                    f"unique_query_orientations: {sum(len(v) for v in queries_by_len.values())}",
-                    f"window_matcher: {'seed_bucket_exact' if use_seed_buckets else 'direct_exact'}",
+                    f"unique_query_orientations: {query_orientations}",
+                    f"window_matcher: {matcher_mode}",
                     "window_seed_bases: <=16",
                     f"estimated_windows: {estimated_windows}",
                     f"seed_buckets: {seed_bucket_count}",
+                    f"query_find_checks: {query_find_checks}",
                     f"scanned_windows: {scanned_windows}",
                     f"seed_candidate_checks: {seed_candidate_checks}",
                     f"full_window_checks: {full_window_checks}",
@@ -11640,6 +11655,19 @@ def run_internal_exact_read_remap(
         log.write_text(f"failed_internal: {exc}\n")
     result["remap_seconds"] = f"{time.perf_counter() - start:.3f}"
     return result
+
+
+def internal_exact_remap_matcher_mode(
+    estimated_windows: int,
+    query_orientations: int,
+    contigs: int,
+) -> str:
+    if estimated_windows <= 250_000:
+        return "direct_exact"
+    query_find_work = query_orientations * max(1, contigs)
+    if query_find_work * 8 < estimated_windows:
+        return "query_find_exact"
+    return "seed_bucket_exact"
 
 
 def parse_bowtie2_remap_log(text: str) -> dict[str, str]:
