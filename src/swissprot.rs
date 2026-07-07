@@ -171,6 +171,10 @@ struct SwissProtAnnotateArgs {
     #[arg(long, default_value_t = DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN)]
     top_hit_min_bitscore_margin: f64,
 
+    /// In sketch mode, skip query peptide k-mers whose query fanout is above this limit. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    sketch_max_query_fanout: usize,
+
     /// Maximum time to wait for another process holding the DB lock.
     #[arg(long, default_value_t = DEFAULT_LOCK_TIMEOUT_SECS)]
     db_lock_timeout_secs: u64,
@@ -265,6 +269,8 @@ pub struct SwissProtAnnotationStats {
     pub sketch_query_score_update_fanout5_8_events: usize,
     pub sketch_query_score_update_fanout9_16_events: usize,
     pub sketch_query_score_update_fanout17_plus_events: usize,
+    pub sketch_skipped_high_fanout_kmers: usize,
+    pub sketch_skipped_high_fanout_score_updates: usize,
     pub sketch_max_touched_queries_per_protein: usize,
     pub sketch_query_count_ms: u128,
     pub sketch_posting_alloc_ms: u128,
@@ -322,6 +328,7 @@ pub struct SwissProtAnnotationOptions {
     pub candidate_queries: Vec<SwissProtQuery>,
     pub candidate_summary_out: Option<PathBuf>,
     pub top_hit_min_bitscore_margin: f64,
+    pub sketch_max_query_fanout: usize,
 }
 
 pub fn run(args: SwissProtArgs) -> Result<()> {
@@ -393,6 +400,7 @@ fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
             candidate_queries: candidate_queries_from_specs(&args.candidate_fastas)?,
             candidate_summary_out: args.candidate_summary,
             top_hit_min_bitscore_margin: args.top_hit_min_bitscore_margin,
+            sketch_max_query_fanout: args.sketch_max_query_fanout,
         },
     )?;
     if let Some(stats) = stats {
@@ -618,7 +626,11 @@ pub fn annotate_output_with_swissprot(
                 evidence_path,
             });
         }
-        let sketch_stats = run_swissprot_sketch_batch(&sketch_inputs, &resource.fasta_path)?;
+        let sketch_stats = run_swissprot_sketch_batch(
+            &sketch_inputs,
+            &resource.fasta_path,
+            options.sketch_max_query_fanout,
+        )?;
         let primary = SwissProtQueryAnnotationStats {
             label: sketch_inputs[0].label.clone(),
             query_path: sketch_inputs[0].query_fasta.clone(),
@@ -695,6 +707,9 @@ pub fn annotate_output_with_swissprot(
                 .query_score_update_fanout9_16_events,
             sketch_query_score_update_fanout17_plus_events: sketch_stats[0]
                 .query_score_update_fanout17_plus_events,
+            sketch_skipped_high_fanout_kmers: sketch_stats[0].skipped_high_fanout_kmers,
+            sketch_skipped_high_fanout_score_updates: sketch_stats[0]
+                .skipped_high_fanout_score_updates,
             sketch_max_touched_queries_per_protein: sketch_stats[0].max_touched_queries_per_protein,
             sketch_query_count_ms: sketch_stats[0].query_count_ms,
             sketch_posting_alloc_ms: sketch_stats[0].posting_alloc_ms,
@@ -789,6 +804,8 @@ pub fn annotate_output_with_swissprot(
         sketch_query_score_update_fanout5_8_events: 0,
         sketch_query_score_update_fanout9_16_events: 0,
         sketch_query_score_update_fanout17_plus_events: 0,
+        sketch_skipped_high_fanout_kmers: 0,
+        sketch_skipped_high_fanout_score_updates: 0,
         sketch_max_touched_queries_per_protein: 0,
         sketch_query_count_ms: 0,
         sketch_posting_alloc_ms: 0,
@@ -1194,6 +1211,8 @@ struct SketchAnnotationRunStats {
     query_score_update_fanout5_8_events: usize,
     query_score_update_fanout9_16_events: usize,
     query_score_update_fanout17_plus_events: usize,
+    skipped_high_fanout_kmers: usize,
+    skipped_high_fanout_score_updates: usize,
     max_touched_queries_per_protein: usize,
     query_count_ms: u128,
     posting_alloc_ms: u128,
@@ -1211,13 +1230,14 @@ fn run_swissprot_sketch(
         query_fasta: query_fasta.to_path_buf(),
         evidence_path: evidence_path.to_path_buf(),
     };
-    run_swissprot_sketch_batch(&[input], swissprot_fasta)?;
+    run_swissprot_sketch_batch(&[input], swissprot_fasta, 0)?;
     Ok(())
 }
 
 fn run_swissprot_sketch_batch(
     inputs: &[SketchAnnotationInput],
     swissprot_fasta: &Path,
+    max_query_fanout: usize,
 ) -> Result<Vec<SketchAnnotationRunStats>> {
     for input in inputs {
         if let Some(parent) = input.evidence_path.parent() {
@@ -1277,6 +1297,8 @@ fn run_swissprot_sketch_batch(
     let mut query_score_update_fanout5_8_events = 0_usize;
     let mut query_score_update_fanout9_16_events = 0_usize;
     let mut query_score_update_fanout17_plus_events = 0_usize;
+    let mut skipped_high_fanout_kmers = 0_usize;
+    let mut skipped_high_fanout_score_updates = 0_usize;
     let mut max_touched_queries_per_protein = 0_usize;
     let protein_scan_start = Instant::now();
     for_each_fasta_record(swissprot_fasta, |protein| {
@@ -1290,6 +1312,12 @@ fn run_swissprot_sketch_batch(
             if let Some(query_ids) = query_postings.get(&kmer) {
                 matching_kmer_events += 1;
                 if !seen_matching_kmers.insert(kmer) {
+                    return;
+                }
+                let fanout = query_ids.len(&query_posting_edges);
+                if max_query_fanout > 0 && fanout > max_query_fanout {
+                    skipped_high_fanout_kmers += 1;
+                    skipped_high_fanout_score_updates += fanout;
                     return;
                 }
                 let score_updates = query_ids.add_to_scores(
@@ -1377,6 +1405,8 @@ fn run_swissprot_sketch_batch(
         stats.query_score_update_fanout5_8_events = query_score_update_fanout5_8_events;
         stats.query_score_update_fanout9_16_events = query_score_update_fanout9_16_events;
         stats.query_score_update_fanout17_plus_events = query_score_update_fanout17_plus_events;
+        stats.skipped_high_fanout_kmers = skipped_high_fanout_kmers;
+        stats.skipped_high_fanout_score_updates = skipped_high_fanout_score_updates;
         stats.max_touched_queries_per_protein = max_touched_queries_per_protein;
         stats.query_count_ms = query_count_ms;
         stats.posting_alloc_ms = posting_alloc_ms;
@@ -2911,6 +2941,7 @@ mod tests {
                 },
             ],
             &db,
+            0,
         )
         .unwrap();
 

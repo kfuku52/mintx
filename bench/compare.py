@@ -201,6 +201,9 @@ def mintx_swissprot_args(
     top_hit_margin = getattr(args, "mintx_swissprot_top_hit_min_bitscore_margin", None)
     if top_hit_margin is not None:
         cmd.extend(["--swissprot-top-hit-min-bitscore-margin", str(top_hit_margin)])
+    sketch_max_query_fanout = getattr(args, "mintx_swissprot_sketch_max_query_fanout", None)
+    if sketch_max_query_fanout is not None:
+        cmd.extend(["--swissprot-sketch-max-query-fanout", str(sketch_max_query_fanout)])
     return cmd
 
 
@@ -721,6 +724,14 @@ def main() -> int:
         "--mintx-no-auto-download-db",
         action="store_true",
         help="forward MinTx --no-auto-download-db",
+    )
+    parser.add_argument(
+        "--mintx-swissprot-sketch-max-query-fanout",
+        type=int,
+        help=(
+            "forward MinTx --swissprot-sketch-max-query-fanout; zero disables the "
+            "internal sketch high-fanout skip"
+        ),
     )
     parser.add_argument(
         "--mintx-diamond-bin",

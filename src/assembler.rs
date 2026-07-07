@@ -155,6 +155,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN)]
     pub swissprot_top_hit_min_bitscore_margin: f64,
 
+    /// In --swissprot-guide sketch mode, skip query peptide k-mers whose query fanout is above this limit. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub swissprot_sketch_max_query_fanout: usize,
+
     /// Maximum time to wait for another process holding a DB lock.
     #[arg(long, default_value_t = 600)]
     pub db_lock_timeout_secs: u64,
@@ -3530,6 +3534,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             candidate_queries: swissprot_candidate_queries(&args)?,
             candidate_summary_out: args.swissprot_candidate_summary.clone(),
             top_hit_min_bitscore_margin: args.swissprot_top_hit_min_bitscore_margin,
+            sketch_max_query_fanout: args.swissprot_sketch_max_query_fanout,
         },
     )?;
     phase_timings.swissprot_ms = elapsed_ms(phase_start);
@@ -6004,6 +6009,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             "swissprot_top_hit_min_bitscore_margin\t{:.6}",
             args.swissprot_top_hit_min_bitscore_margin
         )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_max_query_fanout\t{}",
+            args.swissprot_sketch_max_query_fanout
+        )?;
     }
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
@@ -6357,6 +6367,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "swissprot_sketch_query_score_update_fanout17_plus_events\t{}",
             swissprot.sketch_query_score_update_fanout17_plus_events
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_skipped_high_fanout_kmers\t{}",
+            swissprot.sketch_skipped_high_fanout_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_skipped_high_fanout_score_updates\t{}",
+            swissprot.sketch_skipped_high_fanout_score_updates
         )?;
         writeln!(
             writer,
@@ -46018,6 +46038,7 @@ mod tests {
             swissprot_candidate_fastas: Vec::new(),
             swissprot_candidate_summary: None,
             swissprot_top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+            swissprot_sketch_max_query_fanout: 0,
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,
@@ -46340,6 +46361,7 @@ mod tests {
             swissprot_candidate_fastas: Vec::new(),
             swissprot_candidate_summary: None,
             swissprot_top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+            swissprot_sketch_max_query_fanout: 0,
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,
@@ -46676,6 +46698,7 @@ mod tests {
             swissprot_candidate_fastas: Vec::new(),
             swissprot_candidate_summary: None,
             swissprot_top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+            swissprot_sketch_max_query_fanout: 0,
             db_lock_timeout_secs: 600,
             db_lock_poll_ms: 500,
             db_lock_stale_secs: 21_600,

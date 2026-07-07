@@ -11,6 +11,35 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 556 Performance Snapshot
+
+Cycle 556 adds an internal Swiss-Prot sketch high-fanout control:
+`--swissprot-sketch-max-query-fanout`. The default value is `0`, preserving the
+previous unlimited behavior. When set, matched peptide k-mers whose query
+posting fanout is above the threshold are skipped during protein scanning, and
+the report records `swissprot_sketch_skipped_high_fanout_kmers` plus
+`swissprot_sketch_skipped_high_fanout_score_updates`.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, `--mintx-swissprot-sketch-max-query-fanout 1024`
+keeps assembly quality unchanged while cutting score updates from `1.67B` to
+`622M`. Wall time improves from Cycle555's `28.306` s to `24.159` s and
+protein scan time improves from `15254 ms` to `11149 ms`; peak RSS is nearly
+flat. This is the first strong speed win from directly attacking the high
+fanout posting workload identified in Cycle555.
+
+Artifacts:
+
+- Current: `work/cycle556-sketch-fanout-cap1024/summary.tsv`
+- Previous: `work/cycle555-score-update-fanout-diagnostics/summary.tsv`
+- 10-cycle baseline: `work/cycle546-packed-small-postings/summary.tsv`
+
+| cycle | setting | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | protein scan ms | score updates | skipped updates |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 546 | no cap | 27.296 | 126.6 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a |
+| Cycle 555 | no cap | 28.306 | 113.5 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15254 | 1674705998 | n/a |
+| Cycle 556 | fanout cap 1024 | 24.159 | 115.3 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 11149 | 622089867 | 1052616131 |
+
 ## Cycle 555 Performance Snapshot
 
 Cycle 555 adds fanout-bucket diagnostics for Swiss-Prot sketch score updates.
