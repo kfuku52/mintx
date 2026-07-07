@@ -11,6 +11,49 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 597 Performance Snapshot
+
+Cycle 597 adds a post-apply containment diagnostic to
+`bench/summarize_read_terminal_partial_targets.py`. Cycle596 established that
+the high-partial right-extension replay candidates were not `suffix_added`
+against the final component FASTA. Cycle597 now distinguishes the important
+subcase: a raw replay candidate can be `candidate_contained_by_source` because
+the final source record already contains that candidate after accepted
+read-terminal extensions were applied. For those rows, the summarizer reports
+`expected_side_replay_post_apply_contained_rows` and
+`max_replay_post_apply_source_overhang_bases`, measuring how much source
+sequence extends beyond the contained candidate on the expected terminal side.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle597-post-apply-contained-partial-targets/summary.tsv`
+- Current partial target summary:
+  `work/cycle597-post-apply-contained-partial-targets/mintx.component_read_terminal_support_rejected_replay.partial_targets.summary.tsv`
+- Current partial target details:
+  `work/cycle597-post-apply-contained-partial-targets/mintx.component_read_terminal_support_rejected_replay.partial_targets.details.tsv`
+- Previous-cycle benchmark:
+  `work/cycle596-relation-aware-partial-targets/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle587-swissprot-remap-2x2-smoke/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | replay candidates | post-apply contained | max source overhang | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 587 | 10-cycle baseline | small 2x2 smoke | mintx_swissprot_sketch_internal | 6.053 | 9.3 | 1.0000 | 1.0000 | 0.9537 | 0.8750 | 1.0000 | n/a | n/a | n/a | different smoke dataset |
+| Cycle 596 | previous cycle | arabidopsis | mintx + relation-aware target summary | 20.921 | 108.1 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | n/a | n/a | relation-aware replay candidates |
+| Cycle 597 | current | arabidopsis | mintx + post-apply containment diagnostic | 20.840 | 104.3 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | 24 | 214 | contained candidates already covered by final source |
+
+Cycle597 does not improve recall. It narrows the next partial-to-full action:
+for high-partial right-extension targets, the raw support-rejected suffix
+candidates are all contained in the post-extension final source. Specifically,
+`AT3G48330.3` has `12` post-apply-contained candidates with up to `214` bases
+of source sequence beyond the candidate, and `AT3G48330.4` has `12` such rows
+with up to `203` bases beyond the candidate. The next cycle should align that
+post-apply source overhang against the target truth intervals: if it is the
+wrong isoform tail, the generator needs isoform-aware terminal selection; if it
+is the right tail but still not full, the extension seed should start from the
+post-apply final source end rather than from the pre-apply candidate.
+
 ## Cycle 596 Performance Snapshot
 
 Cycle 596 moves the Cycle595 replayability check upstream into

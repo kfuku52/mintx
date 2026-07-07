@@ -252,6 +252,8 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             row = read_tsv(out)[0]
             self.assertEqual(row["expected_side_replay_candidate_rows"], "1")
             self.assertEqual(row["expected_side_replay_extension_candidate_rows"], "1")
+            self.assertEqual(row["expected_side_replay_post_apply_contained_rows"], "1")
+            self.assertEqual(row["max_replay_post_apply_source_overhang_bases"], "2")
             detail = read_tsv(details)[0]
             self.assertIn(
                 "candidate_contained_by_source:1",
@@ -271,6 +273,10 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
             self.assertEqual(
                 replay_rows[0]["replay_candidate_sequence_added_bases"],
                 "3",
+            )
+            self.assertEqual(
+                replay_rows[0]["replay_candidate_source_overhang_bases"],
+                "0",
             )
 
 

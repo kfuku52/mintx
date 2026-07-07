@@ -26,9 +26,11 @@ SUMMARY_FIELDS = [
     "expected_side_support_rejected_rows",
     "expected_side_replay_candidate_rows",
     "expected_side_replay_extension_candidate_rows",
+    "expected_side_replay_post_apply_contained_rows",
     "max_expected_side_extension_bases",
     "max_replay_candidate_extension_bases",
     "max_replay_extension_candidate_added_bases",
+    "max_replay_post_apply_source_overhang_bases",
 ]
 
 DETAIL_FIELDS = [
@@ -47,9 +49,11 @@ DETAIL_FIELDS = [
     "expected_side_support_rejected_rows",
     "expected_side_replay_candidate_rows",
     "expected_side_replay_extension_candidate_rows",
+    "expected_side_replay_post_apply_contained_rows",
     "max_expected_side_extension_bases",
     "max_replay_candidate_extension_bases",
     "max_replay_extension_candidate_added_bases",
+    "max_replay_post_apply_source_overhang_bases",
     "best_expected_side_status",
     "best_expected_side_candidate_id",
     "best_expected_side_truth_kmer_coverage",
@@ -83,6 +87,7 @@ REPLAY_FIELDS = [
     "candidate_terminal_same_component_shared_fraction",
     "replay_candidate_sequence_relation",
     "replay_candidate_sequence_added_bases",
+    "replay_candidate_source_overhang_bases",
     "replay_source_resolution",
     "replay_resolved_record_idx",
     "recommendation_reason",
@@ -156,11 +161,21 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         row for row in raw_replay_rows if is_replay_candidate_relation_allowed(row)
     ]
     replay_extension_rows = [row for row in replay_rows if is_replay_extension_candidate(row)]
+    post_apply_contained_rows = [
+        row for row in raw_replay_rows if is_post_apply_contained_candidate(row)
+    ]
     best = best_expected_candidate(expected_rows)
     best_replay_extension = best_replay_extension_candidate(replay_extension_rows)
     max_extension = max((parse_int(row.get("trimmed_extension_bases", "0")) for row in expected_rows), default=0)
     max_replay_extension = max((parse_int(row.get("trimmed_extension_bases", "0")) for row in replay_rows), default=0)
     max_replay_added = max((parse_int(row.get("replay_candidate_sequence_added_bases", "0")) for row in replay_extension_rows), default=0)
+    max_post_apply_overhang = max(
+        (
+            parse_int(row.get("replay_candidate_source_overhang_bases", "0"))
+            for row in post_apply_contained_rows
+        ),
+        default=0,
+    )
     return {
         "transcript": target.get("transcript", ""),
         "partial_class": target.get("partial_completion_class", ""),
@@ -177,9 +192,13 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         "expected_side_support_rejected_rows": str(len(support_rejected)),
         "expected_side_replay_candidate_rows": str(len(replay_rows)),
         "expected_side_replay_extension_candidate_rows": str(len(replay_extension_rows)),
+        "expected_side_replay_post_apply_contained_rows": str(
+            len(post_apply_contained_rows)
+        ),
         "max_expected_side_extension_bases": str(max_extension),
         "max_replay_candidate_extension_bases": str(max_replay_extension),
         "max_replay_extension_candidate_added_bases": str(max_replay_added),
+        "max_replay_post_apply_source_overhang_bases": str(max_post_apply_overhang),
         "best_expected_side_status": best.get("status", ""),
         "best_expected_side_candidate_id": best.get("candidate_id", ""),
         "best_expected_side_truth_kmer_coverage": best.get("truth_best_truth_kmer_coverage", ""),
@@ -285,6 +304,14 @@ def is_replay_extension_candidate(row: dict[str, str]) -> bool:
     )
 
 
+def is_post_apply_contained_candidate(row: dict[str, str]) -> bool:
+    return (
+        row.get("replay_candidate_sequence_relation", "")
+        == "candidate_contained_by_source"
+        and parse_int(row.get("replay_candidate_source_overhang_bases", "0")) > 0
+    )
+
+
 def annotate_candidate_replay_relations(
     candidates: dict[str, list[dict[str, str]]],
     component_fasta: Path,
@@ -299,13 +326,14 @@ def annotate_candidate_replay_relations(
                 path_index,
                 resolve_by_path,
             )
-            relation, added_bases = candidate_sequence_relation(
+            relation, added_bases, source_overhang_bases = candidate_sequence_relation(
                 row,
                 records,
                 resolved_idx,
             )
             row["replay_candidate_sequence_relation"] = relation
             row["replay_candidate_sequence_added_bases"] = added_bases
+            row["replay_candidate_source_overhang_bases"] = source_overhang_bases
             row["replay_source_resolution"] = source_resolution
             row["replay_resolved_record_idx"] = str(resolved_idx)
 
@@ -408,25 +436,32 @@ def candidate_sequence_relation(
     row: dict[str, str],
     records: list[tuple[str, str, str]],
     record_idx: int,
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     if record_idx < 0 or record_idx >= len(records):
-        return "record_idx_invalid", ""
+        return "record_idx_invalid", "", ""
     source = records[record_idx][2].upper()
     candidate_sequence = row.get("candidate_sequence", "").upper()
     side = row.get("side", "")
     if side == "prefix" and candidate_sequence.endswith(source):
-        return "prefix_added", str(len(candidate_sequence) - len(source))
+        return "prefix_added", str(len(candidate_sequence) - len(source)), "0"
     if side == "suffix" and candidate_sequence.startswith(source):
-        return "suffix_added", str(len(candidate_sequence) - len(source))
+        return "suffix_added", str(len(candidate_sequence) - len(source)), "0"
     if candidate_sequence.startswith(source):
-        return "starts_with_source", str(len(candidate_sequence) - len(source))
+        return "starts_with_source", str(len(candidate_sequence) - len(source)), "0"
     if candidate_sequence.endswith(source):
-        return "ends_with_source", str(len(candidate_sequence) - len(source))
+        return "ends_with_source", str(len(candidate_sequence) - len(source)), "0"
     if source and source in candidate_sequence:
-        return "contains_source_internal", ""
+        return "contains_source_internal", "", "0"
     if candidate_sequence and candidate_sequence in source:
-        return "candidate_contained_by_source", ""
-    return "no_source_subsequence", ""
+        pos = source.find(candidate_sequence)
+        if side == "prefix":
+            overhang = pos
+        elif side == "suffix":
+            overhang = len(source) - pos - len(candidate_sequence)
+        else:
+            overhang = max(pos, len(source) - pos - len(candidate_sequence))
+        return "candidate_contained_by_source", "", str(max(0, overhang))
+    return "no_source_subsequence", "", "0"
 
 
 def collect_replay_candidates(
@@ -483,6 +518,9 @@ def replay_output_row(target: dict[str, str], row: dict[str, str]) -> dict[str, 
         "replay_candidate_sequence_added_bases": row.get(
             "replay_candidate_sequence_added_bases", ""
         ),
+        "replay_candidate_source_overhang_bases": row.get(
+            "replay_candidate_source_overhang_bases", ""
+        ),
         "replay_source_resolution": row.get("replay_source_resolution", ""),
         "replay_resolved_record_idx": row.get("replay_resolved_record_idx", ""),
         "recommendation_reason": "high_partial_right_support_rejected_suffix",
@@ -538,6 +576,12 @@ def summarize_details(details: list[dict[str, str]]) -> list[dict[str, str]]:
                         for r in rows
                     )
                 ),
+                "expected_side_replay_post_apply_contained_rows": str(
+                    sum(
+                        parse_int(r["expected_side_replay_post_apply_contained_rows"])
+                        for r in rows
+                    )
+                ),
                 "max_expected_side_extension_bases": str(
                     max((parse_int(r["max_expected_side_extension_bases"]) for r in rows), default=0)
                 ),
@@ -548,6 +592,15 @@ def summarize_details(details: list[dict[str, str]]) -> list[dict[str, str]]:
                     max(
                         (
                             parse_int(r["max_replay_extension_candidate_added_bases"])
+                            for r in rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_replay_post_apply_source_overhang_bases": str(
+                    max(
+                        (
+                            parse_int(r["max_replay_post_apply_source_overhang_bases"])
                             for r in rows
                         ),
                         default=0,
