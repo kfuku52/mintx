@@ -345,6 +345,32 @@ safety (`11/11` truth-contained, `0` selected uncontained). The remaining
 recall deficit is still a partial-to-full extension problem rather than a
 Swiss-Prot backend problem.
 
+## Cycle 528 Compact Swiss-Prot Sketch Postings Snapshot
+
+Cycle 528 reduces the in-memory Swiss-Prot sketch postings footprint by storing
+query indices as `u32` instead of pointer-sized `usize` values. The sketch path
+already checks that the combined primary/candidate query set fits the compact
+index range before building postings. Assembly behavior and replay filters are
+unchanged.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle528:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | read-terminal extended paths | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth-contained | selected uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle518 | 10-cycle baseline: auto read-terminal sketch replay | 47.464 | 386.4 | 36866 | 49 | 3590 | 3777 | 0.60 | 0.60 | 0.7709 | 0.8733 | 0.9974 | 1333 | 0.71885 | n/a | n/a |
+| Cycle527 | previous: batched sketch + internal remap | 29.305 | 400.6 | 19517 | 49 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 |
+| Cycle528 | current: compact `u32` sketch postings | 30.238 | 324.5 | 19945 | 49 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 |
+
+Cycle528 keeps the Cycle527 recall and safety profile unchanged while cutting
+peak RSS from `400.6 MB` to `324.5 MB` on this benchmark. Wall time is
+effectively flat (`29.305 s` to `30.238 s`) and Swiss-Prot phase time remains
+near the batched-sketch level (`19517 ms` to `19945 ms`). Compared with the
+Cycle518 10-cycle baseline, the current strict replay path is much cleaner
+(`1333` uncontained contigs down to `25`) and lower memory than the previous
+batched sketch, but full/full-contained recall is still `0.56`; the next
+quality cycle should return to converting the safe contained selected records
+into longer/full records.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

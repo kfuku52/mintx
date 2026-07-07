@@ -1120,10 +1120,19 @@ fn run_swissprot_sketch_batch(
     for (output_idx, input) in inputs.iter().enumerate() {
         queries.extend(build_query_sketches(&input.query_fasta, output_idx)?);
     }
-    let mut query_postings = HashMap::<u64, Vec<usize>>::new();
+    if queries.len() > u32::MAX as usize {
+        bail!(
+            "Swiss-Prot sketch has too many query records for compact postings: {}",
+            queries.len()
+        );
+    }
+    let mut query_postings = HashMap::<u64, Vec<u32>>::new();
     for (query_idx, query) in queries.iter().enumerate() {
         for kmer in &query.kmers {
-            query_postings.entry(*kmer).or_default().push(query_idx);
+            query_postings
+                .entry(*kmer)
+                .or_default()
+                .push(query_idx as u32);
         }
     }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
@@ -1145,10 +1154,11 @@ fn run_swissprot_sketch_batch(
                     continue;
                 }
                 for query_idx in query_ids {
-                    if query_scores[*query_idx] == 0 {
-                        touched_queries.push(*query_idx);
+                    let query_idx = *query_idx as usize;
+                    if query_scores[query_idx] == 0 {
+                        touched_queries.push(query_idx);
                     }
-                    query_scores[*query_idx] += 1;
+                    query_scores[query_idx] += 1;
                 }
             }
         }
