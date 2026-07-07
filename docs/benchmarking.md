@@ -11,6 +11,34 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 553 Performance Snapshot
+
+Cycle 553 reduces the Swiss-Prot sketch `touched_queries` scratch vector from
+`usize` to `u32`. Query indexes are already bounded to `u32` when postings are
+built, so the touched-query list can store compact indexes and convert back to
+`usize` only when indexing `query_scores`, `queries`, and `query_hits` after
+each protein scan. This targets the per-protein reset/hit-finalization scratch
+that can reach thousands of touched queries (`4925` max on this benchmark).
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, assembly quality is unchanged. The change lowers
+peak RSS from Cycle552's `123.7` MB to `117.1` MB, but the single-run wall time
+and protein scan time regress. Treat Cycle553 as a low-memory trade-off rather
+than a speed win; the next cycle should recover the lost scan time or revert
+this compact touched-query representation if the slowdown repeats.
+
+Artifacts:
+
+- Current: `work/cycle553-u32-touched-queries/summary.tsv`
+- Previous: `work/cycle552-u32-query-scores/summary.tsv`
+- 10-cycle baseline: `work/cycle543-query-posting-cap1/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | protein scan ms | score updates | max touched/protein | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 543 | 28.494 | 125.5 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | 1.5977 |
+| Cycle 552 | 27.299 | 123.7 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 14871 | 1674705998 | 4925 | 1.0000 |
+| Cycle 553 | 28.808 | 117.1 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15589 | 1674705998 | 4925 | 1.0000 |
+
 ## Cycle 552 Performance Snapshot
 
 Cycle 552 reduces the Swiss-Prot sketch protein-scan score array from `usize`

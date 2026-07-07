@@ -1235,7 +1235,7 @@ fn run_swissprot_sketch_batch(
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_u32; queries.len()];
-    let mut touched_queries = Vec::<usize>::new();
+    let mut touched_queries = Vec::<u32>::new();
     let mut proteins_scanned = 0_usize;
     let mut matching_kmer_events = 0_usize;
     let mut unique_matching_kmers = 0_usize;
@@ -1269,14 +1269,15 @@ fn run_swissprot_sketch_batch(
         max_touched_queries_per_protein =
             max_touched_queries_per_protein.max(touched_queries.len());
         for query_idx in &touched_queries {
-            let score = query_scores[*query_idx] as usize;
-            query_scores[*query_idx] = 0;
-            if !should_keep_sketch_hit(&query_hits[*query_idx], score, &protein.id) {
+            let query_idx = *query_idx as usize;
+            let score = query_scores[query_idx] as usize;
+            query_scores[query_idx] = 0;
+            if !should_keep_sketch_hit(&query_hits[query_idx], score, &protein.id) {
                 continue;
             }
-            let query = &queries[*query_idx];
+            let query = &queries[query_idx];
             insert_sketch_hit(
-                &mut query_hits[*query_idx],
+                &mut query_hits[query_idx],
                 SketchHit {
                     subject_id: protein.id.clone(),
                     subject_title: protein.title.clone(),
@@ -1524,7 +1525,7 @@ impl QueryPostingList {
         &self,
         edges: &[u32],
         query_scores: &mut [u32],
-        touched_queries: &mut Vec<usize>,
+        touched_queries: &mut Vec<u32>,
     ) -> usize {
         match self.tag() {
             QUERY_POSTING_TAG_EMPTY => 0,
@@ -1606,9 +1607,9 @@ impl QueryPostingList {
     }
 }
 
-fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<usize>) {
+fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: &mut Vec<u32>) {
     if query_scores[query_idx] == 0 {
-        touched_queries.push(query_idx);
+        touched_queries.push(query_idx as u32);
     }
     query_scores[query_idx] = query_scores[query_idx].saturating_add(1);
 }
