@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 609 Internal Remap Auto Seed Buckets
+
+Cycle 609 changes the internal exact read-remap backend from a single fixed
+window scanner to an auto strategy: small assembly/read window surfaces keep the
+lower-overhead direct exact scan, while larger surfaces switch to a 16 bp
+seed-bucket prefilter before constructing full read-length windows. The remap
+log now records `window_matcher`, `estimated_windows`, `seed_buckets`,
+`seed_candidate_checks`, and `full_window_checks`, making the Bowtie2
+replacement path auditable even when Bowtie2 is unavailable.
+
+Artifact: `work/cycle609-internal-remap-seed-bucket/summary.tsv`.
+This run reused the Cycle608 Arabidopsis degraded 50-transcript/10k-read matrix
+inputs and reports only the two internal-remap rows. On this small panel the
+auto gate chose `direct_exact` (`estimated_windows=71883`), preserving the cheap
+path while keeping the seed-bucket path available for larger surfaces.
+
+| cycle | role | tool | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | remap method | remap seconds | remap rate | matcher |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---|
+| 599 | 10-cycle baseline | mintx | 21.393 | 98.5 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | internal | 0.289 | 0.72365 | direct exact |
+| 608 | previous DIAMOND+internal | mintx_swissprot_diamond_internal | 13.531 | 828.2 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | internal | 0.276 | 0.72365 | fixed direct exact |
+| 608 | previous sketch+internal | mintx_swissprot_sketch_internal | 9.986 | 37.2 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | internal | 0.296 | 0.72365 | fixed direct exact |
+| 609 | current DIAMOND+internal | mintx_swissprot_diamond_internal | 13.268 | 830.5 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | internal | 0.279 | 0.72365 | auto direct_exact |
+| 609 | current sketch+internal | mintx_swissprot_sketch_internal | 9.666 | 31.9 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | internal | 0.294 | 0.72365 | auto direct_exact |
+
+Interpretation: Cycle609 is a scalability implementation rather than a recall
+change. The exact remap rate is unchanged (`0.72365`), full/partial metrics are
+unchanged, and the internal-sketch row improves from `9.986s`/`37.2 MiB` in
+Cycle608 to `9.666s`/`31.9 MiB` in Cycle609. The DIAMOND row remains dominated
+by DIAMOND memory (`~830 MiB`), so the practical low-RAM path is still
+`mintx_swissprot_sketch_internal`.
+
 ## Cycle 608 Swiss-Prot / Remap Backend Matrix
 
 Cycle 608 starts the backend-replacement comparison requested for the

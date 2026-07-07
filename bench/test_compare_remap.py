@@ -147,8 +147,36 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertEqual(result["remap_overall_alignment_rate"], "0.666666666667")
             log_text = (tmp_path / "mintx.remap.log").read_text()
             self.assertIn("read_storage: streamed_two_pass", log_text)
+            self.assertIn("window_matcher: direct_exact", log_text)
             self.assertIn("unique_query_orientations:", log_text)
+            self.assertIn("estimated_windows:", log_text)
             self.assertIn("scanned_windows:", log_text)
+            self.assertIn("full_window_checks:", log_text)
+
+    def test_internal_remap_uses_seed_bucket_for_large_window_surface(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assembly = tmp_path / "assembly.fa"
+            left = tmp_path / "reads.fq"
+            target = "CCCCCCCCCCCCCCCCCCCC"
+            assembly.write_text(">a\n" + ("A" * 260_000) + target + "\n")
+            left.write_text(
+                f"@r1\n{target}\n+\n{'!' * len(target)}\n"
+                "@r2\nGGGGAAAAGGGGAAAAGGGG\n+\n!!!!!!!!!!!!!!!!!!!!\n"
+            )
+            args = argparse.Namespace(
+                read_remap_method="internal",
+                left=str(left),
+                right=None,
+            )
+
+            result = compare.run_read_remap("mintx", assembly, args, tmp_path, 1)
+
+            self.assertEqual(result["remap_status"], "ok")
+            self.assertEqual(result["remap_overall_alignment_rate"], "0.5")
+            log_text = (tmp_path / "mintx.remap.log").read_text()
+            self.assertIn("window_matcher: seed_bucket_exact", log_text)
+            self.assertIn("seed_candidate_checks:", log_text)
 
     def test_internal_paired_remap_counts_unbalanced_valid_mates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

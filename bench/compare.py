@@ -11436,17 +11436,49 @@ def run_internal_exact_read_remap(
         matched_queries_by_len: dict[int, set[str]] = {
             length: set() for length in queries_by_len
         }
+        estimated_windows = sum(
+            max(0, len(contig) - length + 1)
+            for length in queries_by_len
+            for contig in contigs
+        )
+        use_seed_buckets = estimated_windows > 250_000
+        seed_bucket_count = 0
+        seed_candidate_checks = 0
+        full_window_checks = 0
         scanned_windows = 0
         for length, queries in sorted(queries_by_len.items()):
             matched_queries = matched_queries_by_len[length]
+            seed_len = min(16, length)
+            seed_buckets: dict[str, set[str]] = {}
+            if use_seed_buckets:
+                for query in queries:
+                    seed_buckets.setdefault(query[:seed_len], set()).add(query)
+                seed_bucket_count += len(seed_buckets)
             for contig in contigs:
                 if len(contig) < length:
                     continue
                 for offset in range(0, len(contig) - length + 1):
                     scanned_windows += 1
-                    window = contig[offset : offset + length]
-                    if window in queries:
+                    if use_seed_buckets:
+                        seed = contig[offset : offset + seed_len]
+                        candidates = seed_buckets.get(seed)
+                        if not candidates:
+                            continue
+                        seed_candidate_checks += len(candidates)
+                        if length == seed_len:
+                            window = seed
+                        else:
+                            full_window_checks += 1
+                            window = contig[offset : offset + length]
+                        matched = window in candidates
+                    else:
+                        full_window_checks += 1
+                        window = contig[offset : offset + length]
+                        matched = window in queries
+                    if matched:
                         matched_queries.add(window)
+                        if use_seed_buckets:
+                            candidates.discard(window)
                         if len(matched_queries) == len(queries):
                             break
                 if len(matched_queries) == len(queries):
@@ -11508,7 +11540,13 @@ def run_internal_exact_read_remap(
                     f"reads: {total}",
                     "read_storage: streamed_two_pass",
                     f"unique_query_orientations: {sum(len(v) for v in queries_by_len.values())}",
+                    f"window_matcher: {'seed_bucket_exact' if use_seed_buckets else 'direct_exact'}",
+                    "window_seed_bases: <=16",
+                    f"estimated_windows: {estimated_windows}",
+                    f"seed_buckets: {seed_bucket_count}",
                     f"scanned_windows: {scanned_windows}",
+                    f"seed_candidate_checks: {seed_candidate_checks}",
+                    f"full_window_checks: {full_window_checks}",
                     f"matched: {matched}",
                     f"overall_alignment_rate: {result['remap_overall_alignment_rate']}",
                     f"query_unit: {result['remap_query_unit']}",
