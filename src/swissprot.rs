@@ -1173,7 +1173,7 @@ fn run_swissprot_sketch_batch(
             }
         }
     }
-    let mut query_postings = HashMap::<u64, Vec<u32>>::new();
+    let mut query_postings = HashMap::<u64, QueryPostingList>::new();
     let mut queries = Vec::<QuerySketch>::new();
     for (output_idx, input) in inputs.iter().enumerate() {
         append_query_sketches(
@@ -1205,13 +1205,13 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                for query_idx in query_ids {
-                    let query_idx = *query_idx as usize;
+                query_ids.for_each(|query_idx| {
+                    let query_idx = query_idx as usize;
                     if query_scores[query_idx] == 0 {
                         touched_queries.push(query_idx);
                     }
                     query_scores[query_idx] += 1;
-                }
+                });
             }
         });
         unique_matching_kmers += seen_matching_kmers.len();
@@ -1297,7 +1297,7 @@ fn append_query_sketches(
     query_fasta: &Path,
     output_idx: usize,
     sketches: &mut Vec<QuerySketch>,
-    query_postings: &mut HashMap<u64, Vec<u32>>,
+    query_postings: &mut HashMap<u64, QueryPostingList>,
 ) -> Result<()> {
     for_each_fasta_record(query_fasta, |query| {
         let mut query_kmers = HashSet::<u64>::new();
@@ -1315,7 +1315,7 @@ fn append_query_sketches(
         for kmer in query_kmers {
             query_postings
                 .entry(kmer)
-                .or_insert_with(|| Vec::with_capacity(1))
+                .or_insert(QueryPostingList::Empty)
                 .push(query_idx as u32);
         }
         sketches.push(QuerySketch {
@@ -1326,6 +1326,66 @@ fn append_query_sketches(
         });
         Ok(())
     })
+}
+
+#[derive(Debug, Clone)]
+enum QueryPostingList {
+    Empty,
+    One(u32),
+    Two(u32, u32),
+    Many(Vec<u32>),
+}
+
+impl QueryPostingList {
+    fn push(&mut self, query_idx: u32) {
+        match self {
+            QueryPostingList::Empty => *self = QueryPostingList::One(query_idx),
+            QueryPostingList::One(first) => {
+                *self = QueryPostingList::Two(*first, query_idx);
+            }
+            QueryPostingList::Two(first, second) => {
+                *self = QueryPostingList::Many(vec![*first, *second, query_idx]);
+            }
+            QueryPostingList::Many(query_ids) => query_ids.push(query_idx),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            QueryPostingList::Empty => 0,
+            QueryPostingList::One(_) => 1,
+            QueryPostingList::Two(_, _) => 2,
+            QueryPostingList::Many(query_ids) => query_ids.len(),
+        }
+    }
+
+    fn capacity(&self) -> usize {
+        match self {
+            QueryPostingList::Empty => 0,
+            QueryPostingList::One(_) => 1,
+            QueryPostingList::Two(_, _) => 2,
+            QueryPostingList::Many(query_ids) => query_ids.capacity(),
+        }
+    }
+
+    fn for_each<F>(&self, mut callback: F)
+    where
+        F: FnMut(u32),
+    {
+        match self {
+            QueryPostingList::Empty => {}
+            QueryPostingList::One(first) => callback(*first),
+            QueryPostingList::Two(first, second) => {
+                callback(*first);
+                callback(*second);
+            }
+            QueryPostingList::Many(query_ids) => {
+                for query_idx in query_ids {
+                    callback(*query_idx);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -1342,7 +1402,7 @@ struct QueryPostingStats {
     fanout17_plus_kmers: usize,
 }
 
-fn summarize_query_postings(query_postings: &HashMap<u64, Vec<u32>>) -> QueryPostingStats {
+fn summarize_query_postings(query_postings: &HashMap<u64, QueryPostingList>) -> QueryPostingStats {
     let mut stats = QueryPostingStats {
         kmers: query_postings.len(),
         ..QueryPostingStats::default()

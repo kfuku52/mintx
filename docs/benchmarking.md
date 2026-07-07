@@ -766,6 +766,33 @@ clear hint that a single `Vec<u32>` per k-mer is not ideal: the next memory
 cycle should consider an inline representation for fanout 1-2 and a separate
 owned vector only for the high-fanout tail, or a two-pass compact edge array.
 
+## Cycle 545 Swiss-Prot Inline Small Posting Snapshot
+
+Cycle 545 implements the first specialized query-posting representation. K-mers
+with fanout one or two now store query ids inline in the hash-map value, and
+only fanout three or higher promotes to an owned `Vec<u32>`. This directly
+targets the Cycle544 observation that `72.2%` of posting keys have fanout one
+or two. An arena/index variant was also benchmarked, but it raised RSS more
+than the direct inline variant and was not kept.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle545:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | posting kmers | posting edges | posting capacity | cap/edge | fanout1 | fanout2 | fanout17+ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle535 | 10-cycle baseline: linear matched-kmer dedup | 27.489 | 147.4 | 17674 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle544 | previous: posting fanout diagnostics | 28.622 | 130.5 | 18342 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 19205597 | 1.5977 | 20301 | 41254 | 19699 |
+| Cycle545 | current: inline small postings | 27.974 | 131.9 | 17711 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 16960841 | 1.4110 | 20301 | 41254 | 19699 |
+
+Cycle545 keeps Swiss-Prot hit counts, replay selection, and all assembly
+metrics unchanged. It cuts reported posting capacity from `19205597` to
+`16960841` slots (`cap/edge` from `1.5977` to `1.4110`) and improves wall time
+from `28.622 s` to `27.974 s`. Peak RSS regresses slightly versus Cycle544
+(`130.5 MB` to `131.9 MB`), likely because the enum value stored in the hash map
+is larger than a plain `Vec<u32>` handle, but it remains well below the
+Cycle535 10-cycle baseline (`147.4 MB`). The next memory cycle should test a
+more compact hash-map value, such as a packed small-posting word plus a
+separate high-fanout array, to keep the capacity win without increasing RSS.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
