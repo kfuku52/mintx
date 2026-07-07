@@ -11,6 +11,53 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 602 Performance Snapshot
+
+Cycle 602 tests whether the remaining left-side gap in the Cycle601 near-full
+contained-source copies was caused by read orientation or by a too-strict
+terminal overlap diagnostic. The support-rejected replayer now accepts
+`--copy-contained-source-terminal-read-extend-include-revcomp`, adding
+reverse-complemented read copies to the contained-source terminal read-overlap
+index. The replay summary and selected TSV also split copied-record terminal
+extension into prefix and suffix bases, making one-sided failures visible
+without re-parsing FASTA.
+
+The focused Arabidopsis run used k `17`, minimum anchor `17`, reverse-complement
+read indexing, and both-terminus copy extension. It reproduced the same `280`
+bp total extension as Cycle601, but all of it was suffix extension:
+`0` prefix bases and `280` suffix bases. A min-raw-kmer-count `1` exploration
+gave the same prefix `0` / suffix `280` result, so the remaining left gap is
+not exposed by exact terminal read-overlap evidence in this sample.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle602-contained-source-terminal-readext-k17-rc/summary.tsv`
+- Current replay summary:
+  `work/cycle602-contained-source-terminal-readext-k17-rc/mintx.component_read_terminal_support_rejected_replay.summary.tsv`
+- Current replay selected rows:
+  `work/cycle602-contained-source-terminal-readext-k17-rc/mintx.component_read_terminal_support_rejected_replay.selected.tsv`
+- Min-count 1 exploration:
+  `work/cycle602-contained-source-terminal-readext-k17-rc-min1/summary.tsv`
+- Previous-cycle benchmark:
+  `work/cycle601-contained-source-terminal-readext-both/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle592-partial-target-filter-replay/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full recall | contained recall | full+contained recall | partial-or-full recall | mean transcript coverage | full transcript k-mer recall | k-mer precision | assembly records | assembly bases | terminal read-extend bases | prefix extend bases | suffix extend bases | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 592 | 10-cycle baseline | arabidopsis | mintx partial-target filter replay | 20.943 | 106.3 | 0.5000 | 0.0000 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 80592 | n/a | n/a | n/a | partial-target replay baseline |
+| Cycle 601 | previous cycle | arabidopsis | mintx + contained-source terminal read extension | 20.317 | 104.3 | 0.5000 | 0.0000 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 82541 | 280 | n/a | n/a | suffix-only in practice, not yet split |
+| Cycle 602 | current | arabidopsis | mintx + k17 reverse-complement read index | 21.069 | 100.4 | 0.5000 | 0.0000 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 82541 | 280 | 0 | 280 | left gap not reachable by exact read-overlap |
+
+Cycle602 is again not a recall gain, but it rules out a useful class of
+explanations. The residual high-partial records are high precision and can be
+extended on the right, but exact read-overlap evidence does not provide the
+missing left tail even with reverse-complement indexing and k/min-anchor `17`.
+The next cycle should stop trying single-read terminal extension for these two
+records and instead use mate/isoform-local context or a local path ordering
+model to recover the missing left segment.
+
 ## Cycle 601 Performance Snapshot
 
 Cycle 601 takes the Cycle600 contained-source copy path and adds a second-stage

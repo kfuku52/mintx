@@ -16,6 +16,7 @@ from extend_terminal_reads import (
     count_raw_kmers,
     extend_records,
     read_sequences,
+    reverse_complement,
 )
 
 
@@ -89,6 +90,8 @@ SUMMARY_FIELDS = [
     "selected_contained_source_copy_bases",
     "selected_contained_source_copy_terminal_read_extend_rows",
     "selected_contained_source_copy_terminal_read_extend_bases",
+    "selected_contained_source_copy_terminal_read_extend_prefix_bases",
+    "selected_contained_source_copy_terminal_read_extend_suffix_bases",
     "selected_contained_source_copy_terminal_read_extend_k",
     "selected_contained_source_copy_terminal_read_extend_min_anchor",
     "selected_contained_source_copy_terminal_read_extend_max_overlap",
@@ -96,6 +99,7 @@ SUMMARY_FIELDS = [
     "selected_contained_source_copy_terminal_read_extend_min_raw_kmer_count",
     "selected_contained_source_copy_terminal_read_extend_max_add_per_side",
     "selected_contained_source_copy_terminal_read_extend_direction",
+    "selected_contained_source_copy_terminal_read_extend_include_revcomp",
     "selected_contained_source_copy_terminal_read_extend_read_records",
     "selected_path_resolved_rows",
     "selected_path_resolved_changed_rows",
@@ -225,6 +229,7 @@ class TerminalReadExtendContext:
     min_raw_kmer_count: int
     max_add_per_side: int
     direction: str
+    include_revcomp: bool
 
 
 def main() -> int:
@@ -594,6 +599,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-include-revcomp",
+        action="store_true",
+        help=(
+            "add reverse-complemented copies of terminal extension reads to the "
+            "read-overlap index"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -859,6 +872,8 @@ def build_terminal_read_extend_context(
             )
         )
     reads = [seq for seq in reads if "N" not in seq]
+    if args.copy_contained_source_terminal_read_extend_include_revcomp:
+        reads = reads + [reverse_complement(seq) for seq in reads]
     prefix_index, suffix_index = build_terminal_indexes(
         reads,
         min_anchor,
@@ -878,6 +893,7 @@ def build_terminal_read_extend_context(
         min_raw_kmer_count=min_raw_kmer_count,
         max_add_per_side=max_add_per_side,
         direction=args.copy_contained_source_terminal_read_extend_direction,
+        include_revcomp=args.copy_contained_source_terminal_read_extend_include_revcomp,
     )
 
 
@@ -1361,11 +1377,11 @@ def source_extension_copy_sequence(
 ) -> str:
     if candidate.sequence_mode == "copy_contained_source":
         source = records[candidate.record_idx].seq.upper()
-        return terminal_read_extended_copy_sequence(
+        return terminal_read_extended_copy(
             source,
             candidate.side,
             terminal_read_extend,
-        )
+        )[0]
     candidate_sequence = candidate.row.get("candidate_sequence", "").upper()
     if candidate_sequence:
         return candidate_sequence
@@ -1375,13 +1391,13 @@ def source_extension_copy_sequence(
     return source + candidate.added
 
 
-def terminal_read_extended_copy_sequence(
+def terminal_read_extended_copy(
     sequence: str,
     side: str,
     terminal_read_extend: TerminalReadExtendContext | None,
-) -> str:
+) -> tuple[str, int, int]:
     if terminal_read_extend is None:
-        return sequence
+        return sequence, 0, 0
     if terminal_read_extend.direction == "both":
         direction = "both"
     else:
@@ -1405,7 +1421,9 @@ def terminal_read_extended_copy_sequence(
             direction=direction,
         ),
     )
-    return extended[0][1]
+    stats_prefix = parse_int(_stats.get("read_terminal_extend_prefix_added_bases", "0"))
+    stats_suffix = parse_int(_stats.get("read_terminal_extend_suffix_added_bases", "0"))
+    return extended[0][1], stats_prefix, stats_suffix
 
 
 def patched_sequence(record: FastaRecord, sides: dict[str, ReplayCandidate]) -> str:
@@ -1471,6 +1489,8 @@ def write_selected(
         "added_bases",
         "copy_sequence_bases",
         "copy_terminal_read_extend_bases",
+        "copy_terminal_read_extend_prefix_bases",
+        "copy_terminal_read_extend_suffix_bases",
         "trimmed_minus_added_bases",
         "trimmed_extension_bases",
         "boundary_container_records",
@@ -1496,6 +1516,8 @@ def write_selected(
             row = candidate.row
             copy_sequence_bases = ""
             copy_terminal_read_extend_bases = ""
+            copy_terminal_read_extend_prefix_bases = ""
+            copy_terminal_read_extend_suffix_bases = ""
             if candidate.sequence_mode in {
                 "copy_source_extension",
                 "copy_contained_source",
@@ -1507,9 +1529,18 @@ def write_selected(
                 )
                 copy_sequence_bases = str(len(copy_sequence))
                 if candidate.sequence_mode == "copy_contained_source":
+                    _copy_sequence, prefix_bases, suffix_bases = (
+                        terminal_read_extended_copy(
+                            records[candidate.record_idx].seq.upper(),
+                            candidate.side,
+                            terminal_read_extend,
+                        )
+                    )
                     copy_terminal_read_extend_bases = str(
                         max(0, len(copy_sequence) - len(records[candidate.record_idx].seq))
                     )
+                    copy_terminal_read_extend_prefix_bases = str(prefix_bases)
+                    copy_terminal_read_extend_suffix_bases = str(suffix_bases)
             writer.writerow(
                 {
                     "candidate_id": candidate.candidate_id,
@@ -1529,6 +1560,12 @@ def write_selected(
                     "added_bases": candidate.added_bases,
                     "copy_sequence_bases": copy_sequence_bases,
                     "copy_terminal_read_extend_bases": copy_terminal_read_extend_bases,
+                    "copy_terminal_read_extend_prefix_bases": (
+                        copy_terminal_read_extend_prefix_bases
+                    ),
+                    "copy_terminal_read_extend_suffix_bases": (
+                        copy_terminal_read_extend_suffix_bases
+                    ),
                     "trimmed_minus_added_bases": candidate.trimmed_minus_added_bases,
                     "trimmed_extension_bases": row.get("trimmed_extension_bases", ""),
                     "boundary_container_records": candidate.boundary_records,
@@ -2024,6 +2061,16 @@ def write_summary(
         )
         for candidate in contained_source_copies
     ]
+    contained_source_terminal_prefix_bases = []
+    contained_source_terminal_suffix_bases = []
+    for candidate in contained_source_copies:
+        _seq, prefix_bases, suffix_bases = terminal_read_extended_copy(
+            records[candidate.record_idx].seq.upper(),
+            candidate.side,
+            terminal_read_extend,
+        )
+        contained_source_terminal_prefix_bases.append(prefix_bases)
+        contained_source_terminal_suffix_bases.append(suffix_bases)
     prefix_patches = [candidate for candidate in source_patches if candidate.side == "prefix"]
     suffix_patches = [candidate for candidate in source_patches if candidate.side == "suffix"]
     side_filtered_records = {
@@ -2225,6 +2272,12 @@ def write_summary(
         "selected_contained_source_copy_terminal_read_extend_bases": str(
             sum(contained_source_terminal_extensions)
         ),
+        "selected_contained_source_copy_terminal_read_extend_prefix_bases": str(
+            sum(contained_source_terminal_prefix_bases)
+        ),
+        "selected_contained_source_copy_terminal_read_extend_suffix_bases": str(
+            sum(contained_source_terminal_suffix_bases)
+        ),
         "selected_contained_source_copy_terminal_read_extend_k": (
             str(terminal_read_extend.k) if terminal_read_extend is not None else ""
         ),
@@ -2255,6 +2308,13 @@ def write_summary(
         ),
         "selected_contained_source_copy_terminal_read_extend_direction": (
             terminal_read_extend.direction if terminal_read_extend is not None else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_include_revcomp": (
+            "true"
+            if terminal_read_extend is not None and terminal_read_extend.include_revcomp
+            else "false"
+            if terminal_read_extend is not None
+            else ""
         ),
         "selected_contained_source_copy_terminal_read_extend_read_records": (
             str(terminal_read_extend.read_records)

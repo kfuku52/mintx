@@ -506,7 +506,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             reads = root / "reads.fq"
             reads.write_text(
                 "@r1\nAAACCCGGTT\n+\nIIIIIIIIII\n"
-                "@r2\nGGAAACCC\n+\nIIIIIIII\n"
+                "@r2\nGGGTTTCC\n+\nIIIIIIII\n"
             )
             records = root / "records.tsv"
             records.write_text(
@@ -573,6 +573,18 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                 "2",
             )
             self.assertEqual(
+                summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_prefix_bases"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_suffix_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
                 summary_row["selected_contained_source_copy_terminal_read_extend_k"],
                 "4",
             )
@@ -606,6 +618,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     "10",
                     "--copy-contained-source-terminal-read-extend-direction",
                     "both",
+                    "--copy-contained-source-terminal-read-extend-include-revcomp",
                 ],
                 check=True,
             )
@@ -622,9 +635,27 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             )
             self.assertEqual(
                 both_summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_prefix_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                both_summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_suffix_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                both_summary_row[
                     "selected_contained_source_copy_terminal_read_extend_direction"
                 ],
                 "both",
+            )
+            self.assertEqual(
+                both_summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_include_revcomp"
+                ],
+                "true",
             )
 
     def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:

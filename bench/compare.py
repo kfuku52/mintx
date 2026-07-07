@@ -2098,6 +2098,11 @@ def main() -> int:
         default="source-side",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-include-revcomp",
+        action="store_true",
+        help="include reverse-complement reads in contained-source terminal extension",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -8700,6 +8705,12 @@ def run_read_terminal_support_rejected_replay(
             cmd.append("--copy-contained-source-terminal-read-extend-revcomp-left")
         if getattr(args, "mintx_revcomp_right", False):
             cmd.append("--copy-contained-source-terminal-read-extend-revcomp-right")
+        if getattr(
+            args,
+            "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_include_revcomp",
+            False,
+        ):
+            cmd.append("--copy-contained-source-terminal-read-extend-include-revcomp")
         for attr, option in [
             (
                 "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_k",
