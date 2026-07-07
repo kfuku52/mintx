@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 593 Performance Snapshot
+
+Cycle 593 adds `bench/run_swissprot_backend_matrix.py`, a thin benchmark
+runner for the Swiss-Prot guidance and read-remap backend matrix. It runs the
+existing `bench/compare.py` direct MinTx profiles for internal Swiss-Prot
+sketch versus DIAMOND annotation and internal exact remap versus Bowtie2 remap,
+then writes a compact matrix summary with backend labels, resource metrics, and
+quality metrics. If Bowtie2 or `bowtie2-build` is not installed, the Bowtie2
+rows remain in the table with an explicit skip reason instead of disappearing.
+
+Artifacts:
+
+- Current backend matrix:
+  `work/cycle593-swissprot-backend-matrix/summary.tsv`
+- Current raw compare summary:
+  `work/cycle593-swissprot-backend-matrix/summary.compare.tsv`
+- Current compare log:
+  `work/cycle593-swissprot-backend-matrix/compare.log`
+- Previous-cycle benchmark:
+  `work/cycle592-partial-target-filter-replay/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle583-suffix-source-full-chase-standard/summary.tsv`
+
+| cycle | role | tool/profile | Swiss-Prot backend | remap backend | status | seconds | workflow seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | note |
+|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 583 | 10-cycle baseline | mintx | none | internal exact | ok | 23.100 | 23.258 | 88.6 | 0.5200 | n/a | 0.7104 | n/a | n/a | suffix-source full-chase baseline |
+| Cycle 592 | previous cycle | mintx + same-run partial filter replay | sketch | internal exact | ok | 20.943 | 21.224 | 106.3 | 0.5000 | 0.8400 | 0.6572 | 0.8954 | 0.9966 | replay selected 0 rows |
+| Cycle 593 | current | mintx_swissprot_sketch_internal | sketch | internal exact | ok | 19.621 | 19.906 | 107.5 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | no DIAMOND; internal remap |
+| Cycle 593 | current | mintx_swissprot_diamond_internal | DIAMOND | internal exact | ok | 37.669 | 37.948 | 887.5 | 0.4800 | 0.6000 | 0.6451 | 0.8600 | 0.9966 | DIAMOND annotate; same quality on this input |
+| Cycle 593 | current | mintx_swissprot_sketch_bowtie2 | sketch | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing `bowtie2`; missing `bowtie2-build` |
+| Cycle 593 | current | mintx_swissprot_diamond_bowtie2 | DIAMOND | Bowtie2 | skipped | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | missing `bowtie2`; missing `bowtie2-build` |
+
+On the current Arabidopsis 50-transcript/10k-read degraded benchmark, DIAMOND
+and the internal Swiss-Prot sketch produce identical assembly-quality metrics:
+full+contained recall `0.4800`, partial-or-full recall `0.6000`, mean
+transcript coverage `0.6451`, full-transcript k-mer recall `0.8600`, and k-mer
+precision `0.9966`. The resource difference is large: DIAMOND takes `37.669s`
+and peaks at `887.5 MiB`, while the internal sketch takes `19.621s` and peaks
+at `107.5 MiB`. That makes the sketch backend `1.92x` faster and `8.26x`
+lower-RSS than DIAMOND in this matrix point. Bowtie2 could not be measured in
+this environment because neither `bowtie2` nor `bowtie2-build` is installed;
+the runner now records that explicitly so future machines with Bowtie2 on PATH
+will fill in the same rows.
+
 ## Cycle 592 Performance Snapshot
 
 Cycle 592 returns to the partial-to-full support-rejected replay path. The new
