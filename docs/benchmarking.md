@@ -11,6 +11,28 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 622 DIAMOND Versus Swiss-Prot Sketch
+
+Cycle 622 reruns the current risky Arabidopsis degraded seed1 Swiss-Prot
+profile with the two protein-search backends: internal sketch and DIAMOND. Both
+rows use internal read remap plus `degraded-recall-full-chase-noisy`, the
+current terminal read-extension preset, and the additive mate-union full-chase
+preset.
+
+Artifacts:
+
+- Matrix: `work/cycle622-diamond-vs-sketch-risky/summary.tsv`
+- Backend comparison: `work/cycle622-diamond-vs-sketch-risky/backend_comparison.tsv`
+
+| cycle | backend | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full k-mer | k-mer precision | uncontained contigs | path chimeric rate | records | gate |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle622 | sketch | 6.868 | 38.3 | 0.520 | 0.840 | 0.660 | 0.860 | 0.9967 | 27 | 0.271 | 96 | passed_eval_safe |
+| Cycle622 | DIAMOND | 13.695 | 827.5 | 0.520 | 0.840 | 0.660 | 0.860 | 0.9967 | 27 | 0.271 | 96 | passed_eval_safe |
+
+DIAMOND and sketch produce identical assembly-quality metrics on this panel.
+DIAMOND is `1.99403x` slower and `21.598x` higher RSS than the internal sketch
+backend, so the sketch backend remains the better default for this workload.
+
 ## Cycle 621 Latest Tool Comparison
 
 Cycle 621 refreshes the Arabidopsis degraded seed1 comparison on the current
