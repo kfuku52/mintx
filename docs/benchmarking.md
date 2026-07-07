@@ -11,6 +11,32 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 560 Performance Snapshot
+
+Cycle 560 removes the remaining small-set heap allocation from the Swiss-Prot
+protein k-mer deduper. The hybrid deduper now stores up to `64` per-protein
+matching k-mers in an inline fixed array and only allocates/uses a `HashSet`
+after that threshold. Hit scoring and duplicate suppression semantics are
+unchanged.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Wall time improves from
+Cycle559's `23.868` s to `23.134` s and the protein scan timer improves from
+`11158` ms to `10799` ms. Peak RSS is a little higher than Cycle559
+(`97.3 MB` versus `95.5 MB`) but still below the Cycle550 10-cycle baseline.
+
+Artifacts:
+
+- Current: `work/cycle560-inline-protein-kmer-deduper/summary.tsv`
+- Previous: `work/cycle559-hybrid-protein-kmer-deduper/summary.tsv`
+- 10-cycle baseline: `work/cycle550-direct-query-score-update/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | matching events | duplicate fraction | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 550 | 10-cycle baseline | 28.240 | 119.0 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 11975594 | 0.0113 | n/a | 15212 |
+| Cycle 559 | previous cycle | 23.868 | 95.5 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 11046132 | 0.0101 | 622089867 | 11158 |
+| Cycle 560 | current, inline deduper | 23.134 | 97.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 11046132 | 0.0101 | 622089867 | 10799 |
+
 ## Cycle 559 Performance Snapshot
 
 Cycle 559 replaces the per-protein Swiss-Prot sketch duplicate-kmer `HashSet`

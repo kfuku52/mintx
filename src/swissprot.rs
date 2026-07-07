@@ -1754,35 +1754,48 @@ fn add_query_score(query_idx: usize, query_scores: &mut [u32], touched_queries: 
 
 const PROTEIN_KMER_DEDUPER_SMALL_LIMIT: usize = 64;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct ProteinKmerDeduper {
-    small: Vec<u64>,
+    small: [u64; PROTEIN_KMER_DEDUPER_SMALL_LIMIT],
+    small_len: usize,
     large: HashSet<u64>,
+}
+
+impl Default for ProteinKmerDeduper {
+    fn default() -> Self {
+        Self {
+            small: [0; PROTEIN_KMER_DEDUPER_SMALL_LIMIT],
+            small_len: 0,
+            large: HashSet::new(),
+        }
+    }
 }
 
 impl ProteinKmerDeduper {
     fn clear(&mut self) {
-        self.small.clear();
+        self.small_len = 0;
         self.large.clear();
     }
 
     fn insert(&mut self, kmer: u64) -> bool {
-        if self.large.is_empty() && self.small.len() < PROTEIN_KMER_DEDUPER_SMALL_LIMIT {
-            if self.small.contains(&kmer) {
+        if self.large.is_empty() && self.small_len < PROTEIN_KMER_DEDUPER_SMALL_LIMIT {
+            if self.small[..self.small_len].contains(&kmer) {
                 return false;
             }
-            self.small.push(kmer);
+            self.small[self.small_len] = kmer;
+            self.small_len += 1;
             return true;
         }
         if self.large.is_empty() {
-            self.large.extend(self.small.iter().copied());
+            self.large
+                .extend(self.small[..self.small_len].iter().copied());
         }
         self.large.insert(kmer)
     }
 
     fn len(&self) -> usize {
         if self.large.is_empty() {
-            self.small.len()
+            self.small_len
         } else {
             self.large.len()
         }
