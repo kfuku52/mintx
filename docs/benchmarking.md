@@ -192,6 +192,42 @@ python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclas
 python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle494-containment-component-index/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle495 uses the larger 50-transcript/10k-read core panel to profile the
+speed/RAM bottleneck. The panel covers `ensembl-fungi-yeast`,
+`ensembl-plants-arabidopsis`, `gencode-human`, and `gencode-mouse`. Cycle494
+baseline rows were generated from commit `e210c73` in a detached worktree and
+recorded under `work/cycle495-large-baseline-cycle494/`; Cycle495 rows are in
+`work/cycle495-large-support-prefilter/`.
+
+The bottleneck is read-terminal extension: Cycle494 spent a mean
+`12106.5 ms` there on this panel. Cycle495 skips read-terminal preflight
+anchor groups whose read-index count cannot reach the required support when no
+candidate TSV is requested, and the compatible-extension selectors return
+early when `candidates.len() < min_support`. This preserves all assembly
+metrics and improves large-panel wall time, but RSS is slightly higher. A
+RAM-oriented lazy candidate-row variant lowered mean RSS to `54.6 MB` but
+regressed speed to `13.756` seconds, so it was rejected.
+
+| reported cycle | measured cycle | panel | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle494 | 494 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 13.072 | 56.1 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 12106.5 | 597.2 |
+| Cycle495 | 495 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 12.753 | 56.8 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 11813.0 | 572.5 |
+
+Cycle495 verification included:
+
+```zsh
+git worktree add --detach /tmp/mintx-cycle494-baseline e210c73
+(cd /tmp/mintx-cycle494-baseline && cargo build --release --quiet)
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle495-large-baseline-cycle494/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin /tmp/mintx-cycle494-baseline/target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle495-large-support-prefilter/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle492 verification included:
 
 ```zsh

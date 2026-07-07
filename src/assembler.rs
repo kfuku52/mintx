@@ -19449,6 +19449,9 @@ fn collect_read_terminal_preflight_candidates_from_evidence(
             let Some(read_indices) = evidence.suffix_index.get(anchor) else {
                 continue;
             };
+            if config.candidate_path.is_none() && read_indices.len() < config.min_support {
+                continue;
+            }
             for target in targets {
                 let record = &records[target.record_idx];
                 for &read_idx in read_indices {
@@ -19471,6 +19474,11 @@ fn collect_read_terminal_preflight_candidates_from_evidence(
             let Some(read_indices) = evidence.prefix_index.get(anchor) else {
                 continue;
             };
+            if config.candidate_path.is_none()
+                && read_indices.len() < config.effective_suffix_min_support()
+            {
+                continue;
+            }
             for target in targets {
                 let record = &records[target.record_idx];
                 for &read_idx in read_indices {
@@ -21032,6 +21040,9 @@ fn choose_compatible_prefix_extension(
     if candidates.is_empty() {
         return None;
     }
+    if candidates.len() < min_support {
+        return None;
+    }
     let mut unique = candidates.iter().collect::<Vec<_>>();
     unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
     unique.dedup();
@@ -21063,6 +21074,9 @@ fn choose_compatible_prefix_extension_slice<'a>(
     min_support: usize,
 ) -> Option<ReadTerminalChosenExtension<'a>> {
     if candidates.is_empty() {
+        return None;
+    }
+    if candidates.len() < min_support {
         return None;
     }
     let mut unique = candidates.to_vec();
@@ -21102,6 +21116,9 @@ fn choose_compatible_suffix_extension(
     if candidates.is_empty() {
         return None;
     }
+    if candidates.len() < min_support {
+        return None;
+    }
     let mut unique = candidates.iter().collect::<Vec<_>>();
     unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
     unique.dedup();
@@ -21133,6 +21150,9 @@ fn choose_compatible_suffix_extension_slice<'a>(
     min_support: usize,
 ) -> Option<ReadTerminalChosenExtension<'a>> {
     if candidates.is_empty() {
+        return None;
+    }
+    if candidates.len() < min_support {
         return None;
     }
     let mut unique = candidates.to_vec();

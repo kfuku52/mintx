@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle495 switches the speed/RAM probe to the larger 50-transcript/10k-read
+  core panel (`ensembl-fungi-yeast`, `ensembl-plants-arabidopsis`,
+  `gencode-human`, and `gencode-mouse`) and identifies read-terminal extension
+  as the bottleneck. Cycle494 spent a mean `12106.5 ms` in read-terminal
+  extension on that panel, versus `597.2 ms` in boundary join. The
+  read-terminal preflight now skips anchor groups whose read-index count is
+  below the required support when no candidate TSV is requested, and the
+  compatible-extension selectors return immediately when the candidate count
+  is below `min_support`. On the 50tx/10k core panel,
+  `work/cycle495-large-support-prefilter/aggregate_comparison.tsv` reports
+  mean seconds `12.753`, mean RSS `56.8 MB`, full+contained recall `0.3300`,
+  mean transcript coverage `0.5618`, k-mer recall `0.8578`, k-mer precision
+  `0.9804`, and `28.00` uncontained contigs. The same-panel Cycle494 baseline
+  in `work/cycle495-large-baseline-cycle494/aggregate_comparison.tsv` was
+  `13.072` seconds and `56.1 MB` with identical assembly metrics, so this is a
+  larger-panel speed win but not a RAM win. The read-terminal phase dropped to
+  `11813.0 ms`, and boundary-join candidate generation also moved from
+  `481.5 ms` to `453.2 ms` through reduced downstream work. A RAM-oriented
+  lazy candidate-row variant
+  (`work/cycle495-large-support-prefilter-lazy-rows/aggregate_comparison.tsv`)
+  lowered mean RSS to `54.6 MB` but regressed speed to `13.756` seconds, so it
+  was rejected for this cycle.
+
 - Cycle494 moves the component-index refactor into the final containment
   filter, but only for larger record sets. When a containment panel has at
   least `256` records, contained-path and terminal-overhang filtering now
