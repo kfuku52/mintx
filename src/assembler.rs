@@ -18962,8 +18962,6 @@ fn extend_path_sequence_prefixes_with_reads(
                             stats.prefix_extra_raw_mate_rescued_extensions += 1;
                         }
                         let extension_bases = applied.extension.len();
-                        let source_bases = record.seq.len();
-                        let record_path = record.path.clone();
                         let mut seq = Vec::with_capacity(record.seq.len() + extension_bases);
                         seq.extend_from_slice(&applied.extension);
                         seq.extend_from_slice(&record.seq);
@@ -18996,8 +18994,10 @@ fn extend_path_sequence_prefixes_with_reads(
                             }
                         } else {
                             record.seq = seq;
-                            let sequence_after = record.seq.clone();
                             if collect_applied_rows {
+                                let source_bases = record.seq.len() - extension_bases;
+                                let record_path = record.path.clone();
+                                let sequence_after = record.seq.clone();
                                 applied_rows.push(read_terminal_applied_tsv_row(
                                     &context_records,
                                     context_indices,
@@ -19035,8 +19035,6 @@ fn extend_path_sequence_prefixes_with_reads(
                             <= config.effective_suffix_max_add_per_side()
                     {
                         let extension_bases = applied.extension.len();
-                        let source_bases = record.seq.len();
-                        let record_path = record.path.clone();
                         let mut sequence_after =
                             Vec::with_capacity(record.seq.len() + extension_bases);
                         sequence_after.extend_from_slice(&record.seq);
@@ -19073,8 +19071,10 @@ fn extend_path_sequence_prefixes_with_reads(
                             }
                             break;
                         }
-                        record.seq = sequence_after.clone();
                         if collect_applied_rows {
+                            record.seq = sequence_after.clone();
+                            let source_bases = record.seq.len() - extension_bases;
+                            let record_path = record.path.clone();
                             applied_rows.push(read_terminal_applied_tsv_row(
                                 &context_records,
                                 context_indices,
@@ -19090,6 +19090,8 @@ fn extend_path_sequence_prefixes_with_reads(
                                 applied,
                                 sequence_after,
                             ));
+                        } else {
+                            record.seq = sequence_after;
                         }
                         added_suffix += extension_bases;
                         steps += 1;

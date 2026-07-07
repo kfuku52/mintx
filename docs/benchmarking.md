@@ -11,6 +11,34 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 574 Performance Snapshot
+
+Cycle 574 trims diagnostic-only allocation in the read-terminal apply path.
+When no read-terminal applied TSV is requested, accepted prefix/suffix
+extensions no longer prepare `record_path`, `source_bases`, or an extra
+`sequence_after` clone only needed for the applied-row writer. Assembly output,
+extension choice, candidate replay, and read-terminal diagnostics that are
+actually requested are unchanged.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality and read-terminal extension/rejection
+counts remain unchanged. Compared with Cycle573, peak RSS improves from
+`87.8 MiB` to `84.8 MiB`, while wall time regresses from `23.415` s to
+`23.807` s and read-terminal extension phase time regresses from `8699` ms to
+`8853` ms. Treat this as a low-RAM mixed result, not a speed win.
+
+Artifacts:
+
+- Current: `work/cycle574-read-terminal-lazy-applied-fields/summary.tsv`
+- Previous: `work/cycle573-read-terminal-singleton-context-test/summary.tsv`
+- 10-cycle baseline: `work/cycle564-unchecked-query-score-update/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal paths | read-terminal ms | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 564 | 10-cycle baseline | 22.701 | 92.4 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8525 | 10393 |
+| Cycle 573 | previous cycle | 23.415 | 87.8 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8699 | 10709 |
+| Cycle 574 | current, lazy applied fields | 23.807 | 84.8 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8853 | 11038 |
+
 ## Cycle 573 Performance Snapshot
 
 Cycle 573 keeps the Cycle572 assembler code path and adds a focused regression
