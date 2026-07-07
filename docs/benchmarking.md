@@ -11,6 +11,41 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 621 Latest Tool Comparison
+
+Cycle 621 refreshes the Arabidopsis degraded seed1 comparison on the current
+release binary and reports MinTx as a 2x2 configuration grid:
+Swiss-Prot sketch guidance off/on crossed with conservative `precise` versus
+recall-chasing `risky` settings. The `risky` rows use
+`degraded-recall-full-chase-noisy` plus the current terminal read-extension and
+mate-union full-chase presets. The external tools were rerun from the
+`mintx-bench` conda environment on the same reads and truth set.
+
+Artifacts:
+
+- Combined table: `work/cycle621-latest-tool-comparison/comparison_table.tsv`
+- MinTx precise/no Swiss-Prot: `work/cycle621-latest-tool-comparison/mintx_precise_no_swiss/summary.tsv`
+- MinTx precise/Swiss-Prot sketch: `work/cycle621-latest-tool-comparison/mintx_precise_swiss/summary.tsv`
+- MinTx risky/no Swiss-Prot: `work/cycle621-latest-tool-comparison/mintx_risky_no_swiss/summary.tsv`
+- MinTx risky/Swiss-Prot sketch: `work/cycle621-latest-tool-comparison/mintx_risky_swiss/summary.tsv`
+- External tools: `work/cycle621-latest-tool-comparison/external/summary.tsv`
+
+| cycle | tool/config | Swiss-Prot | risky | seconds | RSS MiB | full+contained | partial/full | full interval | mean transcript coverage | full k-mer | k-mer precision | uncontained contigs | path chimeric rate | records | bases |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | mintx_precise | off | off | 0.141 | 16.0 | 0.120 | 0.960 | 0.120 | 0.724 | 0.100 | 1.0000 | 0 | 0.000 | 108 | 43,976 |
+| Cycle621 | mintx_swissprot_precise | sketch | off | 4.042 | 25.2 | 0.120 | 0.960 | 0.120 | 0.724 | 0.100 | 1.0000 | 0 | 0.000 | 108 | 43,976 |
+| Cycle621 | mintx_risky | off | on | 2.728 | 32.3 | 0.520 | 0.840 | 0.500 | 0.660 | 0.860 | 0.9967 | 27 | 0.271 | 96 | 89,201 |
+| Cycle621 | mintx_swissprot_risky | sketch | on | 6.768 | 39.4 | 0.520 | 0.840 | 0.500 | 0.660 | 0.860 | 0.9967 | 27 | 0.271 | 96 | 89,201 |
+| Cycle621 | rnaSPAdes | n/a | n/a | 2.080 | 86.6 | 0.400 | 0.480 | 0.380 | 0.438 | 0.900 | 0.9971 | 14 | 0.333 | 39 | 58,284 |
+| Cycle621 | RNA-Bloom | n/a | n/a | 6.540 | 1238.4 | 0.440 | 0.640 | 0.420 | 0.556 | 0.840 | 0.9981 | 12 | 0.244 | 45 | 70,040 |
+| Cycle621 | Trinity | n/a | n/a | 141.666 | 628.7 | 0.480 | 0.540 | 0.420 | 0.495 | 0.900 | 0.9974 | 21 | 0.346 | 52 | 80,049 |
+
+On this panel, the current MinTx risky profile has the highest
+full+contained recall (`0.520`) while remaining lower RSS than all external
+tools. It also runs faster than RNA-Bloom and Trinity, but is slower than
+rnaSPAdes on this small dataset. Swiss-Prot sketch guidance does not change the
+assembly quality on these rows; it adds overhead, especially in precise mode.
+
 ## Cycle 620 Preset Override Preservation
 
 Cycle 620 fixes a compare harness bug in `bench/compare.py`: numeric preset
