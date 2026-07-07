@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 615 Terminal Extension Minimum-Length Gate
+
+Cycle 615 turns the Cycle614 diagnosis into a guarded partial-to-full
+promotion. Mate-union terminal k-mer extension now has two per-record safety
+controls:
+
+- `--terminal-kmer-extend-reject-new-contained-records`: reject an extension
+  when the extended sequence newly contains another replay output record.
+- `--terminal-kmer-extend-min-record-bases`: skip terminal extension for short
+  replay output records. The mate-union full-chase preset sets this to `200`,
+  protecting short exact partial fragments that Cycle614 showed could be turned
+  from partial into missing by terminal extension.
+
+Artifact: `work/cycle615-terminal-minlen-gate/summary.tsv`.
+
+| cycle | role | artifact | tool | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | replay promoted | gate |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 605 | 10-cycle baseline | `work/cycle605-swissprot-backend-comparison/summary.tsv` | mintx_swissprot_sketch_internal | 10.724 | 20.4 | 1.0000 | n/a | 0.9907 | 1.0000 | 0.9779 | 8 | n/a | n/a | n/a | n/a |
+| 614 | previous | `work/cycle614-mate-union-ablation-standard/summary.tsv` | mintx_swissprot_sketch_internal | 6.595 | 36.8 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | false | failed_partial_or_full_delta |
+| 615 | current | `work/cycle615-terminal-minlen-gate/summary.tsv` | mintx_swissprot_sketch_internal | 6.664 | 39.5 | 0.5200 | 0.8400 | 0.6598 | 0.8600 | 0.9967 | 96 | 27 | 0.2708 | true | passed_eval_safe |
+
+Cycle605 is the numbered 10-cycle baseline but not the same Arabidopsis
+degraded panel. On the directly comparable Cycle614 -> Cycle615 panel, the
+minimum-length gate keeps partial/full recall at `0.8400` while allowing the
+mate-union replay to promote, raising full+contained recall from `0.5000` to
+`0.5200` and mean transcript coverage from `0.6572` to `0.6598`. The promoted
+replay extends `41` records and skips `32` short records below the `200` bp
+floor. The tradeoff is a higher uncontained count (`21 -> 27`) and path
+chimeric rate (`0.2360 -> 0.2708`), still within the current eval-safe additive
+gate.
+
 ## Cycle 614 Mate-Union Replay Ablation Summary
 
 Cycle 614 adds `bench/summarize_mate_union_replay_ablation.py`, a small

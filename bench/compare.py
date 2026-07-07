@@ -2640,6 +2640,21 @@ def main() -> int:
         default=DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-record-bases",
+        type=int,
+        default=None,
+        help="minimum replay record length eligible for terminal-kmer extension",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-reject-new-contained-records",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "reject terminal-kmer extensions that newly contain another replay "
+            "output record"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -3398,7 +3413,23 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records",
         True,
     )
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_new_contained_records",
+        True,
+    )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
+    if (
+        getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases",
+            None,
+        )
+        is None
+    ):
+        args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases = (
+            200
+        )
     set_default_bool_arg(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
@@ -6669,8 +6700,22 @@ def run_read_terminal_mate_union_rescue_replay(
                         DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE,
                     )
                 ),
+                "--terminal-kmer-extend-min-record-bases",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases",
+                        0,
+                    )
+                ),
             ]
         )
+        if getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_new_contained_records",
+            False,
+        ):
+            cmd.append("--terminal-kmer-extend-reject-new-contained-records")
     if getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
@@ -12175,9 +12220,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_prefix_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_suffix_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_total_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_new_contained_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_new_contained_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_skipped_short_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_skipped_short_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_count",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_read_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_bases",
@@ -12188,9 +12238,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_prefix_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_suffix_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_total_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_rejected_new_contained_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_rejected_new_contained_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_skipped_short_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_skipped_short_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_k",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_min_count",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_max_add_per_side",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_min_record_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_extend_read_records",
             "read_terminal_mate_union_rescue_replay_contained_output_pruned_records",
             "read_terminal_mate_union_rescue_replay_contained_output_pruned_bases",

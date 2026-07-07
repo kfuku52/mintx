@@ -298,6 +298,13 @@ class CompareMinTxProfilesTest(unittest.TestCase):
         self.assertTrue(
             args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records
         )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_new_contained_records
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases,
+            200,
+        )
 
     def test_mate_union_additive_preset_avoids_pruning_defaults(self) -> None:
         module = load_compare_module()
