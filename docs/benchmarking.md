@@ -11,6 +11,46 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 584 Performance Snapshot
+
+Cycle 584 adds `degraded-suffix2-partial-shared-long-cap`, a conservative
+right-terminal probe that restores the default prefix behavior and keeps suffix
+extension at support `2`, but raises the suffix add cap from `16` bp to `240`
+bp. This tests whether the right-terminal partial backlog can benefit from
+longer suffix extensions without the support-1 noise introduced in Cycle582.
+
+On the strict degraded Arabidopsis seed1 standard benchmark, this restores the
+default quality profile while increasing suffix extension activity. Full recall,
+full+contained recall, partial-or-full recall, mean transcript coverage,
+k-mer recall, k-mer precision, and uncontained contigs all match the Cycle574
+10-cycle baseline. Suffix accepted candidates stay at `32`, but suffix-added
+bases rise from `8` to `380` and extended paths rise from `49` to `55`. This is
+therefore a safe opt-in diagnostic compared with Cycle583, but it does not yet
+convert any partial transcripts to full.
+
+Artifacts:
+
+- Current: `work/cycle584-suffix2-long-cap-standard/summary.tsv`
+- Current per-transcript targets:
+  `work/cycle584-suffix2-long-cap-standard/mintx.per_transcript.tsv`
+- Previous: `work/cycle583-suffix-source-full-chase-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle574-read-terminal-lazy-applied-fields/summary.tsv`
+
+| cycle | role | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | read-terminal preset | extended paths | prefix bp | suffix bp | extension steps | prefix accepted | suffix accepted |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| Cycle 574 | 10-cycle baseline | 23.807 | n/a | 0.146 | 84.8 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-prefix1-partial-shared-prefix-shared-increase-source-loose | 49 | 173 | 8 | 57 | 233 | 32 |
+| Cycle 583 | previous cycle | 23.100 | 23.258 | 0.158 | 88.6 | 0.5200 | 0.5200 | 0.8200 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7104 | 0.8758 | 0.9983 | 28 | 187 | degraded-suffix1-partial-shared-source-full-chase | 22 | 30 | 500 | 28 | 30 | 49 |
+| Cycle 584 | current opt-in probe | 24.183 | 24.343 | 0.160 | 79.6 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | degraded-suffix2-partial-shared-long-cap | 55 | 173 | 380 | 63 | 233 | 32 |
+
+| cycle | partial class | action | transcripts |
+|---|---|---|---:|
+| Cycle 584 | high_partial | extend_left | 3 |
+| Cycle 584 | high_partial | extend_right | 4 |
+| Cycle 584 | high_partial | extend_mixed_then_stitch | 4 |
+| Cycle 584 | mid_partial | extend_mixed_then_stitch | 1 |
+| Cycle 584 | low_partial | extend_left | 1 |
+| Cycle 584 | low_partial | extend_mixed_then_stitch | 2 |
+
 ## Cycle 583 Performance Snapshot
 
 Cycle 583 adds a guarded follow-up to Cycle582's over-permissive terminal
