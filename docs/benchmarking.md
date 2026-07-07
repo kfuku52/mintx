@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 611 Profile Posthoc Mate-Union Guard
+
+Cycle 611 fixes a benchmark integration gap: MinTx direct profile tools such as
+`mintx_swissprot_sketch_internal` now run the read-terminal candidate summary,
+applied summary, mate-union summary, and mate-union rescue replay using their own
+profile stem instead of the hard-coded `mintx.*` paths. This lets the fast
+Swiss-Prot sketch/internal-remap profile exercise the same partial-to-full
+posthoc surface as the default MinTx row without clobbering other profile
+outputs. The eval-safe promotion gate now also requires
+`partial_or_full_transcript_recall` to be non-decreasing; the first Cycle611
+probe found a replay that improved full+contained recall but reduced
+partial/full recall, so the committed gate rejects that replay as
+`failed_partial_or_full_delta`.
+
+Artifact: `work/cycle611-profile-posthoc-mate-union/summary.tsv`.
+
+| cycle | role | tool | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | replay status | replay promoted | gate status | replay full+ delta | replay partial/full delta |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---:|---:|
+| 601 | 10-cycle baseline | mintx | 20.317 | 104.3 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 91 | 23 | 0.2527 | n/a | n/a | n/a | n/a | n/a |
+| 610 | previous | mintx_swissprot_sketch_internal | 6.778 | 36.5 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | n/a | n/a | n/a | n/a | n/a |
+| 611 | current | mintx_swissprot_sketch_internal | 6.683 | 34.7 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | ok | false | failed_partial_or_full_delta | +0.0200 | -0.0400 |
+
+Interpretation: the profile-specific posthoc plumbing works: the sketch/internal
+row produced `mintx_swissprot_sketch_internal.component_read_terminal_mate_union_*`
+sidecars, stitched `7` input assembly records, and terminal-kmer extended `70`
+records in the diagnostic replay. However, that replay would trade
+full+contained recall `0.5000 -> 0.5200` for partial/full recall
+`0.8400 -> 0.8000`, so Cycle611 correctly keeps the baseline assembly. This
+turns a hidden profile integration gap into an auditable full-versus-partial
+promotion decision.
+
 ## Cycle 610 Swiss-Prot Sketch Fast U64 Hashing
 
 Cycle 610 speeds up the internal Swiss-Prot sketch backend by replacing the

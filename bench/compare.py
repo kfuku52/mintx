@@ -2444,6 +2444,12 @@ def main() -> int:
         help="minimum replay minus baseline full_interval_or_truth_contained_recall delta for eval-safe promotion",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-min-partial-or-full-delta",
+        type=float,
+        default=0.0,
+        help="minimum replay minus baseline partial_or_full_transcript_recall delta for eval-safe promotion",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-min-mean-coverage-delta",
         type=float,
         default=0.0,
@@ -3097,6 +3103,7 @@ def main() -> int:
                 row.update(prefix_keys(read_metric_tsv(run_dir / report_name), "report_"))
             if result.returncode == 0:
                 source_sink_result: dict[str, str] = {}
+                candidate_summary: dict[str, str] = {}
                 if name == "mintx":
                     row.update(run_boundary_join_candidate_sweep(args, run_dir))
                     source_sink_result = run_source_sink_candidate_eval(args, run_dir)
@@ -3114,8 +3121,14 @@ def main() -> int:
                     row.update(replay_result)
                     if assembly_override:
                         assembly = Path(assembly_override)
-                    candidate_summary = run_read_terminal_candidate_summary(args, run_dir)
+                if name in MINTX_DIRECT_TOOLS:
+                    candidate_summary = run_read_terminal_candidate_summary(
+                        args,
+                        run_dir,
+                        name,
+                    )
                     row.update(candidate_summary)
+                if name == "mintx":
                     row.update(
                         run_swissprot_read_terminal_candidate_annotation(
                             args,
@@ -3190,17 +3203,19 @@ def main() -> int:
                     row.update(eval_result)
                     if record_details_path is not None and record_details_path.exists():
                         component_per_record_path = record_details_path
-                if name == "mintx":
+                if name in MINTX_DIRECT_TOOLS:
                     applied_summary = run_read_terminal_applied_summary(
                         args,
                         run_dir,
                         component_per_record_path,
+                        name,
                     )
                     row.update(applied_summary)
                     mate_union_summary = run_read_terminal_mate_union_summary(
                         args,
                         run_dir,
                         applied_summary,
+                        name,
                     )
                     row.update(mate_union_summary)
                     mate_union_replay = run_read_terminal_mate_union_rescue_replay(
@@ -3210,6 +3225,7 @@ def main() -> int:
                         mate_union_summary,
                         candidate_summary,
                         row,
+                        name,
                     )
                     assembly_override = mate_union_replay.pop("_assembly_override", "")
                     row.update(mate_union_replay)
@@ -5956,11 +5972,12 @@ def run_read_terminal_applied_summary(
     args: argparse.Namespace,
     run_dir: Path,
     component_per_record_path: Path | None = None,
+    stem: str = "mintx",
 ) -> dict[str, str]:
     summary_path = mintx_component_read_terminal_applied_summary_path(
         mintx_component_read_terminal_applied_summary_output_value(args),
         run_dir,
-        "mintx",
+        stem,
     )
     if summary_path is None:
         return {}
@@ -5968,23 +5985,23 @@ def run_read_terminal_applied_summary(
     applied_path = mintx_component_read_terminal_applied_path(
         mintx_component_read_terminal_applied_output_value(args),
         run_dir,
-        "mintx",
+        stem,
     )
-    records_path = run_dir / "mintx.component_read_terminal_applied.records.tsv"
-    fasta_path = run_dir / "mintx.component_read_terminal_applied.fa"
+    records_path = run_dir / f"{stem}.component_read_terminal_applied.records.tsv"
+    fasta_path = run_dir / f"{stem}.component_read_terminal_applied.fa"
     replacement_path = (
-        run_dir / "mintx.component_read_terminal_applied.replacement_summary.tsv"
+        run_dir / f"{stem}.component_read_terminal_applied.replacement_summary.tsv"
     )
-    mate_path = run_dir / "mintx.component_read_terminal_applied.mate_summary.tsv"
+    mate_path = run_dir / f"{stem}.component_read_terminal_applied.mate_summary.tsv"
     mate_relation_path = (
-        run_dir / "mintx.component_read_terminal_applied.mate_relation_summary.tsv"
+        run_dir / f"{stem}.component_read_terminal_applied.mate_relation_summary.tsv"
     )
     guard_path = (
-        run_dir / "mintx.component_read_terminal_applied.mate_relation_guard_summary.tsv"
+        run_dir / f"{stem}.component_read_terminal_applied.mate_relation_guard_summary.tsv"
     )
-    eval_path = run_dir / "mintx.component_read_terminal_applied.eval.tsv"
-    per_record_path = run_dir / "mintx.component_read_terminal_applied.per_record.tsv"
-    log_path = run_dir / "mintx.component_read_terminal_applied.summary.log"
+    eval_path = run_dir / f"{stem}.component_read_terminal_applied.eval.tsv"
+    per_record_path = run_dir / f"{stem}.component_read_terminal_applied.per_record.tsv"
+    log_path = run_dir / f"{stem}.component_read_terminal_applied.summary.log"
     result = {
         "read_terminal_applied_summary_status": "",
         "read_terminal_applied_summary": str(summary_path),
@@ -6041,7 +6058,7 @@ def run_read_terminal_applied_summary(
                 fasta_path,
                 eval_path,
                 per_record_path,
-                run_dir / "mintx.component_read_terminal_applied.evaluate_sim.log",
+                run_dir / f"{stem}.component_read_terminal_applied.evaluate_sim.log",
             )
             result.update(truth_result)
             if truth_result.get("read_terminal_applied_summary_truth_status") != "ok":
@@ -6097,11 +6114,12 @@ def run_read_terminal_mate_union_summary(
     args: argparse.Namespace,
     run_dir: Path,
     applied_result: dict[str, str],
+    stem: str = "mintx",
 ) -> dict[str, str]:
     summary_path = mintx_component_read_terminal_mate_union_summary_path(
         mintx_component_read_terminal_mate_union_summary_output_value(args),
         run_dir,
-        "mintx",
+        stem,
     )
     if summary_path is None:
         return {}
@@ -6109,25 +6127,25 @@ def run_read_terminal_mate_union_summary(
     applied_path = mintx_component_read_terminal_applied_path(
         mintx_component_read_terminal_applied_output_value(args),
         run_dir,
-        "mintx",
+        stem,
     )
-    component_fasta_path = run_dir / "mintx.component_paths.fa"
-    candidates_path = run_dir / "mintx.component_read_terminal_mate_union_candidates.tsv"
-    fasta_path = run_dir / "mintx.component_read_terminal_mate_union_candidates.fa"
+    component_fasta_path = run_dir / f"{stem}.component_paths.fa"
+    candidates_path = run_dir / f"{stem}.component_read_terminal_mate_union_candidates.tsv"
+    fasta_path = run_dir / f"{stem}.component_read_terminal_mate_union_candidates.fa"
     probe_summary_path = (
-        run_dir / "mintx.component_read_terminal_mate_union_probe.summary.tsv"
+        run_dir / f"{stem}.component_read_terminal_mate_union_probe.summary.tsv"
     )
-    records_path = run_dir / "mintx.component_read_terminal_mate_union.records.tsv"
+    records_path = run_dir / f"{stem}.component_read_terminal_mate_union.records.tsv"
     recommendation_path = (
-        run_dir / "mintx.component_read_terminal_mate_union.recommendations.tsv"
+        run_dir / f"{stem}.component_read_terminal_mate_union.recommendations.tsv"
     )
-    eval_path = run_dir / "mintx.component_read_terminal_mate_union_candidates.eval.tsv"
+    eval_path = run_dir / f"{stem}.component_read_terminal_mate_union_candidates.eval.tsv"
     per_record_path = (
-        run_dir / "mintx.component_read_terminal_mate_union_candidates.per_record.tsv"
+        run_dir / f"{stem}.component_read_terminal_mate_union_candidates.per_record.tsv"
     )
-    probe_log_path = run_dir / "mintx.component_read_terminal_mate_union.probe.log"
-    eval_log_path = run_dir / "mintx.component_read_terminal_mate_union.evaluate_sim.log"
-    log_path = run_dir / "mintx.component_read_terminal_mate_union.summary.log"
+    probe_log_path = run_dir / f"{stem}.component_read_terminal_mate_union.probe.log"
+    eval_log_path = run_dir / f"{stem}.component_read_terminal_mate_union.evaluate_sim.log"
+    log_path = run_dir / f"{stem}.component_read_terminal_mate_union.summary.log"
     result = {
         "read_terminal_mate_union_summary_status": "",
         "read_terminal_mate_union_summary": str(summary_path),
@@ -6246,6 +6264,7 @@ def read_terminal_mate_union_rescue_replay_base_assembly_path(
     args: argparse.Namespace,
     run_dir: Path,
     final_assembly_path: Path | None,
+    stem: str = "mintx",
 ) -> tuple[str, Path | None]:
     mode = getattr(
         args,
@@ -6255,9 +6274,9 @@ def read_terminal_mate_union_rescue_replay_base_assembly_path(
     if mode in (None, ""):
         mode = "final"
     if mode == "primary-output":
-        return mode, run_dir / "mintx.fa"
+        return mode, run_dir / f"{stem}.fa"
     if mode == "component-paths":
-        return mode, run_dir / "mintx.component_paths.fa"
+        return mode, run_dir / f"{stem}.component_paths.fa"
     if mode != "final":
         raise ValueError(f"unknown mate-union replay base assembly mode: {mode}")
     return mode, final_assembly_path
@@ -6270,11 +6289,12 @@ def run_read_terminal_mate_union_rescue_replay(
     mate_union_result: dict[str, str],
     read_terminal_candidate_summary: dict[str, str] | None = None,
     baseline_result: dict[str, object] | None = None,
+    stem: str = "mintx",
 ) -> dict[str, str]:
     replay_path = mintx_component_read_terminal_mate_union_rescue_replay_path(
         getattr(args, "mintx_component_read_terminal_mate_union_rescue_replay", None),
         run_dir,
-        "mintx",
+        stem,
     )
     if replay_path is None:
         return {}
@@ -6284,6 +6304,7 @@ def run_read_terminal_mate_union_rescue_replay(
             args,
             run_dir,
             assembly_path,
+            stem,
         )
     )
     records_raw = mate_union_result.get("read_terminal_mate_union_records", "")
@@ -6295,23 +6316,23 @@ def run_read_terminal_mate_union_rescue_replay(
     )
     recommendations_path = Path(recommendations_raw) if recommendations_raw else None
     summary_path = (
-        run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.summary.tsv"
+        run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.summary.tsv"
     )
     selected_records_path = (
         run_dir
-        / "mintx.component_read_terminal_mate_union_rescue_replay.selected_records.tsv"
+        / f"{stem}.component_read_terminal_mate_union_rescue_replay.selected_records.tsv"
     )
     selected_candidates_path = (
         run_dir
-        / "mintx.component_read_terminal_mate_union_rescue_replay.selected_candidates.tsv"
+        / f"{stem}.component_read_terminal_mate_union_rescue_replay.selected_candidates.tsv"
     )
-    log_path = run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.log"
-    eval_path = run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.eval.tsv"
+    log_path = run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.log"
+    eval_path = run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.eval.tsv"
     per_record_path = (
-        run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.per_record.tsv"
+        run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.per_record.tsv"
     )
     eval_log_path = (
-        run_dir / "mintx.component_read_terminal_mate_union_rescue_replay.evaluate_sim.log"
+        run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.evaluate_sim.log"
     )
     result = {
         "read_terminal_mate_union_rescue_replay_status": "",
@@ -6813,6 +6834,17 @@ def read_terminal_mate_union_rescue_replay_eval_safe_gate(
             getattr(
                 args,
                 "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_full_plus_delta",
+                0.0,
+            ),
+            None,
+        ),
+        (
+            "partial_or_full",
+            "eval_partial_or_full_transcript_recall",
+            "read_terminal_mate_union_rescue_replay_eval_partial_or_full_transcript_recall",
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_partial_or_full_delta",
                 0.0,
             ),
             None,
@@ -8319,11 +8351,12 @@ def swissprot_candidate_fasta_specs(
 def run_read_terminal_candidate_summary(
     args: argparse.Namespace,
     run_dir: Path,
+    stem: str = "mintx",
 ) -> dict[str, str]:
     summary_path = mintx_component_read_terminal_candidate_summary_path(
         mintx_component_read_terminal_candidate_summary_output_value(args),
         run_dir,
-        "mintx",
+        stem,
     )
     if summary_path is None:
         return {}
@@ -8331,30 +8364,30 @@ def run_read_terminal_candidate_summary(
     candidates_path = mintx_component_read_terminal_candidates_path(
         mintx_component_read_terminal_candidate_output_value(args),
         run_dir,
-        "mintx",
+        stem,
     )
-    records_path = run_dir / "mintx.component_read_terminal_candidates.records.tsv"
-    fasta_path = run_dir / "mintx.component_read_terminal_candidates.fa"
-    strata_path = run_dir / "mintx.component_read_terminal_candidates.strata.tsv"
+    records_path = run_dir / f"{stem}.component_read_terminal_candidates.records.tsv"
+    fasta_path = run_dir / f"{stem}.component_read_terminal_candidates.fa"
+    strata_path = run_dir / f"{stem}.component_read_terminal_candidates.strata.tsv"
     boundary_container_unmatched_path = (
-        run_dir / "mintx.component_read_terminal_candidates.boundary_container_unmatched.tsv"
+        run_dir / f"{stem}.component_read_terminal_candidates.boundary_container_unmatched.tsv"
     )
-    gates_path = run_dir / "mintx.component_read_terminal_candidates.gates.tsv"
+    gates_path = run_dir / f"{stem}.component_read_terminal_candidates.gates.tsv"
     compound_gates_path = (
-        run_dir / "mintx.component_read_terminal_candidates.compound_gates.tsv"
+        run_dir / f"{stem}.component_read_terminal_candidates.compound_gates.tsv"
     )
     recommendation_path = (
-        run_dir / "mintx.component_read_terminal_candidates.recommendations.tsv"
+        run_dir / f"{stem}.component_read_terminal_candidates.recommendations.tsv"
     )
     variant_plan_path = (
-        run_dir / "mintx.component_read_terminal_candidates.variant_plan.tsv"
+        run_dir / f"{stem}.component_read_terminal_candidates.variant_plan.tsv"
     )
-    eval_path = run_dir / "mintx.component_read_terminal_candidates.eval.tsv"
-    per_record_path = run_dir / "mintx.component_read_terminal_candidates.per_record.tsv"
+    eval_path = run_dir / f"{stem}.component_read_terminal_candidates.eval.tsv"
+    per_record_path = run_dir / f"{stem}.component_read_terminal_candidates.per_record.tsv"
     boundary_container_records_path = (
-        run_dir / "mintx.component_boundary_join_candidate_records.tsv"
+        run_dir / f"{stem}.component_boundary_join_candidate_records.tsv"
     )
-    log_path = run_dir / "mintx.component_read_terminal_candidates.summary.log"
+    log_path = run_dir / f"{stem}.component_read_terminal_candidates.summary.log"
     result = {
         "read_terminal_candidate_summary_status": "",
         "read_terminal_candidate_summary": str(summary_path),
@@ -8428,7 +8461,7 @@ def run_read_terminal_candidate_summary(
                 fasta_path,
                 eval_path,
                 per_record_path,
-                run_dir / "mintx.component_read_terminal_candidates.evaluate_sim.log",
+                run_dir / f"{stem}.component_read_terminal_candidates.evaluate_sim.log",
             )
             result.update(truth_result)
             if truth_result.get("read_terminal_candidate_summary_truth_status") != "ok":

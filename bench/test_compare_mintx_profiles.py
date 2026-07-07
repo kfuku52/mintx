@@ -358,6 +358,97 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             77,
         )
 
+    def test_mate_union_eval_safe_gate_rejects_partial_or_full_loss(self) -> None:
+        module = load_compare_module()
+        args = type(
+            "Args",
+            (),
+            {
+                "truth": "truth.fa",
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_full_plus_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_partial_or_full_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_mean_coverage_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_kmer_recall_delta": 0.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss": 0.001,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase": 10.0,
+                "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_path_chimeric_rate_increase": 0.1,
+            },
+        )()
+        result = {
+            "read_terminal_mate_union_rescue_replay_eval_status": "ok",
+            "read_terminal_mate_union_rescue_replay_eval_full_interval_or_truth_contained_recall": "0.52",
+            "read_terminal_mate_union_rescue_replay_eval_partial_or_full_transcript_recall": "0.80",
+            "read_terminal_mate_union_rescue_replay_eval_mean_transcript_coverage": "0.66",
+            "read_terminal_mate_union_rescue_replay_eval_kmer_recall": "0.91",
+            "read_terminal_mate_union_rescue_replay_eval_kmer_precision": "0.996",
+            "read_terminal_mate_union_rescue_replay_eval_uncontained_contigs": "27",
+            "read_terminal_mate_union_rescue_replay_eval_path_chimeric_rate": "0.27",
+        }
+        baseline = {
+            "eval_status": "ok",
+            "eval_full_interval_or_truth_contained_recall": "0.50",
+            "eval_partial_or_full_transcript_recall": "0.84",
+            "eval_mean_transcript_coverage": "0.65",
+            "eval_kmer_recall": "0.90",
+            "eval_kmer_precision": "0.996",
+            "eval_uncontained_contigs": "21",
+            "eval_path_chimeric_rate": "0.24",
+        }
+
+        self.assertFalse(
+            module.read_terminal_mate_union_rescue_replay_eval_safe_gate(
+                args,
+                result,
+                baseline,
+            )
+        )
+        self.assertEqual(
+            result["read_terminal_mate_union_rescue_replay_as_assembly_gate_status"],
+            "failed_partial_or_full_delta",
+        )
+
+    def test_read_terminal_posthoc_paths_use_profile_stem(self) -> None:
+        module = load_compare_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            outdir = Path(tmp)
+            args = type(
+                "Args",
+                (),
+                {
+                    "mintx_component_read_terminal_candidates": "auto",
+                    "mintx_component_read_terminal_candidate_summary": "auto",
+                    "mintx_component_read_terminal_support_rejected_replay": None,
+                    "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates": False,
+                    "mintx_swissprot_candidate_summary": None,
+                    "mintx_component_read_terminal_mate_union_summary": "auto",
+                    "mintx_component_read_terminal_applied_summary": "auto",
+                    "mintx_component_read_terminal_applied": "auto",
+                    "mintx_component_read_terminal_applied_summary_guard": "none",
+                    "truth": None,
+                },
+            )()
+            stem = "mintx_swissprot_sketch_internal"
+
+            candidate = module.run_read_terminal_candidate_summary(args, outdir, stem)
+            applied = module.run_read_terminal_applied_summary(args, outdir, None, stem)
+            mate = module.run_read_terminal_mate_union_summary(args, outdir, {}, stem)
+
+            self.assertEqual(candidate["read_terminal_candidate_summary_status"], "missing_candidates")
+            self.assertIn(
+                f"{stem}.component_read_terminal_candidates.tsv",
+                candidate["read_terminal_candidate_summary_candidates"],
+            )
+            self.assertEqual(applied["read_terminal_applied_summary_status"], "missing_applied")
+            self.assertIn(
+                f"{stem}.component_read_terminal_applied.tsv",
+                applied["read_terminal_applied_summary_applied"],
+            )
+            self.assertEqual(mate["read_terminal_mate_union_summary_status"], "missing_applied")
+            self.assertIn(
+                f"{stem}.component_read_terminal_mate_union.summary.tsv",
+                mate["read_terminal_mate_union_summary"],
+            )
+
 
 def flag_value(cmd: list[str], flag: str) -> str:
     return cmd[cmd.index(flag) + 1]
