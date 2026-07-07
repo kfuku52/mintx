@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle497 recovers part of the Cycle496 wall-clock regression while keeping
+  the lower read-terminal memory profile. In normal apply mode, MinTx no
+  longer builds the read-terminal preflight candidate map when no candidate
+  TSV is requested; the apply path already scans the same evidence and records
+  the accepted extension counts, so the preflight map was duplicating candidate
+  extension allocation for default runs. Candidate TSV runs still keep the
+  preflight diagnostics. On the 50tx/10k core panel,
+  `work/cycle497-skip-apply-preflight/aggregate_comparison.tsv` reports mean
+  seconds `13.075`, mean RSS `29.2 MB`, full+contained recall `0.3300`, path
+  full `0.0050`, truth contained `0.0050`, mean transcript coverage `0.5618`,
+  k-mer recall `0.8578`, k-mer precision `0.9804`, and `28.00` uncontained
+  contigs. Compared with Cycle496, this improves wall time
+  `13.415 -> 13.075` seconds and RSS `32.9 -> 29.2 MB` with unchanged
+  assembly metrics. It still does not recover Cycle495's `12.753` second
+  mean, so the next speed cycle should target the remaining read-terminal
+  apply scan and context scoring rather than the now-skipped preflight path.
+
 - Cycle496 removes the raw read k-mer cache from read-terminal evidence when
   the configured raw-kmer support gate cannot use it
   (`min_raw_kmer_count <= 1`). The default

@@ -18592,9 +18592,13 @@ fn extend_path_sequence_prefixes_with_reads(
     } else {
         None
     };
-    let mut stats =
-        read_terminal_extension_preflight_with_evidence(&records, config, evidence.as_ref())?;
-    if !config.apply_extensions || !stats.has_preflight_candidate() {
+    let run_preflight = !config.apply_extensions || config.candidate_path.is_some();
+    let mut stats = if run_preflight {
+        read_terminal_extension_preflight_with_evidence(&records, config, evidence.as_ref())?
+    } else {
+        PathSequenceReadTerminalExtendStats::default()
+    };
+    if !config.apply_extensions || (run_preflight && !stats.has_preflight_candidate()) {
         if let Some(path) = config.applied_path {
             write_empty_read_terminal_applied_tsv(path)?;
         }
@@ -33546,6 +33550,65 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_apply_skips_preflight_without_candidate_tsv() {
+        let fastq = write_test_fastq(
+            "read-terminal-skip-preflight",
+            &[&b"AAACCC"[..], &b"AAACCC"[..]],
+        );
+        let records = vec![test_path_sequence_record(0, b"CCCGGG", "record")];
+        let config = ReadTerminalExtendConfig {
+            direction: ReadTerminalExtendDirection::Prefix,
+            min_support: 2,
+            suffix_min_support: 0,
+            ..support_rejected_replay_test_config(fastq.as_path())
+        };
+
+        let (extended, stats) = extend_path_sequence_prefixes_with_reads(records, config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(extended[0].seq, b"AAACCCGGG");
+        assert_eq!(stats.prefix_added_bases, 3);
+        assert_eq!(stats.preflight_prefix_candidates, 0);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 0);
+    }
+
+    #[test]
+    fn read_terminal_apply_keeps_preflight_with_candidate_tsv() {
+        let fastq = write_test_fastq(
+            "read-terminal-keep-preflight",
+            &[&b"AAACCC"[..], &b"AAACCC"[..]],
+        );
+        let mut candidates_path = std::env::temp_dir();
+        candidates_path.push(format!(
+            "mintx-read-terminal-keep-preflight-{}-{}.tsv",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let records = vec![test_path_sequence_record(0, b"CCCGGG", "record")];
+        let config = ReadTerminalExtendConfig {
+            direction: ReadTerminalExtendDirection::Prefix,
+            min_support: 2,
+            suffix_min_support: 0,
+            candidate_path: Some(candidates_path.as_path()),
+            ..support_rejected_replay_test_config(fastq.as_path())
+        };
+
+        let (extended, stats) = extend_path_sequence_prefixes_with_reads(records, config).unwrap();
+        let candidate_tsv = std::fs::read_to_string(&candidates_path).unwrap();
+
+        remove_file(fastq).unwrap();
+        remove_file(candidates_path).unwrap();
+        assert_eq!(extended[0].seq, b"AAACCCGGG");
+        assert_eq!(stats.prefix_added_bases, 3);
+        assert_eq!(stats.preflight_prefix_candidates, 1);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 1);
+        assert_eq!(candidate_tsv.lines().count(), 2);
+    }
+
+    #[test]
     fn boundary_join_exact_same_component_container_sequences_parse_annotation() {
         let exact = BoundaryJoinCandidateDiagnostic {
             record: test_path_sequence_record(
@@ -35201,7 +35264,7 @@ mod tests {
 
         remove_file(fastq).unwrap();
         assert_eq!(extended[0].seq, b"AAACCC");
-        assert_eq!(stats.preflight_suffix_accepted_candidates, 1);
+        assert_eq!(stats.preflight_suffix_accepted_candidates, 0);
         assert_eq!(stats.extended_paths, 0);
         assert_eq!(stats.suffix_added_bases, 0);
     }
@@ -35270,7 +35333,7 @@ mod tests {
             0
         );
         assert_eq!(extended_gated[0].seq, b"AAACCC");
-        assert_eq!(gated_stats.preflight_suffix_accepted_candidates, 1);
+        assert_eq!(gated_stats.preflight_suffix_accepted_candidates, 0);
         assert_eq!(
             gated_stats.suffix_same_component_shared_rejected_extensions,
             1
@@ -35356,7 +35419,7 @@ mod tests {
             0
         );
         assert_eq!(extended_gated[0].seq, b"CCCGGG");
-        assert_eq!(gated_stats.preflight_prefix_accepted_candidates, 1);
+        assert_eq!(gated_stats.preflight_prefix_accepted_candidates, 0);
         assert_eq!(
             gated_stats.prefix_same_component_shared_rejected_extensions,
             1
@@ -35452,7 +35515,7 @@ mod tests {
         );
         assert_eq!(containing_stats.extended_paths, 1);
         assert_eq!(extended_rejected[0].seq, b"AAACCC");
-        assert_eq!(rejected_stats.preflight_suffix_accepted_candidates, 2);
+        assert_eq!(rejected_stats.preflight_suffix_accepted_candidates, 0);
         assert_eq!(
             rejected_stats.suffix_contained_record_rejected_extensions,
             2
