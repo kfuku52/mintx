@@ -263,6 +263,34 @@ extensions, but they are not long enough to recover additional full transcripts.
 The next cycle should therefore target longer extension or base replacement
 around the high-coverage stitched records rather than additional filtering.
 
+## Cycle 525 Swiss-Prot Replay Selected-Truth Coverage Snapshot
+
+Cycle 525 adds a truth-aware benchmark diagnostic for Swiss-Prot candidate
+replay. After replay materialization, `bench/compare.py` now evaluates the
+replay FASTA with `evaluate_sim.py`, filters the per-record results to the
+selected `swissprot_candidate_replay_*` records, and reports whether the
+materialized selected records are contained, uncontained, full-containing, or
+near-full by best truth k-mer coverage. This is a benchmark-only diagnostic for
+simulated panels; it does not use truth during MinTx assembly.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle525:
+
+| cycle | configuration | seconds | RSS MB | stitched records | materialized selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth-contained | selected uncontained | selected contains-truth | selected near-full | selected mean best truth cov | selected max best truth cov |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle515 | guidance fractions, no replay | 17.027 | 40.7 | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle524 | stitch-only materialization | 48.711 | 387.7 | 11 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle525 | current: selected-truth coverage diagnostic | 46.326 | 384.6 | 11 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 | 0 | 4 | 0.7099 | 0.9618 |
+
+Cycle525 intentionally leaves assembly behavior unchanged while making the
+remaining fullization gap measurable. The selected replay set is clean:
+`11/11` materialized records are truth-contained, `0` are uncontained, and `0`
+contain a full truth transcript. Four selected records are near-full
+(`best_truth_kmer_coverage >= 0.9`), with a maximum best truth coverage of
+`0.9618`, but the mean selected best truth coverage is only `0.7099`. This
+confirms that additional filtering is not the main blocker; the next
+partial-to-full cycle should extend or replace these safe contained records
+with longer evidence-supported paths.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

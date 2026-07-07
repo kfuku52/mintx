@@ -13,6 +13,53 @@ from bench import compare
 
 
 class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
+    def test_candidate_replay_selected_truth_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "output_id\n"
+                "swissprot_candidate_replay_1\n"
+                "swissprot_candidate_replay_2\n"
+                "swissprot_candidate_replay_3\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tstatus\tcontains_truth\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\ttruth_kmer_precision\n"
+                "swissprot_candidate_replay_1\ttruth_contained\t0\t0.95\t0.90\t1.0\n"
+                "swissprot_candidate_replay_2\tuncontained\t1\t0.55\t0.60\t0.8\n"
+                "base_1\tuncontained\t0\t1.0\t1.0\t0.7\n"
+            )
+
+            summary = compare.summarize_swissprot_candidate_replay_selected_truth(
+                selected,
+                per_record,
+            )
+
+            self.assertEqual(summary["selected_truth_records"], "2")
+            self.assertEqual(summary["selected_truth_missing_records"], "1")
+            self.assertEqual(summary["selected_truth_contained_records"], "1")
+            self.assertEqual(summary["selected_truth_uncontained_records"], "1")
+            self.assertEqual(summary["selected_truth_contains_truth_records"], "1")
+            self.assertEqual(summary["selected_truth_near_full_records"], "1")
+            self.assertEqual(
+                summary["selected_truth_mean_best_truth_kmer_coverage"],
+                "0.75",
+            )
+            self.assertEqual(
+                summary["selected_truth_max_best_truth_kmer_coverage"],
+                "0.95",
+            )
+            self.assertEqual(
+                summary["selected_truth_mean_best_truth_record_kmer_fraction"],
+                "0.75",
+            )
+            self.assertEqual(
+                summary["selected_truth_mean_truth_kmer_precision"],
+                "0.9",
+            )
+
     def test_summary_fields_include_swissprot_replay_stitch_policy_counters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.tsv"
