@@ -1220,15 +1220,7 @@ fn append_query_sketches(
 ) -> Result<()> {
     for_each_fasta_record(query_fasta, |query| {
         let mut query_kmers = HashSet::<u64>::new();
-        let mut best_frame = 1_i8;
-        let mut best_frame_len = 0_usize;
-        for (frame, peptide) in translated_frames(&query.seq) {
-            if peptide.len() > best_frame_len {
-                best_frame = frame;
-                best_frame_len = peptide.len();
-            }
-            add_peptide_kmers(&peptide, SWISSPROT_SKETCH_K, &mut query_kmers);
-        }
+        let best_frame = add_translated_query_kmers(&query.seq, &mut query_kmers);
         if query_kmers.is_empty() {
             return Ok(());
         }
@@ -1337,43 +1329,90 @@ fn fasta_reader(path: &Path) -> Result<Box<dyn BufRead>> {
     }
 }
 
-fn translated_frames(seq: &[u8]) -> Vec<(i8, Vec<u8>)> {
-    let mut frames = Vec::new();
+fn add_translated_query_kmers(seq: &[u8], kmers: &mut HashSet<u64>) -> i8 {
+    let mut best_frame = 1_i8;
+    let mut best_frame_len = 0_usize;
     for offset in 0..3 {
-        frames.push(((offset + 1) as i8, translate_frame(seq, offset)));
+        let frame_len = add_frame_kmers(seq, offset, kmers);
+        let frame = (offset + 1) as i8;
+        if frame_len > best_frame_len {
+            best_frame = frame;
+            best_frame_len = frame_len;
+        }
     }
-    let rc = reverse_complement_dna(seq);
     for offset in 0..3 {
-        frames.push((-((offset + 1) as i8), translate_frame(&rc, offset)));
+        let frame_len = add_revcomp_frame_kmers(seq, offset, kmers);
+        let frame = -((offset + 1) as i8);
+        if frame_len > best_frame_len {
+            best_frame = frame;
+            best_frame_len = frame_len;
+        }
     }
-    frames
+    best_frame
 }
 
-fn translate_frame(seq: &[u8], offset: usize) -> Vec<u8> {
-    let mut peptide = Vec::new();
+fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize {
     let mut pos = offset;
+    let mut translated = 0_usize;
+    let mut rolling = 0_u64;
+    let mask = peptide_kmer_mask(SWISSPROT_SKETCH_K);
     while pos + 3 <= seq.len() {
         if let Some(aa) = translate_codon(&seq[pos..pos + 3]) {
             if aa != b'*' {
-                peptide.push(aa);
+                translated += 1;
+                rolling = ((rolling << 8) | u64::from(aa)) & mask;
+                if translated >= SWISSPROT_SKETCH_K {
+                    kmers.insert(rolling);
+                }
             }
         }
         pos += 3;
     }
-    peptide
+    translated
 }
 
-fn reverse_complement_dna(seq: &[u8]) -> Vec<u8> {
-    seq.iter()
-        .rev()
-        .map(|base| match base.to_ascii_uppercase() {
-            b'A' => b'T',
-            b'C' => b'G',
-            b'G' => b'C',
-            b'T' | b'U' => b'A',
-            _ => b'N',
-        })
-        .collect()
+fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut HashSet<u64>) -> usize {
+    let mut pos = offset;
+    let mut translated = 0_usize;
+    let mut rolling = 0_u64;
+    let mask = peptide_kmer_mask(SWISSPROT_SKETCH_K);
+    while pos + 3 <= seq.len() {
+        let right = seq.len() - 1 - pos;
+        let codon = [
+            complement_dna_base(seq[right]),
+            complement_dna_base(seq[right - 1]),
+            complement_dna_base(seq[right - 2]),
+        ];
+        if let Some(aa) = translate_codon(&codon) {
+            if aa != b'*' {
+                translated += 1;
+                rolling = ((rolling << 8) | u64::from(aa)) & mask;
+                if translated >= SWISSPROT_SKETCH_K {
+                    kmers.insert(rolling);
+                }
+            }
+        }
+        pos += 3;
+    }
+    translated
+}
+
+fn peptide_kmer_mask(k: usize) -> u64 {
+    if k >= 8 {
+        u64::MAX
+    } else {
+        (1_u64 << (8 * k)) - 1
+    }
+}
+
+fn complement_dna_base(base: u8) -> u8 {
+    match base.to_ascii_uppercase() {
+        b'A' => b'T',
+        b'C' => b'G',
+        b'G' => b'C',
+        b'T' | b'U' => b'A',
+        _ => b'N',
+    }
 }
 
 fn translate_codon(codon: &[u8]) -> Option<u8> {
@@ -1409,17 +1448,6 @@ fn translate_codon(codon: &[u8]) -> Option<u8> {
         b"GGT" | b"GGC" | b"GGA" | b"GGG" => b'G',
         _ => return None,
     })
-}
-
-fn add_peptide_kmers(seq: &[u8], k: usize, kmers: &mut HashSet<u64>) {
-    if k == 0 || seq.len() < k {
-        return;
-    }
-    for window in seq.windows(k) {
-        if let Some(encoded) = encode_peptide_kmer(window) {
-            kmers.insert(encoded);
-        }
-    }
 }
 
 fn encode_peptide_kmer(kmer: &[u8]) -> Option<u64> {

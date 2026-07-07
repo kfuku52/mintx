@@ -467,6 +467,28 @@ peak RSS from `319.3 MB` to `135.9 MB` on the current sketch replay path.
 Swiss-Prot phase time is effectively unchanged (`19992 ms` to `19915 ms`), so
 the win is primarily lower memory rather than faster scoring.
 
+## Cycle 532 Rolling Swiss-Prot Query Translation Snapshot
+
+Cycle 532 removes the remaining translated-peptide allocation from Swiss-Prot
+query sketching. Query DNA is now translated frame-by-frame into a rolling
+5-aa k-mer encoder, including reverse-complement frames directly from the
+original sequence. This preserves the old behavior of skipping stop/invalid
+codons while avoiding per-frame peptide vectors and reverse-complement sequence
+materialization.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle532:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle522 | 10-cycle baseline: paired stitch sketch replay | 46.544 | 391.9 | 36800 | 53 | 215 | 0.56 | 0.56 | 0.7506 | 0.8774 | 0.9988 | 27 | 0.71960 | n/a/n/a/n/a/n/a |
+| Cycle531 | previous: streaming sketch postings | 30.056 | 135.9 | 19915 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle532 | current: rolling translated k-mers | 29.703 | 139.5 | 19454 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+The rolling query translator keeps Cycle531's recall and precision unchanged,
+while shaving wall time from `30.056 s` to `29.703 s` and Swiss-Prot phase time
+from `19915 ms` to `19454 ms`. RSS is effectively flat at the post-Cycle531
+level (`135.9 MB` to `139.5 MB`) and remains far below the Cycle522 baseline.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
