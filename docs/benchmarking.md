@@ -173,6 +173,37 @@ that simple candidate filtering has mostly cleaned the replay surface; the next
 full-recall work should focus on combining or replacing terminal fragments
 rather than appending ever-smaller single-end candidates.
 
+## Cycle 522 Swiss-Prot Replay Paired-Flank Stitch Snapshot
+
+Cycle 522 adds a replay-side paired-flank requirement:
+`--require-paired-contained-base-flanks` keeps only selected candidates that
+contain a base assembly record in a group with both left and right selected
+flanks. The compare harness forwards it as
+`--mintx-swissprot-candidate-replay-require-paired-contained-base-flanks`.
+This lets read-terminal replay focus on candidates that can plausibly be
+stitched around the same partial base instead of appending isolated one-sided
+extensions.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle522:
+
+| cycle | configuration | seconds | RSS MB | paired groups | paired filtered | stitched records | stitch added bases | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle512 | 10-cycle baseline: sketch report aliases, no replay | 8.705 | 32.7 | n/a | n/a | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 |
+| Cycle521 | previous: cover `0.8` + source mean cov `5` replay | 46.488 | 383.8 | n/a | n/a | 0 | 0 | 53 | 240 | 0.56 | 0.56 | 0.7514 | 0.8779 | 0.9978 | 30 | 0.72000 |
+| Cycle522 | current: paired flank + strict protein-guarded stitch | 46.544 | 391.9 | 14 | 19 | 5 | 21 | 53 | 215 | 0.56 | 0.56 | 0.7506 | 0.8774 | 0.9988 | 27 | 0.71960 |
+
+Cycle522 again improves replay safety but not full recall. The paired-flank
+filter leaves `28` materialized selected records from the `53` selected rows,
+and the strict stitch guard creates `5` stitched records while rejecting `8`
+groups on protein-coordinate flank order. The selected truth audit improves
+from `48` truth-supported / `5` truth-uncontained in Cycle521 to `26`
+truth-supported / `2` truth-uncontained in the materialized Cycle522 selected
+set. Assembly-level uncontained contigs fall from `30` to `27`, precision rises
+from `0.9978` to `0.9988`, but full/full-contained recall remains `0.56`.
+The next full-recall cycle should inspect the `8` protein-order-rejected paired
+groups: they are now the most obvious place where useful prefix/suffix pairs
+may be getting blocked before they can form longer transcripts.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

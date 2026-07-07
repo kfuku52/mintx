@@ -33,6 +33,9 @@ SUMMARY_FIELDS = [
     "top_query_cover_filtered_records",
     "min_read_terminal_source_mean_cov",
     "read_terminal_source_mean_cov_filtered_records",
+    "paired_contained_base_flanks_required",
+    "paired_contained_base_flank_groups",
+    "paired_contained_base_flank_filtered_records",
     "selected_records",
     "selected_bases",
     "selected_strong_unique_records",
@@ -262,6 +265,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--require-paired-contained-base-flanks",
+        action="store_true",
+        help=(
+            "only replay selected rows that contain a base assembly record in a "
+            "group with both left and right selected flanks"
+        ),
+    )
+    parser.add_argument(
         "--stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -460,6 +471,12 @@ def main() -> int:
         args.min_read_terminal_source_mean_cov,
     )
     summary.update(selection_summary)
+    selected, paired_summary = filter_paired_contained_base_flanks(
+        selected,
+        base_records,
+        require=getattr(args, "require_paired_contained_base_flanks", False),
+    )
+    summary.update(paired_summary)
     if selected:
         summary["status"] = "ok"
     else:
@@ -620,6 +637,58 @@ def selected_protein_guidance_summary(selected: list[dict[str, str]]) -> dict[st
         "selected_no_hit_records": str(counts["no_hit"]),
         "selected_no_hit_fraction": format_float(counts["no_hit"] / total),
     }
+
+
+def filter_paired_contained_base_flanks(
+    selected: list[dict[str, str]],
+    base_records: list[tuple[str, str]],
+    *,
+    require: bool,
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    summary = {
+        "paired_contained_base_flanks_required": str(bool(require)).lower(),
+        "paired_contained_base_flank_groups": "0",
+        "paired_contained_base_flank_filtered_records": "0",
+    }
+    if not require:
+        return selected, summary
+
+    groups: dict[int, dict[str, set[int]]] = {}
+    for base_index, (_base_header, base_sequence) in enumerate(base_records):
+        if not base_sequence:
+            continue
+        for selected_index, row in enumerate(selected):
+            sequence = row.get("sequence", "")
+            position = sequence.find(base_sequence)
+            if position < 0:
+                continue
+            left = sequence[:position]
+            right = sequence[position + len(base_sequence) :]
+            if not left and not right:
+                continue
+            group = groups.setdefault(base_index, {"left": set(), "right": set()})
+            if left:
+                group["left"].add(selected_index)
+            if right:
+                group["right"].add(selected_index)
+
+    paired_groups = {
+        base_index: group
+        for base_index, group in groups.items()
+        if group["left"] and group["right"]
+    }
+    keep_indexes: set[int] = set()
+    for group in paired_groups.values():
+        keep_indexes.update(group["left"])
+        keep_indexes.update(group["right"])
+    filtered = [
+        row for selected_index, row in enumerate(selected) if selected_index in keep_indexes
+    ]
+    summary["paired_contained_base_flank_groups"] = str(len(paired_groups))
+    summary["paired_contained_base_flank_filtered_records"] = str(
+        len(selected) - len(filtered)
+    )
+    return filtered, summary
 
 
 def write_outputs(

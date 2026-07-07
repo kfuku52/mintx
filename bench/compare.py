@@ -894,6 +894,13 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-require-paired-contained-base-flanks",
+        action="store_true",
+        help=(
+            "forward --require-paired-contained-base-flanks to Swiss-Prot candidate replay"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -7189,6 +7196,12 @@ def run_swissprot_candidate_replay(
                 format_number(min_read_terminal_source_mean_cov),
             ]
         )
+    if getattr(
+        args,
+        "mintx_swissprot_candidate_replay_require_paired_contained_base_flanks",
+        False,
+    ):
+        cmd.append("--require-paired-contained-base-flanks")
     stitch_recommendations = getattr(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",
