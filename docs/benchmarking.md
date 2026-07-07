@@ -11,6 +11,35 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 564 Performance Snapshot
+
+Cycle 564 removes the bounds check from the Swiss-Prot sketch query-score update
+hot helper by using `get_unchecked_mut` behind a `debug_assert!`. Query indexes
+come from the compact posting table built from the same `queries` vector, so
+they are bounded by construction; the debug assertion keeps that invariant
+visible in checked builds.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. The isolated protein
+scan timer improves slightly from `10421` ms to `10393` ms, but end-to-end
+time regresses from `22.570` s to `22.701` s and peak RSS rises from `88.4 MB`
+to `96.9 MB`. This is not a net win versus Cycle563, though it remains much
+faster than the Cycle554 10-cycle baseline. The next cycle should either find a
+larger scan-loop reduction or revert this if repeated measurements keep the
+RSS/time tradeoff unfavorable.
+
+Artifacts:
+
+- Current: `work/cycle564-unchecked-query-score-update/summary.tsv`
+- Previous: `work/cycle563-inline-swissprot-hot-helpers/summary.tsv`
+- 10-cycle baseline: `work/cycle554-restore-usize-touched-queries/summary.tsv`
+
+| cycle | role | seconds | peak RSS MB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 554 | 10-cycle baseline | 28.949 | 109.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 198 | 53 | 11 | 1674705998 | 15753 |
+| Cycle 563 | previous cycle | 22.570 | 88.4 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10421 |
+| Cycle 564 | current, unchecked query-score update | 22.701 | 96.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10393 |
+
 ## Cycle 563 Performance Snapshot
 
 Cycle 563 adds explicit inline hints to the Swiss-Prot sketch hot helpers used
