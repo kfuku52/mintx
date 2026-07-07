@@ -11,6 +11,48 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 589 Performance Snapshot
+
+Cycle 589 wires the Swiss-Prot/remap comparison matrix into both real-panel
+entry points. `bench/run_real_panel.py` and `bench/run_real_read_panel.py` now
+forward `--read-remap-method`, support-rejected replay candidate ids, stable
+candidate-filter TSVs, the boundary-container floor, primary-shorter replay
+mode, and the non-boundary/non-exact/cross-component replay audit flags. This
+keeps panel dry-runs aligned with the lower-level `bench/compare.py` options
+used in the Cycle588 support-rejected replay probes.
+
+The full rerun using the Cycle586 stable candidate filter did not replay any
+rows: `rejected_candidate_filter=1117`, `selected_rows=0`, and
+`suffix_added_bases=0`. That means the Cycle588 allow-list is stable for the
+same component/candidate record surface, but not yet stable across complete
+assembler reruns. The next partial-to-full step should generate the filter from
+the same run surface or replace it with a truth-free target key that survives
+rerun path changes.
+
+Artifacts:
+
+- Stable-filter full rerun:
+  `work/cycle589-stable-filter-rerun/summary.tsv`
+- Stable-filter replay summary:
+  `work/cycle589-stable-filter-rerun/mintx.component_read_terminal_support_rejected_replay.summary.tsv`
+- Swiss-Prot/remap matrix:
+  `work/cycle589-swissprot-remap-matrix/summary.tsv`
+
+| cycle | tool/profile | Swiss-Prot backend | remap backend | status | remap status | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | Swiss-Prot hits | Swiss-Prot records with hits |
+|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 589 | mintx stable-filter rerun | sketch | internal exact | ok | ok | 20.741 | 20.892 | 0.151 | 111.4 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | 750 | 150 |
+| Cycle 589 | mintx_swissprot_diamond_bowtie2 | DIAMOND BLASTX | Bowtie2 | ok | missing_tool | 38.089 | n/a | n/a | 890.6 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | 234 | 70 |
+| Cycle 589 | mintx_swissprot_diamond_internal | DIAMOND BLASTX | internal exact | ok | ok | 38.521 | 38.692 | 0.171 | 885.3 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | 234 | 70 |
+| Cycle 589 | mintx_swissprot_sketch_bowtie2 | internal sketch | Bowtie2 | ok | missing_tool | 20.977 | n/a | n/a | 96.1 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | 750 | 150 |
+| Cycle 589 | mintx_swissprot_sketch_internal | internal sketch | internal exact | ok | ok | 20.879 | 21.044 | 0.165 | 96.4 | 0.5000 | 0.5000 | 0.8400 | 0.3400 | 0.1400 | 0.0400 | 0.1600 | 0.6572 | 0.8954 | 0.9966 | 21 | 89 | 750 | 150 |
+
+On this Arabidopsis degraded seed1 run, DIAMOND did not change assembly
+recovery relative to the internal Swiss-Prot sketch, but it roughly doubled
+runtime (`38.5s` vs `20.9s`) and raised peak RSS from about `96 MiB` to about
+`885 MiB`. Internal exact remap completed in about `0.17s` with the same
+assembly metrics; Bowtie2 rows were assembled and evaluated, but remap itself
+reported `missing_tool` on this machine (`bowtie2-build`, `bowtie2`).
+
 ## Cycle 588 Performance Snapshot
 
 Cycle 588 makes the read-terminal support-rejected replay handoff reproducible

@@ -83,6 +83,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--tools",
                     "mintx,mintx_adaptive",
                     "--read-remap",
+                    "--read-remap-method",
+                    "internal",
                     "--bowtie2",
                     "/opt/mintx-bench/bin/bowtie2",
                     "--bowtie2-build",
@@ -131,9 +133,19 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "local_pass,source_rejected",
                     "--mintx-component-read-terminal-support-rejected-replay-side",
                     "prefix,suffix",
+                    "--mintx-component-read-terminal-support-rejected-replay-candidate-id",
+                    "candidate_a,candidate_b",
+                    "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv",
+                    str(root / "support_rejected_allow.tsv"),
+                    "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
+                    "0",
                     "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
                     "60",
+                    "--mintx-component-read-terminal-support-rejected-replay-allow-primary-shorter-sequence-added-bases",
                     "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
+                    "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
+                    "--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary",
+                    "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary",
                     "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction",
                     "0.45",
                     "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
@@ -355,11 +367,41 @@ class RunRealReadPanelTest(unittest.TestCase):
                 commands[2]["command"],
             )
             self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-candidate-id "
+                "candidate_a,candidate_b",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv "
+                f"{root / 'support_rejected_allow.tsv'}",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases 60",
                 commands[2]["command"],
             )
             self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-allow-primary-shorter-sequence-added-bases",
+                commands[2]["command"],
+            )
+            self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary",
                 commands[2]["command"],
             )
             self.assertIn(
@@ -571,6 +613,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                 commands[2]["command"],
             )
             self.assertIn("--read-remap", commands[2]["command"])
+            self.assertIn("--read-remap-method internal", commands[2]["command"])
             self.assertIn("--bowtie2 /opt/mintx-bench/bin/bowtie2", commands[2]["command"])
             self.assertIn(
                 "--bowtie2-build /opt/mintx-bench/bin/bowtie2-build",

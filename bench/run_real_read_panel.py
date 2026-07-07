@@ -266,6 +266,12 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--read-remap", action="store_true")
     parser.add_argument(
+        "--read-remap-method",
+        choices=["bowtie2", "internal"],
+        default="bowtie2",
+        help="Read remapper forwarded to bench/compare.py when --read-remap is used.",
+    )
+    parser.add_argument(
         "--bowtie2",
         default="bowtie2",
         help="Bowtie2 executable forwarded to bench/compare.py when --read-remap is used.",
@@ -525,6 +531,22 @@ def main() -> int:
         help="Forward a replay candidate side filter; may be repeated or comma-separated.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-candidate-id",
+        action="append",
+        default=[],
+        help="Forward replay candidate ids; may be repeated or comma-separated.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv",
+        help="Forward a replay candidate allow-list TSV.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
+        type=int,
+        default=None,
+        help="Forward a replay boundary-container record floor.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
         type=int,
         default=None,
@@ -571,6 +593,11 @@ def main() -> int:
         type=float,
         default=None,
         help="Forward a replay candidate terminal same-component shared-fraction filter.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-primary-shorter-sequence-added-bases",
+        action="store_true",
+        help="Forward replay acceptance of primary shorter sequence-derived added bases.",
     )
     parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
@@ -642,6 +669,21 @@ def main() -> int:
         "--mintx-component-read-terminal-support-rejected-replay-copy-source-extension-rows",
         action="store_true",
         help="Forward source-preserving extension-copy replay mode.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
+        action="store_true",
+        help="Forward replay acceptance of non-boundary source rows.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary",
+        action="store_true",
+        help="Forward replay acceptance of non-exact boundary matches.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary",
+        action="store_true",
+        help="Forward replay acceptance of cross-component boundary matches.",
     )
     parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch",
@@ -3854,6 +3896,32 @@ def build_compare_cmd(
                 side,
             ]
         )
+    for candidate_id in args.mintx_component_read_terminal_support_rejected_replay_candidate_id:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-candidate-id",
+                candidate_id,
+            ]
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv",
+                args.mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv,
+            ]
+        )
+    if (
+        args.mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records
+                ),
+            ]
+        )
     if (
         args.mintx_component_read_terminal_support_rejected_replay_max_trimmed_extension_bases
         is not None
@@ -3912,6 +3980,10 @@ def build_compare_cmd(
     ]:
         if value is not None:
             cmd.extend([option, formatter(value)])
+    if args.mintx_component_read_terminal_support_rejected_replay_allow_primary_shorter_sequence_added_bases:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-allow-primary-shorter-sequence-added-bases"
+        )
     if args.mintx_component_read_terminal_support_rejected_replay_allow_shorter_sequence_added_bases:
         cmd.append(
             "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases"
@@ -3979,6 +4051,18 @@ def build_compare_cmd(
     if args.mintx_component_read_terminal_support_rejected_replay_copy_source_extension_rows:
         cmd.append(
             "--mintx-component-read-terminal-support-rejected-replay-copy-source-extension-rows"
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source"
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary"
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary"
         )
     if args.mintx_component_read_terminal_support_rejected_stitch:
         cmd.extend(
@@ -4242,6 +4326,8 @@ def build_compare_cmd(
         cmd.extend(
             [
                 "--read-remap",
+                "--read-remap-method",
+                args.read_remap_method,
                 "--bowtie2",
                 args.bowtie2,
                 "--bowtie2-build",
