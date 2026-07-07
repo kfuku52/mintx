@@ -886,6 +886,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-min-read-terminal-source-mean-cov",
+        type=float,
+        default=0.0,
+        help=(
+            "forward --min-read-terminal-source-mean-cov to Swiss-Prot candidate replay"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -7169,6 +7177,18 @@ def run_swissprot_candidate_replay(
     )
     if min_top_query_cover > 0.0:
         cmd.extend(["--min-top-query-cover-fraction", format_number(min_top_query_cover)])
+    min_read_terminal_source_mean_cov = getattr(
+        args,
+        "mintx_swissprot_candidate_replay_min_read_terminal_source_mean_cov",
+        0.0,
+    )
+    if min_read_terminal_source_mean_cov > 0.0:
+        cmd.extend(
+            [
+                "--min-read-terminal-source-mean-cov",
+                format_number(min_read_terminal_source_mean_cov),
+            ]
+        )
     stitch_recommendations = getattr(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",

@@ -31,6 +31,8 @@ SUMMARY_FIELDS = [
     "protein_guidance_filtered_records",
     "min_top_query_cover_fraction",
     "top_query_cover_filtered_records",
+    "min_read_terminal_source_mean_cov",
+    "read_terminal_source_mean_cov_filtered_records",
     "selected_records",
     "selected_bases",
     "selected_strong_unique_records",
@@ -251,6 +253,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-read-terminal-source-mean-cov",
+        type=float,
+        default=0.0,
+        help=(
+            "only replay rows whose read_terminal_source_mean_cov is at least "
+            "this value after the recommendation gate"
+        ),
+    )
+    parser.add_argument(
         "--stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -446,6 +457,7 @@ def main() -> int:
         set(args.require_protein_guidance_class or []),
         set(args.require_candidate_label or []),
         args.min_top_query_cover_fraction,
+        args.min_read_terminal_source_mean_cov,
     )
     summary.update(selection_summary)
     if selected:
@@ -463,6 +475,7 @@ def select_records(
     required_protein_guidance_classes: set[str],
     required_candidate_labels: set[str],
     min_top_query_cover_fraction: float,
+    min_read_terminal_source_mean_cov: float,
 ) -> tuple[list[dict[str, str]], dict[str, str]]:
     field = recommendation.get("field", "")
     direction = recommendation.get("direction", "")
@@ -474,6 +487,7 @@ def select_records(
     candidate_label_filtered = 0
     protein_guidance_filtered = 0
     top_query_cover_filtered = 0
+    read_terminal_source_mean_cov_filtered = 0
     selected_bases = 0
     if not field or not direction or threshold is None:
         return selected, {
@@ -484,6 +498,10 @@ def select_records(
             "protein_guidance_filtered_records": "0",
             "min_top_query_cover_fraction": format_float(min_top_query_cover_fraction),
             "top_query_cover_filtered_records": "0",
+            "min_read_terminal_source_mean_cov": format_float(
+                min_read_terminal_source_mean_cov
+            ),
+            "read_terminal_source_mean_cov_filtered_records": "0",
             "selected_records": "0",
             "selected_bases": "0",
             **selected_protein_guidance_summary([]),
@@ -520,6 +538,16 @@ def select_records(
         ):
             top_query_cover_filtered += 1
             continue
+        source_mean_cov = parse_float(record.get("read_terminal_source_mean_cov", ""))
+        if (
+            min_read_terminal_source_mean_cov > 0.0
+            and (
+                source_mean_cov is None
+                or source_mean_cov < min_read_terminal_source_mean_cov
+            )
+        ):
+            read_terminal_source_mean_cov_filtered += 1
+            continue
         record_id = record.get("record_id", "")
         fasta_records = candidate_fastas.get(label)
         if fasta_records is None:
@@ -552,6 +580,12 @@ def select_records(
         "protein_guidance_filtered_records": str(protein_guidance_filtered),
         "min_top_query_cover_fraction": format_float(min_top_query_cover_fraction),
         "top_query_cover_filtered_records": str(top_query_cover_filtered),
+        "min_read_terminal_source_mean_cov": format_float(
+            min_read_terminal_source_mean_cov
+        ),
+        "read_terminal_source_mean_cov_filtered_records": str(
+            read_terminal_source_mean_cov_filtered
+        ),
         "selected_records": str(len(selected)),
         "selected_bases": str(selected_bases),
         **selected_protein_guidance_summary(selected),

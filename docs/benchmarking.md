@@ -143,6 +143,36 @@ The remaining problem is not this weak-protein-match noise class; it is that
 the accepted read-terminal materializations still do not convert additional
 partials into full-length transcripts.
 
+## Cycle 521 Swiss-Prot Replay Source-Coverage Gate Snapshot
+
+Cycle 521 adds a replay-side floor on
+`read_terminal_source_mean_cov`. The new
+`--min-read-terminal-source-mean-cov` option in
+`bench/replay_swissprot_candidates.py` is forwarded by
+`bench/compare.py` as
+`--mintx-swissprot-candidate-replay-min-read-terminal-source-mean-cov`. This
+keeps high protein-cover read-terminal candidates only when their source
+component has enough read support.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle521:
+
+| cycle | configuration | seconds | RSS MB | min top-query cover | min source mean cov | source-cov filtered | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle511 | 10-cycle baseline: sketch matching-kmer skip, no replay | 8.858 | 30.0 | n/a | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 |
+| Cycle520 | previous: read-terminal cover `0.8` replay | 48.621 | 389.2 | 0.800000 | n/a | n/a | 141 | 328 | 0.56 | 0.56 | 0.7537 | 0.8843 | 0.9928 | 45 | 0.72245 |
+| Cycle521 | current: cover `0.8` + source mean cov `5` replay | 46.488 | 383.8 | 0.800000 | 5.000000 | 88 | 53 | 240 | 0.56 | 0.56 | 0.7514 | 0.8779 | 0.9978 | 30 | 0.72000 |
+
+Cycle521 improves replay safety but still does not improve full recall. The
+source-coverage gate reduces selected read-terminal candidates from `141` to
+`53`; the selected truth audit shifts from `121` truth-supported / `20`
+truth-uncontained in Cycle520 to `48` truth-supported / `5` truth-uncontained.
+Assembly-level uncontained contigs fall from `45` to `30`, and precision rises
+from `0.9928` to `0.9978`. The cost is a small k-mer recall drop
+(`0.8843` to `0.8779`) and no full/full-contained recall gain. This suggests
+that simple candidate filtering has mostly cleaned the replay surface; the next
+full-recall work should focus on combining or replacing terminal fragments
+rather than appending ever-smaller single-end candidates.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by

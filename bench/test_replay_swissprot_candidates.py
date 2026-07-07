@@ -296,6 +296,70 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(summary_row["top_query_cover_filtered_records"], "1")
             self.assertEqual(summary_row["selected_records"], "1")
 
+    def test_can_filter_by_min_read_terminal_source_mean_cov(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\t"
+                "read_terminal_source_mean_cov\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\thigh_cov\t12\t0.900000\tstrong_unique\t"
+                "7.500000\tP1\tsp|P1|HIGH\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tlow_cov\t12\t0.900000\tstrong_unique\t"
+                "2.000000\tP2\tsp|P2|LOW\t70.0\t50.0\tuncontained\ttruth_uncontained\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t0.100000\t"
+                "top_query_cover_fraction>=0.100000\t1\t1\t1.000000\t1\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">high_cov\nAAACCCGGGTTT\n>low_cov\nTTTCCCAAAGGG\n")
+            replay = root / "replay.fa"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--recommendation",
+                    str(recommendation),
+                    "--candidate-fasta",
+                    f"manual={candidates}",
+                    "--out",
+                    str(replay),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                    "--min-read-terminal-source-mean-cov",
+                    "5.0",
+                ],
+                check=True,
+            )
+
+            replay_text = replay.read_text()
+            self.assertIn("record_id=high_cov", replay_text)
+            self.assertNotIn("record_id=low_cov", replay_text)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["min_read_terminal_source_mean_cov"], "5.000000")
+            self.assertEqual(
+                summary_row["read_terminal_source_mean_cov_filtered_records"],
+                "1",
+            )
+            self.assertEqual(summary_row["selected_records"], "1")
+
     def test_prefers_recommended_row_and_filters_matching_run_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
