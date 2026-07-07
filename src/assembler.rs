@@ -23557,18 +23557,20 @@ fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
     } else {
         (right, left)
     };
-    let mut previous = vec![0_usize; short.len() + 1];
+    let mut lengths = vec![0_usize; short.len() + 1];
     let mut best = 0_usize;
     for &long_base in long {
-        let mut current = vec![0_usize; short.len() + 1];
-        for (idx, &short_base) in short.iter().enumerate() {
+        for idx in (0..short.len()).rev() {
+            let short_base = short[idx];
             if short_base == long_base {
-                let shared = previous[idx].saturating_add(1);
-                current[idx + 1] = shared;
+                let shared = lengths[idx].saturating_add(1);
+                lengths[idx + 1] = shared;
                 best = best.max(shared);
+            } else {
+                lengths[idx + 1] = 0;
             }
         }
-        previous = current;
+        lengths[0] = 0;
     }
     best
 }

@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle500 keeps the speed/RAM probe on the larger 50tx/10k core panel and
+  targets the read-terminal context bottleneck directly. The shared-substring
+  scorer used by read-terminal same-component context now reuses one dynamic
+  programming row and updates it in reverse, instead of allocating a fresh row
+  for every base in the longer sequence. On
+  `work/cycle500-shared-substring-one-row/aggregate_comparison.tsv`, mean wall
+  time improves from Cycle499's `13.181` seconds to `11.212` seconds and
+  read-terminal time drops from `12283.3 ms` to `10379.3 ms` with unchanged
+  assembly metrics: full+contained recall `0.3300`, path full `0.0050`, truth
+  contained `0.0050`, mean transcript coverage `0.5618`, k-mer recall
+  `0.8578`, k-mer precision `0.9804`, and `28.00` uncontained contigs. Mean
+  RSS regresses from `28.6 MB` to `30.3 MB`, so this cycle is a clear speed
+  win but not a RAM win. Two rejected probes are preserved under
+  `work/cycle500-shared-substring-reuse/` and
+  `work/cycle500-selection-length-guards/`; both slowed the large-panel and
+  human-heavy measurements.
+
 - Cycle499 splits read-terminal selection context scoring from the full
   diagnostic context builder. Candidate selection only needs numeric
   same-component containment/shared-base scores, so it no longer clones best

@@ -356,6 +356,40 @@ python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/g
 python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle499-selection-context-lite/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle500 keeps the larger 50tx/10k core panel and optimizes the
+read-terminal shared-substring scorer used by same-component context checks.
+The scorer now reuses one dynamic-programming row and updates it in reverse,
+instead of allocating a fresh row for every base in the longer sequence. The
+retained rows are in `work/cycle500-shared-substring-one-row/`, with aggregate
+results in
+`work/cycle500-shared-substring-one-row/aggregate_comparison.tsv`.
+
+This is a clear speed win with unchanged assembly metrics. Mean wall time
+drops by about 15% versus Cycle499, and mean read-terminal time drops by about
+1.9 seconds. Mean RSS is slightly higher, so Cycle500 should be treated as a
+speed cycle rather than a RAM cycle. Two probes were rejected before this
+version: `work/cycle500-shared-substring-reuse/` reused two DP buffers but
+slowed the panel, and `work/cycle500-selection-length-guards/` added length
+guards only and also slowed the panel.
+
+| reported cycle | measured cycle | panel | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle499 | 499 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 13.181 | 28.6 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 12283.3 | 601.5 |
+| Cycle500 | 500 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 11.212 | 30.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 10379.3 | 523.5 |
+
+Cycle500 verification included:
+
+```zsh
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-human/degraded/seed1/reads.transcripts.fa --outdir work/cycle500-shared-substring-one-row/gencode-human/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle500-shared-substring-one-row/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle492 verification included:
 
 ```zsh
