@@ -10578,8 +10578,13 @@ def run_read_remap(
         "remap_seconds": "",
         "remap_bowtie2": bowtie2 or "",
         "remap_bowtie2_build": bowtie2_build or "",
+        "remap_query_unit": "",
+        "remap_query_records": "",
+        "remap_query_pairs": "",
         "remap_bowtie2_input_reads": "",
         "remap_overall_alignment_rate": "",
+        "remap_pair_any_mate_rate": "",
+        "remap_pair_both_mates_rate": "",
         "remap_log": str(log),
         "remap_index_command": "",
         "remap_command": "",
@@ -10657,8 +10662,13 @@ def run_internal_exact_read_remap(
         "remap_seconds": "",
         "remap_bowtie2": "internal-exact",
         "remap_bowtie2_build": "",
+        "remap_query_unit": "",
+        "remap_query_records": "",
+        "remap_query_pairs": "",
         "remap_bowtie2_input_reads": "",
         "remap_overall_alignment_rate": "",
+        "remap_pair_any_mate_rate": "",
+        "remap_pair_both_mates_rate": "",
         "remap_log": str(log),
         "remap_index_command": "",
         "remap_command": "internal exact read/rc containment",
@@ -10670,17 +10680,20 @@ def run_internal_exact_read_remap(
             for seq in read_fastx_sequences_for_compare(assembly)
             if is_acgt_sequence(seq)
         ]
-        reads = [
+        left_reads = [
             seq
             for seq in read_fastx_sequences_for_compare(Path(args.left))
             if is_acgt_sequence(seq)
         ]
+        reads = list(left_reads)
+        right_reads: list[str] = []
         if args.right:
-            reads.extend(
+            right_reads = [
                 seq
                 for seq in read_fastx_sequences_for_compare(Path(args.right))
                 if is_acgt_sequence(seq)
-            )
+            ]
+            reads.extend(right_reads)
         read_lengths = {len(read) for read in reads if read}
         windows_by_len: dict[int, set[str]] = {}
         for length in sorted(read_lengths):
@@ -10691,14 +10704,36 @@ def run_internal_exact_read_remap(
                 for offset in range(0, len(contig) - length + 1):
                     windows.add(contig[offset : offset + length])
             windows_by_len[length] = windows
-        matched = 0
+        matched_flags = []
         for read in reads:
             windows = windows_by_len.get(len(read), set())
-            if read in windows or reverse_complement_for_compare(read) in windows:
-                matched += 1
+            matched_flags.append(
+                read in windows or reverse_complement_for_compare(read) in windows
+            )
+        matched = sum(1 for flag in matched_flags if flag)
         total = len(reads)
+        result["remap_query_unit"] = "mates" if args.right else "reads"
+        result["remap_query_records"] = str(total)
         result["remap_bowtie2_input_reads"] = str(total)
         result["remap_overall_alignment_rate"] = format_number(matched / total if total else 0.0)
+        if args.right:
+            left_n = len(left_reads)
+            right_n = len(right_reads)
+            pair_total = min(left_n, right_n)
+            left_flags = matched_flags[:left_n]
+            right_flags = matched_flags[left_n : left_n + right_n]
+            pair_any = 0
+            pair_both = 0
+            for left_hit, right_hit in zip(left_flags, right_flags):
+                pair_any += 1 if left_hit or right_hit else 0
+                pair_both += 1 if left_hit and right_hit else 0
+            result["remap_query_pairs"] = str(pair_total)
+            result["remap_pair_any_mate_rate"] = format_number(
+                pair_any / pair_total if pair_total else 0.0
+            )
+            result["remap_pair_both_mates_rate"] = format_number(
+                pair_both / pair_total if pair_total else 0.0
+            )
         result["remap_status"] = "ok"
         log.write_text(
             "\n".join(
@@ -10709,6 +10744,10 @@ def run_internal_exact_read_remap(
                     f"reads: {total}",
                     f"matched: {matched}",
                     f"overall_alignment_rate: {result['remap_overall_alignment_rate']}",
+                    f"query_unit: {result['remap_query_unit']}",
+                    f"query_pairs: {result['remap_query_pairs']}",
+                    f"pair_any_mate_rate: {result['remap_pair_any_mate_rate']}",
+                    f"pair_both_mates_rate: {result['remap_pair_both_mates_rate']}",
                     "",
                 ]
             )
@@ -10722,15 +10761,30 @@ def run_internal_exact_read_remap(
 
 def parse_bowtie2_remap_log(text: str) -> dict[str, str]:
     metrics = {
+        "remap_query_unit": "",
+        "remap_query_records": "",
+        "remap_query_pairs": "",
         "remap_bowtie2_input_reads": "",
         "remap_overall_alignment_rate": "",
+        "remap_pair_any_mate_rate": "",
+        "remap_pair_both_mates_rate": "",
     }
     read_match = re.search(r"^\s*([0-9,]+)\s+reads; of these:", text, re.MULTILINE)
     if read_match:
-        metrics["remap_bowtie2_input_reads"] = read_match.group(1).replace(",", "")
+        input_reads = read_match.group(1).replace(",", "")
+        metrics["remap_bowtie2_input_reads"] = input_reads
+        metrics["remap_query_records"] = input_reads
+        if re.search(r"^\s*[0-9,]+\s+\([0-9.]+%\)\s+were paired;", text, re.MULTILINE):
+            metrics["remap_query_unit"] = "pairs"
+            metrics["remap_query_pairs"] = input_reads
+        else:
+            metrics["remap_query_unit"] = "reads"
     rate_match = re.search(r"^\s*([0-9.]+)%\s+overall alignment rate", text, re.MULTILINE)
     if rate_match:
-        metrics["remap_overall_alignment_rate"] = format_number(float(rate_match.group(1)) / 100.0)
+        rate = format_number(float(rate_match.group(1)) / 100.0)
+        metrics["remap_overall_alignment_rate"] = rate
+        if metrics["remap_query_unit"] == "pairs":
+            metrics["remap_pair_any_mate_rate"] = rate
     return metrics
 
 
@@ -10777,8 +10831,13 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "remap_seconds",
             "remap_bowtie2",
             "remap_bowtie2_build",
+            "remap_query_unit",
+            "remap_query_records",
+            "remap_query_pairs",
             "remap_bowtie2_input_reads",
             "remap_overall_alignment_rate",
+            "remap_pair_any_mate_rate",
+            "remap_pair_both_mates_rate",
             "remap_per_assembly_mbase",
             "remap_per_nonredundant_mbase",
             "assembly_mbase_per_remap",
@@ -12387,8 +12446,13 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_selected_long_pair_rate_median",
         "report_component_path_selected_graph_fill_fraction_median",
         "remap_seconds",
+        "remap_query_unit",
+        "remap_query_records",
+        "remap_query_pairs",
         "remap_bowtie2_input_reads",
         "remap_overall_alignment_rate",
+        "remap_pair_any_mate_rate",
+        "remap_pair_both_mates_rate",
         "remap_per_assembly_mbase",
         "remap_per_nonredundant_mbase",
         "assembly_mbase_per_remap",

@@ -11,6 +11,53 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 576 Performance Snapshot
+
+Cycle 576 makes the read-remap backend comparison auditable by recording the
+query denominator used by each backend. `bench/compare.py` now writes
+`remap_query_unit`, `remap_query_records`, `remap_query_pairs`,
+`remap_pair_any_mate_rate`, and `remap_pair_both_mates_rate`. This keeps the
+legacy `remap_overall_alignment_rate` column stable while making clear that
+Bowtie2 paired-end runs report pairs/fragments and the internal exact remapper
+still reports mate-level containment as its primary rate.
+
+On the strict degraded Arabidopsis seed1 standard benchmark with Swiss-Prot
+sketch guidance and candidate replay, assembly quality is unchanged from the
+comparable Cycle574/Cycle566 standard runs. The new remap fields show
+`20000` mate queries and `10000` pairs for the paired-end input; the internal
+exact remapper reports mate-level rate `0.7193`, pair-any-mate rate `0.9174`,
+and pair-both-mates rate `0.5212`. Compared with Cycle574, this single run is
+slightly faster (`23.807` s to `23.663` s) and lower RSS (`84.8 MiB` to
+`78.3 MiB`), but this cycle should be treated as a benchmark-quality
+instrumentation improvement rather than an assembler recall improvement.
+
+The focused Bowtie2/internal remap ablation with explicit Bowtie2 binaries from
+the `mintx-bench` conda environment shows the same denominator distinction:
+Bowtie2 reports `10000` pairs with overall/pair rate `0.8034`, while internal
+exact reports `20000` mates, `10000` pairs, mate rate `0.5530`, pair-any-mate
+rate `0.7681`, and pair-both-mates rate `0.3378`. Internal remap remains faster
+on this small run (`0.135` s versus Bowtie2 `0.878` s remap time).
+
+Artifacts:
+
+- Current standard: `work/cycle576-remap-unit-standard/summary.tsv`
+- Current remap ablation: `work/cycle576-remap-unit-ablation/summary.tsv`
+- Previous cycle backend profile: `work/cycle575-backend-profile-ablation/summary.tsv`
+- Previous comparable standard: `work/cycle574-read-terminal-lazy-applied-fields/summary.tsv`
+- 10-cycle baseline: `work/cycle566-single-borrow-query-score-update/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal paths | read-terminal ms | protein scan ms | remap unit | remap queries | remap pairs | remap rate | pair any | pair both |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| Cycle 566 | 10-cycle baseline | 22.679 | 81.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8383 | 10382 | n/a | n/a | n/a | 0.7193 | n/a | n/a |
+| Cycle 574 | previous comparable standard | 23.807 | 84.8 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8853 | 11038 | n/a | n/a | n/a | 0.7193 | n/a | n/a |
+| Cycle 575 | previous cycle backend sketch | 23.916 | 84.7 | 0.5400 | 0.5400 | 0.7487 | 0.8733 | 0.9994 | 25 | 187 | n/a | n/a | 49 | 8801 | 11068 | n/a | n/a | n/a | 0.7187 | n/a | n/a |
+| Cycle 576 | current standard | 23.663 | 78.3 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 49 | 8732 | 10896 | mates | 20000 | 10000 | 0.7193 | 0.9174 | 0.5212 |
+
+| cycle | profile | remap method | remap seconds | query unit | query records | query pairs | remap rate | pair any | pair both |
+|---|---|---|---:|---|---:|---:|---:|---:|---:|
+| Cycle 576 | mintx_remap_bowtie2 | Bowtie2 | 0.878 | pairs | 10000 | 10000 | 0.8034 | 0.8034 | n/a |
+| Cycle 576 | mintx_remap_internal | internal exact | 0.135 | mates | 20000 | 10000 | 0.5530 | 0.7681 | 0.3378 |
+
 ## Cycle 575 Performance Snapshot
 
 Cycle 575 adds direct `bench/compare.py` MinTx backend profiles so Swiss-Prot

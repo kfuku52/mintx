@@ -76,6 +76,51 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertTrue(result["remap_command"].startswith(str(bowtie2)))
             self.assertEqual(result["remap_bowtie2_input_reads"], "100")
             self.assertEqual(result["remap_overall_alignment_rate"], "0.8765")
+            self.assertEqual(result["remap_query_unit"], "reads")
+            self.assertEqual(result["remap_query_records"], "100")
+
+    def test_bowtie2_paired_log_records_pair_unit(self) -> None:
+        result = compare.parse_bowtie2_remap_log(
+            "\n".join(
+                [
+                    "10,000 reads; of these:",
+                    "  10,000 (100.00%) were paired; of these:",
+                    "  80.34% overall alignment rate",
+                    "",
+                ]
+            )
+        )
+
+        self.assertEqual(result["remap_query_unit"], "pairs")
+        self.assertEqual(result["remap_query_records"], "10000")
+        self.assertEqual(result["remap_query_pairs"], "10000")
+        self.assertEqual(result["remap_overall_alignment_rate"], "0.8034")
+        self.assertEqual(result["remap_pair_any_mate_rate"], "0.8034")
+
+    def test_internal_paired_remap_records_mate_and_pair_rates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assembly = tmp_path / "assembly.fa"
+            left = tmp_path / "reads_1.fq"
+            right = tmp_path / "reads_2.fq"
+            assembly.write_text(">a\nACGTACGTACGT\n")
+            left.write_text("@r1\nACGT\n+\n!!!!\n@r2\nTTTT\n+\n!!!!\n")
+            right.write_text("@r1\nCGTA\n+\n!!!!\n@r2\nGGGG\n+\n!!!!\n")
+            args = argparse.Namespace(
+                read_remap_method="internal",
+                left=str(left),
+                right=str(right),
+            )
+
+            result = compare.run_read_remap("mintx", assembly, args, tmp_path, 1)
+
+            self.assertEqual(result["remap_status"], "ok")
+            self.assertEqual(result["remap_query_unit"], "mates")
+            self.assertEqual(result["remap_query_records"], "4")
+            self.assertEqual(result["remap_query_pairs"], "2")
+            self.assertEqual(result["remap_overall_alignment_rate"], "0.5")
+            self.assertEqual(result["remap_pair_any_mate_rate"], "0.5")
+            self.assertEqual(result["remap_pair_both_mates_rate"], "0.5")
 
 
 if __name__ == "__main__":
