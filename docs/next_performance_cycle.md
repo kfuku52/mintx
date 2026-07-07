@@ -6,6 +6,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle494 moves the component-index refactor into the final containment
+  filter, but only for larger record sets. When a containment panel has at
+  least `256` records, contained-path and terminal-overhang filtering now
+  iterate same-component record indices instead of scanning every record and
+  then checking `component_id`; smaller panels keep the previous nested scan to
+  avoid HashMap overhead. On the quick degraded Arabidopsis/yeast panel,
+  `work/cycle494-containment-component-index/aggregate_comparison.tsv` reports
+  mean seconds `2.229`, mean RSS `57.1 MB`, full+contained recall `0.6200`,
+  mean transcript coverage `0.7562`, k-mer recall `0.8947`, k-mer precision
+  `0.9972`, and `17.00` uncontained contigs. The directly comparable Cycle493
+  row was `2.188` seconds and `55.2 MB` with identical assembly metrics, so
+  this is not a quick-panel headline win. The targeted local phase improved on
+  Arabidopsis boundary-join containment (`224 ms` to `205 ms`), while total
+  runtime/RSS were dominated by other phase noise. A lower `64`-record
+  threshold was tested in
+  `work/cycle494-containment-component-index-th64/aggregate_comparison.tsv`
+  and rejected because it worsened the quick panel (`2.287` seconds,
+  `57.2 MB`). The next speed/RAM target should move back into read-terminal
+  extension and boundary-join candidate generation, where the reports still
+  spend most of the time.
+
 - Cycle493 reuses read-terminal support/conflict counts from slice-backed
   candidate selection. The apply path no longer recomputes support and conflict
   counts after choosing the best compatible prefix/suffix extension; the

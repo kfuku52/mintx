@@ -157,6 +157,41 @@ python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclas
 python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle493-read-terminal-support-cache/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle494 gates the containment-filter component index to larger record sets.
+For `records.len() >= 256`, contained-path and terminal-overhang filtering
+now iterate only same-component record indices; smaller panels keep the prior
+nested scan to avoid index allocation overhead. The aggregate is recorded in
+`work/cycle494-containment-component-index/aggregate_comparison.tsv`, with
+per-dataset rows in
+`work/cycle494-containment-component-index/per_dataset_comparison.tsv`.
+
+This preserves all assembly metrics, and the targeted Arabidopsis
+boundary-join containment phase moves from `224 ms` in Cycle493 to `205 ms`.
+The single-repeat quick-panel headline is not a speed/RAM win, however:
+wall-clock and RSS are both higher than Cycle493. A lower `64`-record
+threshold was also measured in
+`work/cycle494-containment-component-index-th64/aggregate_comparison.tsv` and
+rejected because it worsened the quick panel further.
+
+| reported cycle | measured cycle | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate |
+|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle493 | 493 | mintx | degraded-recall-full-chase-noisy | 2.188 | 55.2 | 0.6200 | 0.0100 | 0.0100 | 0.7562 | 0.8947 | 0.9972 | 17.00 | 0.1823 |
+| Cycle494 | 494 | mintx | degraded-recall-full-chase-noisy | 2.229 | 57.1 | 0.6200 | 0.0100 | 0.0100 | 0.7562 | 0.8947 | 0.9972 | 17.00 | 0.1823 |
+
+Cycle494 verification included:
+
+```zsh
+cargo test --quiet contained
+cargo test --quiet boundary_join
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-plants-arabidopsis/degraded/seed1/reads.transcripts.fa --outdir work/cycle494-containment-component-index/ensembl-plants-arabidopsis/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+python3 bench/compare.py --left work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_1.fq --right work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads_2.fq --truth work/real-panel-quick-degraded-external-kmerclass-reuse/sim/ensembl-fungi-yeast/degraded/seed1/reads.transcripts.fa --outdir work/cycle494-containment-component-index/ensembl-fungi-yeast/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
+```
+
 Cycle492 verification included:
 
 ```zsh

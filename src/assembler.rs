@@ -17688,48 +17688,101 @@ where
         return (records, stats);
     }
     let mut keep = vec![true; records.len()];
-    for (idx, record) in records.iter().enumerate() {
-        for (other_idx, other) in records.iter().enumerate() {
-            if idx == other_idx
-                || record.component_id != other.component_id
-                || other.seq.len() < record.seq.len()
-                || !can_contain(other)
-            {
+    if records.len() >= 256 {
+        let indices_by_component = component_record_indices(&records);
+        for (idx, record) in records.iter().enumerate() {
+            let Some(component_indices) = indices_by_component.get(&record.component_id) else {
                 continue;
-            }
-            if other.seq.len() == record.seq.len()
-                && (other.path.as_str(), other_idx) >= (record.path.as_str(), idx)
-            {
-                continue;
-            }
-            if sequence_contains(&other.seq, &record.seq) {
-                keep[idx] = false;
-                stats.contained_paths += 1;
-                break;
+            };
+            for &other_idx in component_indices {
+                let other = &records[other_idx];
+                if idx == other_idx || other.seq.len() < record.seq.len() || !can_contain(other) {
+                    continue;
+                }
+                if other.seq.len() == record.seq.len()
+                    && (other.path.as_str(), other_idx) >= (record.path.as_str(), idx)
+                {
+                    continue;
+                }
+                if sequence_contains(&other.seq, &record.seq) {
+                    keep[idx] = false;
+                    stats.contained_paths += 1;
+                    break;
+                }
             }
         }
-    }
-    if max_terminal_overhang_bases > 0 {
-        for (idx, record) in records.iter().enumerate() {
-            if !keep[idx] || !can_filter_terminal_overhang(record) {
-                continue;
+        if max_terminal_overhang_bases > 0 {
+            for (idx, record) in records.iter().enumerate() {
+                if !keep[idx] || !can_filter_terminal_overhang(record) {
+                    continue;
+                }
+                let Some(component_indices) = indices_by_component.get(&record.component_id) else {
+                    continue;
+                };
+                for &other_idx in component_indices {
+                    let other = &records[other_idx];
+                    if idx == other_idx
+                        || other.seq.len() <= record.seq.len()
+                        || !can_contain(other)
+                    {
+                        continue;
+                    }
+                    if sequence_contains_with_terminal_trim(
+                        &other.seq,
+                        &record.seq,
+                        max_terminal_overhang_bases,
+                    ) {
+                        keep[idx] = false;
+                        stats.terminal_overhang_paths += 1;
+                        break;
+                    }
+                }
             }
+        }
+    } else {
+        for (idx, record) in records.iter().enumerate() {
             for (other_idx, other) in records.iter().enumerate() {
                 if idx == other_idx
                     || record.component_id != other.component_id
-                    || other.seq.len() <= record.seq.len()
+                    || other.seq.len() < record.seq.len()
                     || !can_contain(other)
                 {
                     continue;
                 }
-                if sequence_contains_with_terminal_trim(
-                    &other.seq,
-                    &record.seq,
-                    max_terminal_overhang_bases,
-                ) {
+                if other.seq.len() == record.seq.len()
+                    && (other.path.as_str(), other_idx) >= (record.path.as_str(), idx)
+                {
+                    continue;
+                }
+                if sequence_contains(&other.seq, &record.seq) {
                     keep[idx] = false;
-                    stats.terminal_overhang_paths += 1;
+                    stats.contained_paths += 1;
                     break;
+                }
+            }
+        }
+        if max_terminal_overhang_bases > 0 {
+            for (idx, record) in records.iter().enumerate() {
+                if !keep[idx] || !can_filter_terminal_overhang(record) {
+                    continue;
+                }
+                for (other_idx, other) in records.iter().enumerate() {
+                    if idx == other_idx
+                        || record.component_id != other.component_id
+                        || other.seq.len() <= record.seq.len()
+                        || !can_contain(other)
+                    {
+                        continue;
+                    }
+                    if sequence_contains_with_terminal_trim(
+                        &other.seq,
+                        &record.seq,
+                        max_terminal_overhang_bases,
+                    ) {
+                        keep[idx] = false;
+                        stats.terminal_overhang_paths += 1;
+                        break;
+                    }
                 }
             }
         }
