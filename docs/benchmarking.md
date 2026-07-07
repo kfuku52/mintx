@@ -11,6 +11,36 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 557 Swiss-Prot / Remap Backend Check
+
+Cycle 557 reruns the DIAMOND-backed Swiss-Prot annotate path under the same
+strict replay guards used by the current internal sketch row. The current
+environment has DIAMOND but not `bowtie2`/`bowtie2-build`; `mamba install
+bowtie2` failed because the local mamba entrypoint cannot import the installed
+conda API. For Bowtie2, the table therefore keeps the latest directly measured
+Bowtie2 rows from Cycle530 and labels their cycle explicitly.
+
+On Arabidopsis degraded 50tx/10k seed1, the Cycle556 sketch row with
+`--mintx-swissprot-sketch-max-query-fanout 1024` remains the preferred backend:
+it preserves full/full+contained recall, uses about `7.9x` less peak RSS than
+the strict DIAMOND row, and is about `1.8x` faster end-to-end. DIAMOND selects
+more replay candidates but also introduces selected uncontained records and
+slightly lower mean transcript coverage in the current strict replay run.
+
+Artifacts:
+
+- Current no-DIAMOND sketch: `work/cycle556-sketch-fanout-cap1024/summary.tsv`
+- Current DIAMOND strict: `work/cycle557-swissprot-remap-matrix-annotate-internal-strict/summary.tsv`
+- Diagnostic loose DIAMOND row, not used for comparison: `work/cycle557-swissprot-remap-matrix-annotate-internal/summary.tsv`
+- Latest measured Bowtie2 rows: `work/cycle530-swissprot-remap-matrix-sketch-bowtie2/summary.tsv` and `work/cycle530-swissprot-remap-matrix-annotate-bowtie2/summary.tsv`
+
+| cycle | configuration | seconds | peak RSS MB | remap | remap seconds | remap rate | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | replay selected | materialized selected | records | selected truth-contained | selected uncontained | selected near/high/mid/low |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 556 | sketch, no DIAMOND, fanout cap 1024 + internal remap | 24.159 | 120.9 | internal / ok | 0.138 | 0.7193 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 53 | 11 | 198 | 11 | 0 | 4/1/3/3 |
+| Cycle 557 | DIAMOND annotate, strict replay + internal remap | 43.059 | 952.8 | internal / ok | 0.142 | 0.7196 | 0.5600 | 0.5600 | 0.7400 | 0.8771 | 0.9989 | 27 | 71 | 19 | 187 | 13 | 6 | 4/3/8/4 |
+| Cycle 530 | sketch, no DIAMOND + Bowtie2 remap | 29.792 | 327.4 | Bowtie2 / ok | 1.762 | 0.9869 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 53 | 11 | 198 | 11 | 0 | 4/1/3/3 |
+| Cycle 530 | DIAMOND annotate + Bowtie2 remap | 42.480 | 957.5 | Bowtie2 / ok | 1.891 | 0.9872 | 0.5600 | 0.5600 | 0.7505 | 0.8771 | 0.9989 | 31 | 71 | 19 | 206 | 13 | 6 | 4/3/8/4 |
+
 ## Cycle 556 Performance Snapshot
 
 Cycle 556 adds an internal Swiss-Prot sketch high-fanout control:
