@@ -11,6 +11,40 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 620 Preset Override Preservation
+
+Cycle 620 fixes a compare harness bug in `bench/compare.py`: numeric preset
+defaults set by `apply_mintx_mate_union_preset()` previously overwrote explicit
+CLI values. That made tuning probes such as
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-max-add-per-side 40`
+silently run with the preset value `60`. The parser now records explicitly
+provided option destinations before applying the preset, and `set_default_arg()`
+leaves those explicit values intact. The matrix summary also now carries
+terminal-kmer extension counts and max-add settings so these tuning probes are
+visible in the compact cycle table.
+
+Artifacts:
+
+- Current default run: `work/cycle620-explicit-preset-default/summary.tsv`
+- Override probe: `work/cycle620-terminal-maxadd-40-fixed-probe/summary.tsv`
+- Previous cycle: `work/cycle619-risk-metrics-profile-subset/summary.tsv`
+- 10-cycle baseline: `work/cycle610-swissprot-sketch-mix-hasher/summary.tsv`
+
+| cycle | role | artifact | profile | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | k-mer precision | records | uncontained contigs | path chimeric rate | gate | terminal-kmer extend |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 610 | 10-cycle baseline | `work/cycle610-swissprot-sketch-mix-hasher/summary.tsv` | mintx_swissprot_sketch_internal | 6.909 | 32.9 | 0.5000 | 0.8400 | 0.6572 | 0.9966 | 89 | 21 | 0.2360 | n/a | n/a |
+| 619 | previous | `work/cycle619-risk-metrics-profile-subset/summary.tsv` | mintx_swissprot_sketch_internal | 6.568 | 37.4 | 0.5200 | 0.8400 | 0.6598 | 0.9967 | 96 | 27 | 0.2708 | passed_eval_safe | not carried in matrix summary |
+| 620 | current | `work/cycle620-explicit-preset-default/summary.tsv` | mintx_swissprot_sketch_internal | 6.822 | 39.6 | 0.5200 | 0.8400 | 0.6598 | 0.9967 | 96 | 27 | 0.2708 | passed_eval_safe | 41 records; 1,145 bases; max-add 60 |
+| 620 | override probe | `work/cycle620-terminal-maxadd-40-fixed-probe/summary.tsv` | mintx_swissprot_sketch_internal | 6.595 | 37.7 | 0.5200 | 0.8400 | 0.6594 | 0.9967 | 96 | 27 | 0.2708 | passed_eval_safe | raw replay summary: 41 records; 865 bases; max-add 40 |
+
+The bug fix does not change the default assembly output. It does make future
+fullization/noise-control probes trustworthy: explicit numeric tuning values
+now survive the mate-union preset. The immediate max-add `40` probe confirms
+the override path is active (`terminal_kmer_extend_max_add_per_side=40` and
+`865` extension bases instead of `1,145`), but it does not reduce uncontained
+contigs or path-chimeric rate and slightly lowers mean transcript coverage, so
+the default remains max-add `60`.
+
 ## Cycle 619 Matrix Risk Metrics
 
 Cycle 619 extends `bench/run_swissprot_backend_matrix.py` so the compact matrix

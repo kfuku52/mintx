@@ -216,6 +216,9 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
                 "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus": "300",
                 "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate": "0.0348783",
                 "read_terminal_mate_union_rescue_replay_as_assembly_delta_path_chimeric_rate_per_full_plus": "1.74391",
+                "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_records": "41",
+                "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_total_bases": "1145",
+                "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side": "60",
             },
             module.DatasetSpec("arabidopsis", "reads_1.fq", "reads_2.fq", "truth.fa"),
             "Cycle619",
@@ -233,6 +236,12 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
                 "read_terminal_mate_union_rescue_replay_as_assembly_delta_uncontained_per_full_plus"
             ],
             "300",
+        )
+        self.assertEqual(
+            row[
+                "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_total_bases"
+            ],
+            "1145",
         )
 
     def test_backend_comparison_rows_report_ratios_and_deltas(self) -> None:

@@ -391,6 +391,30 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records
         )
 
+    def test_mate_union_preset_preserves_explicit_numeric_overrides(self) -> None:
+        module = load_compare_module()
+        args = type(
+            "Args",
+            (),
+            {
+                "mintx_component_read_terminal_mate_union_preset": (
+                    "one-ended-full-chase-additive"
+                ),
+                "mintx_component_read_terminal_mate_union_mate_kind": [],
+                "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side": 40,
+                "_explicit_cli_args": {
+                    "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side"
+                },
+            },
+        )()
+
+        module.apply_mintx_mate_union_preset(args)
+
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side,
+            40,
+        )
+
     def test_mate_union_output_change_counter_includes_additive_steps(self) -> None:
         module = load_compare_module()
         self.assertEqual(

@@ -3066,6 +3066,7 @@ def main() -> int:
     parser.add_argument("--min-count", type=int, default=4)
     parser.add_argument("--min-len", type=int, default=200)
     args = parser.parse_args()
+    args._explicit_cli_args = explicit_cli_dests(parser, sys.argv[1:])
     apply_mintx_mate_union_preset(args)
 
     outdir = Path(args.outdir)
@@ -3471,7 +3472,25 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     )
 
 
+def explicit_cli_dests(parser: argparse.ArgumentParser, argv: list[str]) -> set[str]:
+    option_to_dest: dict[str, str] = {}
+    for action in parser._actions:
+        for option in action.option_strings:
+            option_to_dest[option] = action.dest
+    explicit: set[str] = set()
+    for token in argv:
+        if not token.startswith("-") or token == "-":
+            continue
+        option = token.split("=", 1)[0]
+        dest = option_to_dest.get(option)
+        if dest:
+            explicit.add(dest)
+    return explicit
+
+
 def set_default_arg(args: argparse.Namespace, name: str, value: object) -> None:
+    if name in getattr(args, "_explicit_cli_args", set()):
+        return
     setattr(args, name, value)
 
 
