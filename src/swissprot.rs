@@ -244,8 +244,19 @@ pub struct SwissProtAnnotationStats {
     pub diamond_db_created: bool,
     pub hits: usize,
     pub queries_with_hits: usize,
+    pub primary_guidance: SwissProtGuidanceStats,
     pub candidate_annotations: Vec<SwissProtQueryAnnotationStats>,
     pub candidate_summary: Option<SwissProtCandidateSummaryStats>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SwissProtGuidanceStats {
+    pub records: usize,
+    pub records_with_hits: usize,
+    pub strong_unique_records: usize,
+    pub ambiguous_top_hit_records: usize,
+    pub discordant_hsps_records: usize,
+    pub no_hit_records: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -569,6 +580,11 @@ pub fn annotate_output_with_swissprot(
         &options.diamond_bin,
         options.diamond_threads,
     )?;
+    let primary_guidance = summarize_query_annotation_guidance(
+        query_fasta,
+        &primary.evidence_path,
+        options.top_hit_min_bitscore_margin,
+    )?;
     let mut candidate_annotations = Vec::new();
     for query in options.candidate_queries {
         if existing_nonempty_file_size(&query.fasta_path)?.is_none() {
@@ -617,6 +633,7 @@ pub fn annotate_output_with_swissprot(
             .unwrap_or(false),
         hits: primary.hits,
         queries_with_hits: primary.queries_with_hits,
+        primary_guidance,
         candidate_annotations,
         candidate_summary,
     }))
@@ -1330,6 +1347,35 @@ fn summarize_diamond_outfmt6(path: &Path) -> Result<(usize, usize)> {
         }
     }
     Ok((hits, queries.len()))
+}
+
+fn summarize_query_annotation_guidance(
+    query_fasta: &Path,
+    evidence_path: &Path,
+    top_hit_min_bitscore_margin: f64,
+) -> Result<SwissProtGuidanceStats> {
+    let lengths = fasta_query_lengths(query_fasta)?;
+    let hits = read_diamond_hits(evidence_path)?;
+    let mut stats = SwissProtGuidanceStats::default();
+    for (query_id, query_len) in lengths {
+        let summary = summarize_query_hits(
+            query_len,
+            hits.get(&query_id).map(Vec::as_slice).unwrap_or(&[]),
+            top_hit_min_bitscore_margin,
+        );
+        stats.records += 1;
+        if summary.hits > 0 {
+            stats.records_with_hits += 1;
+        }
+        match summary.protein_guidance_class {
+            "strong_unique" => stats.strong_unique_records += 1,
+            "ambiguous_top_hit" => stats.ambiguous_top_hit_records += 1,
+            "discordant_hsps" => stats.discordant_hsps_records += 1,
+            "no_hit" => stats.no_hit_records += 1,
+            _ => {}
+        }
+    }
+    Ok(stats)
 }
 
 fn write_candidate_summary(
@@ -2212,11 +2258,24 @@ mod tests {
         }
         let annotation = SwissProtQueryAnnotationStats {
             label: "manual".to_string(),
-            query_path,
-            evidence_path,
+            query_path: query_path.clone(),
+            evidence_path: evidence_path.clone(),
             hits: 5,
             queries_with_hits: 2,
         };
+
+        let guidance = summarize_query_annotation_guidance(
+            &query_path,
+            &evidence_path,
+            DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+        )
+        .unwrap();
+        assert_eq!(guidance.records, 3);
+        assert_eq!(guidance.records_with_hits, 2);
+        assert_eq!(guidance.strong_unique_records, 1);
+        assert_eq!(guidance.ambiguous_top_hit_records, 1);
+        assert_eq!(guidance.discordant_hsps_records, 0);
+        assert_eq!(guidance.no_hit_records, 1);
 
         let stats = write_candidate_summary(
             &summary_path,

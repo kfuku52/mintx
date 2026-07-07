@@ -51,6 +51,30 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 513 Swiss-Prot Primary Guidance Snapshot
+
+Cycle 513 adds primary-output Swiss-Prot guidance class counts to the MinTx
+report. The same hit summarizer used by candidate FASTA summaries now classifies
+primary assembly records as `strong_unique`, `ambiguous_top_hit`,
+`discordant_hsps`, or `no_hit`. These mode-neutral counts are intended to feed
+future partial-to-full candidate ranking and filtering without relying on
+BLASTX-specific column names.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle513:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | Swiss-Prot hits | records | strong unique | ambiguous top hit | discordant | no hit | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle503 | sketch not implemented; 50tx/10k core context | 10.5863 | 27.3 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle512 | sketch report alias | 8.705 | 32.7 | 8577 | 1245 | n/a | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle513 | sketch primary guidance | 8.593 | 32.0 | 8462 | 1245 | 249 | 120 | 129 | 0 | 0 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle513 preserves assembly metrics while exposing protein-guidance classes:
+`120/249` records have strong unique Swiss-Prot support and `129/249` are
+ambiguous top-hit cases. That split is a useful guardrail for the next
+partial-to-full work: risky extension/stitch candidates can be promoted only
+when protein evidence is strong and held back when the protein evidence is
+ambiguous.
+
 ## Cycle 512 Swiss-Prot Report Alias Snapshot
 
 Cycle 512 adds mode-neutral Swiss-Prot report aliases:

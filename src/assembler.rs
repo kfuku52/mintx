@@ -6241,6 +6241,36 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_records\t{}",
+            swissprot.primary_guidance.records
+        )?;
+        writeln!(
+            writer,
+            "swissprot_records_with_hits\t{}",
+            swissprot.primary_guidance.records_with_hits
+        )?;
+        writeln!(
+            writer,
+            "swissprot_strong_unique_records\t{}",
+            swissprot.primary_guidance.strong_unique_records
+        )?;
+        writeln!(
+            writer,
+            "swissprot_ambiguous_top_hit_records\t{}",
+            swissprot.primary_guidance.ambiguous_top_hit_records
+        )?;
+        writeln!(
+            writer,
+            "swissprot_discordant_hsps_records\t{}",
+            swissprot.primary_guidance.discordant_hsps_records
+        )?;
+        writeln!(
+            writer,
+            "swissprot_no_hit_records\t{}",
+            swissprot.primary_guidance.no_hit_records
+        )?;
+        writeln!(
+            writer,
             "swissprot_candidate_annotations\t{}",
             swissprot.candidate_annotations.len()
         )?;
