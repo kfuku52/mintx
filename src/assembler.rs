@@ -6266,6 +6266,36 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_sketch_query_posting_fanout1_kmers\t{}",
+            swissprot.sketch_query_posting_fanout1_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_fanout2_kmers\t{}",
+            swissprot.sketch_query_posting_fanout2_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_fanout3_4_kmers\t{}",
+            swissprot.sketch_query_posting_fanout3_4_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_fanout5_8_kmers\t{}",
+            swissprot.sketch_query_posting_fanout5_8_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_fanout9_16_kmers\t{}",
+            swissprot.sketch_query_posting_fanout9_16_kmers
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_posting_fanout17_plus_kmers\t{}",
+            swissprot.sketch_query_posting_fanout17_plus_kmers
+        )?;
+        writeln!(
+            writer,
             "swissprot_sketch_matching_kmer_events\t{}",
             swissprot.sketch_matching_kmer_events
         )?;

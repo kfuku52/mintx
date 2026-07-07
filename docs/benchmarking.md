@@ -742,6 +742,30 @@ shows that first-push over-allocation is only a minor part of the posting
 memory surface; a larger gain likely needs a real two-pass count/build or
 specialized posting storage rather than a different initial `Vec` capacity.
 
+## Cycle 544 Swiss-Prot Query Posting Fanout Diagnostics Snapshot
+
+Cycle 544 extends the query-posting diagnostics with a fanout distribution:
+single-query k-mers, two-query k-mers, and increasingly shared k-mer buckets.
+This does not change sketch scoring or replay selection; it identifies whether
+the next posting representation should optimize for many tiny lists, a few
+large shared lists, or both.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle544:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | posting kmers | posting edges | posting capacity | cap/edge | fanout1 | fanout2 | fanout3-4 | fanout5-8 | fanout9-16 | fanout17+ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle534 | 10-cycle baseline: vec query kmers | 27.694 | 132.9 | 17659 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle543 | previous: cap-1 posting init | 28.494 | 131.6 | 18320 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 19205597 | 1.5977 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle544 | current: fanout diagnostics | 28.622 | 130.5 | 18342 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 85278 | 12020525 | 19205597 | 1.5977 | 20301 | 41254 | 2088 | 105 | 1831 | 19699 |
+
+Cycle544 keeps Swiss-Prot hit counts, replay selection, posting edge/capacity
+totals, and all assembly-quality metrics identical to Cycle543. The fanout
+distribution shows that `61555/85278` posting keys (`72.2%`) have fanout one or
+two, while `19699/85278` keys (`23.1%`) have fanout 17 or higher. That is a
+clear hint that a single `Vec<u32>` per k-mer is not ideal: the next memory
+cycle should consider an inline representation for fanout 1-2 and a separate
+owned vector only for the high-fanout tail, or a two-pass compact edge array.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
