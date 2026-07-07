@@ -10746,21 +10746,37 @@ def run_internal_exact_read_remap(
                 if is_acgt_sequence(seq)
             ]
             reads.extend(right_reads)
-        read_lengths = {len(read) for read in reads if read}
-        windows_by_len: dict[int, set[str]] = {}
-        for length in sorted(read_lengths):
-            windows: set[str] = set()
+        queries_by_len: dict[int, set[str]] = {}
+        for read in reads:
+            if not read:
+                continue
+            queries = queries_by_len.setdefault(len(read), set())
+            queries.add(read)
+            queries.add(reverse_complement_for_compare(read))
+        matched_queries_by_len: dict[int, set[str]] = {
+            length: set() for length in queries_by_len
+        }
+        scanned_windows = 0
+        for length, queries in sorted(queries_by_len.items()):
+            matched_queries = matched_queries_by_len[length]
             for contig in contigs:
                 if len(contig) < length:
                     continue
                 for offset in range(0, len(contig) - length + 1):
-                    windows.add(contig[offset : offset + length])
-            windows_by_len[length] = windows
+                    scanned_windows += 1
+                    window = contig[offset : offset + length]
+                    if window in queries:
+                        matched_queries.add(window)
+                        if len(matched_queries) == len(queries):
+                            break
+                if len(matched_queries) == len(queries):
+                    break
         matched_flags = []
         for read in reads:
-            windows = windows_by_len.get(len(read), set())
+            matched_queries = matched_queries_by_len.get(len(read), set())
             matched_flags.append(
-                read in windows or reverse_complement_for_compare(read) in windows
+                read in matched_queries
+                or reverse_complement_for_compare(read) in matched_queries
             )
         matched = sum(1 for flag in matched_flags if flag)
         total = len(reads)
@@ -10794,6 +10810,8 @@ def run_internal_exact_read_remap(
                     f"assembly: {assembly}",
                     f"contigs: {len(contigs)}",
                     f"reads: {total}",
+                    f"unique_query_orientations: {sum(len(v) for v in queries_by_len.values())}",
+                    f"scanned_windows: {scanned_windows}",
                     f"matched: {matched}",
                     f"overall_alignment_rate: {result['remap_overall_alignment_rate']}",
                     f"query_unit: {result['remap_query_unit']}",

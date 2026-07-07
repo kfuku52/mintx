@@ -122,6 +122,33 @@ class CompareReadRemapTest(unittest.TestCase):
             self.assertEqual(result["remap_pair_any_mate_rate"], "0.5")
             self.assertEqual(result["remap_pair_both_mates_rate"], "0.5")
 
+    def test_internal_remap_matches_reverse_complements_without_window_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assembly = tmp_path / "assembly.fa"
+            left = tmp_path / "reads.fq"
+            assembly.write_text(">a\nAAAACCCCGGGGTTTT\n")
+            left.write_text(
+                "@r1\nCCCC\n+\n!!!!\n"
+                "@r2\nGGGG\n+\n!!!!\n"
+                "@r3\nACAC\n+\n!!!!\n"
+            )
+            args = argparse.Namespace(
+                read_remap_method="internal",
+                left=str(left),
+                right=None,
+            )
+
+            result = compare.run_read_remap("mintx", assembly, args, tmp_path, 1)
+
+            self.assertEqual(result["remap_status"], "ok")
+            self.assertEqual(result["remap_query_unit"], "reads")
+            self.assertEqual(result["remap_query_records"], "3")
+            self.assertEqual(result["remap_overall_alignment_rate"], "0.666666666667")
+            log_text = (tmp_path / "mintx.remap.log").read_text()
+            self.assertIn("unique_query_orientations:", log_text)
+            self.assertIn("scanned_windows:", log_text)
+
     def test_timing_efficiency_stats_keep_assembler_and_workflow_times(self) -> None:
         result = compare.assembly_efficiency_stats(
             {
