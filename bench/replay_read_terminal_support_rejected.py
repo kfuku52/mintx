@@ -10,6 +10,14 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from extend_terminal_reads import (
+    ExtendConfig,
+    build_terminal_indexes,
+    count_raw_kmers,
+    extend_records,
+    read_sequences,
+)
+
 
 DEFAULT_NOVELTY_STATUSES = {"local_pass", "source_local_pass", "global_pass"}
 OPEN_TERMINAL_NOVELTY_STATUSES = DEFAULT_NOVELTY_STATUSES | {"not_required"}
@@ -79,6 +87,16 @@ SUMMARY_FIELDS = [
     "selected_source_extension_copy_added_bases",
     "selected_contained_source_copy_rows",
     "selected_contained_source_copy_bases",
+    "selected_contained_source_copy_terminal_read_extend_rows",
+    "selected_contained_source_copy_terminal_read_extend_bases",
+    "selected_contained_source_copy_terminal_read_extend_k",
+    "selected_contained_source_copy_terminal_read_extend_min_anchor",
+    "selected_contained_source_copy_terminal_read_extend_max_overlap",
+    "selected_contained_source_copy_terminal_read_extend_min_support",
+    "selected_contained_source_copy_terminal_read_extend_min_raw_kmer_count",
+    "selected_contained_source_copy_terminal_read_extend_max_add_per_side",
+    "selected_contained_source_copy_terminal_read_extend_direction",
+    "selected_contained_source_copy_terminal_read_extend_read_records",
     "selected_path_resolved_rows",
     "selected_path_resolved_changed_rows",
     "selected_path_unresolved_rows",
@@ -192,6 +210,21 @@ class SourceResolution:
     record_idx: int
     original_record_idx: int
     source_resolution: str
+
+
+@dataclass(frozen=True)
+class TerminalReadExtendContext:
+    prefix_index: dict[str, list[str]]
+    suffix_index: dict[str, list[str]]
+    raw_kmer_counts: Counter[str]
+    read_records: int
+    k: int
+    min_anchor: int
+    max_overlap: int
+    min_support: int
+    min_raw_kmer_count: int
+    max_add_per_side: int
+    direction: str
 
 
 def main() -> int:
@@ -496,6 +529,71 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--copy-contained-source-terminal-read-extend",
+        action="store_true",
+        help=(
+            "after emitting contained source copies, extend those copies with "
+            "exact terminal read-overlap evidence"
+        ),
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-left",
+        action="append",
+        default=[],
+        help="left/single-end FASTQ/FASTA input for contained-source copy extension",
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-right",
+        action="append",
+        default=[],
+        help="right FASTQ/FASTA input for contained-source copy extension",
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-revcomp-left",
+        action="store_true",
+        help="reverse-complement left reads before contained-source copy extension",
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-revcomp-right",
+        action="store_true",
+        help="reverse-complement right reads before contained-source copy extension",
+    )
+    parser.add_argument("--copy-contained-source-terminal-read-extend-k", type=int, default=25)
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-min-anchor",
+        type=int,
+        default=35,
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-max-overlap",
+        type=int,
+        default=140,
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-min-support",
+        type=int,
+        default=1,
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-min-raw-kmer-count",
+        type=int,
+        default=2,
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-max-add-per-side",
+        type=int,
+        default=120,
+    )
+    parser.add_argument(
+        "--copy-contained-source-terminal-read-extend-direction",
+        choices=["source-side", "both"],
+        default="source-side",
+        help=(
+            "extend only the candidate side, or both termini of the copied "
+            "contained source"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -522,6 +620,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     apply_surface_profile(args)
+    terminal_read_extend = build_terminal_read_extend_context(args)
 
     records = read_fasta(Path(args.component_fasta))
     record_path_index = build_record_path_index(records)
@@ -568,10 +667,15 @@ def main() -> int:
         selected_before_side_filter,
         args.min_selected_sides_per_record,
     )
-    patched_records = apply_candidates(records, selected)
+    patched_records = apply_candidates(records, selected, terminal_read_extend)
     write_fasta(Path(args.out), patched_records)
     if args.selected_out:
-        write_selected(Path(args.selected_out), selected)
+        write_selected(
+            Path(args.selected_out),
+            selected,
+            records,
+            terminal_read_extend,
+        )
     if args.rejected_out:
         write_rejected(
             Path(args.rejected_out),
@@ -612,6 +716,7 @@ def main() -> int:
         args.resolve_record_idx_by_path,
         args.copy_source_extension_rows,
         args.copy_contained_source_rows,
+        terminal_read_extend,
         args.min_selected_sides_per_record,
         args.surface_profile,
     )
@@ -694,6 +799,86 @@ def apply_surface_profile(args: argparse.Namespace) -> None:
     args.allow_non_boundary_source = True
     args.allow_non_exact_boundary = True
     args.allow_cross_component_boundary = True
+
+
+def build_terminal_read_extend_context(
+    args: argparse.Namespace,
+) -> TerminalReadExtendContext | None:
+    if not args.copy_contained_source_terminal_read_extend:
+        return None
+    left_paths = [Path(path) for path in args.copy_contained_source_terminal_read_extend_left]
+    right_paths = [Path(path) for path in args.copy_contained_source_terminal_read_extend_right]
+    if not left_paths and not right_paths:
+        raise SystemExit(
+            "--copy-contained-source-terminal-read-extend requires at least one "
+            "--copy-contained-source-terminal-read-extend-left/right input"
+        )
+    k = args.copy_contained_source_terminal_read_extend_k
+    min_anchor = args.copy_contained_source_terminal_read_extend_min_anchor
+    max_overlap = args.copy_contained_source_terminal_read_extend_max_overlap
+    min_support = args.copy_contained_source_terminal_read_extend_min_support
+    min_raw_kmer_count = (
+        args.copy_contained_source_terminal_read_extend_min_raw_kmer_count
+    )
+    max_add_per_side = args.copy_contained_source_terminal_read_extend_max_add_per_side
+    if k <= 0:
+        raise SystemExit("--copy-contained-source-terminal-read-extend-k must be positive")
+    if min_anchor < k:
+        raise SystemExit(
+            "--copy-contained-source-terminal-read-extend-min-anchor must be at least k"
+        )
+    if max_overlap < min_anchor:
+        raise SystemExit(
+            "--copy-contained-source-terminal-read-extend-max-overlap must be at least min-anchor"
+        )
+    if min_support <= 0:
+        raise SystemExit(
+            "--copy-contained-source-terminal-read-extend-min-support must be positive"
+        )
+    if min_raw_kmer_count <= 0:
+        raise SystemExit(
+            "--copy-contained-source-terminal-read-extend-min-raw-kmer-count must be positive"
+        )
+    if max_add_per_side <= 0:
+        raise SystemExit(
+            "--copy-contained-source-terminal-read-extend-max-add-per-side must be positive"
+        )
+    reads: list[str] = []
+    for path in left_paths:
+        reads.extend(
+            read_sequences(
+                path,
+                revcomp=args.copy_contained_source_terminal_read_extend_revcomp_left,
+            )
+        )
+    for path in right_paths:
+        reads.extend(
+            read_sequences(
+                path,
+                revcomp=args.copy_contained_source_terminal_read_extend_revcomp_right,
+            )
+        )
+    reads = [seq for seq in reads if "N" not in seq]
+    prefix_index, suffix_index = build_terminal_indexes(
+        reads,
+        min_anchor,
+        max_overlap,
+        use_prefix=True,
+        use_suffix=True,
+    )
+    return TerminalReadExtendContext(
+        prefix_index=prefix_index,
+        suffix_index=suffix_index,
+        raw_kmer_counts=count_raw_kmers(reads, k),
+        read_records=len(reads),
+        k=k,
+        min_anchor=min_anchor,
+        max_overlap=max_overlap,
+        min_support=min_support,
+        min_raw_kmer_count=min_raw_kmer_count,
+        max_add_per_side=max_add_per_side,
+        direction=args.copy_contained_source_terminal_read_extend_direction,
+    )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
@@ -1112,6 +1297,7 @@ def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, int,
 def apply_candidates(
     records: list[FastaRecord],
     selected: list[ReplayCandidate],
+    terminal_read_extend: TerminalReadExtendContext | None = None,
 ) -> list[FastaRecord]:
     by_record: dict[int, dict[str, ReplayCandidate]] = {}
     for candidate in selected:
@@ -1149,7 +1335,7 @@ def apply_candidates(
             "copy_contained_source",
         }:
             continue
-        seq = source_extension_copy_sequence(candidate, records)
+        seq = source_extension_copy_sequence(candidate, records, terminal_read_extend)
         prefix = (
             "contained_source_copy"
             if candidate.sequence_mode == "copy_contained_source"
@@ -1171,9 +1357,15 @@ def apply_candidates(
 def source_extension_copy_sequence(
     candidate: ReplayCandidate,
     records: list[FastaRecord],
+    terminal_read_extend: TerminalReadExtendContext | None = None,
 ) -> str:
     if candidate.sequence_mode == "copy_contained_source":
-        return records[candidate.record_idx].seq.upper()
+        source = records[candidate.record_idx].seq.upper()
+        return terminal_read_extended_copy_sequence(
+            source,
+            candidate.side,
+            terminal_read_extend,
+        )
     candidate_sequence = candidate.row.get("candidate_sequence", "").upper()
     if candidate_sequence:
         return candidate_sequence
@@ -1181,6 +1373,39 @@ def source_extension_copy_sequence(
     if candidate.side == "prefix":
         return candidate.added + source
     return source + candidate.added
+
+
+def terminal_read_extended_copy_sequence(
+    sequence: str,
+    side: str,
+    terminal_read_extend: TerminalReadExtendContext | None,
+) -> str:
+    if terminal_read_extend is None:
+        return sequence
+    if terminal_read_extend.direction == "both":
+        direction = "both"
+    else:
+        direction = "suffix" if side == "suffix" else "prefix" if side == "prefix" else "both"
+    extended, _stats = extend_records(
+        [("copy", sequence)],
+        terminal_read_extend.prefix_index,
+        terminal_read_extend.suffix_index,
+        terminal_read_extend.raw_kmer_counts,
+        ExtendConfig(
+            k=terminal_read_extend.k,
+            min_anchor=terminal_read_extend.min_anchor,
+            max_overlap=terminal_read_extend.max_overlap,
+            min_support=terminal_read_extend.min_support,
+            suffix_min_support=terminal_read_extend.min_support,
+            min_raw_kmer_count=terminal_read_extend.min_raw_kmer_count,
+            min_novel_kmer_fraction=0.0,
+            max_iters=terminal_read_extend.max_add_per_side,
+            max_add_per_side=terminal_read_extend.max_add_per_side,
+            suffix_max_add_per_side=terminal_read_extend.max_add_per_side,
+            direction=direction,
+        ),
+    )
+    return extended[0][1]
 
 
 def patched_sequence(record: FastaRecord, sides: dict[str, ReplayCandidate]) -> str:
@@ -1224,7 +1449,12 @@ def write_fasta(path: Path, records: list[FastaRecord]) -> None:
                 handle.write(record.seq[idx : idx + 80] + "\n")
 
 
-def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
+def write_selected(
+    path: Path,
+    selected: list[ReplayCandidate],
+    records: list[FastaRecord],
+    terminal_read_extend: TerminalReadExtendContext | None = None,
+) -> None:
     fields = [
         "candidate_id",
         "record_idx",
@@ -1239,6 +1469,8 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
         "sequence_mode",
         "candidate_sequence_relation",
         "added_bases",
+        "copy_sequence_bases",
+        "copy_terminal_read_extend_bases",
         "trimmed_minus_added_bases",
         "trimmed_extension_bases",
         "boundary_container_records",
@@ -1262,6 +1494,22 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
         writer.writeheader()
         for candidate in selected:
             row = candidate.row
+            copy_sequence_bases = ""
+            copy_terminal_read_extend_bases = ""
+            if candidate.sequence_mode in {
+                "copy_source_extension",
+                "copy_contained_source",
+            }:
+                copy_sequence = source_extension_copy_sequence(
+                    candidate,
+                    records,
+                    terminal_read_extend,
+                )
+                copy_sequence_bases = str(len(copy_sequence))
+                if candidate.sequence_mode == "copy_contained_source":
+                    copy_terminal_read_extend_bases = str(
+                        max(0, len(copy_sequence) - len(records[candidate.record_idx].seq))
+                    )
             writer.writerow(
                 {
                     "candidate_id": candidate.candidate_id,
@@ -1279,6 +1527,8 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                         candidate.candidate_sequence_relation
                     ),
                     "added_bases": candidate.added_bases,
+                    "copy_sequence_bases": copy_sequence_bases,
+                    "copy_terminal_read_extend_bases": copy_terminal_read_extend_bases,
                     "trimmed_minus_added_bases": candidate.trimmed_minus_added_bases,
                     "trimmed_extension_bases": row.get("trimmed_extension_bases", ""),
                     "boundary_container_records": candidate.boundary_records,
@@ -1746,6 +1996,7 @@ def write_summary(
     resolve_record_idx_by_path: bool,
     copy_source_extension_rows: bool,
     copy_contained_source_rows: bool,
+    terminal_read_extend: TerminalReadExtendContext | None,
     min_sides_per_record: int,
     surface_profile: str,
 ) -> None:
@@ -1764,6 +2015,14 @@ def write_summary(
         candidate
         for candidate in selected
         if candidate.sequence_mode == "copy_contained_source"
+    ]
+    contained_source_terminal_extensions = [
+        max(
+            0,
+            len(source_extension_copy_sequence(candidate, records, terminal_read_extend))
+            - len(records[candidate.record_idx].seq),
+        )
+        for candidate in contained_source_copies
     ]
     prefix_patches = [candidate for candidate in source_patches if candidate.side == "prefix"]
     suffix_patches = [candidate for candidate in source_patches if candidate.side == "suffix"]
@@ -1956,9 +2215,51 @@ def write_summary(
         "selected_contained_source_copy_rows": str(len(contained_source_copies)),
         "selected_contained_source_copy_bases": str(
             sum(
-                len(source_extension_copy_sequence(candidate, records))
+                len(source_extension_copy_sequence(candidate, records, terminal_read_extend))
                 for candidate in contained_source_copies
             )
+        ),
+        "selected_contained_source_copy_terminal_read_extend_rows": str(
+            sum(1 for bases in contained_source_terminal_extensions if bases > 0)
+        ),
+        "selected_contained_source_copy_terminal_read_extend_bases": str(
+            sum(contained_source_terminal_extensions)
+        ),
+        "selected_contained_source_copy_terminal_read_extend_k": (
+            str(terminal_read_extend.k) if terminal_read_extend is not None else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_min_anchor": (
+            str(terminal_read_extend.min_anchor)
+            if terminal_read_extend is not None
+            else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_max_overlap": (
+            str(terminal_read_extend.max_overlap)
+            if terminal_read_extend is not None
+            else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_min_support": (
+            str(terminal_read_extend.min_support)
+            if terminal_read_extend is not None
+            else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_min_raw_kmer_count": (
+            str(terminal_read_extend.min_raw_kmer_count)
+            if terminal_read_extend is not None
+            else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_max_add_per_side": (
+            str(terminal_read_extend.max_add_per_side)
+            if terminal_read_extend is not None
+            else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_direction": (
+            terminal_read_extend.direction if terminal_read_extend is not None else ""
+        ),
+        "selected_contained_source_copy_terminal_read_extend_read_records": (
+            str(terminal_read_extend.read_records)
+            if terminal_read_extend is not None
+            else ""
         ),
         "selected_path_resolved_rows": str(
             sum(

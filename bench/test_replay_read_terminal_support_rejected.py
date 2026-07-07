@@ -495,6 +495,138 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             )
             self.assertEqual(read_tsv(rejected), [])
 
+    def test_copy_contained_source_rows_can_terminal_read_extend_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">source len=8 path=source_path\n"
+                "AAACCCGG\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text(
+                "@r1\nAAACCCGGTT\n+\nIIIIIIIIII\n"
+                "@r2\nGGAAACCC\n+\nIIIIIIII\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_contained\t0\tsource_path\tsuffix\t1\t2\tlocal_pass\t"
+                "support_rejected\tAAACCC\ttrue\t1\t1\t1\t5\tGG\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--copy-contained-source-rows",
+                    "--copy-contained-source-terminal-read-extend",
+                    "--copy-contained-source-terminal-read-extend-left",
+                    str(reads),
+                    "--copy-contained-source-terminal-read-extend-k",
+                    "4",
+                    "--copy-contained-source-terminal-read-extend-min-anchor",
+                    "4",
+                    "--copy-contained-source-terminal-read-extend-max-overlap",
+                    "8",
+                    "--copy-contained-source-terminal-read-extend-min-raw-kmer-count",
+                    "1",
+                    "--copy-contained-source-terminal-read-extend-max-add-per-side",
+                    "10",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(
+                [seq for _header, seq in parsed],
+                ["AAACCCGG", "AAACCCGGTT"],
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                summary_row["selected_contained_source_copy_terminal_read_extend_k"],
+                "4",
+            )
+
+            both_out = root / "patched_both.fa"
+            both_summary = root / "summary_both.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(both_out),
+                    "--summary-out",
+                    str(both_summary),
+                    "--copy-contained-source-rows",
+                    "--copy-contained-source-terminal-read-extend",
+                    "--copy-contained-source-terminal-read-extend-left",
+                    str(reads),
+                    "--copy-contained-source-terminal-read-extend-k",
+                    "4",
+                    "--copy-contained-source-terminal-read-extend-min-anchor",
+                    "4",
+                    "--copy-contained-source-terminal-read-extend-max-overlap",
+                    "8",
+                    "--copy-contained-source-terminal-read-extend-min-raw-kmer-count",
+                    "1",
+                    "--copy-contained-source-terminal-read-extend-max-add-per-side",
+                    "10",
+                    "--copy-contained-source-terminal-read-extend-direction",
+                    "both",
+                ],
+                check=True,
+            )
+            self.assertEqual(
+                [seq for _header, seq in read_fasta(both_out)],
+                ["AAACCCGG", "GGAAACCCGGTT"],
+            )
+            both_summary_row = read_tsv(both_summary)[0]
+            self.assertEqual(
+                both_summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_bases"
+                ],
+                "4",
+            )
+            self.assertEqual(
+                both_summary_row[
+                    "selected_contained_source_copy_terminal_read_extend_direction"
+                ],
+                "both",
+            )
+
     def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

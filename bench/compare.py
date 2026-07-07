@@ -2055,6 +2055,49 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend",
+        action="store_true",
+        help=(
+            "extend copied contained-source rows with terminal read-overlap "
+            "evidence during support-rejected replay calibration"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-k",
+        type=int,
+        default=25,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-min-anchor",
+        type=int,
+        default=35,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-max-overlap",
+        type=int,
+        default=140,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-min-support",
+        type=int,
+        default=1,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-min-raw-kmer-count",
+        type=int,
+        default=2,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-max-add-per-side",
+        type=int,
+        default=120,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-contained-source-terminal-read-extend-direction",
+        choices=["source-side", "both"],
+        default="source-side",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -8633,6 +8676,61 @@ def run_read_terminal_support_rejected_replay(
         False,
     ):
         cmd.append("--copy-contained-source-rows")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend",
+        False,
+    ):
+        cmd.append("--copy-contained-source-terminal-read-extend")
+        if getattr(args, "left", None):
+            cmd.extend(
+                [
+                    "--copy-contained-source-terminal-read-extend-left",
+                    str(args.left),
+                ]
+            )
+        if getattr(args, "right", None):
+            cmd.extend(
+                [
+                    "--copy-contained-source-terminal-read-extend-right",
+                    str(args.right),
+                ]
+            )
+        if getattr(args, "mintx_revcomp_left", False):
+            cmd.append("--copy-contained-source-terminal-read-extend-revcomp-left")
+        if getattr(args, "mintx_revcomp_right", False):
+            cmd.append("--copy-contained-source-terminal-read-extend-revcomp-right")
+        for attr, option in [
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_k",
+                "--copy-contained-source-terminal-read-extend-k",
+            ),
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_min_anchor",
+                "--copy-contained-source-terminal-read-extend-min-anchor",
+            ),
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_max_overlap",
+                "--copy-contained-source-terminal-read-extend-max-overlap",
+            ),
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_min_support",
+                "--copy-contained-source-terminal-read-extend-min-support",
+            ),
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_min_raw_kmer_count",
+                "--copy-contained-source-terminal-read-extend-min-raw-kmer-count",
+            ),
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_max_add_per_side",
+                "--copy-contained-source-terminal-read-extend-max-add-per-side",
+            ),
+            (
+                "mintx_component_read_terminal_support_rejected_replay_copy_contained_source_terminal_read_extend_direction",
+                "--copy-contained-source-terminal-read-extend-direction",
+            ),
+        ]:
+            cmd.extend([option, str(getattr(args, attr))])
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",
