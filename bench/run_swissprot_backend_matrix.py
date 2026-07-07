@@ -18,6 +18,7 @@ PROFILES = [
     "mintx_swissprot_diamond_internal",
     "mintx_swissprot_diamond_bowtie2",
 ]
+PROFILE_SET = set(PROFILES)
 
 FIELDS = [
     "cycle",
@@ -125,6 +126,14 @@ def main() -> int:
         default="",
         help="reported cycle label, for example Cycle604 or 604",
     )
+    parser.add_argument(
+        "--profiles",
+        default=",".join(PROFILES),
+        help=(
+            "comma-separated profiles to run; default is the full Swiss-Prot/remap "
+            f"matrix: {','.join(PROFILES)}"
+        ),
+    )
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--mintx-bin", default="./target/release/mintx")
     parser.add_argument("--mintx-revcomp-right", action="store_true")
@@ -158,6 +167,7 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
+    profiles = parse_profiles(args.profiles)
     datasets = dataset_specs(args)
     args.outdir.mkdir(parents=True, exist_ok=True)
 
@@ -165,7 +175,7 @@ def main() -> int:
         rows: list[dict[str, str]] = []
         commands: list[str] = []
         for dataset in datasets:
-            runnable, skipped = partition_profiles(args, dataset)
+            runnable, skipped = partition_profiles(args, dataset, profiles)
             command = build_compare_command(
                 args,
                 dataset,
@@ -193,7 +203,7 @@ def main() -> int:
 
     rows = []
     for dataset in datasets:
-        runnable, skipped = partition_profiles(args, dataset)
+        runnable, skipped = partition_profiles(args, dataset, profiles)
         run_outdir = dataset_outdir(args.outdir, dataset, len(datasets))
         compare_summary = run_outdir / "summary.compare.tsv"
         command = build_compare_command(args, dataset, runnable, run_outdir)
@@ -262,15 +272,38 @@ def safe_path_part(value: str) -> str:
     return safe or "dataset"
 
 
+def parse_profiles(value: str) -> list[str]:
+    profiles = [part.strip() for part in value.split(",") if part.strip()]
+    if not profiles:
+        raise SystemExit("--profiles must include at least one profile")
+    unknown = [profile for profile in profiles if profile not in PROFILE_SET]
+    if unknown:
+        raise SystemExit(
+            "unknown --profiles value(s): "
+            + ", ".join(unknown)
+            + "; expected one or more of "
+            + ", ".join(PROFILES)
+        )
+    seen: set[str] = set()
+    out: list[str] = []
+    for profile in profiles:
+        if profile in seen:
+            continue
+        seen.add(profile)
+        out.append(profile)
+    return out
+
+
 def partition_profiles(
     args: argparse.Namespace,
     dataset: DatasetSpec,
+    profiles: list[str],
 ) -> tuple[list[str], list[dict[str, str]]]:
     runnable: list[str] = []
     skipped: list[dict[str, str]] = []
     bowtie2_ok = executable_available(args.bowtie2)
     bowtie2_build_ok = executable_available(args.bowtie2_build)
-    for profile in PROFILES:
+    for profile in profiles:
         if profile.endswith("_bowtie2") and not (bowtie2_ok and bowtie2_build_ok):
             reason = []
             if not bowtie2_ok:

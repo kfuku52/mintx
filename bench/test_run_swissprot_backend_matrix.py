@@ -146,6 +146,57 @@ class RunSwissProtBackendMatrixTest(unittest.TestCase):
             command_text = (outdir / "command.txt").read_text()
             self.assertIn("--mintx-swissprot-candidate-summary auto", command_text)
 
+    def test_dry_run_accepts_profile_subset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "matrix"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--left",
+                    str(root / "reads_1.fq"),
+                    "--outdir",
+                    str(outdir),
+                    "--dry-run",
+                    "--profiles",
+                    "mintx_swissprot_sketch_internal",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(outdir / "summary.tsv")
+            self.assertEqual(
+                [row["tool"] for row in rows],
+                ["mintx_swissprot_sketch_internal"],
+            )
+            command_text = (outdir / "command.txt").read_text()
+            self.assertIn("--tools mintx_swissprot_sketch_internal", command_text)
+            self.assertNotIn("mintx_swissprot_diamond_internal", command_text)
+
+    def test_dry_run_rejects_unknown_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--left",
+                    str(root / "reads_1.fq"),
+                    "--outdir",
+                    str(root / "matrix"),
+                    "--dry-run",
+                    "--profiles",
+                    "mintx_swissprot_unknown",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("unknown --profiles", proc.stderr)
+
     def test_backend_comparison_rows_report_ratios_and_deltas(self) -> None:
         import importlib.util
 

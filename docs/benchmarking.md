@@ -11,6 +11,39 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 618 Swiss-Prot Matrix Profile Subsets
+
+Cycle 618 adds `--profiles` to `bench/run_swissprot_backend_matrix.py`, allowing
+the Swiss-Prot/remap matrix runner to execute a comma-separated subset of the
+known profiles instead of always launching the full DIAMOND/sketch by
+Bowtie2/internal grid. The default remains the full four-profile matrix, but
+low-resource regression cycles can now run only the production-like
+`mintx_swissprot_sketch_internal` profile without starting the high-RSS DIAMOND
+path. Unknown profile names fail fast, and duplicate profile names are
+deduplicated in order.
+
+Artifacts:
+
+- Current subset run: `work/cycle618-swissprot-sketch-profile-subset/summary.tsv`
+- Previous full matrix: `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv`
+- 10-cycle baseline: `work/cycle608-swissprot-remap-backend-matrix/summary.tsv`
+
+| cycle | role | artifact | tool/profile | Swiss-Prot backend | remap backend | status | seconds | RSS MiB | full+contained | partial/full | covered>=75 | mean transcript coverage | k-mer precision | records | note |
+|---:|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 608 | 10-cycle baseline | `work/cycle608-swissprot-remap-backend-matrix/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 9.986 | 37.2 | 0.5000 | 0.8400 | 0.6400 | 0.6572 | 0.9966 | 89 | earlier backend matrix |
+| 608 | 10-cycle baseline | `work/cycle608-swissprot-remap-backend-matrix/summary.tsv` | mintx_swissprot_diamond_internal | DIAMOND | internal | ok | 13.531 | 828.2 | 0.5000 | 0.8400 | 0.6400 | 0.6572 | 0.9966 | 89 | high-RSS comparison path |
+| 617 | previous | `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 6.869 | 32.8 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | full matrix, candidate summary off |
+| 617 | previous | `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv` | mintx_swissprot_diamond_internal | DIAMOND | internal | ok | 13.552 | 824.6 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | full matrix still starts DIAMOND |
+| 618 | current | `work/cycle618-swissprot-sketch-profile-subset/summary.tsv` | mintx_swissprot_sketch_internal | sketch | internal | ok | 6.758 | 37.9 | 0.5200 | 0.8400 | 0.6600 | 0.6598 | 0.9967 | 96 | subset run avoids DIAMOND launch |
+
+The subset run preserves the Cycle617 primary quality metrics exactly while
+avoiding the DIAMOND profile that peaks above `800` MiB RSS. This does not
+change the assembler output, but it improves the iteration loop for the current
+default low-resource path: targeted sketch/internal checks no longer need to
+pay for unrelated high-RSS backend rows. When a DIAMOND/sketch or
+Bowtie2/internal pair is absent, the derived comparison TSVs are intentionally
+header-only because no paired ratio can be computed.
+
 ## Cycle 617 Swiss-Prot Matrix Candidate-Summary Default
 
 Cycle 617 makes `bench/run_swissprot_backend_matrix.py` keep candidate-level
