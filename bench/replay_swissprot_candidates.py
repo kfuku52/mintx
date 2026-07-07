@@ -166,6 +166,7 @@ AUDIT_FIELDS = [
     "protein_frame_guard_required",
     "protein_frames_consistent",
     "protein_frames",
+    "guard_rejection",
     "stitched_record_id",
     "stitched_bases",
     "stitched_added_bases",
@@ -197,6 +198,11 @@ def main() -> int:
     parser.add_argument(
         "--stitch-contained-base-flanks-audit-out",
         help="optional TSV of per-base stitch decisions",
+    )
+    parser.add_argument(
+        "--audit-rejected-stitch-groups",
+        action="store_true",
+        help="include guard-rejected stitch groups in --stitch-contained-base-flanks-audit-out",
     )
     parser.add_argument(
         "--require-recommendation",
@@ -786,6 +792,7 @@ def write_outputs(
                 "stitch_contained_base_flanks_guard_scope",
                 "all-flanks",
             ),
+            audit_rejected=getattr(args, "audit_rejected_stitch_groups", False),
         )
     )
     if stitch_before_dedupe and getattr(args, "dedupe_selected_contained", False):
@@ -957,6 +964,7 @@ def stitch_selected_contained_base_flanks(
     protein_coordinate_flank_order_slack_aa: int = 0,
     require_consistent_protein_frames: bool = False,
     guard_scope: str = "all-flanks",
+    audit_rejected: bool = False,
 ) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
     summary = {
         "stitched_selected_records": "0",
@@ -1048,6 +1056,28 @@ def stitch_selected_contained_base_flanks(
             require_consistent_protein_frames=require_consistent_protein_frames,
             guard_scope=guard_scope,
         )
+        if guard_rejection and audit_rejected:
+            rejected_audit = stitch_rejected_audit_row(
+                base_header,
+                base_sequence,
+                group,
+                guard_rejection=guard_rejection,
+                left_policy=left_policy,
+                right_policy=right_policy,
+                left_window_min_bases=left_window_min_bases,
+                left_window_max_bases=left_window_max_bases,
+                right_window_min_bases=right_window_min_bases,
+                right_window_max_bases=right_window_max_bases,
+                require_same_top_accession=require_same_top_accession,
+                require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+                protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+                require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
+                protein_coordinate_flank_order_slack_aa=protein_coordinate_flank_order_slack_aa,
+                require_consistent_protein_frames=require_consistent_protein_frames,
+                guard_scope=guard_scope,
+            )
+            if rejected_audit is not None:
+                audit_rows.append(rejected_audit)
         if guard_rejection == "same_top_accession":
             same_accession_rejected_groups += 1
             continue
@@ -1140,6 +1170,7 @@ def stitch_selected_contained_base_flanks(
                 protein_coordinate_flank_order_slack_aa=protein_coordinate_flank_order_slack_aa,
                 require_consistent_protein_frames=require_consistent_protein_frames,
                 guard_scope=guard_scope,
+                guard_rejection="",
             )
         )
 
@@ -1236,6 +1267,7 @@ def stitch_audit_row(
     protein_coordinate_flank_order_slack_aa: int,
     require_consistent_protein_frames: bool,
     guard_scope: str,
+    guard_rejection: str,
 ) -> dict[str, str]:
     left_entries = [
         (row.get("record_id", ""), len(left))
@@ -1345,6 +1377,7 @@ def stitch_audit_row(
         ).lower(),
         "protein_frames_consistent": str(protein_frames_consistent).lower(),
         "protein_frames": protein_frame_details.get("frames", ""),
+        "guard_rejection": guard_rejection,
         "stitched_record_id": stitched_row.get("record_id", ""),
         "stitched_bases": str(len(stitched_sequence)),
         "stitched_added_bases": str(stitched_added_bases),
@@ -1367,6 +1400,80 @@ def stitch_audit_row(
             sum(len(sequence) for _i, _row, sequence in right_outliers)
         ),
     }
+
+
+def stitch_rejected_audit_row(
+    base_header: str,
+    base_sequence: str,
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    *,
+    guard_rejection: str,
+    left_policy: str,
+    right_policy: str,
+    left_window_min_bases: int,
+    left_window_max_bases: int,
+    right_window_min_bases: int,
+    right_window_max_bases: int,
+    require_same_top_accession: bool,
+    require_compatible_protein_coordinates: bool,
+    protein_coordinate_max_gap_aa: int,
+    require_protein_coordinate_flank_order: bool,
+    protein_coordinate_flank_order_slack_aa: int,
+    require_consistent_protein_frames: bool,
+    guard_scope: str,
+) -> dict[str, str] | None:
+    plan = resolve_stitch_group_plan(
+        group,
+        left_policy=left_policy,
+        right_policy=right_policy,
+        left_window_min_bases=left_window_min_bases,
+        left_window_max_bases=left_window_max_bases,
+        right_window_min_bases=right_window_min_bases,
+        right_window_max_bases=right_window_max_bases,
+    )
+    if plan is None:
+        return None
+    (
+        left_group,
+        right_group,
+        effective_left_policy,
+        effective_right_policy,
+        chosen_left,
+        chosen_right,
+    ) = plan
+    replaced_by_index: dict[int, tuple[int, dict[str, str], str]] = {}
+    for index, row, sequence, _flank in left_group + right_group:
+        replaced_by_index[index] = (index, row, sequence)
+    stitched_row = {
+        "record_id": "",
+        "sequence": chosen_left + base_sequence + chosen_right,
+    }
+    return stitch_audit_row(
+        base_header,
+        base_sequence,
+        group,
+        stitched_row,
+        list(replaced_by_index.values()),
+        [],
+        [],
+        requested_left_policy=left_policy,
+        requested_right_policy=right_policy,
+        effective_left_policy=effective_left_policy,
+        effective_right_policy=effective_right_policy,
+        left_window_min_bases=left_window_min_bases,
+        left_window_max_bases=left_window_max_bases,
+        right_window_min_bases=right_window_min_bases,
+        right_window_max_bases=right_window_max_bases,
+        stitched_added_bases=0,
+        require_same_top_accession=require_same_top_accession,
+        require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+        protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
+        protein_coordinate_flank_order_slack_aa=protein_coordinate_flank_order_slack_aa,
+        require_consistent_protein_frames=require_consistent_protein_frames,
+        guard_scope=guard_scope,
+        guard_rejection=guard_rejection,
+    )
 
 
 def stitch_group_for_base(

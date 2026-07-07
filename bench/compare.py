@@ -901,6 +901,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-audit-rejected-stitch-groups",
+        action="store_true",
+        help="forward --audit-rejected-stitch-groups to Swiss-Prot candidate replay",
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
         action="store_true",
         help=(
@@ -7202,6 +7207,12 @@ def run_swissprot_candidate_replay(
         False,
     ):
         cmd.append("--require-paired-contained-base-flanks")
+    if getattr(
+        args,
+        "mintx_swissprot_candidate_replay_audit_rejected_stitch_groups",
+        False,
+    ):
+        cmd.append("--audit-rejected-stitch-groups")
     stitch_recommendations = getattr(
         args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",

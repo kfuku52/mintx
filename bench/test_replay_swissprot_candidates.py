@@ -963,6 +963,7 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
                     str(summary_with_order),
                     "--stitch-contained-base-flanks-audit-out",
                     str(audit_with_order),
+                    "--audit-rejected-stitch-groups",
                     "--stitch-contained-base-flanks-require-protein-coordinate-flank-order",
                 ],
                 check=True,
@@ -983,7 +984,16 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
                 ],
                 "1",
             )
-            self.assertEqual(read_tsv(audit_with_order), [])
+            with_order_audit = read_tsv(audit_with_order)
+            self.assertEqual(len(with_order_audit), 1)
+            self.assertEqual(
+                with_order_audit[0]["guard_rejection"],
+                "protein_coordinate_order",
+            )
+            self.assertEqual(
+                with_order_audit[0]["protein_coordinate_flank_order"],
+                "false",
+            )
 
     def test_protein_coordinate_flank_order_guard_allows_nested_left_overlap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

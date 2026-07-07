@@ -204,6 +204,35 @@ The next full-recall cycle should inspect the `8` protein-order-rejected paired
 groups: they are now the most obvious place where useful prefix/suffix pairs
 may be getting blocked before they can form longer transcripts.
 
+## Cycle 523 Swiss-Prot Stitch Order-Slack Audit Snapshot
+
+Cycle 523 makes rejected stitch groups auditable. The new
+`--audit-rejected-stitch-groups` option in
+`bench/replay_swissprot_candidates.py` writes guard-rejected groups to the same
+stitch audit TSV with `guard_rejection` set, and `bench/compare.py` forwards it
+as `--mintx-swissprot-candidate-replay-audit-rejected-stitch-groups`. The
+benchmark also tests a `20 aa` protein-coordinate flank-order slack to see
+whether the Cycle522 order guard was blocking useful paired flanks.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle523:
+
+| cycle | configuration | seconds | RSS MB | order slack aa | stitched records | stitch added bases | order-rejected groups | materialized selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle513 | 10-cycle baseline: primary Swiss-Prot guidance classes | 8.593 | 32.0 | n/a | n/a | n/a | n/a | n/a | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0000 | 0 | 0.55295 |
+| Cycle522 | previous: strict paired-flank stitch | 46.544 | 391.9 | 0 | 5 | 21 | 8 | 28 | 215 | 0.56 | 0.56 | 0.7506 | 0.8774 | 0.9988 | 27 | 0.71960 |
+| Cycle523 | current: order slack `20` + rejected stitch audit | 48.024 | 396.0 | 20 | 11 | 97 | 1 | 19 | 206 | 0.56 | 0.56 | 0.7506 | 0.8774 | 0.9988 | 27 | 0.71960 |
+
+Cycle523 shows that the strict protein-coordinate order guard was conservative:
+allowing `20 aa` slack increases stitched records from `5` to `11` and reduces
+order-rejected groups from `8` to `1`. However, the assembly metrics are
+unchanged versus Cycle522: full/full-contained recall remains `0.56`, precision
+remains `0.9988`, and uncontained contigs remain `27`. The rejected audit now
+pinpoints the remaining blocked group: `MinTx_cp66`, accession `O65023`, with
+left interval `mintx_rt110:1-287` and right interval `mintx_rt111:1-265`. The
+next full-recall step should move beyond order slack and inspect whether these
+stitched records are too short, still contained, or need base replacement
+rather than append-only materialization.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
