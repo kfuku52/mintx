@@ -11,6 +11,55 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 614 Mate-Union Replay Ablation Summary
+
+Cycle 614 adds `bench/summarize_mate_union_replay_ablation.py`, a small
+diagnostic summarizer for partial-to-full replay experiments. It accepts
+`LABEL=summary.tsv` variants from `bench/compare.py` and emits a compact TSV
+and Markdown table with base/replay deltas for full+contained recall,
+partial/full recall, mean coverage, precision, uncontained contigs, path
+chimeric rate, promotion gate status, and replay stage counts. This makes it
+easier to tell whether a mate-union fullization attempt failed because of input
+assembly stitching, terminal k-mer extension, or the combination.
+
+Artifacts:
+
+- Standard profile: `work/cycle614-mate-union-ablation-standard/summary.tsv`
+- Ablation aggregate: `work/cycle614-mate-union-ablation-summary/summary.tsv`
+- Ablation Markdown: `work/cycle614-mate-union-ablation-summary/summary.md`
+
+Cycle comparison:
+
+| cycle | role | artifact | tool | seconds | RSS MiB | full+contained | partial/full | mean transcript coverage | full transcript k-mer recall | k-mer precision | records | uncontained contigs | path chimeric rate | gate |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 604 | 10-cycle baseline | `work/cycle604-swissprot-remap-backend-matrix/summary.tsv` | mintx_swissprot_sketch_internal | 9.471 | 19.7 | 1.0000 | n/a | 0.9907 | 1.0000 | 0.9779 | 8 | n/a | n/a | n/a |
+| 613 | previous | `work/cycle613-internal-remap-query-find/summary.tsv` | mintx_swissprot_sketch_internal | 6.862 | 36.7 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | failed_partial_or_full_delta |
+| 614 | current | `work/cycle614-mate-union-ablation-standard/summary.tsv` | mintx_swissprot_sketch_internal | 6.595 | 36.8 | 0.5000 | 0.8400 | 0.6572 | 0.8600 | 0.9966 | 89 | 21 | 0.2360 | failed_partial_or_full_delta |
+
+Cycle604 is the numbered 10-cycle baseline currently available in the tracked
+sequence, but it is not the same Arabidopsis degraded panel; the directly
+comparable trend is Cycle613 -> Cycle614. The standard output is unchanged in
+recall/precision because the eval-safe gate still blocks the replay.
+
+Mate-union replay ablation:
+
+| label | gate_status | delta_full_plus | delta_partial_or_full | delta_path_chimeric_rate | input_assembly_stitched_records | terminal_kmer_extend_records | promoted |
+|---|---|---:|---:|---:|---:|---:|---|
+| default | failed_partial_or_full_delta | +0.0200 | -0.0400 | +0.0349 | 7 | 70 | false |
+| no_terminal | failed_path_chimeric_rate_delta | 0.0000 | 0.0000 | +0.0453 | 7 | 0 | false |
+| no_input_stitch | failed_partial_or_full_delta | 0.0000 | -0.0400 | 0.0000 | 0 | 63 | false |
+| no_input_no_terminal | no_output_changes | 0.0000 | 0.0000 | 0.0000 | 0 | 0 | false |
+
+Interpretation: the previous replay failure is not just an overlong terminal
+extension. Sweeping terminal-kmer `max_add_per_side` through `10,20,30,40`
+retained the same `+0.0200` full+contained / `-0.0400` partial/full tradeoff.
+Turning off terminal extension removes the partial/full drop but also removes
+the full+contained gain and leaves a path-chimeric increase from input
+stitching. Turning off input stitching leaves terminal extension to reduce
+partial/full without improving full+contained. The next fullization work should
+therefore target per-record terminal-extension acceptance, not a global
+extension-length cap.
+
 ## Cycle 613 Internal Remap Sparse-Query Matcher
 
 Cycle 613 improves the internal exact read-remap fallback used when comparing

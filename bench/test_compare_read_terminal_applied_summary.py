@@ -366,6 +366,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             baseline_result = {
                 "eval_status": "ok",
                 "eval_full_interval_or_truth_contained_recall": "0.0",
+                "eval_partial_or_full_transcript_recall": "0.0",
                 "eval_mean_transcript_coverage": "0.0",
                 "eval_kmer_recall": "0.0",
                 "eval_kmer_precision": "0.0",
@@ -577,6 +578,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "read_terminal_mate_union_rescue_replay_appended_records": "1",
                 "read_terminal_mate_union_rescue_replay_eval_status": "ok",
                 "read_terminal_mate_union_rescue_replay_eval_full_interval_or_truth_contained_recall": "1.0",
+                "read_terminal_mate_union_rescue_replay_eval_partial_or_full_transcript_recall": "1.0",
                 "read_terminal_mate_union_rescue_replay_eval_mean_transcript_coverage": "1.0",
                 "read_terminal_mate_union_rescue_replay_eval_kmer_recall": "1.0",
                 "read_terminal_mate_union_rescue_replay_eval_kmer_precision": "0.9",
@@ -586,6 +588,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             baseline_result = {
                 "eval_status": "ok",
                 "eval_full_interval_or_truth_contained_recall": "0.5",
+                "eval_partial_or_full_transcript_recall": "0.5",
                 "eval_mean_transcript_coverage": "0.5",
                 "eval_kmer_recall": "0.5",
                 "eval_kmer_precision": "1.0",
