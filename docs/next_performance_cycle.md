@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle499 splits read-terminal selection context scoring from the full
+  diagnostic context builder. Candidate selection only needs numeric
+  same-component containment/shared-base scores, so it no longer clones best
+  record paths or computes path-relation strings while ranking extensions;
+  candidate/applied TSV diagnostics still use the full context builder. On
+  the 50tx/10k core panel,
+  `work/cycle499-selection-context-lite/aggregate_comparison.tsv` reports mean
+  seconds `13.181`, mean RSS `28.6 MB`, full+contained recall `0.3300`, mean
+  transcript coverage `0.5618`, k-mer recall `0.8578`, k-mer precision
+  `0.9804`, and `28.00` uncontained contigs. Compared with Cycle498, this is
+  a small low-RAM improvement (`31.0 -> 28.6 MB`) with unchanged assembly
+  metrics, but not a speed win (`13.151 -> 13.181` seconds). The next cycle
+  should continue separating diagnostic-only work from default assembly work,
+  ideally with repeated timing on the human/mouse-heavy rows.
+
 - Cycle498 tightens degraded read-terminal presets from `max_overlap=140` to
   `120`. The 50tx/10k core probe with explicit
   `--mintx-component-read-terminal-extend-max-overlap 120` preserved every

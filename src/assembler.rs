@@ -21020,23 +21020,58 @@ fn read_terminal_extension_selection_stats(
         sequence_after.extend_from_slice(seq);
         sequence_after.extend_from_slice(extension);
     }
-    let context = read_terminal_candidate_context_stats_with_indices(
+    read_terminal_extension_selection_stats_with_sequence(
         context_records,
         record_idx,
         context_indices,
         &sequence_after,
         extension,
         prefix,
-    );
-    ReadTerminalExtensionSelectionStats {
-        contains_same_component_records: context.contains_same_component_records,
-        contains_same_component_bases: context.contains_same_component_bases,
-        contained_by_same_component_records: context.contained_by_same_component_records,
-        contained_by_same_component_bases: context.contained_by_same_component_bases,
-        terminal_shared_bases: context.terminal_shared_bases,
-        extension_shared_bases: context.extension_shared_bases,
-        max_shared_bases: context.max_shared_bases,
+    )
+}
+
+fn read_terminal_extension_selection_stats_with_sequence(
+    context_records: &[PathSequenceRecord],
+    record_idx: usize,
+    context_indices: &[usize],
+    sequence_after: &[u8],
+    extension: &[u8],
+    prefix: bool,
+) -> ReadTerminalExtensionSelectionStats {
+    let Some(source) = context_records.get(record_idx) else {
+        return ReadTerminalExtensionSelectionStats::default();
+    };
+    let mut stats = ReadTerminalExtensionSelectionStats::default();
+    for &idx in context_indices {
+        let Some(record) = context_records.get(idx) else {
+            continue;
+        };
+        if idx == record_idx || record.component_id != source.component_id {
+            continue;
+        }
+        let max_shared_bases = longest_shared_substring_bases(sequence_after, &record.seq);
+        stats.max_shared_bases = stats.max_shared_bases.max(max_shared_bases);
+        let terminal_shared_bases =
+            longest_end_contained_bases(sequence_after, &record.seq, prefix);
+        stats.terminal_shared_bases = stats.terminal_shared_bases.max(terminal_shared_bases);
+        let extension_shared_bases = longest_shared_substring_bases(extension, &record.seq);
+        stats.extension_shared_bases = stats.extension_shared_bases.max(extension_shared_bases);
+        if sequence_contains(sequence_after, &record.seq) {
+            stats.contains_same_component_records =
+                stats.contains_same_component_records.saturating_add(1);
+            stats.contains_same_component_bases = stats
+                .contains_same_component_bases
+                .saturating_add(record.seq.len());
+        }
+        if sequence_contains(&record.seq, sequence_after) {
+            stats.contained_by_same_component_records =
+                stats.contained_by_same_component_records.saturating_add(1);
+            stats.contained_by_same_component_bases = stats
+                .contained_by_same_component_bases
+                .saturating_add(record.seq.len());
+        }
     }
+    stats
 }
 
 fn choose_compatible_prefix_extension(
@@ -34251,6 +34286,61 @@ mod tests {
         assert_eq!(containing_records[0].seq, b"TTTGGGCCCGGGTTT");
         assert_eq!(partial_shared_stats.prefix_added_bases, 3);
         assert_eq!(partial_shared_records[0].seq, b"AAACCCGGGTTT");
+    }
+
+    #[test]
+    fn read_terminal_selection_stats_match_full_context_numbers() {
+        let records = vec![
+            test_path_sequence_record(0, b"CCCGGGTTT", "record"),
+            test_path_sequence_record(0, b"AAACCCGGGTTT", "same_component_container"),
+            test_path_sequence_record(0, b"AAACCG", "same_component_shared"),
+            test_path_sequence_record(1, b"AAACCCGGGTTT", "other_component"),
+        ];
+        let context_indices = component_record_indices(&records);
+        let context_indices = context_indices.get(&0).map(Vec::as_slice).unwrap();
+        let extension = b"AAACCC";
+        let mut sequence_after = extension.to_vec();
+        sequence_after.extend_from_slice(&records[0].seq);
+
+        let full = read_terminal_candidate_context_stats_with_indices(
+            &records,
+            0,
+            context_indices,
+            &sequence_after,
+            extension,
+            true,
+        );
+        let selection = read_terminal_extension_selection_stats_with_sequence(
+            &records,
+            0,
+            context_indices,
+            &sequence_after,
+            extension,
+            true,
+        );
+
+        assert_eq!(
+            selection.contains_same_component_records,
+            full.contains_same_component_records
+        );
+        assert_eq!(
+            selection.contains_same_component_bases,
+            full.contains_same_component_bases
+        );
+        assert_eq!(
+            selection.contained_by_same_component_records,
+            full.contained_by_same_component_records
+        );
+        assert_eq!(
+            selection.contained_by_same_component_bases,
+            full.contained_by_same_component_bases
+        );
+        assert_eq!(selection.terminal_shared_bases, full.terminal_shared_bases);
+        assert_eq!(
+            selection.extension_shared_bases,
+            full.extension_shared_bases
+        );
+        assert_eq!(selection.max_shared_bases, full.max_shared_bases);
     }
 
     #[test]
