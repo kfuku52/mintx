@@ -11,6 +11,33 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 550 Performance Snapshot
+
+Cycle 550 specializes the Swiss-Prot sketch protein-scan hit update path. The
+scan now calls `QueryPostingList::add_to_scores` directly instead of routing
+each posting through a generic callback closure, so one/two-entry postings and
+flat many-entry postings update `query_scores` and `touched_queries` with less
+per-hit overhead. Assembly selection is unchanged.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality metrics remain unchanged. Protein scan
+time improves from Cycle 549's `15927 ms` to `15212 ms`, and wall time improves
+from `29.163` s to `28.240` s. Peak RSS rises from the unusually low Cycle549
+single run (`106.9` MB) to `113.5` MB, close to Cycle548's `113.2` MB, while
+remaining below the Cycle540 strict baseline.
+
+Artifacts:
+
+- Current: `work/cycle550-direct-query-score-update/summary.tsv`
+- Previous: `work/cycle549-sketch-phase-timing/summary.tsv`
+- 10-cycle baseline: `work/cycle540-vec-query-kmers-strict/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | query count ms | query fill ms | protein scan ms | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 540 | 27.178 | 145.0 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a |
+| Cycle 549 | 29.163 | 106.9 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 888 | 1103 | 15927 | 1.0000 |
+| Cycle 550 | 28.240 | 113.5 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 922 | 993 | 15212 | 1.0000 |
+
 ## Cycle 549 Performance Snapshot
 
 Cycle 549 adds Swiss-Prot sketch phase timing to the MinTx report:

@@ -1246,13 +1246,11 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                query_ids.for_each(&query_posting_edges, |query_idx| {
-                    let query_idx = query_idx as usize;
-                    if query_scores[query_idx] == 0 {
-                        touched_queries.push(query_idx);
-                    }
-                    query_scores[query_idx] += 1;
-                });
+                query_ids.add_to_scores(
+                    &query_posting_edges,
+                    &mut query_scores,
+                    &mut touched_queries,
+                );
             }
         });
         unique_matching_kmers += seen_matching_kmers.len();
@@ -1508,23 +1506,26 @@ impl QueryPostingList {
         }
     }
 
-    fn for_each<F>(&self, edges: &[u32], mut callback: F)
-    where
-        F: FnMut(u32),
-    {
+    fn add_to_scores(
+        &self,
+        edges: &[u32],
+        query_scores: &mut [usize],
+        touched_queries: &mut Vec<usize>,
+    ) {
         match self.tag() {
             QUERY_POSTING_TAG_EMPTY => {}
-            QUERY_POSTING_TAG_ONE => callback(self.first()),
+            QUERY_POSTING_TAG_ONE => {
+                add_query_score(self.first() as usize, query_scores, touched_queries);
+            }
             QUERY_POSTING_TAG_TWO => {
-                callback(self.first());
-                callback(self.second());
+                add_query_score(self.first() as usize, query_scores, touched_queries);
+                add_query_score(self.second() as usize, query_scores, touched_queries);
             }
             QUERY_POSTING_TAG_MANY => {
                 let offset = self.many_offset();
                 let len = self.many_len(edges);
-                let query_ids = &edges[offset..offset + len];
-                for query_idx in query_ids {
-                    callback(*query_idx);
+                for query_idx in &edges[offset..offset + len] {
+                    add_query_score(*query_idx as usize, query_scores, touched_queries);
                 }
             }
             _ => unreachable!(),
@@ -1586,6 +1587,13 @@ impl QueryPostingList {
             | ((len as u128) << QUERY_POSTING_SHIFT_B);
         Self { packed }
     }
+}
+
+fn add_query_score(query_idx: usize, query_scores: &mut [usize], touched_queries: &mut Vec<usize>) {
+    if query_scores[query_idx] == 0 {
+        touched_queries.push(query_idx);
+    }
+    query_scores[query_idx] += 1;
 }
 
 #[derive(Debug, Clone, Copy, Default)]
