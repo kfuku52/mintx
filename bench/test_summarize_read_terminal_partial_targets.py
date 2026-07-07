@@ -264,6 +264,8 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                 row["max_replay_post_apply_overhang_truth_kmer_fraction"],
                 "1.000000",
             )
+            self.assertEqual(row["min_replay_post_apply_truth_left_gap_bases"], "3")
+            self.assertEqual(row["min_replay_post_apply_truth_right_gap_bases"], "2")
             detail = read_tsv(details)[0]
             self.assertIn(
                 "candidate_contained_by_source:1",
@@ -288,6 +290,8 @@ class SummarizeReadTerminalPartialTargetsTest(unittest.TestCase):
                 replay_rows[0]["replay_candidate_source_overhang_bases"],
                 "0",
             )
+            self.assertEqual(replay_rows[0]["replay_source_truth_left_gap_bases"], "3")
+            self.assertEqual(replay_rows[0]["replay_source_truth_right_gap_bases"], "2")
 
 
 def write_tsv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:

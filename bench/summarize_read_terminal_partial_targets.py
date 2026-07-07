@@ -32,6 +32,8 @@ SUMMARY_FIELDS = [
     "max_replay_extension_candidate_added_bases",
     "max_replay_post_apply_source_overhang_bases",
     "max_replay_post_apply_overhang_truth_kmer_fraction",
+    "min_replay_post_apply_truth_left_gap_bases",
+    "min_replay_post_apply_truth_right_gap_bases",
 ]
 
 DETAIL_FIELDS = [
@@ -56,6 +58,8 @@ DETAIL_FIELDS = [
     "max_replay_extension_candidate_added_bases",
     "max_replay_post_apply_source_overhang_bases",
     "max_replay_post_apply_overhang_truth_kmer_fraction",
+    "min_replay_post_apply_truth_left_gap_bases",
+    "min_replay_post_apply_truth_right_gap_bases",
     "best_expected_side_status",
     "best_expected_side_candidate_id",
     "best_expected_side_truth_kmer_coverage",
@@ -91,6 +95,9 @@ REPLAY_FIELDS = [
     "replay_candidate_sequence_added_bases",
     "replay_candidate_source_overhang_bases",
     "replay_candidate_source_overhang_truth_kmer_fraction",
+    "replay_source_truth_left_gap_bases",
+    "replay_source_truth_right_gap_bases",
+    "replay_source_truth_kmer_span_bases",
     "replay_source_resolution",
     "replay_resolved_record_idx",
     "recommendation_reason",
@@ -192,6 +199,16 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         ),
         default=0.0,
     )
+    post_apply_left_gaps = [
+        parse_int(row.get("replay_source_truth_left_gap_bases", "0"))
+        for row in post_apply_contained_rows
+        if row.get("replay_source_truth_left_gap_bases", "")
+    ]
+    post_apply_right_gaps = [
+        parse_int(row.get("replay_source_truth_right_gap_bases", "0"))
+        for row in post_apply_contained_rows
+        if row.get("replay_source_truth_right_gap_bases", "")
+    ]
     return {
         "transcript": target.get("transcript", ""),
         "partial_class": target.get("partial_completion_class", ""),
@@ -217,6 +234,12 @@ def summarize_target(target: dict[str, str], rows: list[dict[str, str]]) -> dict
         "max_replay_post_apply_source_overhang_bases": str(max_post_apply_overhang),
         "max_replay_post_apply_overhang_truth_kmer_fraction": format_float(
             max_post_apply_truth_kmer_fraction
+        ),
+        "min_replay_post_apply_truth_left_gap_bases": str(
+            min(post_apply_left_gaps) if post_apply_left_gaps else 0
+        ),
+        "min_replay_post_apply_truth_right_gap_bases": str(
+            min(post_apply_right_gaps) if post_apply_right_gaps else 0
         ),
         "best_expected_side_status": best.get("status", ""),
         "best_expected_side_candidate_id": best.get("candidate_id", ""),
@@ -369,6 +392,13 @@ def annotate_candidate_replay_relations(
                     k,
                 )
             )
+            truth_seq = truth_sequences.get(
+                row.get("truth_best_truth_kmer_transcript", ""), ""
+            )
+            interval = sequence_truth_kmer_interval(records[resolved_idx][2], truth_seq, k)
+            row["replay_source_truth_left_gap_bases"] = str(interval[0])
+            row["replay_source_truth_right_gap_bases"] = str(interval[1])
+            row["replay_source_truth_kmer_span_bases"] = str(interval[2])
             row["replay_source_resolution"] = source_resolution
             row["replay_resolved_record_idx"] = str(resolved_idx)
 
@@ -527,6 +557,22 @@ def sequence_kmer_fraction(query: str, target: str, k: int) -> float:
     return hits / total
 
 
+def sequence_truth_kmer_interval(query: str, target: str, k: int) -> tuple[int, int, int]:
+    if not query or not target or k <= 0 or len(query) < k or len(target) < k:
+        return 0, 0, 0
+    target_positions: dict[str, list[int]] = defaultdict(list)
+    for idx in range(0, len(target) - k + 1):
+        target_positions[target[idx : idx + k]].append(idx)
+    hit_positions: list[int] = []
+    for idx in range(0, len(query) - k + 1):
+        hit_positions.extend(target_positions.get(query[idx : idx + k], []))
+    if not hit_positions:
+        return len(target), len(target), 0
+    left = min(hit_positions)
+    right = max(hit_positions) + k
+    return left, max(0, len(target) - right), max(0, right - left)
+
+
 def collect_replay_candidates(
     targets: list[dict[str, str]],
     candidates: dict[str, list[dict[str, str]]],
@@ -586,6 +632,15 @@ def replay_output_row(target: dict[str, str], row: dict[str, str]) -> dict[str, 
         ),
         "replay_candidate_source_overhang_truth_kmer_fraction": row.get(
             "replay_candidate_source_overhang_truth_kmer_fraction", ""
+        ),
+        "replay_source_truth_left_gap_bases": row.get(
+            "replay_source_truth_left_gap_bases", ""
+        ),
+        "replay_source_truth_right_gap_bases": row.get(
+            "replay_source_truth_right_gap_bases", ""
+        ),
+        "replay_source_truth_kmer_span_bases": row.get(
+            "replay_source_truth_kmer_span_bases", ""
         ),
         "replay_source_resolution": row.get("replay_source_resolution", ""),
         "replay_resolved_record_idx": row.get("replay_resolved_record_idx", ""),
@@ -683,6 +738,26 @@ def summarize_details(details: list[dict[str, str]]) -> list[dict[str, str]]:
                             for r in rows
                         ),
                         default=0.0,
+                    )
+                ),
+                "min_replay_post_apply_truth_left_gap_bases": str(
+                    min(
+                        (
+                            parse_int(r["min_replay_post_apply_truth_left_gap_bases"])
+                            for r in rows
+                            if r.get("min_replay_post_apply_truth_left_gap_bases", "")
+                        ),
+                        default=0,
+                    )
+                ),
+                "min_replay_post_apply_truth_right_gap_bases": str(
+                    min(
+                        (
+                            parse_int(r["min_replay_post_apply_truth_right_gap_bases"])
+                            for r in rows
+                            if r.get("min_replay_post_apply_truth_right_gap_bases", "")
+                        ),
+                        default=0,
                     )
                 ),
             }

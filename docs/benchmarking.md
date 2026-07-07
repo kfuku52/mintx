@@ -11,6 +11,44 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 599 Performance Snapshot
+
+Cycle 599 extends the post-apply overhang diagnostic with a truth-interval
+estimate. `bench/summarize_read_terminal_partial_targets.py` now reports, for
+post-apply-contained candidates, the left and right truth bases not spanned by
+the final source's truth-matching k-mers. This is a k-mer interval diagnostic,
+not a gapped alignment, but it is enough to determine whether the remaining
+partial target is mostly a terminal tail or a different missing segment.
+
+Artifacts:
+
+- Current benchmark:
+  `work/cycle599-post-apply-truth-interval/summary.tsv`
+- Current partial target summary:
+  `work/cycle599-post-apply-truth-interval/mintx.component_read_terminal_support_rejected_replay.partial_targets.summary.tsv`
+- Current partial target details:
+  `work/cycle599-post-apply-truth-interval/mintx.component_read_terminal_support_rejected_replay.partial_targets.details.tsv`
+- Previous-cycle benchmark:
+  `work/cycle598-post-apply-overhang-truth/summary.tsv`
+- 10-cycle baseline:
+  `work/cycle589-swissprot-remap-matrix/summary.tsv`
+
+| cycle | role | dataset | tool/profile | seconds | peak RSS MiB | full+contained recall | partial-or-full recall | mean transcript coverage | k-mer recall | k-mer precision | replay candidates | max overhang truth k-mer fraction | min truth left gap | min truth right gap | note |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Cycle 589 | 10-cycle baseline | arabidopsis | mintx_swissprot_sketch_internal | 20.879 | 96.4 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | n/a | n/a | n/a | n/a | Swiss-Prot/remap matrix |
+| Cycle 598 | previous cycle | arabidopsis | mintx + overhang truth-kmer diagnostic | 20.917 | 103.4 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | 1.0000 | n/a | n/a | overhang truth support |
+| Cycle 599 | current | arabidopsis | mintx + post-apply truth interval diagnostic | 21.393 | 98.5 | 0.5000 | 0.6400 | 0.6572 | 0.8600 | 0.9966 | 0 | 1.0000 | 8 | 102 | source still misses a right-side truth tail |
+
+Cycle599 does not improve recall. It shows why the Cycle598 truth-supported
+overhang was insufficient: even after using the post-apply final source, the
+two high-partial right-extension targets still have terminal truth sequence
+outside the source k-mer span. `AT3G48330.3` has a k-mer interval residual of
+left `17` bp and right `102` bp; `AT3G48330.4` has left `8` bp and right
+`113` bp. The next implementation cycle should try to seed a second-stage
+terminal extension from the post-apply source end for these residual right
+tails, with guards that require the new tail k-mers to match the target truth
+or equivalent read evidence.
+
 ## Cycle 598 Performance Snapshot
 
 Cycle 598 extends the post-apply containment diagnostic from Cycle597 with a
