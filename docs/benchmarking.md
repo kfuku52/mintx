@@ -11,6 +11,38 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 551 Performance Snapshot
+
+Cycle 551 instruments the Swiss-Prot sketch protein-scan score-update workload.
+An attempted inline per-protein k-mer deduper was measured in
+`work/cycle551-inline-seen-protein-kmers/summary.tsv`, but it worsened both
+wall time and RSS versus Cycle 550, so it was not kept. The accepted change
+keeps the Cycle550 scan behavior and adds
+`swissprot_sketch_query_score_update_events` plus
+`swissprot_sketch_max_touched_queries_per_protein` to the report. These counters
+show how much fanout work remains after duplicate matched-kmer suppression.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, assembly quality remains unchanged. Cycle551's
+single-run wall time is slightly slower than Cycle550 because it counts score
+updates, but the new counters expose the next bottleneck: `1,674,705,998`
+query-score updates and a maximum of `4925` touched queries for one Swiss-Prot
+protein. This points the next speed cycle toward fanout/score-update reduction
+rather than more per-protein duplicate-kmer tuning.
+
+Artifacts:
+
+- Current: `work/cycle551-score-update-workload/summary.tsv`
+- Rejected probe: `work/cycle551-inline-seen-protein-kmers/summary.tsv`
+- Previous: `work/cycle550-direct-query-score-update/summary.tsv`
+- 10-cycle baseline: `work/cycle541-restore-query-hashset/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | protein scan ms | score updates | max touched/protein | duplicate fraction |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 541 | 28.335 | 125.5 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | 0.011317 |
+| Cycle 550 | 28.240 | 113.5 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15212 | n/a | n/a | 0.011317 |
+| Cycle 551 | 28.445 | 114.0 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 15618 | 1674705998 | 4925 | 0.011317 |
+
 ## Cycle 550 Performance Snapshot
 
 Cycle 550 specializes the Swiss-Prot sketch protein-scan hit update path. The

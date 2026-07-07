@@ -258,6 +258,8 @@ pub struct SwissProtAnnotationStats {
     pub sketch_matching_kmer_events: usize,
     pub sketch_unique_matching_kmers: usize,
     pub sketch_max_unique_matching_kmers_per_protein: usize,
+    pub sketch_query_score_update_events: usize,
+    pub sketch_max_touched_queries_per_protein: usize,
     pub sketch_query_count_ms: u128,
     pub sketch_posting_alloc_ms: u128,
     pub sketch_query_fill_ms: u128,
@@ -674,6 +676,8 @@ pub fn annotate_output_with_swissprot(
             sketch_unique_matching_kmers: sketch_stats[0].unique_matching_kmers,
             sketch_max_unique_matching_kmers_per_protein: sketch_stats[0]
                 .max_unique_matching_kmers_per_protein,
+            sketch_query_score_update_events: sketch_stats[0].query_score_update_events,
+            sketch_max_touched_queries_per_protein: sketch_stats[0].max_touched_queries_per_protein,
             sketch_query_count_ms: sketch_stats[0].query_count_ms,
             sketch_posting_alloc_ms: sketch_stats[0].posting_alloc_ms,
             sketch_query_fill_ms: sketch_stats[0].query_fill_ms,
@@ -760,6 +764,8 @@ pub fn annotate_output_with_swissprot(
         sketch_matching_kmer_events: 0,
         sketch_unique_matching_kmers: 0,
         sketch_max_unique_matching_kmers_per_protein: 0,
+        sketch_query_score_update_events: 0,
+        sketch_max_touched_queries_per_protein: 0,
         sketch_query_count_ms: 0,
         sketch_posting_alloc_ms: 0,
         sketch_query_fill_ms: 0,
@@ -1157,6 +1163,8 @@ struct SketchAnnotationRunStats {
     matching_kmer_events: usize,
     unique_matching_kmers: usize,
     max_unique_matching_kmers_per_protein: usize,
+    query_score_update_events: usize,
+    max_touched_queries_per_protein: usize,
     query_count_ms: u128,
     posting_alloc_ms: u128,
     query_fill_ms: u128,
@@ -1232,6 +1240,8 @@ fn run_swissprot_sketch_batch(
     let mut matching_kmer_events = 0_usize;
     let mut unique_matching_kmers = 0_usize;
     let mut max_unique_matching_kmers_per_protein = 0_usize;
+    let mut query_score_update_events = 0_usize;
+    let mut max_touched_queries_per_protein = 0_usize;
     let protein_scan_start = Instant::now();
     for_each_fasta_record(swissprot_fasta, |protein| {
         seen_matching_kmers.clear();
@@ -1246,7 +1256,7 @@ fn run_swissprot_sketch_batch(
                 if !seen_matching_kmers.insert(kmer) {
                     return;
                 }
-                query_ids.add_to_scores(
+                query_score_update_events += query_ids.add_to_scores(
                     &query_posting_edges,
                     &mut query_scores,
                     &mut touched_queries,
@@ -1256,6 +1266,8 @@ fn run_swissprot_sketch_batch(
         unique_matching_kmers += seen_matching_kmers.len();
         max_unique_matching_kmers_per_protein =
             max_unique_matching_kmers_per_protein.max(seen_matching_kmers.len());
+        max_touched_queries_per_protein =
+            max_touched_queries_per_protein.max(touched_queries.len());
         for query_idx in &touched_queries {
             let score = query_scores[*query_idx];
             query_scores[*query_idx] = 0;
@@ -1301,6 +1313,8 @@ fn run_swissprot_sketch_batch(
         stats.matching_kmer_events = matching_kmer_events;
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
+        stats.query_score_update_events = query_score_update_events;
+        stats.max_touched_queries_per_protein = max_touched_queries_per_protein;
         stats.query_count_ms = query_count_ms;
         stats.posting_alloc_ms = posting_alloc_ms;
         stats.query_fill_ms = query_fill_ms;
@@ -1511,15 +1525,17 @@ impl QueryPostingList {
         edges: &[u32],
         query_scores: &mut [usize],
         touched_queries: &mut Vec<usize>,
-    ) {
+    ) -> usize {
         match self.tag() {
-            QUERY_POSTING_TAG_EMPTY => {}
+            QUERY_POSTING_TAG_EMPTY => 0,
             QUERY_POSTING_TAG_ONE => {
                 add_query_score(self.first() as usize, query_scores, touched_queries);
+                1
             }
             QUERY_POSTING_TAG_TWO => {
                 add_query_score(self.first() as usize, query_scores, touched_queries);
                 add_query_score(self.second() as usize, query_scores, touched_queries);
+                2
             }
             QUERY_POSTING_TAG_MANY => {
                 let offset = self.many_offset();
@@ -1527,6 +1543,7 @@ impl QueryPostingList {
                 for query_idx in &edges[offset..offset + len] {
                     add_query_score(*query_idx as usize, query_scores, touched_queries);
                 }
+                len
             }
             _ => unreachable!(),
         }
