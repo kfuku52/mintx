@@ -258,6 +258,10 @@ pub struct SwissProtAnnotationStats {
     pub sketch_matching_kmer_events: usize,
     pub sketch_unique_matching_kmers: usize,
     pub sketch_max_unique_matching_kmers_per_protein: usize,
+    pub sketch_query_count_ms: u128,
+    pub sketch_posting_alloc_ms: u128,
+    pub sketch_query_fill_ms: u128,
+    pub sketch_protein_scan_ms: u128,
     pub primary_guidance: SwissProtGuidanceStats,
     pub candidate_annotations: Vec<SwissProtQueryAnnotationStats>,
     pub candidate_summary: Option<SwissProtCandidateSummaryStats>,
@@ -670,6 +674,10 @@ pub fn annotate_output_with_swissprot(
             sketch_unique_matching_kmers: sketch_stats[0].unique_matching_kmers,
             sketch_max_unique_matching_kmers_per_protein: sketch_stats[0]
                 .max_unique_matching_kmers_per_protein,
+            sketch_query_count_ms: sketch_stats[0].query_count_ms,
+            sketch_posting_alloc_ms: sketch_stats[0].posting_alloc_ms,
+            sketch_query_fill_ms: sketch_stats[0].query_fill_ms,
+            sketch_protein_scan_ms: sketch_stats[0].protein_scan_ms,
             primary_guidance,
             candidate_annotations,
             candidate_summary,
@@ -752,6 +760,10 @@ pub fn annotate_output_with_swissprot(
         sketch_matching_kmer_events: 0,
         sketch_unique_matching_kmers: 0,
         sketch_max_unique_matching_kmers_per_protein: 0,
+        sketch_query_count_ms: 0,
+        sketch_posting_alloc_ms: 0,
+        sketch_query_fill_ms: 0,
+        sketch_protein_scan_ms: 0,
         primary_guidance,
         candidate_annotations,
         candidate_summary,
@@ -1145,6 +1157,10 @@ struct SketchAnnotationRunStats {
     matching_kmer_events: usize,
     unique_matching_kmers: usize,
     max_unique_matching_kmers_per_protein: usize,
+    query_count_ms: u128,
+    posting_alloc_ms: u128,
+    query_fill_ms: u128,
+    protein_scan_ms: u128,
 }
 
 fn run_swissprot_sketch(
@@ -1175,6 +1191,7 @@ fn run_swissprot_sketch_batch(
     }
     let mut queries = Vec::<QuerySketch>::new();
     let mut query_posting_counts = HashMap::<u64, u32>::new();
+    let query_count_start = Instant::now();
     for (output_idx, input) in inputs.iter().enumerate() {
         append_query_sketch_counts(
             &input.query_fasta,
@@ -1183,8 +1200,12 @@ fn run_swissprot_sketch_batch(
             &mut query_posting_counts,
         )?;
     }
+    let query_count_ms = query_count_start.elapsed().as_millis();
+    let posting_alloc_start = Instant::now();
     let (mut query_postings, mut query_posting_edges) =
         allocate_query_postings(query_posting_counts);
+    let posting_alloc_ms = posting_alloc_start.elapsed().as_millis();
+    let query_fill_start = Instant::now();
     let mut filled_queries = 0_usize;
     for input in inputs {
         fill_query_sketch_postings(
@@ -1202,6 +1223,7 @@ fn run_swissprot_sketch_batch(
     );
     finalize_query_postings(&mut query_postings);
     let posting_stats = summarize_query_postings(&query_postings, &query_posting_edges);
+    let query_fill_ms = query_fill_start.elapsed().as_millis();
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = HashSet::<u64>::new();
     let mut query_scores = vec![0_usize; queries.len()];
@@ -1210,6 +1232,7 @@ fn run_swissprot_sketch_batch(
     let mut matching_kmer_events = 0_usize;
     let mut unique_matching_kmers = 0_usize;
     let mut max_unique_matching_kmers_per_protein = 0_usize;
+    let protein_scan_start = Instant::now();
     for_each_fasta_record(swissprot_fasta, |protein| {
         seen_matching_kmers.clear();
         touched_queries.clear();
@@ -1256,6 +1279,7 @@ fn run_swissprot_sketch_batch(
         }
         Ok(())
     })?;
+    let protein_scan_ms = protein_scan_start.elapsed().as_millis();
     let mut writers = inputs
         .iter()
         .map(|input| {
@@ -1279,6 +1303,10 @@ fn run_swissprot_sketch_batch(
         stats.matching_kmer_events = matching_kmer_events;
         stats.unique_matching_kmers = unique_matching_kmers;
         stats.max_unique_matching_kmers_per_protein = max_unique_matching_kmers_per_protein;
+        stats.query_count_ms = query_count_ms;
+        stats.posting_alloc_ms = posting_alloc_ms;
+        stats.query_fill_ms = query_fill_ms;
+        stats.protein_scan_ms = protein_scan_ms;
     }
     for (query, hits) in queries.iter().zip(query_hits.iter_mut()) {
         hits.sort_by(|left, right| {

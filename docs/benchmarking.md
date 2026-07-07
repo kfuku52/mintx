@@ -11,6 +11,36 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 549 Performance Snapshot
+
+Cycle 549 adds Swiss-Prot sketch phase timing to the MinTx report:
+`swissprot_sketch_query_count_ms`,
+`swissprot_sketch_posting_alloc_ms`,
+`swissprot_sketch_query_fill_ms`, and
+`swissprot_sketch_protein_scan_ms`. This does not change assembly selection,
+but it makes the post-Cycle547 speed/RAM bottleneck explicit in regular
+`bench/compare.py` summaries.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality metrics remain unchanged. The new timing
+split shows that protein scanning dominates the sketch phase (`15927 ms`),
+while counted query construction is much smaller (`888 ms` count, `4 ms`
+posting allocation, `1103 ms` fill). Peak RSS improves again to `106.9` MB,
+but the single-run wall time is slower than Cycle548, so this cycle is best
+treated as bottleneck instrumentation rather than a speed win.
+
+Artifacts:
+
+- Current: `work/cycle549-sketch-phase-timing/summary.tsv`
+- Previous: `work/cycle548-reuse-query-kmer-scratch/summary.tsv`
+- 10-cycle baseline: `work/cycle539-presized-matched-kmer-hashset/summary.tsv`
+
+| cycle | seconds | peak RSS MB | selected | records | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | query count ms | posting alloc ms | query fill ms | protein scan ms | cap/edge |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 539 | 27.281 | 129.9 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a | n/a |
+| Cycle 548 | 28.078 | 113.2 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | n/a | n/a | n/a | 1.0000 |
+| Cycle 549 | 29.163 | 106.9 | 53 | 198 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 888 | 4 | 1103 | 15927 | 1.0000 |
+
 ## Cycle 548 Performance Snapshot
 
 Cycle 548 keeps the Cycle 547 exact-size flat Swiss-Prot sketch posting layout

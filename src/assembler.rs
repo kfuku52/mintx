@@ -6325,6 +6325,26 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "swissprot_sketch_query_count_ms\t{}",
+            swissprot.sketch_query_count_ms
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_posting_alloc_ms\t{}",
+            swissprot.sketch_posting_alloc_ms
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_query_fill_ms\t{}",
+            swissprot.sketch_query_fill_ms
+        )?;
+        writeln!(
+            writer,
+            "swissprot_sketch_protein_scan_ms\t{}",
+            swissprot.sketch_protein_scan_ms
+        )?;
+        writeln!(
+            writer,
             "swissprot_records\t{}",
             swissprot.primary_guidance.records
         )?;
