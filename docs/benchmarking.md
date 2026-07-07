@@ -291,6 +291,33 @@ confirms that additional filtering is not the main blocker; the next
 partial-to-full cycle should extend or replace these safe contained records
 with longer evidence-supported paths.
 
+## Cycle 526 Swiss-Prot / Remap Backend Matrix
+
+Cycle 526 compares the current Swiss-Prot-guided replay path with DIAMOND
+enabled (`--mintx-swissprot-guide annotate`) versus the internal no-DIAMOND
+sketch (`--mintx-swissprot-guide sketch`), and with internal exact read remap
+versus Bowtie2 remap. The Bowtie2 rows reached the remap step but report
+`remap_status=missing_tool` because `bowtie2` and `bowtie2-build` were not
+available in this environment.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle526:
+
+| cycle | Swiss-Prot guide | read remap | remap status | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output records | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth-contained | selected uncontained | selected near-full | selected mean best truth cov |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle525 | sketch, no DIAMOND | internal exact | ok | 46.326 | 384.6 | 36481 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 11 | 0 | 4 | 0.7099 |
+| Cycle526 | sketch, no DIAMOND | Bowtie2 | missing_tool | 45.915 | 380.4 | 35979 | 11 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | n/a | 11 | 0 | 4 | 0.7099 |
+| Cycle526 | DIAMOND annotate | internal exact | ok | 42.389 | 940.7 | 32670 | 19 | 206 | 0.56 | 0.56 | 0.7505 | 0.8771 | 0.9989 | 31 | 0.71960 | 13 | 6 | 4 | 0.6931 |
+| Cycle526 | DIAMOND annotate | Bowtie2 | missing_tool | 42.426 | 942.1 | 32698 | 19 | 206 | 0.56 | 0.56 | 0.7505 | 0.8771 | 0.9989 | 31 | n/a | 13 | 6 | 4 | 0.6931 |
+
+In this current replay configuration, DIAMOND annotate is modestly faster than
+the no-DIAMOND sketch path (`42.4 s` versus `46.3 s`) but uses much more memory
+(`~941 MB` versus `~385 MB`). The sketch path is also cleaner after the strict
+replay guards: it materializes `11` selected records, all truth-contained,
+whereas the DIAMOND path materializes `19` selected records including `6`
+selected uncontained records and raises assembly-level uncontained contigs from
+`25` to `31`. Bowtie2 could not be measured on this machine; the internal exact
+remap path is available and adds only about `0.16 s` in the successful rows.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
