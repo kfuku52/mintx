@@ -1859,6 +1859,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-candidate-id",
+        action="append",
+        default=[],
+        help=(
+            "candidate_id passed to replay_read_terminal_support_rejected.py "
+            "--candidate-id; may be repeated or comma-separated"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv",
+        help=(
+            "candidate allow-list TSV passed to replay_read_terminal_support_rejected.py "
+            "--candidate-filter-tsv"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
         type=int,
         default=None,
@@ -8355,6 +8371,17 @@ def run_read_terminal_support_rejected_replay(
         args, "mintx_component_read_terminal_support_rejected_replay_side", []
     ):
         cmd.extend(["--side", side])
+    for candidate_id in getattr(
+        args, "mintx_component_read_terminal_support_rejected_replay_candidate_id", []
+    ):
+        cmd.extend(["--candidate-id", candidate_id])
+    candidate_filter_tsv = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_candidate_filter_tsv",
+        None,
+    )
+    if candidate_filter_tsv:
+        cmd.extend(["--candidate-filter-tsv", candidate_filter_tsv])
     min_boundary_container_records = getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records",

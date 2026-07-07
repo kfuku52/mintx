@@ -1156,6 +1156,106 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(selected_row["candidate_id"], "rt_short")
             self.assertEqual(selected_row["added_bases"], "3")
 
+    def test_candidate_id_filter_keeps_only_requested_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=6 path=a\nAAACCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "extension_sequence\toverlap\n"
+                "rt_keep\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCTTT\ttrue\t1\t1\t1\tTTT\t35\n"
+                "rt_skip\t0\tsuffix\t1\t4\tlocal_pass\tsupport_rejected\t"
+                "AAACCCGGGG\ttrue\t1\t1\t1\tGGGG\t36\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--candidate-id",
+                    "rt_keep",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_fasta(out)[0][1], "AAACCCTTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["rejected_candidate_id"], "1")
+            self.assertEqual(read_tsv(selected)[0]["candidate_id"], "rt_keep")
+
+    def test_candidate_filter_tsv_matches_stable_fields_not_candidate_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=6 path=a\nAAACCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\trecord_path\tcomponent_id\tside\t"
+                "compatible_support\ttrimmed_extension_bases\textension_bases\t"
+                "novelty_status\tstatus\tcandidate_sequence\t"
+                "boundary_container_source\tboundary_container_records\t"
+                "boundary_container_exact_records\tboundary_container_same_component_records\t"
+                "extension_sequence\toverlap\n"
+                "rt_rerun_1\t0\tpath=a\t7\tsuffix\t1\t3\t3\t"
+                "local_pass\tsupport_rejected\tAAACCCTTT\ttrue\t1\t1\t1\tTTT\t35\n"
+                "rt_rerun_2\t0\tpath=a\t7\tsuffix\t1\t4\t4\t"
+                "local_pass\tsupport_rejected\tAAACCCGGGG\ttrue\t1\t1\t1\tGGGG\t36\n"
+            )
+            candidate_filter = root / "filter.tsv"
+            candidate_filter.write_text(
+                "candidate_id\trecord_path\tcomponent_id\tside\tstatus\t"
+                "compatible_support\ttrimmed_extension_bases\textension_bases\n"
+                "rt_old\tpath=a\t7\tsuffix\tsupport_rejected\t1\t3\t3\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--candidate-filter-tsv",
+                    str(candidate_filter),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_fasta(out)[0][1], "AAACCCTTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["rejected_candidate_filter"], "1")
+            self.assertEqual(read_tsv(selected)[0]["candidate_id"], "rt_rerun_1")
+
     def test_allow_primary_shorter_sequence_added_bases_replays_bridge_tail(
         self,
     ) -> None:

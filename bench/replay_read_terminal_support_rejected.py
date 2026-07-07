@@ -13,6 +13,15 @@ from pathlib import Path
 
 DEFAULT_NOVELTY_STATUSES = {"local_pass", "source_local_pass", "global_pass"}
 OPEN_TERMINAL_NOVELTY_STATUSES = DEFAULT_NOVELTY_STATUSES | {"not_required"}
+CANDIDATE_FILTER_KEY_FIELDS = [
+    "record_path",
+    "component_id",
+    "side",
+    "status",
+    "compatible_support",
+    "trimmed_extension_bases",
+    "extension_bases",
+]
 SUMMARY_FIELDS = [
     "surface_profile",
     "input_records",
@@ -93,6 +102,8 @@ SUMMARY_FIELDS = [
     "rejected_record_idx",
     "rejected_sequence_relation",
     "rejected_sequence_added_bases",
+    "rejected_candidate_id",
+    "rejected_candidate_filter",
 ]
 
 REJECTED_FIELDS = [
@@ -240,6 +251,24 @@ def main() -> int:
         action="append",
         default=[],
         help="eligible side; may be repeated or comma-separated. Defaults to both",
+    )
+    parser.add_argument(
+        "--candidate-id",
+        action="append",
+        default=[],
+        help=(
+            "eligible candidate_id; may be repeated or comma-separated. "
+            "Defaults to all candidate IDs"
+        ),
+    )
+    parser.add_argument(
+        "--candidate-filter-tsv",
+        help=(
+            "optional TSV of replay candidates used as a stable allow-list. "
+            "Rows are matched by record_path, component_id, side, status, "
+            "compatible_support, trimmed_extension_bases, and extension_bases "
+            "when those columns are present and non-empty"
+        ),
     )
     parser.add_argument(
         "--min-trimmed-extension-bases",
@@ -488,11 +517,25 @@ def main() -> int:
     statuses = parse_csv_options(args.status) or {"support_rejected"}
     novelty_statuses = parse_csv_options(args.novelty_status) or DEFAULT_NOVELTY_STATUSES
     sides = parse_csv_options(args.side) or {"prefix", "suffix"}
+    candidate_ids = parse_csv_options(args.candidate_id)
+    candidate_filter = (
+        read_candidate_filter(Path(args.candidate_filter_tsv))
+        if args.candidate_filter_tsv
+        else None
+    )
 
     eligible: list[ReplayCandidate] = []
     rejected = Counter()
     rejected_rows: list[tuple[dict[str, str], str]] = []
     for row in candidate_rows:
+        if candidate_ids and row.get("candidate_id", "") not in candidate_ids:
+            rejected["candidate_id"] += 1
+            rejected_rows.append((row, "candidate_id"))
+            continue
+        if candidate_filter is not None and not candidate_filter_matches(row, candidate_filter):
+            rejected["candidate_filter"] += 1
+            rejected_rows.append((row, "candidate_filter"))
+            continue
         candidate, reason = candidate_from_row(
             row,
             records,
@@ -569,6 +612,44 @@ def parse_csv_options(values: list[str]) -> set[str]:
         for item in value.split(",")
         if item.strip()
     }
+
+
+def read_candidate_filter(path: Path) -> set[tuple[tuple[str, str], ...]]:
+    return {
+        key
+        for key in (candidate_filter_key(row) for row in read_tsv(path))
+        if key
+    }
+
+
+def candidate_filter_matches(
+    row: dict[str, str],
+    filters: set[tuple[tuple[str, str], ...]],
+) -> bool:
+    row_key = dict(candidate_filter_key(row))
+    for candidate_filter in filters:
+        if all(row_key.get(field, "") == value for field, value in candidate_filter):
+            return True
+    return False
+
+
+def candidate_filter_key(row: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (field, normalize_filter_value(field, row.get(field, "")))
+        for field in CANDIDATE_FILTER_KEY_FIELDS
+        if row.get(field, "") != ""
+    )
+
+
+def normalize_filter_value(field: str, value: str) -> str:
+    value = str(value).strip()
+    if field in {
+        "compatible_support",
+        "trimmed_extension_bases",
+        "extension_bases",
+    }:
+        return str(parse_int(value))
+    return value
 
 
 def format_csv_options(values: list[str]) -> str:

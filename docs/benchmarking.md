@@ -11,6 +11,63 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 588 Performance Snapshot
+
+Cycle 588 makes the read-terminal support-rejected replay handoff reproducible
+across reruns. Cycle586 identified `14` promising high-partial right-side
+suffix candidates, but their `candidate_id` values are run-local counters. The
+replayer now accepts `--candidate-filter-tsv`, and `bench/compare.py` forwards
+it as
+`--mintx-component-read-terminal-support-rejected-replay-candidate-filter-tsv`.
+The filter matches stable fields (`record_path`, `component_id`, `side`,
+`status`, `compatible_support`, `trimmed_extension_bases`, and
+`extension_bases`) instead of relying on run-local candidate IDs.
+
+The new filter was applied to the Cycle586 standard candidate records and
+component-path FASTA. With `--resolve-record-idx-by-path`, the filter matched
+the intended replay surface: `14` candidate rows passed the stable allow-list,
+`9` were eligible after status/side/novelty gates, and `7` suffix patches were
+applied for `241` added bases. This did not convert a transcript to full, but
+it safely improved terminal/k-mer coverage on the targeted partial set:
+`target_terminal_gap_improved_transcripts=2`,
+`target_kmer_improved_transcripts=2`, and
+`target_interval_worsened_transcripts=0`, with no increase in uncontained
+contigs.
+
+Artifacts:
+
+- Current replay summary:
+  `work/cycle588-filtered-replay-on-cycle586/mintx.filtered_replay.resolve_path.summary.tsv`
+- Current replay selected rows:
+  `work/cycle588-filtered-replay-on-cycle586/mintx.filtered_replay.resolve_path.selected.tsv`
+- Current replay evaluation:
+  `work/cycle588-filtered-replay-on-cycle586/replay.eval.tsv`
+- Current replay delta:
+  `work/cycle588-filtered-replay-on-cycle586/replay.delta_summary.tsv`
+- Previous standard summary:
+  `work/cycle586-read-terminal-replay-candidates-standard/summary.tsv`
+- 10-cycle baseline summary:
+  `work/cycle577-workflow-timing-standard/summary.tsv`
+
+| cycle | role | evaluated FASTA | seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | partial-or-full recall | partial recall | high partial | mid partial | low partial | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | selected replay rows | suffix replay bp |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 577 | 10-cycle baseline | standard assembly | 23.484 | 23.640 | 0.156 | 92.9 | 0.5600 | 0.5600 | n/a | 0.3000 | n/a | n/a | n/a | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | n/a | n/a |
+| Cycle 586 | previous standard | standard assembly | 25.077 | 25.231 | 0.154 | 94.9 | 0.5600 | 0.5600 | 0.8600 | 0.3000 | 0.2200 | 0.0200 | 0.0600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | n/a | n/a |
+| Cycle 588 | current replay probe | Cycle586 component paths + stable-filter replay | n/a | n/a | n/a | n/a | 0.5400 | 0.5400 | 0.8600 | 0.3200 | 0.2200 | 0.0400 | 0.0600 | 0.7488 | 0.8740 | 0.9994 | 25 | 187 | 7 | 241 |
+
+The Cycle588 row is not directly timing-comparable with the full standard
+summary rows because it replays onto the Cycle586 component-path FASTA rather
+than rerunning the complete assembler pipeline. The directly comparable
+component-path baseline for this replay probe was full/full+contained `0.5400`,
+mean transcript coverage `0.7487`, k-mer recall `0.8733`, precision `0.9994`,
+and `25` uncontained contigs. After stable-filter replay those become
+full/full+contained `0.5400`, mean transcript coverage `0.7488`, k-mer recall
+`0.8740`, precision `0.9994`, and `25` uncontained contigs.
+
+| cycle | selected rows | added bases | changed transcripts | interval improved | interval worsened | k-mer improved | k-mer worsened | terminal gap improved | terminal gap worsened | target transcripts | target changed | target terminal gap improved | target k-mer improved | target interval worsened |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 588 | 7 | 241 | 5 | 2 | 0 | 4 | 0 | 2 | 0 | 16 | 3 | 2 | 2 | 0 |
+
 ## Cycle 587 Performance Snapshot
 
 Cycle 587 adds direct `bench/compare.py` 2x2 MinTx profile aliases for the
