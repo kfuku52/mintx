@@ -11,6 +11,34 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 570 Performance Snapshot
+
+Cycle 570 reverts the Cycle569 reporting-path precompute of
+`query_score_update_events`. The value is again derived directly from the
+Swiss-Prot sketch fanout counters when filling run stats, matching the Cycle568
+code path. This removes a measured regressing change while preserving score
+updates, fanout diagnostics, candidate selection, replay, and output policy.
+
+On the strict degraded Arabidopsis seed1 benchmark with internal read remap and
+Swiss-Prot sketch guidance, quality remains unchanged. Compared with Cycle569,
+peak RSS is essentially flat to slightly lower (`84.1 MiB` to `83.9 MiB`), but
+wall time regresses from `23.208` s to `23.700` s and the isolated Swiss-Prot
+protein scan timer regresses from `10584` ms to `10751` ms. Treat this as a
+source-level cleanup/revert of a known-bad Cycle569 change, not as a measured
+speed recovery in this single run.
+
+Artifacts:
+
+- Current: `work/cycle570-revert-score-update-total-precompute/summary.tsv`
+- Previous: `work/cycle569-precompute-score-update-total/summary.tsv`
+- 10-cycle baseline: `work/cycle560-inline-protein-kmer-deduper/summary.tsv`
+
+| cycle | role | seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | score updates | protein scan ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 560 | 10-cycle baseline | 23.134 | 92.8 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10799 |
+| Cycle 569 | previous cycle | 23.208 | 84.1 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10584 |
+| Cycle 570 | current, revert score-update precompute | 23.700 | 83.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 622089867 | 10751 |
+
 ## Cycle 569 Performance Snapshot
 
 Cycle 569 precomputes the Swiss-Prot sketch `query_score_update_events` total
