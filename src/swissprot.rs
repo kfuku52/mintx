@@ -1292,6 +1292,16 @@ fn run_swissprot_sketch_batch(
     finalize_query_postings(&mut query_postings);
     let posting_stats = summarize_query_postings(&query_postings, &query_posting_edges);
     let query_fill_ms = query_fill_start.elapsed().as_millis();
+    if query_postings.is_empty() {
+        return write_empty_swissprot_sketch_outputs(
+            inputs,
+            posting_stats,
+            pruned_posting_stats,
+            query_count_ms,
+            posting_alloc_ms,
+            query_fill_ms,
+        );
+    }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut seen_matching_kmers = ProteinKmerDeduper::default();
     let mut query_scores = vec![0_u32; queries.len()];
@@ -1421,6 +1431,39 @@ fn run_swissprot_sketch_batch(
             )?;
             run_stats[query.output_idx].hits += 1;
         }
+    }
+    Ok(run_stats)
+}
+
+fn write_empty_swissprot_sketch_outputs(
+    inputs: &[SketchAnnotationInput],
+    posting_stats: QueryPostingStats,
+    pruned_posting_stats: PrunedQueryPostingStats,
+    query_count_ms: u128,
+    posting_alloc_ms: u128,
+    query_fill_ms: u128,
+) -> Result<Vec<SketchAnnotationRunStats>> {
+    for input in inputs {
+        File::create(&input.evidence_path)
+            .with_context(|| format!("failed to create {}", input.evidence_path.display()))?;
+    }
+    let mut run_stats = vec![SketchAnnotationRunStats::default(); inputs.len()];
+    for stats in &mut run_stats {
+        stats.query_posting_kmers = posting_stats.kmers;
+        stats.query_posting_edges = posting_stats.edges;
+        stats.query_posting_capacity = posting_stats.capacity;
+        stats.query_posting_max_fanout = posting_stats.max_fanout;
+        stats.query_posting_fanout1_kmers = posting_stats.fanout1_kmers;
+        stats.query_posting_fanout2_kmers = posting_stats.fanout2_kmers;
+        stats.query_posting_fanout3_4_kmers = posting_stats.fanout3_4_kmers;
+        stats.query_posting_fanout5_8_kmers = posting_stats.fanout5_8_kmers;
+        stats.query_posting_fanout9_16_kmers = posting_stats.fanout9_16_kmers;
+        stats.query_posting_fanout17_plus_kmers = posting_stats.fanout17_plus_kmers;
+        stats.pruned_high_fanout_posting_kmers = pruned_posting_stats.kmers;
+        stats.pruned_high_fanout_posting_edges = pruned_posting_stats.edges;
+        stats.query_count_ms = query_count_ms;
+        stats.posting_alloc_ms = posting_alloc_ms;
+        stats.query_fill_ms = query_fill_ms;
     }
     Ok(run_stats)
 }
@@ -3058,6 +3101,8 @@ mod tests {
         assert!(stats[0].pruned_high_fanout_posting_edges > 0);
         assert_eq!(stats[0].skipped_high_fanout_kmers, 0);
         assert_eq!(stats[0].skipped_high_fanout_score_updates, 0);
+        assert_eq!(stats[0].proteins_scanned, 0);
+        assert_eq!(stats[0].protein_scan_ms, 0);
         std::fs::remove_dir_all(temp).ok();
     }
 

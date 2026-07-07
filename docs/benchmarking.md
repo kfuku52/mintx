@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 578 Performance Snapshot
+
+Cycle 578 adds a Swiss-Prot sketch fast path for runs whose query postings are
+empty after counting and high-fanout pruning. In that case no query can receive
+a protein hit, so MinTx now writes the empty evidence files and returns sketch
+statistics without scanning the Swiss-Prot FASTA. This targets empty candidate
+sets and all-pruned high-fanout probes; the normal degraded Arabidopsis
+benchmark still has non-empty postings, so the fast path is not expected to
+change the standard run.
+
+The focused regression test `swissprot_sketch_prunes_high_fanout_query_postings_before_scan`
+now checks that an all-pruned sketch run reports `proteins_scanned=0` and
+`protein_scan_ms=0`. On the strict degraded Arabidopsis seed1 standard
+benchmark, assembly quality is unchanged, query posting counts are unchanged,
+and the full Swiss-Prot scan still runs (`575470` proteins scanned). The single
+standard run is slower than Cycle577 (`23.484` s to `24.169` s) with slightly
+lower RSS (`92.9 MiB` to `91.6 MiB`), so this cycle should be treated as a
+targeted edge-case speed/RAM fast path, not a standard-panel win.
+
+Artifacts:
+
+- Current: `work/cycle578-skip-empty-swissprot-postings-standard/summary.tsv`
+- Previous: `work/cycle577-workflow-timing-standard/summary.tsv`
+- 10-cycle baseline: `work/cycle568-derived-score-update-total/summary.tsv`
+
+| cycle | role | seconds | assembler seconds | workflow seconds | remap seconds | peak RSS MiB | full recall | full+contained recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained | records | replay selected | materialized selected | read-terminal ms | protein scan ms | query posting kmers | pruned posting kmers | proteins scanned |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 568 | 10-cycle baseline | 22.679 | n/a | n/a | 0.150 | 76.5 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 8529 | 10377 | 78670 | 6608 | 575470 |
+| Cycle 577 | previous cycle | 23.484 | 23.484 | 23.640 | 0.156 | 92.9 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 8585 | 11100 | 78670 | 6608 | 575470 |
+| Cycle 578 | current | 24.169 | 24.169 | 24.316 | 0.147 | 91.6 | 0.5600 | 0.5600 | 0.7504 | 0.8762 | 0.9994 | 25 | 187 | 53 | 11 | 8984 | 11137 | 78670 | 6608 | 575470 |
+
 ## Cycle 577 Performance Snapshot
 
 Cycle 577 makes benchmark timing semantics explicit. `bench/compare.py` now
