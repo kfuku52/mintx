@@ -487,6 +487,42 @@ python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/g
 python3 bench/compare.py --left work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_1.fq --right work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads_2.fq --truth work/real-panel-core-50tx-10k-readext-both/sim/gencode-mouse/degraded/seed1/reads.transcripts.fa --outdir work/cycle503-oriented-read-validation/gencode-mouse/degraded/seed1 --tools mintx --threads 2 --repeats 1 --mintx-bin target/release/mintx --mintx-revcomp-right --mintx-counter memory --k 25 --min-count 4 --min-len 200 --mintx-component-paths --per-record-details
 ```
 
+Cycle504 adds a reusable aggregation helper for numbered cycle reports.
+`bench/aggregate_cycle_panel.py` consumes each dataset's `summary.tsv` and
+writes `per_dataset_comparison.tsv` plus `aggregate_comparison.tsv` with the
+same columns used in recent 50tx/10k core reports. This replaces the repeated
+one-off Python snippets used in Cycle500-Cycle503 and keeps full+contained
+recall visible next to speed/RAM columns.
+
+The script was verified by copying `work/cycle503-oriented-read-validation/`
+to `work/cycle504-aggregate-script-check/` and regenerating the aggregate for
+cycle number 503. The regenerated aggregate matched the retained Cycle503
+metrics below. Cycle504 did not retain an assembler hot-path change:
+`work/cycle504-skip-disabled-novelty-probe/`,
+`work/cycle504-prefix-support1-no-prefilter-probe/`,
+`work/cycle504-candidate-vec-reserve/`, and
+`work/cycle504-read-terminal-inline-probe/` were rejected because they slowed
+the human-heavy row or the 50tx/10k aggregate. The retained assembler
+performance is therefore unchanged from Cycle503.
+
+| reported cycle | measured cycle | panel | tool | preset | mean seconds | mean RSS MB | full+contained | path full | truth contained | mean transcript coverage | k-mer recall | k-mer precision | uncontained | chimeric rate | read-terminal ms | boundary ms |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle503 | 503 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 10.586 | 27.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 9749.8 | 545.2 |
+| Cycle504 | 503 | 50tx/10k core | mintx | degraded-recall-full-chase-noisy | 10.586 | 27.3 | 0.3300 | 0.0050 | 0.0050 | 0.5618 | 0.8578 | 0.9804 | 28.00 | 0.3716 | 9749.8 | 545.2 |
+
+Cycle504 verification included:
+
+```zsh
+python3 -m unittest bench.test_aggregate_cycle_panel
+python3 bench/aggregate_cycle_panel.py --outdir work/cycle504-aggregate-script-check --cycle 503
+cargo test --quiet read_terminal
+cargo test --quiet
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check
+git diff --check
+cargo build --release --quiet
+```
+
 Cycle492 verification included:
 
 ```zsh

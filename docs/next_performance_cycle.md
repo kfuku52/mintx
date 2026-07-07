@@ -6,6 +6,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle504 turns the manual 50tx/10k core aggregation step into a reusable
+  benchmark utility. `bench/aggregate_cycle_panel.py` reads per-dataset
+  `summary.tsv` files and writes the same numbered
+  `per_dataset_comparison.tsv` and `aggregate_comparison.tsv` tables used in
+  recent Cycle500-Cycle503 reports, including full+contained recall, path full,
+  truth contained, mean transcript coverage, k-mer recall/precision,
+  uncontained contigs, read-terminal time, and boundary-join time. The script
+  was verified on a copied Cycle503 result directory in
+  `work/cycle504-aggregate-script-check/`, reproducing Cycle503's aggregate:
+  mean wall time `10.586` seconds, mean RSS `27.3 MB`, full+contained recall
+  `0.3300`, mean transcript coverage `0.5618`, k-mer recall `0.8578`, k-mer
+  precision `0.9804`, and `28.00` uncontained contigs. Several Cycle504
+  assembler hot-path probes were rejected before retaining the tooling change:
+  disabled-novelty skip, prefix support-one prefilter removal, candidate-vector
+  reservation, and read-terminal inline hints all slowed the human-heavy row or
+  the 50tx/10k aggregate. Therefore the retained assembler performance remains
+  Cycle503 while the per-cycle reporting path is less ad hoc.
+
 - Cycle503 keeps the 50tx/10k core panel and reduces read-terminal evidence
   ingestion work. Read orientation now validates and uppercases bases in the
   same pass, returning `None` for non-ACGT reads before evidence insertion; the
