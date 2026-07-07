@@ -551,6 +551,29 @@ time versus Cycle534 (`27.694 s` to `27.489 s`), while still staying far ahead
 of Cycle525. The drawback is RSS (`132.9 MB` to `147.4 MB`), so this is a
 speed-favoring point rather than a clear Pareto improvement.
 
+## Cycle 536 Hybrid Matched-Kmer Dedup Snapshot
+
+Cycle 536 makes the matched-kmer dedup strategy hybrid: proteins with at most
+`64` matched query k-mers keep the Cycle535 linear unique vector, while larger
+matched sets switch to append-then-`sort_unstable`/`dedup`. This aims to keep
+small proteins cheap without letting large matching sets pay quadratic linear
+membership costs.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle536:
+
+| cycle | role | seconds | RSS MB | Swiss-Prot ms | replay selected | replay output | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained | remap alignment | selected truth near/high/mid/low |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle526 | 10-cycle baseline: DIAMOND annotate + internal remap | 42.389 | 940.7 | 32670 | 71 | 206 | 0.56 | 0.56 | 0.7505 | 0.8771 | 0.9989 | 31 | 0.71960 | 4/n/a/n/a/n/a |
+| Cycle535 | previous: linear matched-kmer dedup | 27.489 | 147.4 | 17674 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+| Cycle536 | current: hybrid matched-kmer dedup | 27.674 | 143.5 | 17702 | 53 | 198 | 0.56 | 0.56 | 0.7504 | 0.8762 | 0.9994 | 25 | 0.71930 | 4/1/3/3 |
+
+The hybrid strategy keeps all quality metrics unchanged and reduces RSS versus
+Cycle535 (`147.4 MB` to `143.5 MB`), but loses a small amount of wall time
+(`27.489 s` to `27.674 s`). This is still much faster and lower-memory than
+Cycle526, but not a clear improvement over both Cycle534 and Cycle535; the next
+cycle should either tune the threshold with repeated runs or simplify back to
+the better measured point.
+
 ## Cycle 517 Swiss-Prot Strong-Guidance Replay-As-Assembly Snapshot
 
 Cycle 517 reports the protein-guidance composition of the records selected by
