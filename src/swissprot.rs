@@ -1004,21 +1004,31 @@ fn run_swissprot_sketch(
     }
     let mut query_hits = vec![Vec::<SketchHit>::new(); queries.len()];
     let mut protein_kmers = HashSet::<u64>::new();
+    let mut query_scores = vec![0_usize; queries.len()];
+    let mut touched_queries = Vec::<usize>::new();
     for_each_fasta_record(swissprot_fasta, |protein| {
         protein_kmers.clear();
+        touched_queries.clear();
         add_peptide_kmers(&protein.seq, SWISSPROT_SKETCH_K, &mut protein_kmers);
-        let mut query_scores = HashMap::<usize, usize>::new();
         for kmer in &protein_kmers {
             if let Some(query_ids) = query_postings.get(kmer) {
                 for query_idx in query_ids {
-                    *query_scores.entry(*query_idx).or_insert(0) += 1;
+                    if query_scores[*query_idx] == 0 {
+                        touched_queries.push(*query_idx);
+                    }
+                    query_scores[*query_idx] += 1;
                 }
             }
         }
-        for (query_idx, score) in query_scores {
-            let query = &queries[query_idx];
+        for query_idx in &touched_queries {
+            let score = query_scores[*query_idx];
+            query_scores[*query_idx] = 0;
+            if !should_keep_sketch_hit(&query_hits[*query_idx], score, &protein.id) {
+                continue;
+            }
+            let query = &queries[*query_idx];
             insert_sketch_hit(
-                &mut query_hits[query_idx],
+                &mut query_hits[*query_idx],
                 SketchHit {
                     subject_id: protein.id.clone(),
                     subject_title: protein.title.clone(),
@@ -1101,6 +1111,15 @@ fn insert_sketch_hit(hits: &mut Vec<SketchHit>, hit: SketchHit) {
     if sketch_hit_better(&hit, &hits[worst_idx]) {
         hits[worst_idx] = hit;
     }
+}
+
+fn should_keep_sketch_hit(hits: &[SketchHit], score: usize, subject_id: &str) -> bool {
+    if hits.len() < SWISSPROT_SKETCH_MAX_TARGETS {
+        return true;
+    }
+    hits.iter().any(|hit| {
+        score > hit.score || (score == hit.score && subject_id < hit.subject_id.as_str())
+    })
 }
 
 fn sketch_hit_better(left: &SketchHit, right: &SketchHit) -> bool {

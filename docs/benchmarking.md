@@ -51,6 +51,30 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 510 Swiss-Prot Sketch Score-Buffer Snapshot
+
+Cycle 510 keeps the Cycle509 query-posting Swiss-Prot sketch shape, but removes
+the per-protein `HashMap<query, score>` allocation. The sketch scorer now
+reuses a fixed score vector plus a touched-query list for each streamed
+Swiss-Prot protein, and it avoids cloning protein id/title strings unless a hit
+can enter that query's top-hit set.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle510:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | remap backend | remap seconds | remap rate | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle500 | sketch not implemented; 50tx/10k core context | 11.2118 | 30.3 | n/a | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle509 | sketch query postings | 20.370 | 32.3 | 20220 | internal exact | 0.153 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle510 | sketch score buffer | 16.182 | 31.1 | 16038 | internal exact | 0.141 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle508 | DIAMOND annotate reference | 10.720 | 866.8 | 10597 | internal exact | 0.143 | 0.55295 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle510 improves the no-DIAMOND sketch path from Cycle509's `20.370` seconds
+and `32.3 MB` RSS to `16.182` seconds and `31.1 MB` RSS with unchanged
+assembly quality. It remains slower than DIAMOND annotate on this row
+(`10.720` seconds), but now uses much less RAM than the DIAMOND path
+(`31.1 MB` versus `866.8 MB`). The next likely speed target is reducing the
+number of Swiss-Prot proteins scanned or caching a compact protein sketch.
+
 ## Cycle 509 Swiss-Prot Sketch Query-Posting Snapshot
 
 Cycle 509 changes the internal Swiss-Prot sketch from a full
