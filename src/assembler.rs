@@ -6228,9 +6228,15 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             swissprot.evidence_path.display()
         )?;
         writeln!(writer, "swissprot_blastx_hits\t{}", swissprot.hits)?;
+        writeln!(writer, "swissprot_hits\t{}", swissprot.hits)?;
         writeln!(
             writer,
             "swissprot_blastx_queries_with_hits\t{}",
+            swissprot.queries_with_hits
+        )?;
+        writeln!(
+            writer,
+            "swissprot_queries_with_hits\t{}",
             swissprot.queries_with_hits
         )?;
         writeln!(
@@ -6283,9 +6289,15 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
                 candidate.evidence_path.display()
             )?;
             writeln!(writer, "{metric_prefix}_blastx_hits\t{}", candidate.hits)?;
+            writeln!(writer, "{metric_prefix}_hits\t{}", candidate.hits)?;
             writeln!(
                 writer,
                 "{metric_prefix}_blastx_queries_with_hits\t{}",
+                candidate.queries_with_hits
+            )?;
+            writeln!(
+                writer,
+                "{metric_prefix}_queries_with_hits\t{}",
                 candidate.queries_with_hits
             )?;
         }

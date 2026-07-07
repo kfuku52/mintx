@@ -51,6 +51,29 @@ available by explicitly passing `--component-preset default`, and
 `auto-degraded` still falls back to that raw preset when its preflight gates do
 not detect degraded-like reads.
 
+## Cycle 512 Swiss-Prot Report Alias Snapshot
+
+Cycle 512 adds mode-neutral Swiss-Prot report aliases:
+`swissprot_hits`, `swissprot_queries_with_hits`, and matching candidate FASTA
+aliases. The older `swissprot_blastx_*` metrics remain for compatibility, but
+new comparison tables can read the neutral names for both DIAMOND `annotate`
+and internal `sketch` modes.
+
+Arabidopsis degraded 50tx/10k seed1, Cycle512:
+
+| cycle | configuration | seconds | RSS MB | Swiss-Prot ms | Swiss-Prot hits | queries with hits | full recall | full+contained recall | mean transcript coverage | k-mer recall | precision | uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle502 | sketch not implemented; 50tx/10k core context | 10.6978 | 28.7 | n/a | n/a | n/a | n/a | 0.3300 | 0.5618 | 0.8578 | 0.9804 | 28.00 |
+| Cycle511 | sketch matching-kmer only | 8.858 | 30.0 | 8727 | legacy-only: 1245 | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle512 | sketch report alias | 8.705 | 32.7 | 8577 | 1245 | 249 | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+| Cycle508 | DIAMOND annotate reference | 10.720 | 866.8 | 10597 | legacy-only: 475 | n/a | 0.62 | 0.62 | 0.8847 | 0.8576 | 1.0 | 0 |
+
+Cycle512 is primarily a reporting cycle: it makes Swiss-Prot evidence counts
+visible under mode-neutral names so sketch evidence can be compared and later
+used in partial-to-full candidate filters without BLASTX-specific column names.
+Assembly quality is unchanged versus Cycle511; wall-time/RSS differences are
+within the single-run noise for this row.
+
 ## Cycle 511 Swiss-Prot Sketch Matching-Kmer Snapshot
 
 Cycle 511 keeps the Cycle510 score-buffer design but stops building a full
