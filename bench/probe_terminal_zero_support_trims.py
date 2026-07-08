@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Probe assembly+reads-only terminal zero-support trim candidates."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from collections import Counter
+from pathlib import Path
+
+
+CANDIDATE_FIELDS = [
+    "record",
+    "side",
+    "trim_bases",
+    "zero_kmer_run",
+    "record_length",
+    "body_read_kmer_mean",
+    "adjacent_read_kmer_mean",
+    "terminal_overhang_read_kmer_mean",
+    "best_other_record",
+    "best_other_kmer_jaccard",
+    "selected",
+    "reason",
+]
+
+SUMMARY_FIELDS = [
+    "input_records",
+    "input_bases",
+    "candidate_rows",
+    "selected_rows",
+    "appended_records",
+    "appended_bases",
+    "duplicate_records",
+    "k",
+    "max_terminal_count",
+    "min_trim_bases",
+    "max_trim_bases",
+    "min_adjacent_read_kmer_mean",
+    "min_body_read_kmer_mean",
+    "min_best_other_jaccard",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assembly", required=True)
+    parser.add_argument("--left", action="append", default=[])
+    parser.add_argument("--right", action="append", default=[])
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--candidates-out", required=True)
+    parser.add_argument("--summary-out", required=True)
+    parser.add_argument("--k", type=int, default=25)
+    parser.add_argument("--max-terminal-count", type=int, default=0)
+    parser.add_argument("--min-trim-bases", type=int, default=5)
+    parser.add_argument("--max-trim-bases", type=int, default=200)
+    parser.add_argument("--window-bases", type=int, default=100)
+    parser.add_argument("--min-adjacent-read-kmer-mean", type=float, default=0.25)
+    parser.add_argument("--min-body-read-kmer-mean", type=float, default=0.5)
+    parser.add_argument("--min-best-other-jaccard", type=float, default=0.95)
+    parser.add_argument("--record-prefix", default="terminal_zero_support_trim")
+    args = parser.parse_args()
+
+    if args.k <= 0:
+        raise SystemExit("--k must be positive")
+    records = read_fasta(Path(args.assembly))
+    read_counts = read_kmer_counts([Path(path) for path in args.left + args.right], args.k)
+    record_kmers = {
+        name.split()[0]: set(canonical_kmers(sequence, args.k)) for name, sequence in records
+    }
+
+    candidates = []
+    output_records = list(records)
+    seen_sequences = {sequence for _, sequence in records}
+    appended: list[tuple[str, str]] = []
+    duplicate_records = 0
+    for name, sequence in records:
+        best_other, best_jaccard = best_other_kmer_overlap(name.split()[0], record_kmers)
+        for candidate in terminal_candidates(
+            name,
+            sequence,
+            read_counts,
+            best_other,
+            best_jaccard,
+            args,
+        ):
+            candidates.append(candidate)
+            if candidate["selected"] != "1":
+                continue
+            trimmed = trim_sequence(sequence, candidate["side"], parse_int(candidate["trim_bases"]))
+            if not trimmed or trimmed in seen_sequences:
+                duplicate_records += 1
+                continue
+            seen_sequences.add(trimmed)
+            out_name = (
+                f"{args.record_prefix}|source={name.split()[0]}|"
+                f"side={candidate['side']}|trim={candidate['trim_bases']}"
+            )
+            output_records.append((out_name, trimmed))
+            appended.append((out_name, trimmed))
+
+    write_fasta(Path(args.out), output_records)
+    write_tsv(Path(args.candidates_out), candidates, CANDIDATE_FIELDS)
+    write_summary(
+        Path(args.summary_out),
+        {
+            "input_records": str(len(records)),
+            "input_bases": str(sum(len(sequence) for _, sequence in records)),
+            "candidate_rows": str(len(candidates)),
+            "selected_rows": str(sum(row["selected"] == "1" for row in candidates)),
+            "appended_records": str(len(appended)),
+            "appended_bases": str(sum(len(sequence) for _, sequence in appended)),
+            "duplicate_records": str(duplicate_records),
+            "k": str(args.k),
+            "max_terminal_count": str(args.max_terminal_count),
+            "min_trim_bases": str(args.min_trim_bases),
+            "max_trim_bases": str(args.max_trim_bases),
+            "min_adjacent_read_kmer_mean": str(args.min_adjacent_read_kmer_mean),
+            "min_body_read_kmer_mean": str(args.min_body_read_kmer_mean),
+            "min_best_other_jaccard": str(args.min_best_other_jaccard),
+        },
+    )
+    return 0
+
+
+def terminal_candidates(
+    name: str,
+    sequence: str,
+    read_counts: Counter[str],
+    best_other: str,
+    best_jaccard: float,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = []
+    for side in ["left", "right"]:
+        oriented = sequence if side == "left" else reverse_complement(sequence)
+        kmer_counts = kmer_count_vector(oriented, args.k, read_counts)
+        zero_run = terminal_low_run(kmer_counts, args.max_terminal_count)
+        trim_bases = max(0, zero_run - args.k + 1)
+        body_start = trim_bases if side == "left" else 0
+        body_end = len(sequence) if side == "left" else len(sequence) - trim_bases
+        adjacent_counts = segment_counts(
+            sequence,
+            body_start if side == "left" else max(0, body_end - args.window_bases),
+            min(len(sequence), body_start + args.window_bases) if side == "left" else body_end,
+            args.k,
+            read_counts,
+        )
+        body_counts = segment_counts(sequence, body_start, body_end, args.k, read_counts)
+        overhang_counts = (
+            segment_counts(sequence, 0, trim_bases, args.k, read_counts)
+            if side == "left"
+            else segment_counts(sequence, len(sequence) - trim_bases, len(sequence), args.k, read_counts)
+        )
+        selected, reason = select_candidate(
+            trim_bases,
+            mean(adjacent_counts),
+            mean(body_counts),
+            best_jaccard,
+            args,
+        )
+        if trim_bases > 0 or zero_run > 0:
+            rows.append(
+                {
+                    "record": name,
+                    "side": side,
+                    "trim_bases": str(trim_bases),
+                    "zero_kmer_run": str(zero_run),
+                    "record_length": str(len(sequence)),
+                    "body_read_kmer_mean": format_float(mean(body_counts)),
+                    "adjacent_read_kmer_mean": format_float(mean(adjacent_counts)),
+                    "terminal_overhang_read_kmer_mean": format_float(mean(overhang_counts)),
+                    "best_other_record": best_other,
+                    "best_other_kmer_jaccard": format_float(best_jaccard),
+                    "selected": str(int(selected)),
+                    "reason": reason,
+                }
+            )
+    return rows
+
+
+def select_candidate(
+    trim_bases: int,
+    adjacent_mean: float,
+    body_mean: float,
+    best_jaccard: float,
+    args: argparse.Namespace,
+) -> tuple[bool, str]:
+    if trim_bases < args.min_trim_bases:
+        return False, "short_trim"
+    if trim_bases > args.max_trim_bases:
+        return False, "long_trim"
+    if adjacent_mean < args.min_adjacent_read_kmer_mean:
+        return False, "weak_adjacent_read_support"
+    if body_mean < args.min_body_read_kmer_mean:
+        return False, "weak_body_read_support"
+    if best_jaccard < args.min_best_other_jaccard:
+        return False, "weak_other_record_similarity"
+    return True, "pass"
+
+
+def trim_sequence(sequence: str, side: str, trim_bases: int) -> str:
+    if trim_bases <= 0 or trim_bases >= len(sequence):
+        return ""
+    if side == "left":
+        return sequence[trim_bases:]
+    return sequence[: len(sequence) - trim_bases]
+
+
+def terminal_low_run(counts: list[int], max_count: int) -> int:
+    run = 0
+    for count in counts:
+        if count <= max_count:
+            run += 1
+        else:
+            break
+    return run
+
+
+def kmer_count_vector(sequence: str, k: int, read_counts: Counter[str]) -> list[int]:
+    return [read_counts[canonical(sequence[idx : idx + k])] for idx in range(0, len(sequence) - k + 1)]
+
+
+def segment_counts(
+    sequence: str,
+    start: int,
+    end: int,
+    k: int,
+    read_counts: Counter[str],
+) -> list[int]:
+    start = max(0, min(start, len(sequence)))
+    end = max(start, min(end, len(sequence)))
+    if end - start < k:
+        return []
+    return [read_counts[canonical(sequence[idx : idx + k])] for idx in range(start, end - k + 1)]
+
+
+def best_other_kmer_overlap(source: str, record_kmers: dict[str, set[str]]) -> tuple[str, float]:
+    source_kmers = record_kmers.get(source, set())
+    best_name = ""
+    best_jaccard = 0.0
+    best_shared = 0
+    for name, kmers in record_kmers.items():
+        if name == source:
+            continue
+        shared = len(source_kmers & kmers)
+        union = len(source_kmers | kmers)
+        jaccard = shared / union if union else 0.0
+        if (jaccard, shared) > (best_jaccard, best_shared):
+            best_name = name
+            best_jaccard = jaccard
+            best_shared = shared
+    return best_name, best_jaccard
+
+
+def read_kmer_counts(paths: list[Path], k: int) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for path in paths:
+        if not path.exists():
+            raise SystemExit(f"FASTQ not found: {path}")
+        for sequence in read_fastq_sequences(path):
+            counts.update(canonical_kmers(sequence.upper(), k))
+    return counts
+
+
+def read_fastq_sequences(path: Path):
+    with path.open() as handle:
+        while True:
+            name = handle.readline()
+            if not name:
+                return
+            sequence = handle.readline().strip()
+            handle.readline()
+            handle.readline()
+            if sequence:
+                yield sequence
+
+
+def canonical_kmers(sequence: str, k: int):
+    for idx in range(0, len(sequence) - k + 1):
+        kmer = sequence[idx : idx + k]
+        if "N" in kmer:
+            continue
+        yield canonical(kmer)
+
+
+def canonical(kmer: str) -> str:
+    rc = reverse_complement(kmer)
+    kmer = kmer.upper()
+    return kmer if kmer <= rc else rc
+
+
+def reverse_complement(sequence: str) -> str:
+    return sequence.translate(str.maketrans("ACGTacgt", "TGCAtgca"))[::-1].upper()
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    name = ""
+    chunks: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if name:
+                    records.append((name, "".join(chunks).upper()))
+                name = line[1:]
+                chunks = []
+            else:
+                chunks.append(line)
+    if name:
+        records.append((name, "".join(chunks).upper()))
+    return records
+
+
+def write_fasta(path: Path, records: list[tuple[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for name, sequence in records:
+            handle.write(f">{name}\n")
+            for idx in range(0, len(sequence), 80):
+                handle.write(sequence[idx : idx + 80] + "\n")
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_summary(path: Path, row: dict[str, str]) -> None:
+    write_tsv(path, [row], SUMMARY_FIELDS)
+
+
+def mean(values: list[int]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def format_float(value: float) -> str:
+    return f"{value:.6g}"
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Tests for probe_terminal_zero_support_trims.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("probe_terminal_zero_support_trims.py")
+
+
+class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
+    def test_appends_conservative_zero_support_trim(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">source\nCCCCATGATG\n>near\nCATGATG\n")
+            reads.write_text("@r1\nATGATG\n+\nIIIIII\n@r2\nATGATG\n+\nIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "1",
+                    "--min-best-other-jaccard",
+                    "0.1",
+                ],
+                check=True,
+            )
+
+            candidate_rows = read_tsv(candidates)
+            selected = [row for row in candidate_rows if row["selected"] == "1"]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["record"].split()[0], "source")
+            self.assertEqual(selected[0]["trim_bases"], "1")
+            self.assertIn(">terminal_zero_support_trim|source=source|side=left|trim=1\nCCCATGATG\n", out.read_text())
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "1")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open() as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

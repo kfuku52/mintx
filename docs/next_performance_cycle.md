@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle661 audits the remaining truth dependency in Cycle660 and adds an
+assembly+reads-only rejected probe for terminal zero-support overhang trimming.
+`bench/probe_terminal_zero_support_trims.py` estimates a conservative terminal
+trim from the first read-supported k-mer run using only the assembly FASTA and
+input reads, then appends selected trimmed records when the retained body has
+read-kmer support and the source record has a high-k-mer-Jaccard neighbor. The
+probe recovers the broad signal but not the exact trim boundary: Arabidopsis
+seed2 needs an `86` bp trim but the conservative zero-run estimate emits `83`,
+and one Arabidopsis seed3 target needs `20` bp but emits `17`. It also appends
+extra high-similarity isoform-neighborhood trims. As a result, the probe is
+rejected for production: mean full+contained recall drops from Cycle660
+`0.555` to Cycle661 `0.545`, partial/full recall drops `0.920 -> 0.915`,
+records increase `177.5 -> 182.8`, and uncontained records increase
+`9.0 -> 10.0`. The result is still above the tracked Cycle651 full+contained
+mean (`0.530`) but does not preserve the Cycle660 gain. The comparison table is
+`work/cycle661-terminal-zero-support-trim/cycle661_performance_comparison.tsv`.
+The next safe step is to keep Cycle660's sidecar-calibrated exact trim as the
+target and add a truth-free boundary-refinement signal, not to use zero-run
+length directly.
+
 Cycle660 turns the Cycle659 exact-block trim calibration into a truth-free
 feature-rule materialization probe. `bench/summarize_kmer_exact_block_trim_rules.py`
 selects only candidates with a nonzero bounded trim, exact-block transcript
