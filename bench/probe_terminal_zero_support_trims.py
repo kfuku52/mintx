@@ -26,6 +26,8 @@ CANDIDATE_FIELDS = [
     "allowed_side",
     "source_sink_side_bases_offset",
     "effective_trim_bases",
+    "effective_trim_best_other_kmer_fraction",
+    "effective_trim_contained_in_other_record",
 ]
 
 SUMMARY_FIELDS = [
@@ -155,6 +157,8 @@ def main() -> int:
             read_counts,
             best_other,
             best_jaccard,
+            records,
+            record_kmers,
             args,
         ):
             candidates.append(candidate)
@@ -296,6 +300,8 @@ def terminal_candidates(
     read_counts: Counter[str],
     best_other: str,
     best_jaccard: float,
+    records: list[tuple[str, str]],
+    record_kmers: dict[str, set[str]],
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     rows = []
@@ -321,6 +327,18 @@ def terminal_candidates(
         )
         side_offset = source_sink_side_bases_offset(name, side)
         effective_trim_bases = effective_candidate_trim_bases(trim_bases, side_offset, args)
+        effective_trimmed = trim_sequence(sequence, side, effective_trim_bases)
+        effective_trim_best_other_fraction = best_other_trim_kmer_fraction(
+            effective_trimmed,
+            name.split()[0],
+            record_kmers,
+            args.k,
+        )
+        effective_trim_contained = contained_in_other_record(
+            effective_trimmed,
+            name.split()[0],
+            records,
+        )
         selected, reason = select_candidate(
             name,
             side,
@@ -350,6 +368,10 @@ def terminal_candidates(
                     "allowed_side": args.allowed_side,
                     "source_sink_side_bases_offset": format_optional_int(side_offset),
                     "effective_trim_bases": str(effective_trim_bases),
+                    "effective_trim_best_other_kmer_fraction": format_float(
+                        effective_trim_best_other_fraction
+                    ),
+                    "effective_trim_contained_in_other_record": str(int(effective_trim_contained)),
                 }
             )
     return rows
@@ -414,6 +436,25 @@ def contained_in_other_record(
         if sequence in other or rc in other:
             return True
     return False
+
+
+def best_other_trim_kmer_fraction(
+    sequence: str,
+    source_id: str,
+    record_kmers: dict[str, set[str]],
+    k: int,
+) -> float:
+    trim_kmers = set(canonical_kmers(sequence, k))
+    if not trim_kmers:
+        return 0.0
+    best_fraction = 0.0
+    for name, kmers in record_kmers.items():
+        if name == source_id:
+            continue
+        fraction = len(trim_kmers & kmers) / len(trim_kmers)
+        if fraction > best_fraction:
+            best_fraction = fraction
+    return best_fraction
 
 
 def terminal_low_run(counts: list[int], max_count: int) -> int:

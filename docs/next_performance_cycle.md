@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle671 adds truth-free redundancy audit columns to the terminal zero-support
+trim probe candidate TSV. For each candidate's effective trim sequence,
+`effective_trim_best_other_kmer_fraction` reports the maximum fraction of its
+k-mers found in another input assembly record, and
+`effective_trim_contained_in_other_record` reports exact containment in another
+record excluding the source. This does not change the preferred
+`source-sink-contained-skip` FASTA output: the four tracked degraded cases are
+byte-identical to Cycle669, with mean full+contained recall `0.555`,
+partial/full recall `0.920`, mean transcript coverage `0.777473`, records
+`177.75`, and uncontained `9.0`. The new proxy separates current examples
+cleanly: selected useful prefix trims have high k-mer sharing but
+`contained=0`, while the redundant suffix trims skipped by Cycle668 have
+`effective_trim_best_other_kmer_fraction=1` and `contained=1`. Compared with
+the 10-cycle reference Cycle661, full+contained recall improves
+`0.545 -> 0.555`, partial/full recall improves `0.915 -> 0.920`, records drop
+`182.75 -> 177.75`, and uncontained drops `10.0 -> 9.0`. The comparison table
+is `work/cycle671-trim-redundancy-audit/cycle671_performance_comparison.tsv`.
+
 Cycle670 adds and tests a relaxed source-sink terminal trim preset,
 `--selection-preset source-sink-contained-skip-jaccard90`. It keeps the Cycle669
 safe contained-skip operating point but lowers `min_best_other_jaccard` from

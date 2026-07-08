@@ -350,6 +350,8 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
 
             selected = [row for row in read_tsv(candidates) if row["selected"] == "1"]
             self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["effective_trim_contained_in_other_record"], "1")
+            self.assertEqual(selected[0]["effective_trim_best_other_kmer_fraction"], "1")
             self.assertNotIn(">terminal_zero_support_trim|source=source|side=right|trim=3\n", out.read_text())
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["appended_records"], "0")
