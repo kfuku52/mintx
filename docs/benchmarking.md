@@ -11,6 +11,75 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 651 Path-Overlap Prune Interaction Guard
+
+Cycle 651 returns from the broad overfit audit to the concrete
+Arabidopsis seed3 path-overlap pruning interaction found in Cycle 650. The
+problem record-level signal was not a final-output full-recall gain in the
+current artifacts, but a replay-stage partial-recall loss: with path-overlap
+pruning enabled, the `AT5G62260.1` and `AT5G62260.3` transcripts were missing
+from the read-terminal mate-union rescue replay, while disabling path pruning
+restored high-partial coverage through `MinTx_cp15`/`MinTx_cp18`.
+
+Root cause:
+
+- `drop_path_overlap_alternative_records` allowed a longer alternative to drop
+  a record even when that alternative had slightly lower bridge support and
+  lower mean coverage.
+- On Arabidopsis seed3, those longer-but-weaker alternatives differed by
+  `80+` bp and represented a different terminal choice rather than a safe
+  near-duplicate replacement.
+- On Arabidopsis seed1, however, a shorter length gap (`36` bp) still behaved
+  like useful noise pruning. A first stricter guard saved seed3 but regressed
+  seed1 uncontained contigs from `1` to `2`, so the final guard keeps the slack
+  only for near-length alternatives.
+
+Final rule:
+
+- A longer path-overlap alternative can always drop the shorter record when it
+  has at least the same bridge support and at least the same mean coverage.
+- If the longer alternative is weaker, the old support/cov slack is allowed
+  only when the length gain is less than `60` bp.
+- Larger terminal differences with weaker support/cov are retained as possible
+  isoform/terminal alternatives.
+
+Artifacts:
+
+- Seed3 guarded default:
+  `work/cycle651-seed3-prune-interaction/compare_seed3_default_guard2/summary.tsv`
+- Seed1 guarded default:
+  `work/cycle651-seed3-prune-interaction/compare_seed1_default_guard2/summary.tsv`
+- Seed2 guarded default:
+  `work/cycle651-seed3-prune-interaction/compare_seed2_default_guard2/summary.tsv`
+- Yeast guarded default:
+  `work/cycle651-seed3-prune-interaction/compare_yeast_seed1_default_guard2/summary.tsv`
+
+Cycle651 comparison:
+
+| dataset/config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases | terminal/path/tail pruned | replay partial/full | replay uncontained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Arabidopsis seed1 Cycle649 default | 0.965 | 36.1 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 1 | 162 | 99,532 | 21/2/2 | 0.86 | 1 |
+| Arabidopsis seed1 Cycle651 default | 0.898 | 42.4 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 1 | 162 | 99,532 | 21/2/2 | 0.86 | 1 |
+| Arabidopsis seed2 Cycle649 default | 10.169 | 50.4 | 0.54 | 1.00 | 0.8493859766599458 | 0.80 | 0.9995486394704036 | 8 | 193 | 108,651 | 24/5/0 | 0.96 | 5 |
+| Arabidopsis seed2 Cycle651 default | 11.258 | 49.4 | 0.54 | 1.00 | 0.8493859766599458 | 0.80 | 0.9995486394704036 | 8 | 193 | 108,651 | 24/5/0 | 0.96 | 5 |
+| Arabidopsis seed3 Cycle649 default | 0.971 | 39.9 | 0.44 | 0.92 | 0.7246529747583762 | 0.70 | 0.9990641391168085 | 17 | 183 | 109,564 | 31/7/0 | 0.88 | 14 |
+| Arabidopsis seed3 Cycle651 default | 0.925 | 36.9 | 0.44 | 0.92 | 0.7246529747583762 | 0.70 | 0.9990641391168085 | 17 | 183 | 109,564 | 31/3/0 | 0.92 | 15 |
+| yeast seed1 Cycle649 default | 0.448 | 33.1 | 0.58 | 0.92 | 0.77909082036312 | 0.62 | 0.9978192446043166 | 15 | 177 | 80,012 | 25/0/0 | 0.92 | 15 |
+| yeast seed1 Cycle651 default | 0.446 | 32.6 | 0.58 | 0.92 | 0.77909082036312 | 0.62 | 0.9978192446043166 | 15 | 177 | 80,012 | 25/0/0 | 0.92 | 15 |
+
+Interpretation:
+
+- The final assembly metrics are unchanged on Arabidopsis seed1/seed2/seed3 and
+  yeast seed1, so the guard does not trade away current headline performance.
+- The seed3 replay-stage partial/full recall improves from `0.88` to `0.92`,
+  recovering the `AT5G62260.1`/`AT5G62260.3` partials before later output
+  selection.
+- Seed1 keeps the previous useful path pruning (`2` records) and does not
+  repeat the first guard's uncontained regression.
+- This is a cleanup of an over-aggressive pruning edge, not a new SOTA recall
+  jump. The next partial-to-full cycle can now build on a less destructive
+  risky replay surface.
+
 ## Cycle 650 Default-Feature Generalization Audit
 
 Cycle 650 expands the Cycle 649 recent-prune audit into a default-feature

@@ -1476,8 +1476,17 @@ def drop_path_overlap_alternative_records(
                 not info.is_source_sink_tail
                 and not other.is_source_sink_tail
                 and other.length >= info.length + 20
-                and other.bridge_support_sum >= 0.9 * info.bridge_support_sum
-                and other.mean_cov >= 0.95 * info.mean_cov
+                and (
+                    (
+                        other.bridge_support_sum >= info.bridge_support_sum
+                        and other.mean_cov >= info.mean_cov
+                    )
+                    or (
+                        other.length < info.length + 60
+                        and other.bridge_support_sum >= 0.9 * info.bridge_support_sum
+                        and other.mean_cov >= 0.95 * info.mean_cov
+                    )
+                )
                 and not reverse_stronger
             )
             if stronger_alternative or longer_supported_alternative:

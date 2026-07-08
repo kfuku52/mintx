@@ -910,6 +910,14 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             shared_path = ",".join(f"MinTx_u{i}" for i in range(1, 10))
             weak_path = f"{shared_path},MinTx_u10"
             strong_path = f"{shared_path},MinTx_u11"
+            weak_long_path = ",".join(f"MinTx_u{i}" for i in range(21, 31))
+            longer_lower_support_path = (
+                ",".join(f"MinTx_u{i}" for i in range(21, 30)) + ",MinTx_u31"
+            )
+            weak_near_path = ",".join(f"MinTx_u{i}" for i in range(41, 51))
+            near_lower_support_path = (
+                ",".join(f"MinTx_u{i}" for i in range(41, 50)) + ",MinTx_u51"
+            )
             source_sink_path = f"source_sink_selected_tail_prefix:candidate=1|{weak_path}"
             stronger_source_sink_path = (
                 f"source_sink_selected_tail_prefix:candidate=2|{strong_path}"
@@ -928,17 +936,41 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                         ),
                         "C" * 950,
                         (
+                            ">weak_long_keep len=1000 unitigs=10 "
+                            "bridge_support_sum=100 mean_cov=20.0 "
+                            f"path={weak_long_path}"
+                        ),
+                        "G" * 1000,
+                        (
+                            ">longer_lower_support len=1085 unitigs=10 "
+                            "bridge_support_sum=99 mean_cov=19.9 "
+                            f"path={longer_lower_support_path}"
+                        ),
+                        "T" * 1085,
+                        (
+                            ">weak_near_drop len=1000 unitigs=10 "
+                            "bridge_support_sum=100 mean_cov=20.0 "
+                            f"path={weak_near_path}"
+                        ),
+                        "G" * 1000,
+                        (
+                            ">near_lower_support len=1036 unitigs=10 "
+                            "bridge_support_sum=99 mean_cov=19.9 "
+                            f"path={near_lower_support_path}"
+                        ),
+                        "T" * 1036,
+                        (
                             ">source_sink_keep len=1000 unitigs=10 "
                             "bridge_support_sum=100 "
                             f"mean_cov=20.0 path={source_sink_path}"
                         ),
-                        "G" * 1000,
+                        "A" * 1000,
                         (
                             ">source_sink_alt len=950 unitigs=10 "
                             "bridge_support_sum=120 "
                             f"mean_cov=22.0 path={stronger_source_sink_path}"
                         ),
-                        "T" * 950,
+                        "C" * 950,
                         "",
                     ]
                 )
@@ -966,14 +998,18 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(
-                summary_row["path_overlap_alternative_output_pruned_records"], "1"
+                summary_row["path_overlap_alternative_output_pruned_records"], "2"
             )
             self.assertEqual(
-                summary_row["path_overlap_alternative_output_pruned_bases"], "1000"
+                summary_row["path_overlap_alternative_output_pruned_bases"], "2000"
             )
             fasta = out.read_text()
             self.assertNotIn(">weak ", fasta)
             self.assertIn(">strong ", fasta)
+            self.assertIn(">weak_long_keep ", fasta)
+            self.assertIn(">longer_lower_support ", fasta)
+            self.assertNotIn(">weak_near_drop ", fasta)
+            self.assertIn(">near_lower_support ", fasta)
             self.assertIn(">source_sink_keep ", fasta)
             self.assertIn(">source_sink_alt ", fasta)
 
