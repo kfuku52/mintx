@@ -260,6 +260,22 @@ CANDIDATE_RESIDUAL_RECOVERY_DECISION_FIELDS = [
     "next_recovery_route",
     "blocked_reasons",
 ]
+CANDIDATE_RESIDUAL_COMPONENT_RECOVERY_PLAN_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcripts",
+    "next_recovery_route",
+    "terminal_record",
+    "source_record",
+    "terminal_side",
+    "component_fasta",
+    "terminal_record_found",
+    "terminal_record_path",
+    "terminal_record_unitigs",
+    "raw_component_seed",
+    "recommended_recovery_stage",
+    "blocked_reasons",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -498,6 +514,12 @@ def main() -> int:
             args.outdir / "candidate_residual_terminal_kmer_support.tsv",
             args.outdir / "candidate_residual_terminal_mate_support.tsv",
             args.outdir / "candidate_residual_missing_window_assembly.tsv",
+        )
+        write_candidate_residual_component_recovery_plan(
+            args.outdir / "candidate_residual_component_recovery_plan.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            args.outdir / "candidate_residual_recovery_decision.tsv",
+            cases,
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -1199,6 +1221,99 @@ def write_candidate_residual_recovery_decision_summary(
     write_tsv(path, rows, CANDIDATE_RESIDUAL_RECOVERY_DECISION_FIELDS)
 
 
+def write_candidate_residual_component_recovery_plan(
+    path: Path,
+    residual_path: Path,
+    decision_path: Path,
+    cases: list[Case],
+) -> None:
+    case_by_label = {case.label: case for case in cases}
+    decision_by_key = first_row_by_residual_key(read_tsv(decision_path))
+    rows = []
+    for residual in read_tsv(residual_path):
+        case = case_by_label.get(residual.get("label", ""))
+        if case is None:
+            continue
+        component_headers = read_fasta_headers_by_name(case.component_fasta)
+        for transcript in split_multi(residual.get("transcripts", "")):
+            decision = decision_by_key.get(residual_key(residual, transcript), {})
+            rows.append(
+                candidate_residual_component_recovery_plan_row(
+                    residual,
+                    transcript,
+                    decision,
+                    case.component_fasta,
+                    component_headers,
+                )
+            )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_COMPONENT_RECOVERY_PLAN_FIELDS)
+
+
+def candidate_residual_component_recovery_plan_row(
+    residual: dict[str, str],
+    transcript: str,
+    decision: dict[str, str],
+    component_fasta: Path,
+    component_headers: dict[str, str],
+) -> dict[str, str]:
+    terminal_record = residual.get("terminal_record", "")
+    terminal_header = component_headers.get(terminal_record, "")
+    terminal_path = header_attr(terminal_header, "path")
+    route = decision.get("next_recovery_route", "")
+    return {
+        "label": residual.get("label", ""),
+        "candidate_id": residual.get("candidate_id", ""),
+        "transcripts": transcript,
+        "next_recovery_route": route,
+        "terminal_record": terminal_record,
+        "source_record": residual.get("next_stage_source_record", ""),
+        "terminal_side": residual.get("terminal_side", ""),
+        "component_fasta": str(component_fasta),
+        "terminal_record_found": str(bool(terminal_header)).lower(),
+        "terminal_record_path": terminal_path,
+        "terminal_record_unitigs": str(len(split_path_units(terminal_path))),
+        "raw_component_seed": raw_component_seed(terminal_path, residual.get("terminal_side", "")),
+        "recommended_recovery_stage": recommended_component_recovery_stage(route),
+        "blocked_reasons": decision.get("blocked_reasons", ""),
+    }
+
+
+def read_fasta_headers_by_name(path: Path) -> dict[str, str]:
+    headers = {}
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if line.startswith(">"):
+                header = line[1:]
+                headers[header.split()[0]] = header
+    return headers
+
+
+def header_attr(header: str, key: str) -> str:
+    for part in header.split():
+        if part.startswith(f"{key}="):
+            return part.split("=", 1)[1]
+    return ""
+
+
+def split_path_units(path: str) -> list[str]:
+    return [part for part in path.split(",") if part] if path else []
+
+
+def raw_component_seed(path: str, terminal_side: str) -> str:
+    units = split_path_units(path)
+    if not units:
+        return ""
+    unit = units[0] if terminal_side == "left" else units[-1]
+    return f"{unit}:{terminal_side}"
+
+
+def recommended_component_recovery_stage(route: str) -> str:
+    if route != "raw_graph_or_component_recovery_required":
+        return ""
+    return "component_path_read_terminal_or_boundary_join_replay"
+
+
 def candidate_residual_recovery_decision_row(
     residual: dict[str, str],
     transcript: str,
@@ -1254,7 +1369,7 @@ def grouped_rows_by_residual_key(
 ) -> dict[tuple[str, str, str], list[dict[str, str]]]:
     grouped: dict[tuple[str, str, str], list[dict[str, str]]] = {}
     for row in rows:
-        grouped.setdefault(residual_key(row, row.get("transcript", "")), []).append(row)
+        grouped.setdefault(residual_key(row, row_transcript(row)), []).append(row)
     return grouped
 
 
@@ -1263,8 +1378,12 @@ def first_row_by_residual_key(
 ) -> dict[tuple[str, str, str], dict[str, str]]:
     out = {}
     for row in rows:
-        out.setdefault(residual_key(row, row.get("transcript", "")), row)
+        out.setdefault(residual_key(row, row_transcript(row)), row)
     return out
+
+
+def row_transcript(row: dict[str, str]) -> str:
+    return row.get("transcript", "") or row.get("transcripts", "")
 
 
 def residual_key(row: dict[str, str], transcript: str) -> tuple[str, str, str]:

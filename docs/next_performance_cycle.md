@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle712 adds `candidate_residual_component_recovery_plan.tsv`, which converts
+the Cycle711 `raw_graph_or_component_recovery_required` decision into a concrete
+component-path seed for the next recovery attempt. The plan looks up the
+residual terminal record in the source component FASTA header, extracts its
+`path=` unitig trace, and emits a side-aware raw seed. Running the Cycle711
+operating point keeps all four materialized FASTA files byte-identical and
+leaves metrics unchanged: full+contained recall `0.585`, partial/full recall
+`0.920`, mean transcript coverage `0.780850`, records `179.50`, uncontained
+`9.0`, and chimeric rate `0.049622`. For seed3 `AT3G46440.1`, the new plan maps
+`terminal_record=MinTx_cp163` to `terminal_record_path=MinTx_u192`,
+`raw_component_seed=MinTx_u192:left`, and
+`recommended_recovery_stage=component_path_read_terminal_or_boundary_join_replay`.
+Compared with the 10-cycle reference Cycle702 and previous Cycle711, Cycle712 is
+metric-neutral but removes the last manual lookup before implementing raw
+component/path replay for this residual. The comparison table is
+`work/cycle712-residual-component-recovery-plan/cycle712_performance_comparison.tsv`.
+
 Cycle711 adds `candidate_residual_recovery_decision.tsv`, a compact decision
 table that combines the residual terminal k-mer, mate-support, and
 missing-window assembly audits into a single next-route label. Running the

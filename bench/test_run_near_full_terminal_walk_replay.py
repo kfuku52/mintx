@@ -652,6 +652,51 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 rows[0]["blocked_reasons"],
             )
 
+    def test_candidate_residual_component_recovery_plan_points_to_raw_path_seed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            residual = root / "candidate_residual_summary.tsv"
+            decision = root / "candidate_residual_recovery_decision.tsv"
+            component.write_text(
+                ">MinTx_cp163 len=93 path=MinTx_u192 mean_cov=3.12\nAACCC\n"
+            )
+            residual.write_text(
+                "label\tcandidate_id\ttranscripts\tterminal_record\t"
+                "next_stage_source_record\tterminal_side\n"
+                "seedA\twalk1\ttx1\tMinTx_cp163\textended1\tleft\n"
+            )
+            decision.write_text(
+                "label\tcandidate_id\ttranscripts\tnext_recovery_route\tblocked_reasons\n"
+                "seedA\twalk1\ttx1\traw_graph_or_component_recovery_required\t"
+                "no_direct_terminal_kmer_support\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_component_recovery_plan(
+                root / "candidate_residual_component_recovery_plan.tsv",
+                residual,
+                decision,
+                [module.Case("seedA", component, root, Path("truth.fa"))],
+            )
+
+            with (root / "candidate_residual_component_recovery_plan.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["terminal_record_found"], "true")
+            self.assertEqual(rows[0]["terminal_record_path"], "MinTx_u192")
+            self.assertEqual(rows[0]["raw_component_seed"], "MinTx_u192:left")
+            self.assertEqual(
+                rows[0]["recommended_recovery_stage"],
+                "component_path_read_terminal_or_boundary_join_replay",
+            )
+            self.assertEqual(
+                rows[0]["blocked_reasons"],
+                "no_direct_terminal_kmer_support",
+            )
+
     def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
