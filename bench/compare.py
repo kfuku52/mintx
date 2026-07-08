@@ -2735,6 +2735,21 @@ def main() -> int:
         help="minimum record length eligible for replay near-duplicate dropping",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-rich-replay-records-min-contained-fraction",
+        type=float,
+        default=None,
+        help=(
+            "drop replay-derived output records that mostly contain a shorter "
+            "retained output record"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-rich-replay-records-min-bases",
+        type=int,
+        default=None,
+        help="minimum replay-derived record length eligible for contained-rich dropping",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -3509,6 +3524,16 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
             args,
             "mintx_component_read_terminal_mate_union_rescue_replay_drop_near_duplicate_output_records_min_bases",
             1200,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_rich_replay_records_min_contained_fraction",
+            0.8,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_rich_replay_records_min_bases",
+            900,
         )
 
 
@@ -6874,6 +6899,30 @@ def run_read_terminal_mate_union_rescue_replay(
                 [
                     "--drop-near-duplicate-output-records-min-bases",
                     str(near_duplicate_min_bases),
+                ]
+            )
+    contained_rich_min_fraction = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_rich_replay_records_min_contained_fraction",
+        None,
+    )
+    if contained_rich_min_fraction is not None and contained_rich_min_fraction > 0.0:
+        cmd.extend(
+            [
+                "--drop-contained-rich-replay-records-min-contained-fraction",
+                f"{contained_rich_min_fraction:.12g}",
+            ]
+        )
+        contained_rich_min_bases = getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_rich_replay_records_min_bases",
+            None,
+        )
+        if contained_rich_min_bases is not None:
+            cmd.extend(
+                [
+                    "--drop-contained-rich-replay-records-min-bases",
+                    str(contained_rich_min_bases),
                 ]
             )
 

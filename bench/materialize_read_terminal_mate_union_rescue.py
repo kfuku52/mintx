@@ -84,6 +84,10 @@ SUMMARY_FIELDS = [
     "near_duplicate_output_pruned_bases",
     "near_duplicate_output_max_diffs",
     "near_duplicate_output_min_bases",
+    "contained_rich_replay_pruned_records",
+    "contained_rich_replay_pruned_bases",
+    "contained_rich_replay_min_contained_fraction",
+    "contained_rich_replay_min_bases",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
     "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
@@ -444,6 +448,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-contained-rich-replay-records-min-contained-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "drop replay-derived output records when they contain a shorter "
+            "retained record covering at least this fraction of the replay "
+            "record; zero disables"
+        ),
+    )
+    parser.add_argument(
+        "--drop-contained-rich-replay-records-min-bases",
+        type=int,
+        default=0,
+        help="minimum replay-derived record length eligible for contained-rich pruning",
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -489,6 +509,14 @@ def main() -> int:
     if args.drop_near_duplicate_output_records_min_bases < 0:
         raise SystemExit(
             "--drop-near-duplicate-output-records-min-bases must be non-negative"
+        )
+    if not 0.0 <= args.drop_contained_rich_replay_records_min_contained_fraction <= 1.0:
+        raise SystemExit(
+            "--drop-contained-rich-replay-records-min-contained-fraction must be between 0 and 1"
+        )
+    if args.drop_contained_rich_replay_records_min_bases < 0:
+        raise SystemExit(
+            "--drop-contained-rich-replay-records-min-bases must be non-negative"
         )
     if args.terminal_kmer_restitch_extend_records and not (
         args.terminal_kmer_extend_left or args.terminal_kmer_extend_right
@@ -562,6 +590,7 @@ def main() -> int:
     terminal_kmer_restitched_duplicate_rows = 0
     contained_output_pruned_records: list[tuple[str, str]] = []
     near_duplicate_output_pruned_records: list[tuple[str, str]] = []
+    contained_rich_replay_pruned_records: list[tuple[str, str]] = []
     materialize_gate_rows = 0
     selected_sequence_keys: set[str] = set()
 
@@ -754,6 +783,17 @@ def main() -> int:
                 min_bases=args.drop_near_duplicate_output_records_min_bases,
             )
         )
+    if args.drop_contained_rich_replay_records_min_contained_fraction > 0.0:
+        output_records, contained_rich_replay_pruned_records = (
+            drop_contained_rich_replay_records(
+                output_records,
+                record_prefix=args.record_prefix,
+                min_contained_fraction=(
+                    args.drop_contained_rich_replay_records_min_contained_fraction
+                ),
+                min_bases=args.drop_contained_rich_replay_records_min_bases,
+            )
+        )
 
     write_fasta(Path(args.out), output_records)
     write_summary(
@@ -792,6 +832,9 @@ def main() -> int:
         near_duplicate_output_pruned_records,
         args.drop_near_duplicate_output_records_max_diffs,
         args.drop_near_duplicate_output_records_min_bases,
+        contained_rich_replay_pruned_records,
+        args.drop_contained_rich_replay_records_min_contained_fraction,
+        args.drop_contained_rich_replay_records_min_bases,
         missing_candidate_rows,
         empty_sequence_rows,
         materialize_gate_rows,
@@ -1289,6 +1332,45 @@ def hamming_distance_at_most(left: str, right: str, max_diffs: int) -> bool:
     return True
 
 
+def drop_contained_rich_replay_records(
+    records: list[tuple[str, str]],
+    *,
+    record_prefix: str,
+    min_contained_fraction: float,
+    min_bases: int = 0,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    kept: list[tuple[str, str]] = []
+    dropped: list[tuple[str, str]] = []
+    for name, sequence in records:
+        if (
+            is_replay_derived_name(name, record_prefix)
+            and len(sequence) >= min_bases
+            and max_contained_retained_fraction(sequence, kept) >= min_contained_fraction
+        ):
+            dropped.append((name, sequence))
+        else:
+            kept.append((name, sequence))
+    return kept, dropped
+
+
+def is_replay_derived_name(name: str, record_prefix: str) -> bool:
+    return name.startswith(f"{record_prefix}_") or name.startswith(f"{record_prefix}|")
+
+
+def max_contained_retained_fraction(
+    sequence: str, retained: list[tuple[str, str]]
+) -> float:
+    best = 0
+    for _, other_sequence in retained:
+        if len(other_sequence) >= len(sequence):
+            continue
+        if other_sequence in sequence:
+            best = max(best, len(other_sequence))
+    if not sequence:
+        return 0.0
+    return best / len(sequence)
+
+
 def contained_by_other_record(
     sequence: str, idx: int, records: list[tuple[str, str]]
 ) -> bool:
@@ -1537,6 +1619,9 @@ def write_summary(
     near_duplicate_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_max_diffs: int,
     near_duplicate_output_min_bases: int,
+    contained_rich_replay_pruned_records: list[tuple[str, str]],
+    contained_rich_replay_min_contained_fraction: float,
+    contained_rich_replay_min_bases: int,
     missing_candidate_rows: int,
     empty_sequence_rows: int,
     materialize_gate_rows: int,
@@ -1743,6 +1828,16 @@ def write_summary(
         ),
         "near_duplicate_output_max_diffs": str(near_duplicate_output_max_diffs),
         "near_duplicate_output_min_bases": str(near_duplicate_output_min_bases),
+        "contained_rich_replay_pruned_records": str(
+            len(contained_rich_replay_pruned_records)
+        ),
+        "contained_rich_replay_pruned_bases": str(
+            sum(len(sequence) for _, sequence in contained_rich_replay_pruned_records)
+        ),
+        "contained_rich_replay_min_contained_fraction": (
+            f"{contained_rich_replay_min_contained_fraction:.12g}"
+        ),
+        "contained_rich_replay_min_bases": str(contained_rich_replay_min_bases),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_input_assembly_stitched_exact_duplicate_candidates": str(
             input_assembly_stitched_duplicate_rows

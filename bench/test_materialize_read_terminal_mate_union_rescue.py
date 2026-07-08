@@ -965,6 +965,63 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">mateunion_rescue|short", fasta)
             self.assertIn(">mateunion_rescue|different_length", fasta)
 
+    def test_can_drop_contained_rich_replay_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "candidate_bases\n"
+                "rich\tcomponent_all_scan\tanchor\tunion_candidate\t10\n"
+                "extension\tcomponent_all_scan\tanchor\tunion_candidate\t12\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "rich\tAAAACCCCGG\tunion_candidate\n"
+                "extension\tAAAACCCCGGTT\tunion_candidate\n"
+            )
+            assembly.write_text(">anchor\nAAAACCCC\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--drop-contained-rich-replay-records-min-contained-fraction",
+                    "0.8",
+                    "--drop-contained-rich-replay-records-min-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["contained_rich_replay_pruned_records"], "1")
+            self.assertEqual(summary_row["contained_rich_replay_pruned_bases"], "10")
+            self.assertEqual(
+                summary_row["contained_rich_replay_min_contained_fraction"], "0.8"
+            )
+            self.assertEqual(summary_row["contained_rich_replay_min_bases"], "10")
+            fasta = out.read_text()
+            self.assertIn(">anchor", fasta)
+            self.assertNotIn(">mateunion_rescue|rich", fasta)
+            self.assertIn(">mateunion_rescue|extension", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
