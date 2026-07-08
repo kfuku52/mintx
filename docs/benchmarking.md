@@ -11,6 +11,68 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 656 Per-Transcript K-mer Support Diagnostics
+
+Cycle 656 does not change the assembly FASTA. It adds a missing diagnostic
+needed for the next partial-to-full conversion cycle: per-transcript evaluator
+rows now report the best assembly record by transcript k-mer support, even when
+that record is not counted as an interval hit because it is uncontained,
+reverse-oriented, or overhanging.
+
+Implementation:
+
+- `bench/evaluate_sim.py` adds these columns to `--per-transcript-out`:
+  `best_kmer_record`, `best_kmer_record_transcript_fraction`,
+  `best_kmer_record_record_fraction`, and `best_kmer_record_shared_kmers`.
+- The support is computed inside the existing record-kmer profile loop, so it
+  avoids a second record-by-transcript k-mer pass.
+- `bench/test_evaluate_sim.py` verifies that per-transcript rows identify the
+  best supporting assembly record and record/transcript support fractions.
+
+Artifacts:
+
+- Current Cycle656 panel:
+  `work/cycle656-kmer-support-per-transcript/<dataset>/summary.tsv`
+- Updated per-transcript diagnostics:
+  `work/cycle656-kmer-support-per-transcript/<dataset>/mintx.component_read_terminal_mate_union_rescue_replay.per_transcript.tsv`
+- 1-cycle reference:
+  `work/cycle655-high-overlap-terminal-guard/<dataset>/summary.tsv`
+- 10-cycle traceable same-benchmark reference:
+  `work/cycle646-path-overlap-alt-prune/compare/summary.tsv` for
+  `arabidopsis_seed1`; the other three panel datasets were not run in that
+  Cycle646 artifact.
+
+Cycle656 comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | 646 | 0.900 | 37.6 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 3 | 164 | 101,981 |
+| arabidopsis_seed1 | 655 | 0.955 | 37.2 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed1 | 656 | 0.935 | 38.3 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed2 | 646 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed2 | 655 | 10.130 | 59.2 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed2 | 656 | 11.622 | 58.1 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed3 | 646 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed3 | 655 | 1.033 | 38.9 | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| arabidopsis_seed3 | 656 | 1.002 | 39.1 | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| yeast_seed1 | 646 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| yeast_seed1 | 655 | 0.461 | 34.1 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+| yeast_seed1 | 656 | 0.457 | 33.4 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+
+Interpretation:
+
+- Headline assembly metrics are intentionally flat versus Cycle655 because this
+  is an evaluator/diagnostic cycle.
+- The new fields expose high-value partial-to-full opportunities. For example,
+  Arabidopsis seed1 `AT1G30814.2` is interval-missing but has k-mer coverage
+  `0.9475`; its best supporting record is `MinTx_cp22` with transcript fraction
+  `0.8433` and record fraction `1.0`. Arabidopsis seed2 `AT4G25880.5` is
+  interval-missing with k-mer coverage `0.9983`; its best supporting record is
+  `MinTx_cp2` with transcript fraction `0.9382` and record fraction `0.9690`.
+- These rows define the next mutating target: trim/normalize high-kmer
+  uncontained or reverse-oriented supporting records so they can become
+  interval hits without admitting novel sequence.
+
 ## Cycle 655 High-Overlap Terminal Guard
 
 Cycle 655 tightens the Cycle654 long terminal-kmer extension path. The

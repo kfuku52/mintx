@@ -228,14 +228,17 @@ def main() -> int:
         args.full_threshold,
     )
     copy_ambiguous_records = count_copy_ambiguous_records(assembly, truth, truth_copy_group)
+    transcript_kmer_support: dict[str, tuple[str, float, float, int]] = {}
     record_kmer_profiles = {
         record: build_record_kmer_profile(
+            record,
             seq,
             truth_kmers_by_tx,
             truth_gene,
             truth_copy_group,
             args.k,
             args.record_kmer_hit_min_fraction,
+            transcript_kmer_support,
         )
         for record, seq in assembly.items()
     }
@@ -346,6 +349,7 @@ def main() -> int:
             truth_exact_path,
             truth_contained_in_assembly,
             truth_containment_hits,
+            transcript_kmer_support,
             args.full_threshold,
         )
     if args.per_record_out:
@@ -728,12 +732,14 @@ def group_names(labels: dict[str, str]) -> dict[str, list[str]]:
 
 
 def build_record_kmer_profile(
+    record: str,
     seq: str,
     truth_kmers_by_tx: dict[str, set[str]],
     truth_gene: dict[str, str],
     truth_copy_group: dict[str, str],
     k: int,
     min_record_fraction: float,
+    transcript_kmer_support: dict[str, tuple[str, float, float, int]],
 ) -> RecordKmerProfile:
     record_kmers = kmers(seq, k)
     transcript_hits: list[tuple[str, float, int]] = []
@@ -741,7 +747,14 @@ def build_record_kmer_profile(
     for name, truth_kmers in truth_kmers_by_tx.items():
         shared = len(record_kmers & truth_kmers)
         record_fraction = ratio(shared, len(record_kmers))
+        transcript_fraction = ratio(shared, len(truth_kmers))
         best_record_fraction = max(best_record_fraction, record_fraction)
+        candidate = (record, transcript_fraction, record_fraction, shared)
+        current = transcript_kmer_support.get(name)
+        if shared and (
+            current is None or transcript_kmer_support_better(candidate, current)
+        ):
+            transcript_kmer_support[name] = candidate
         if shared and record_fraction >= min_record_fraction:
             transcript_hits.append((name, record_fraction, shared))
     transcript_hits.sort(key=lambda item: (-item[1], -item[2], item[0]))
@@ -752,6 +765,27 @@ def build_record_kmer_profile(
         {truth_gene[name] for name in hit_names},
         {truth_copy_group[name] for name in hit_names},
         best_record_fraction,
+    )
+
+
+def transcript_kmer_support_better(
+    candidate: tuple[str, float, float, int],
+    current: tuple[str, float, float, int],
+) -> bool:
+    return (
+        candidate[1] > current[1]
+        or (candidate[1] == current[1] and candidate[2] > current[2])
+        or (
+            candidate[1] == current[1]
+            and candidate[2] == current[2]
+            and candidate[3] > current[3]
+        )
+        or (
+            candidate[1] == current[1]
+            and candidate[2] == current[2]
+            and candidate[3] == current[3]
+            and candidate[0] < current[0]
+        )
     )
 
 
@@ -888,6 +922,7 @@ def write_per_transcript_tsv(
     truth_exact_path: dict[str, bool],
     truth_contained_in_assembly: dict[str, bool],
     truth_containment_hits: dict[str, list[AssemblyHit]],
+    transcript_kmer_support: dict[str, tuple[str, float, float, int]],
     full_threshold: float,
 ) -> None:
     with path.open("w", newline="") as handle:
@@ -917,6 +952,10 @@ def write_per_transcript_tsv(
                 "hit_contigs",
                 "reverse_complement_hit_contigs",
                 "truth_containment_hits",
+                "best_kmer_record",
+                "best_kmer_record_transcript_fraction",
+                "best_kmer_record_record_fraction",
+                "best_kmer_record_shared_kmers",
                 "covered_bases",
                 "uncovered_bases",
                 "left_gap_bases",
@@ -933,6 +972,12 @@ def write_per_transcript_tsv(
             interval_frac = coverage_fracs[name]
             single_record_frac = single_record_coverage_fracs[name]
             kmer_frac = kmer_coverage_fracs[name]
+            (
+                best_kmer_record,
+                best_kmer_record_transcript_fraction,
+                best_kmer_record_record_fraction,
+                best_kmer_record_shared_kmers,
+            ) = transcript_kmer_support.get(name, ("", 0.0, 0.0, 0))
             containment_hits = truth_containment_hits[name]
             covered_bases, uncovered_bases, left_gap, right_gap, largest_gap = gap_stats(
                 intervals, len(seq)
@@ -965,6 +1010,10 @@ def write_per_transcript_tsv(
                     len(hits),
                     sum(1 for hit in hits if hit.orientation == "-"),
                     format_hits(containment_hits),
+                    best_kmer_record,
+                    best_kmer_record_transcript_fraction,
+                    best_kmer_record_record_fraction,
+                    best_kmer_record_shared_kmers,
                     covered_bases,
                     uncovered_bases,
                     left_gap,
