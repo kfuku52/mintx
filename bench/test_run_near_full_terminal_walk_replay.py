@@ -1299,6 +1299,57 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "filtered_no_transcript_effect",
             )
 
+    def test_direct_terminal_partial_near_full_gap_worklist_reports_kept_coverage_gain(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            paths["dir"].mkdir(parents=True)
+            paths["direct_terminal_partial_read_overhang_applied"].write_text(
+                "label\tcandidate_id\ttranscripts\tstatus\tsource_record\t"
+                "replay_record\tdirect_filter_effect_class\t"
+                "direct_filter_delta_covered_bases\t"
+                "direct_filter_largest_gap_reduction_bases\n"
+                "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\t"
+                "source1\tdirect_terminal_partial_read_overhang_1\t"
+                "coverage_gain\t90\t90\n"
+                "seedA\tdirect_terminal_overhang_tx2\ttx2\tapplied\t"
+                "source2\tdirect_terminal_partial_read_overhang_2\t"
+                "full_plus_gain\t24\t24\n"
+            )
+            paths["direct_terminal_partial_read_overhang_per_transcript"].write_text(
+                "transcript\tstatus\tpartial_completion_class\t"
+                "partial_missing_side\tinterval_coverage\tcovered_bases\t"
+                "uncovered_bases\tleft_gap_bases\tright_gap_bases\t"
+                "largest_gap_bases\tbest_kmer_record\n"
+                "tx1\tpartial\thigh_partial\tright\t0.82\t350\t79\t2\t77\t"
+                "77\tdirect_terminal_partial_read_overhang_1\n"
+                "tx2\tfull\tfull\tnone\t1.0\t429\t0\t0\t0\t0\t"
+                "direct_terminal_partial_read_overhang_2\n"
+            )
+
+            rows = module.direct_terminal_partial_near_full_gap_worklist_rows(paths, 80)
+
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["transcript"], "tx1")
+            self.assertEqual(rows[0]["largest_gap_bases"], "77")
+            self.assertEqual(rows[0]["next_stage_action"], "bridge_right_residual_gap")
+            self.assertEqual(
+                rows[0]["best_kmer_record"],
+                "direct_terminal_partial_read_overhang_1",
+            )
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

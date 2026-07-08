@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle731 adds an explicit next-stage worklist for direct coverage-gain partials
+that remain near-full after replay. The direct runner now writes
+`direct_terminal_partial_near_full_gap_worklist.tsv` after filtering, reporting
+the applied coverage-gain candidate, post-replay transcript status, remaining
+left/right/largest gaps, best record, replay record, and a side-specific
+`next_stage_action`. With the Cycle730 post-gap bounded settings and a `180` bp
+worklist ceiling, Cycle731 keeps aggregate performance unchanged from Cycle730:
+full+contained recall `0.600`, partial/full recall `0.920`, mean transcript
+coverage `0.782447`, records `180.5`, uncontained `9.0`, and chimeric rate
+`0.049241`. The comparison table is
+`work/cycle731-direct-near-full-gap-worklist/cycle731_performance_comparison.tsv`.
+The new worklist contains one row:
+`yeast_seed1/direct_terminal_overhang_YNL105W_mRNA`, still `partial` but
+`high_partial`, with `right_gap_bases=77`, `largest_gap_bases=77`,
+`best_kmer_record=direct_terminal_partial_read_overhang_2`, and
+`next_stage_action=bridge_right_residual_gap`. This gives the next cycle a
+concrete full-conversion target instead of rediscovering the same residual gap
+from broad diagnostics.
+
 Cycle730 adds a bounded escape hatch for coverage-only direct replay gains.
 The direct terminal-partial filter now records
 `direct_filter_post_status_counts` and

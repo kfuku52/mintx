@@ -338,6 +338,27 @@ DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS = [
     "direct_filter_largest_gap_reduction_bases",
     "direct_filter_max_post_largest_gap_bases",
 ]
+DIRECT_TERMINAL_PARTIAL_NEAR_FULL_GAP_WORKLIST_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "status",
+    "partial_completion_class",
+    "partial_missing_side",
+    "source_record",
+    "replay_record",
+    "best_kmer_record",
+    "interval_coverage",
+    "covered_bases",
+    "uncovered_bases",
+    "left_gap_bases",
+    "right_gap_bases",
+    "largest_gap_bases",
+    "direct_filter_effect_class",
+    "direct_filter_delta_covered_bases",
+    "direct_filter_largest_gap_reduction_bases",
+    "next_stage_action",
+]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
     "gate_status",
@@ -546,6 +567,15 @@ def main() -> int:
             "when using the full-plus direct filter, also keep coverage-gain "
             "rows whose target transcripts have no post-replay largest gap "
             "above this many bases"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-near-full-gap-worklist-max-gap",
+        type=int,
+        default=180,
+        help=(
+            "maximum post-direct largest gap to report in "
+            "direct_terminal_partial_near_full_gap_worklist.tsv"
         ),
     )
     parser.add_argument(
@@ -810,6 +840,12 @@ def main() -> int:
                 args.outdir / "direct_terminal_partial_read_overhang_summary.tsv",
                 cases,
                 args.outdir,
+            )
+            write_direct_terminal_partial_near_full_gap_worklist(
+                args.outdir / "direct_terminal_partial_near_full_gap_worklist.tsv",
+                cases,
+                args.outdir,
+                args.direct_terminal_partial_near_full_gap_worklist_max_gap,
             )
             gate_rows = write_direct_terminal_partial_read_overhang_as_assembly_gate(
                 args.outdir
@@ -3064,6 +3100,98 @@ def parse_filter_status_delta_counts(rows: list[dict[str, str]]) -> Counter[str]
     for row in rows:
         counts.update(parse_counter_text(row.get("direct_filter_status_delta", "")))
     return counts
+
+
+def write_direct_terminal_partial_near_full_gap_worklist(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    max_gap_bases: int,
+) -> None:
+    rows = []
+    for case in cases:
+        rows.extend(
+            direct_terminal_partial_near_full_gap_worklist_rows(
+                case_paths(current_outdir, case),
+                max_gap_bases,
+            )
+        )
+    write_tsv(path, rows, DIRECT_TERMINAL_PARTIAL_NEAR_FULL_GAP_WORKLIST_FIELDS)
+
+
+def direct_terminal_partial_near_full_gap_worklist_rows(
+    paths: dict[str, Path],
+    max_gap_bases: int,
+) -> list[dict[str, str]]:
+    transcripts = read_transcripts(
+        paths["direct_terminal_partial_read_overhang_per_transcript"]
+    )
+    rows = []
+    for applied in read_tsv(paths["direct_terminal_partial_read_overhang_applied"]):
+        if applied.get("status", "") != "applied":
+            continue
+        if applied.get("direct_filter_effect_class", "") != "coverage_gain":
+            continue
+        for transcript in split_multi(applied.get("transcripts", "")):
+            transcript_row = transcripts.get(transcript, {})
+            if not transcript_row:
+                continue
+            if is_full_plus(transcript_row.get("status", "")):
+                continue
+            largest_gap = int_or_zero(transcript_row.get("largest_gap_bases", ""))
+            if largest_gap <= 0 or largest_gap > max_gap_bases:
+                continue
+            rows.append(
+                direct_terminal_partial_near_full_gap_worklist_row(
+                    paths,
+                    applied,
+                    transcript,
+                    transcript_row,
+                )
+            )
+    return rows
+
+
+def direct_terminal_partial_near_full_gap_worklist_row(
+    paths: dict[str, Path],
+    applied: dict[str, str],
+    transcript: str,
+    transcript_row: dict[str, str],
+) -> dict[str, str]:
+    missing_side = transcript_row.get("partial_missing_side", "")
+    return {
+        "label": paths["dir"].name,
+        "candidate_id": applied.get("candidate_id", ""),
+        "transcript": transcript,
+        "status": transcript_row.get("status", ""),
+        "partial_completion_class": transcript_row.get("partial_completion_class", ""),
+        "partial_missing_side": missing_side,
+        "source_record": applied.get("source_record", ""),
+        "replay_record": applied.get("replay_record", ""),
+        "best_kmer_record": transcript_row.get("best_kmer_record", ""),
+        "interval_coverage": transcript_row.get("interval_coverage", ""),
+        "covered_bases": transcript_row.get("covered_bases", ""),
+        "uncovered_bases": transcript_row.get("uncovered_bases", ""),
+        "left_gap_bases": transcript_row.get("left_gap_bases", ""),
+        "right_gap_bases": transcript_row.get("right_gap_bases", ""),
+        "largest_gap_bases": transcript_row.get("largest_gap_bases", ""),
+        "direct_filter_effect_class": applied.get("direct_filter_effect_class", ""),
+        "direct_filter_delta_covered_bases": applied.get(
+            "direct_filter_delta_covered_bases", ""
+        ),
+        "direct_filter_largest_gap_reduction_bases": applied.get(
+            "direct_filter_largest_gap_reduction_bases", ""
+        ),
+        "next_stage_action": near_full_gap_next_stage_action(missing_side),
+    }
+
+
+def near_full_gap_next_stage_action(missing_side: str) -> str:
+    if missing_side == "left":
+        return "bridge_left_residual_gap"
+    if missing_side == "right":
+        return "bridge_right_residual_gap"
+    return "bridge_residual_gap"
 
 
 def direct_applied_fasta_record_count(
