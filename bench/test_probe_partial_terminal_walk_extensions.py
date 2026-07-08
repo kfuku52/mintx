@@ -73,6 +73,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["terminal_side"], "right")
             self.assertEqual(rows[0]["extension_sequence"], "GGGGTT")
             self.assertEqual(rows[0]["extension_bases"], "6")
+            self.assertEqual(rows[0]["gap_remaining_bases"], "0")
+            self.assertEqual(rows[0]["gap_closed_fraction"], "1")
             self.assertEqual(rows[0]["path_min_edge_count"], "1")
             self.assertEqual(rows[0]["extended_len"], "14")
 
@@ -503,6 +505,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["status"], "gap_fraction_filtered")
             self.assertEqual(rows[0]["extension_sequence"], "GGGG")
             self.assertEqual(rows[0]["extension_bases"], "4")
+            self.assertEqual(rows[0]["gap_remaining_bases"], "4")
+            self.assertEqual(rows[0]["gap_closed_fraction"], "0.5")
             self.assertEqual(rows[0]["path_min_edge_count"], "1")
             self.assertEqual(rows[0]["extended_len"], "0")
 

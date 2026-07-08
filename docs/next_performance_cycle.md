@@ -4,6 +4,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle679 makes terminal-walk gap closure visible on every candidate row.
+`bench/probe_partial_terminal_walk_extensions.py` now writes
+`gap_remaining_bases` and `gap_closed_fraction` beside `extension_bases` for
+both selected `walk_candidate` rows and rejected `gap_fraction_filtered` rows.
+This turns the Cycle677/Cycle678 threshold into a directly auditable per-row
+signal instead of a summary-only calculation. Re-running the Cycle678 gap75
+panel preserves the selected FASTA and performance: mean full+contained recall
+`0.580`, partial/full recall `0.920`, mean transcript coverage `0.780393`,
+records `179.0`, uncontained `9.0`, and chimeric rate `0.049768`. The selected
+rows now show closure fractions `0.7568`, `0.8927`, `0.9732`, `0.8841`, and
+`0.8353`, while rejected rows show only `0.2692`, `0.1779`, `0.1702`,
+`0.1609`, `0.1389`, `0.0476`, and `0.0227`. Compared with the 10-cycle
+reference Cycle669, Cycle679 keeps the same uncontained count and improves
+full+contained recall `0.555 -> 0.580`. The comparison table is
+`work/cycle679-terminal-walk-gap-closure-columns/cycle679_performance_comparison.tsv`.
+
 Cycle678 improves the auditability of the Cycle677 terminal-walk gap-closure
 filter without changing the selected FASTA. `gap_fraction_filtered` rows in
 `bench/probe_partial_terminal_walk_extensions.py` now retain their attempted

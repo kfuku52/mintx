@@ -27,6 +27,8 @@ CANDIDATE_FIELDS = [
     "walk_k",
     "seed",
     "extension_bases",
+    "gap_remaining_bases",
+    "gap_closed_fraction",
     "extension_sequence",
     "path_min_edge_count",
     "walk_status",
@@ -447,6 +449,12 @@ def result_row(
         "walk_k": str(args.walk_k),
         "seed": seed,
         "extension_bases": str(len(extension) if report_extension else 0),
+        "gap_remaining_bases": gap_remaining_from_extension(row, extension)
+        if report_extension
+        else "",
+        "gap_closed_fraction": f"{gap_closed_fraction_value(row, extension):.12g}"
+        if report_extension
+        else "",
         "extension_sequence": extension if report_extension else "",
         "path_min_edge_count": str(walk.min_edge_count if report_extension else 0),
         "walk_status": walk.status,
@@ -654,6 +662,10 @@ def gap_closed_fraction_value(row: dict[str, str], extension: str) -> float:
     if gap <= 0:
         return 0.0
     return min(gap, len(extension)) / gap
+
+
+def gap_remaining_from_extension(row: dict[str, str], extension: str) -> str:
+    return str(max(0, parse_int(row.get("gap_bases", "0")) - len(extension)))
 
 
 def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:
