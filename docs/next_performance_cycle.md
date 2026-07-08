@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle666 extends the terminal zero-support trim probe from prefix-only offset
+emission to side-aware source-sink offset emission. The new
+`--emit-source-sink-side-bases-offset` mode uses
+`source_sink_selected_tail_prefix:...bases=N` for left trims and
+`source_sink_selected_tail_suffix:...bases=N` for right trims, while
+`--require-source-sink-side-marker` keeps selection tied to a matching
+truth-free source-sink marker. This makes the Cycle665 boundary rule symmetric
+enough to audit suffix/right candidates without opening the gate to unrelated
+high-Jaccard zero-run records. On the four tracked degraded cases, suffix
+headers exist but none pass the same zero-support/body/Jaccard guard, so the
+Cycle666 FASTAs are byte-identical to Cycle665. Mean full+contained recall is
+`0.555`, partial/full recall is `0.920`, mean transcript coverage is `0.777`,
+records are `177.8`, and uncontained records are `9.0`. Compared with the
+10-cycle reference Cycle656, full+contained recall remains improved
+(`0.540 -> 0.555`) and partial/full recall remains improved
+(`0.915 -> 0.920`) with the same mean uncontained count. The comparison table
+is `work/cycle666-source-sink-side-bases-offset/cycle666_performance_comparison.tsv`.
+
 Cycle665 removes the hand-chosen `+3` trim-boundary offset from Cycle664 by
 deriving the offset from the truth-free MinTx record header. The terminal
 zero-support probe now accepts `--emit-source-sink-bases-offset`, which parses

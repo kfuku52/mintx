@@ -24,6 +24,7 @@ CANDIDATE_FIELDS = [
     "reason",
     "record_token_required",
     "allowed_side",
+    "source_sink_side_bases_offset",
 ]
 
 SUMMARY_FIELDS = [
@@ -45,6 +46,8 @@ SUMMARY_FIELDS = [
     "emit_trim_window_after",
     "emit_trim_offsets",
     "emit_source_sink_bases_offset",
+    "emit_source_sink_side_bases_offset",
+    "require_source_sink_side_marker",
 ]
 
 
@@ -76,6 +79,16 @@ def main() -> int:
         "--emit-source-sink-bases-offset",
         action="store_true",
         help="emit center plus the source_sink_selected_tail_prefix bases=N header value",
+    )
+    parser.add_argument(
+        "--emit-source-sink-side-bases-offset",
+        action="store_true",
+        help="emit center plus prefix bases=N for left trims or suffix bases=N for right trims",
+    )
+    parser.add_argument(
+        "--require-source-sink-side-marker",
+        action="store_true",
+        help="only select candidates with a source-sink prefix/suffix marker matching the trim side",
     )
     parser.add_argument(
         "--require-record-token",
@@ -156,6 +169,8 @@ def main() -> int:
             "emit_trim_window_after": str(args.emit_trim_window_after),
             "emit_trim_offsets": ",".join(str(offset) for offset in trim_offsets),
             "emit_source_sink_bases_offset": str(int(args.emit_source_sink_bases_offset)),
+            "emit_source_sink_side_bases_offset": str(int(args.emit_source_sink_side_bases_offset)),
+            "require_source_sink_side_marker": str(int(args.require_source_sink_side_marker)),
         },
     )
     return 0
@@ -167,6 +182,14 @@ def emitted_trim_bases(
     trim_offsets: list[int],
 ) -> list[int]:
     center = parse_int(candidate["trim_bases"])
+    if args.emit_source_sink_side_bases_offset:
+        offset = parse_optional_int(candidate["source_sink_side_bases_offset"])
+        if offset is None:
+            return []
+        trim_bases = center + offset
+        if args.min_trim_bases <= trim_bases <= args.max_trim_bases:
+            return [trim_bases]
+        return []
     if args.emit_source_sink_bases_offset:
         offset = source_sink_bases_offset(candidate["record"])
         if offset is None:
@@ -190,7 +213,19 @@ def emitted_trim_bases(
 
 
 def source_sink_bases_offset(record_name: str) -> int | None:
-    marker = "source_sink_selected_tail_prefix:"
+    return source_sink_marker_bases_offset(record_name, "source_sink_selected_tail_prefix:")
+
+
+def source_sink_side_bases_offset(record_name: str, side: str) -> int | None:
+    marker = (
+        "source_sink_selected_tail_prefix:"
+        if side == "left"
+        else "source_sink_selected_tail_suffix:"
+    )
+    return source_sink_marker_bases_offset(record_name, marker)
+
+
+def source_sink_marker_bases_offset(record_name: str, marker: str) -> int | None:
     marker_pos = record_name.find(marker)
     if marker_pos < 0:
         return None
@@ -257,6 +292,9 @@ def terminal_candidates(
                     "reason": reason,
                     "record_token_required": args.require_record_token,
                     "allowed_side": args.allowed_side,
+                    "source_sink_side_bases_offset": format_optional_int(
+                        source_sink_side_bases_offset(name, side)
+                    ),
                 }
             )
     return rows
@@ -277,6 +315,8 @@ def select_candidate(
         return False, "side_filtered"
     if args.require_record_token and args.require_record_token not in record_name:
         return False, "missing_record_token"
+    if args.require_source_sink_side_marker and source_sink_side_bases_offset(record_name, side) is None:
+        return False, "missing_source_sink_side_marker"
     if trim_bases > args.max_trim_bases:
         return False, "long_trim"
     if adjacent_mean < args.min_adjacent_read_kmer_mean:
@@ -438,6 +478,19 @@ def parse_int(raw: str) -> int:
         return int(float(raw))
     except (TypeError, ValueError):
         return 0
+
+
+def parse_optional_int(raw: str) -> int | None:
+    if raw == "":
+        return None
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def format_optional_int(value: int | None) -> str:
+    return "" if value is None else str(value)
 
 
 if __name__ == "__main__":

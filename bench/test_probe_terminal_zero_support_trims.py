@@ -246,6 +246,61 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["emit_source_sink_bases_offset"], "1")
 
+    def test_source_sink_side_bases_offset_uses_suffix_for_right_trim(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">source path=source_sink_selected_tail_suffix:candidate=1,bases=1,min_bridge=4|u1,u2\n"
+                "CATGATGCCCC\n"
+                ">near\n"
+                "CATGATG\n"
+            )
+            reads.write_text("@r1\nCATGATG\n+\nIIIIIII\n@r2\nCATGATG\n+\nIIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "1",
+                    "--min-best-other-jaccard",
+                    "0.1",
+                    "--emit-source-sink-side-bases-offset",
+                    "--require-source-sink-side-marker",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(candidates) if row["selected"] == "1"]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["side"], "right")
+            self.assertEqual(selected[0]["trim_bases"], "2")
+            self.assertEqual(selected[0]["source_sink_side_bases_offset"], "1")
+            fasta = out.read_text()
+            self.assertNotIn(">terminal_zero_support_trim|source=source|side=right|trim=2\n", fasta)
+            self.assertIn(">terminal_zero_support_trim|source=source|side=right|trim=3\nCATGATGC\n", fasta)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "1")
+            self.assertEqual(summary_row["emit_source_sink_side_bases_offset"], "1")
+            self.assertEqual(summary_row["require_source_sink_side_marker"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open() as handle:
