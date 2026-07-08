@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle689 makes the transcript-delta summary causally actionable. The
+near-full terminal-walk runner now annotates each changed transcript with
+`current_applied_candidates` and `current_applied_stop_reasons` by joining the
+current `applied_selected.tsv` back to `per_transcript.tsv`. Re-running the
+branch-prefix35 operating point with `--previous-outdir` set to the pre-prefix
+Cycle686 output keeps the Cycle688 sequence sets and metrics, but now produces
+a one-row `transcript_delta_summary.tsv`: Arabidopsis seed2 `AT3G48330.3`
+changes `partial -> full`, interval coverage rises
+`0.860308285164 -> 0.905587668593`, covered bases rise `893 -> 940`, largest
+gap shrinks `130 -> 83`, and the causal applied row is
+`partial_terminal_walk_5` with stop reason `dominant_branch_ambiguous_prefix`.
+Metrics are unchanged from Cycle688: mean full+contained recall `0.585`,
+partial/full recall `0.920`, mean transcript coverage `0.780619`, records
+`179.25`, uncontained `9.0`, and chimeric rate `0.049735`. Compared with the
+10-cycle reference Cycle679, Cycle689 improves full+contained recall
+`0.580 -> 0.585` without raising uncontained. The comparison table is
+`work/cycle689-terminal-walk-candidate-delta-summary/cycle689_performance_comparison.tsv`.
+
 Cycle688 adds transcript-level delta accounting to the near-full terminal-walk
 runner. `bench/run_near_full_terminal_walk_replay.py` now accepts
 `--previous-outdir` and writes `transcript_delta_summary.tsv`, comparing each

@@ -108,6 +108,12 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                     covered=covered,
                     gap=gap,
                 )
+            write_applied_selected(
+                current / "seedA" / "applied_selected.tsv",
+                candidate_id="walk1",
+                transcript="tx1",
+                stop_reason="dominant_branch_ambiguous_prefix",
+            )
 
             sys.path.insert(0, str(Path(__file__).parent))
             import run_near_full_terminal_walk_replay as module
@@ -126,6 +132,11 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["status_delta"], "partial->full")
             self.assertEqual(rows[0]["delta_covered_bases"], "15")
             self.assertEqual(rows[0]["delta_largest_gap_bases"], "-15")
+            self.assertEqual(rows[0]["current_applied_candidates"], "walk1")
+            self.assertEqual(
+                rows[0]["current_applied_stop_reasons"],
+                "dominant_branch_ambiguous_prefix",
+            )
 
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
@@ -168,6 +179,24 @@ def write_per_transcript(
         "covered_bases": covered,
         "largest_gap_bases": gap,
         "hits": "contig1:1-10:+",
+    }
+    path.write_text(
+        "\t".join(fields) + "\n" + "\t".join(values[field] for field in fields) + "\n"
+    )
+
+
+def write_applied_selected(
+    path: Path,
+    *,
+    candidate_id: str,
+    transcript: str,
+    stop_reason: str,
+) -> None:
+    fields = ["candidate_id", "transcripts", "walk_stop_reason"]
+    values = {
+        "candidate_id": candidate_id,
+        "transcripts": transcript,
+        "walk_stop_reason": stop_reason,
     }
     path.write_text(
         "\t".join(fields) + "\n" + "\t".join(values[field] for field in fields) + "\n"

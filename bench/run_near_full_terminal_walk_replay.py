@@ -50,6 +50,8 @@ TRANSCRIPT_DELTA_FIELDS = [
     "previous_largest_gap_bases",
     "current_largest_gap_bases",
     "delta_largest_gap_bases",
+    "current_applied_candidates",
+    "current_applied_stop_reasons",
     "current_hits",
 ]
 
@@ -338,10 +340,15 @@ def write_transcript_delta_summary(
             previous_outdir / case.label / "per_transcript.tsv"
         )
         current = read_transcripts(current_outdir / case.label / "per_transcript.tsv")
+        applied = read_applied_candidates(
+            current_outdir / case.label / "applied_selected.tsv"
+        )
         for transcript in sorted(set(previous) | set(current)):
             prev = previous.get(transcript, {})
             cur = current.get(transcript, {})
-            row = transcript_delta_row(case.label, transcript, prev, cur)
+            row = transcript_delta_row(
+                case.label, transcript, prev, cur, applied.get(transcript, [])
+            )
             if row_has_delta(row):
                 rows.append(row)
     write_tsv(path, rows, TRANSCRIPT_DELTA_FIELDS)
@@ -357,6 +364,7 @@ def transcript_delta_row(
     transcript: str,
     previous: dict[str, str],
     current: dict[str, str],
+    applied_rows: list[dict[str, str]],
 ) -> dict[str, str]:
     return {
         "label": label,
@@ -382,8 +390,29 @@ def transcript_delta_row(
         "delta_largest_gap_bases": delta_int(
             previous.get("largest_gap_bases", ""), current.get("largest_gap_bases", "")
         ),
+        "current_applied_candidates": ";".join(
+            row.get("candidate_id", "") for row in applied_rows
+        ),
+        "current_applied_stop_reasons": ";".join(
+            row.get("walk_stop_reason", "") for row in applied_rows
+        ),
         "current_hits": current.get("hits", ""),
     }
+
+
+def read_applied_candidates(path: Path) -> dict[str, list[dict[str, str]]]:
+    out: dict[str, list[dict[str, str]]] = {}
+    if not path.exists():
+        return out
+    with path.open() as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            for transcript in split_multi(row.get("transcripts", "")):
+                out.setdefault(transcript, []).append(row)
+    return out
+
+
+def split_multi(value: str) -> list[str]:
+    return [part for part in value.split(";") if part]
 
 
 def row_has_delta(row: dict[str, str]) -> bool:
