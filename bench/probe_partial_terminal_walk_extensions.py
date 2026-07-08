@@ -46,6 +46,7 @@ CANDIDATE_FIELDS = [
 
 SUMMARY_FIELDS = [
     "label",
+    "selection_preset",
     "target_rows",
     "eligible_rows",
     "missing_record_rows",
@@ -121,6 +122,12 @@ class TerminalWalk:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selection-preset",
+        choices=["manual", "near-full-gap75"],
+        default="manual",
+        help="named terminal-walk selection/tuning preset",
+    )
     parser.add_argument("--terminal-targets", required=True, type=Path)
     parser.add_argument("--component-fasta", required=True, type=Path)
     parser.add_argument("--label", help="only probe target rows with this label")
@@ -186,6 +193,7 @@ def main() -> int:
         help="add observed and reverse-complement read orientations to the graph",
     )
     args = parser.parse_args()
+    apply_selection_preset(args)
 
     if args.walk_k <= 0:
         parser.error("--walk-k must be positive")
@@ -244,6 +252,23 @@ def main() -> int:
         write_fasta(args.union_fasta_out, dedupe_records(component_records + selected_records))
     write_tsv(args.summary_out, [summary_row(targets, rows, counts, args)], SUMMARY_FIELDS)
     return 0
+
+
+def apply_selection_preset(args: argparse.Namespace) -> None:
+    if args.selection_preset == "manual":
+        return
+    if args.selection_preset == "near-full-gap75":
+        args.walk_k = 21
+        args.min_edge_count = 1
+        args.min_extension_bases = 1
+        args.max_extension_bases = 300
+        args.min_gap_closed_fraction = 0.75
+        args.allow_dominant_branch = True
+        args.max_dominant_branch_points = 2
+        args.min_dominant_branch_edge_count = 2
+        args.min_dominant_branch_count_ratio = 2.0
+        args.allow_gap_bounded_ambiguous_prefix = True
+        args.max_ambiguous_prefix_gap_overrun_bases = 20
 
 
 def probe_row(
@@ -518,6 +543,7 @@ def summary_row(
     top = selected[0] if selected else {}
     return {
         "label": args.label or unique_join(row.get("label", "") for row in targets),
+        "selection_preset": args.selection_preset,
         "target_rows": str(len(targets)),
         "eligible_rows": str(
             len(targets)

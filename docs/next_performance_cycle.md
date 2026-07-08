@@ -4,6 +4,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle681 turns the successful near-full terminal-walk settings into a named
+reproducibility preset. `bench/probe_partial_terminal_walk_extensions.py` now
+accepts `--selection-preset near-full-gap75`, which applies the Cycle677-Cycle680
+operating point in one flag: `walk_k=21`, `min_edge_count=1`,
+`max_extension_bases=300`, `min_gap_closed_fraction=0.75`, dominant-branch
+continuation with at most two locally dominant branch points, and the bounded
+ambiguous-prefix guard. Re-running the four-case panel through the preset
+produces the same sequence sets and metrics as Cycle680: mean full+contained
+recall `0.580`, partial/full recall `0.920`, mean transcript coverage
+`0.780393`, records `179.0`, uncontained `9.0`, and chimeric rate `0.049768`.
+Compared with the 10-cycle reference Cycle671, Cycle681 keeps the same
+uncontained count while improving full+contained recall `0.555 -> 0.580` and
+mean transcript coverage `0.777473 -> 0.780393`. The comparison table is
+`work/cycle681-terminal-walk-gap75-preset/cycle681_performance_comparison.tsv`.
+
 Cycle680 makes the terminal-walk recall gain easier to replay by adding
 `--union-fasta-out` to `bench/probe_partial_terminal_walk_extensions.py`. The
 probe can now write the input component FASTA plus selected walk records with

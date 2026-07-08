@@ -522,6 +522,60 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["min_gap_closed_fraction"], "0.75")
             self.assertEqual(read_fasta(fasta), [])
 
+    def test_near_full_gap75_preset_sets_walk_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nAAAACCCC\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\t\tright\t6\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nCCCCGGGGTT\n+\n##########\n")
+            empty_reads = root / "empty.fq"
+            empty_reads.write_text("")
+            out = root / "walks.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selection-preset",
+                    "near-full-gap75",
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--left",
+                    str(reads),
+                    "--right",
+                    str(empty_reads),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selection_preset"], "near-full-gap75")
+            self.assertEqual(summary_row["walk_k"], "21")
+            self.assertEqual(summary_row["max_extension_bases"], "300")
+            self.assertEqual(summary_row["min_gap_closed_fraction"], "0.75")
+            self.assertEqual(summary_row["allow_dominant_branch"], "true")
+            self.assertEqual(summary_row["max_dominant_branch_points"], "2")
+            self.assertEqual(summary_row["allow_gap_bounded_ambiguous_prefix"], "true")
+            self.assertEqual(summary_row["max_ambiguous_prefix_gap_overrun_bases"], "20")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
