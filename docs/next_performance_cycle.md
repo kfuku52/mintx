@@ -4,6 +4,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle705 adds a second residual next-stage plan variant for the remaining
+near-full terminal-walk residual gap. `candidate_residual_next_stage_plan.tsv`
+now carries `plan_variant` and emits both the previous
+`read_overlap_default` command and a `read_derived_target_tail` command with
+`--allow-terminal-target-tail-completion`,
+`--derive-terminal-targets-from-read-kmers`, residual gap-sized tail caps, and
+derived-target audit outputs. The run summary also records the derived-tail and
+selected tail-completion counts. Replaying the Cycle704 operating point keeps
+all four materialized FASTA files byte-identical and leaves metrics unchanged:
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.50`, uncontained `9.0`, and chimeric rate
+`0.049622`. The only residual row remains seed3 `AT3G46440.1`; both variants
+return `candidate_rows=0`, `ready_rows=0`, and `selected_rows=0`. The
+read-derived target-tail audit explains the negative result as `short_tail`
+with `tail_bases=0` and `tail_stop_reason=no_next_kmer`, so the current read
+k-mer evidence does not yet support a direct tail completion from
+`partial_terminal_extension_1`. Compared with the 10-cycle reference Cycle695
+and previous Cycle704, Cycle705 is metric-neutral but distinguishes "no
+overlap candidate" from "no read-derived next k-mer" for the remaining partial
+case. The comparison table is
+`work/cycle705-residual-tail-plan/cycle705_performance_comparison.tsv`.
+
 Cycle704 makes the residual next-stage plan executable from the near-full
 terminal-walk replay runner. Passing
 `--run-candidate-residual-next-stage-plan` now runs each planned

@@ -131,6 +131,7 @@ CANDIDATE_RESIDUAL_SUMMARY_FIELDS = [
 CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
+    "plan_variant",
     "transcripts",
     "next_stage_hint",
     "tool",
@@ -150,12 +151,17 @@ CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS = [
 CANDIDATE_RESIDUAL_NEXT_STAGE_RUN_FIELDS = [
     "label",
     "candidate_id",
+    "plan_variant",
     "tool",
     "source_record",
     "side",
     "returncode",
     "candidate_rows",
     "ready_rows",
+    "derived_terminal_target_tail_rows",
+    "selected_derived_terminal_target_tail_rows",
+    "selected_terminal_target_tail_completion_rows",
+    "selected_terminal_target_tail_completion_bases",
     "selected_rows",
     "replay_records",
     "out",
@@ -804,36 +810,65 @@ def write_candidate_residual_next_stage_plan(
     current_outdir: Path,
 ) -> None:
     case_by_label = {case.label: case for case in cases}
-    rows = [
-        candidate_residual_next_stage_plan_row(
-            row, case_by_label[row["label"]], current_outdir
+    rows = []
+    for row in read_tsv(residual_path):
+        if row.get("label", "") not in case_by_label:
+            continue
+        rows.extend(
+            candidate_residual_next_stage_plan_rows(
+                row, case_by_label[row["label"]], current_outdir
+            )
         )
-        for row in read_tsv(residual_path)
-        if row.get("label", "") in case_by_label
-    ]
     write_tsv(path, rows, CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS)
+
+
+def candidate_residual_next_stage_plan_rows(
+    row: dict[str, str],
+    case: Case,
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    return [
+        candidate_residual_next_stage_plan_row(
+            row,
+            case,
+            current_outdir,
+            "read_overlap_default",
+            read_derived_target_tail=False,
+        ),
+        candidate_residual_next_stage_plan_row(
+            row,
+            case,
+            current_outdir,
+            "read_derived_target_tail",
+            read_derived_target_tail=True,
+        ),
+    ]
 
 
 def candidate_residual_next_stage_plan_row(
     row: dict[str, str],
     case: Case,
     current_outdir: Path,
+    plan_variant: str,
+    *,
+    read_derived_target_tail: bool,
 ) -> dict[str, str]:
     paths = case_paths(current_outdir, case)
     source_record = row.get("next_stage_source_record", "")
     side = row.get("terminal_side", "")
     max_extension_bases = row.get("gap_remaining_bases", "")
     plan_dir = current_outdir / case.label / "residual_next_stage"
-    out = plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.tsv"
-    selected_out = (
-        plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.selected.tsv"
-    )
-    summary_out = (
-        plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.summary.tsv"
-    )
-    fasta_out = plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.fa"
+    stem = f"{row.get('candidate_id', 'candidate')}.{plan_variant}"
+    out = plan_dir / f"{stem}.tsv"
+    selected_out = plan_dir / f"{stem}.selected.tsv"
+    summary_out = plan_dir / f"{stem}.summary.tsv"
+    fasta_out = plan_dir / f"{stem}.fa"
     replay_out = (
-        plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.replay.fa"
+        plan_dir / f"{stem}.replay.fa"
+    )
+    audit_out = plan_dir / f"{stem}.derived_target_audit.tsv"
+    audit_summary_out = (
+        plan_dir / f"{stem}.derived_target_audit.summary.tsv"
     )
     command = [
         sys.executable,
@@ -852,6 +887,32 @@ def candidate_residual_next_stage_plan_row(
         side,
         "--max-extension-bases",
         max_extension_bases,
+    ]
+    if read_derived_target_tail:
+        command.extend(
+            [
+                "--allow-terminal-target-tail-completion",
+                "--derive-terminal-targets-from-read-kmers",
+                "--max-terminal-target-tail-bases",
+                max_extension_bases,
+                "--max-unanchored-terminal-target-tail-bases",
+                max_extension_bases,
+                "--max-linear-unanchored-terminal-target-tail-bases",
+                max_extension_bases,
+                "--max-cap-stopped-unanchored-terminal-target-tail-bases",
+                max_extension_bases,
+                "--max-existing-extension-cap-stopped-unanchored-terminal-target-tail-bases",
+                max_extension_bases,
+                "--max-existing-extension-branch-stopped-unanchored-terminal-target-tail-bases",
+                max_extension_bases,
+                "--derived-terminal-target-audit-out",
+                str(audit_out),
+                "--derived-terminal-target-audit-summary-out",
+                str(audit_summary_out),
+            ]
+        )
+    command.extend(
+        [
         "--out",
         str(out),
         "--selected-out",
@@ -862,10 +923,12 @@ def candidate_residual_next_stage_plan_row(
         str(fasta_out),
         "--replay-out",
         str(replay_out),
-    ]
+        ]
+    )
     return {
         "label": row.get("label", ""),
         "candidate_id": row.get("candidate_id", ""),
+        "plan_variant": plan_variant,
         "transcripts": row.get("transcripts", ""),
         "next_stage_hint": row.get("next_stage_hint", ""),
         "tool": "materialize_terminal_read_overlap_extensions.py",
@@ -893,12 +956,25 @@ def run_candidate_residual_next_stage_plan(plan_path: Path, summary_path: Path) 
             {
                 "label": row.get("label", ""),
                 "candidate_id": row.get("candidate_id", ""),
+                "plan_variant": row.get("plan_variant", ""),
                 "tool": row.get("tool", ""),
                 "source_record": row.get("source_record", ""),
                 "side": row.get("side", ""),
                 "returncode": str(result.returncode),
                 "candidate_rows": tool_summary_value(row, "candidate_rows"),
                 "ready_rows": tool_summary_value(row, "ready_rows"),
+                "derived_terminal_target_tail_rows": tool_summary_value(
+                    row, "derived_terminal_target_tail_rows"
+                ),
+                "selected_derived_terminal_target_tail_rows": tool_summary_value(
+                    row, "selected_derived_terminal_target_tail_rows"
+                ),
+                "selected_terminal_target_tail_completion_rows": tool_summary_value(
+                    row, "selected_terminal_target_tail_completion_rows"
+                ),
+                "selected_terminal_target_tail_completion_bases": tool_summary_value(
+                    row, "selected_terminal_target_tail_completion_bases"
+                ),
                 "selected_rows": str(
                     count_tsv_data_rows(Path(row.get("selected_out", "")))
                 ),

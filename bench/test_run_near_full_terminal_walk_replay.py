@@ -353,26 +353,36 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
 
             with (root / "candidate_residual_next_stage_plan.tsv").open() as handle:
                 rows = list(csv.DictReader(handle, delimiter="\t"))
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["source_record"], "extended1")
-            self.assertEqual(rows[0]["side"], "left")
-            self.assertEqual(rows[0]["max_extension_bases"], "125")
+            self.assertEqual(len(rows), 2)
+            by_variant = {row["plan_variant"]: row for row in rows}
             self.assertEqual(
-                rows[0]["component_fasta"],
+                set(by_variant), {"read_overlap_default", "read_derived_target_tail"}
+            )
+            default = by_variant["read_overlap_default"]
+            tail = by_variant["read_derived_target_tail"]
+            self.assertEqual(default["source_record"], "extended1")
+            self.assertEqual(default["side"], "left")
+            self.assertEqual(default["max_extension_bases"], "125")
+            self.assertEqual(
+                default["component_fasta"],
                 str(root / "seedA" / "mintx.materialized_walk_gap75.fa"),
             )
             self.assertEqual(
-                rows[0]["out"],
+                default["out"],
                 str(
                     root
                     / "seedA"
                     / "residual_next_stage"
-                    / "walk1.read_overlap.tsv"
+                    / "walk1.read_overlap_default.tsv"
                 ),
             )
-            self.assertIn("--source-record extended1", rows[0]["command"])
-            self.assertIn("--summary-out", rows[0]["command"])
-            self.assertIn("--replay-out", rows[0]["command"])
+            self.assertIn("--source-record extended1", default["command"])
+            self.assertIn("--summary-out", default["command"])
+            self.assertIn("--replay-out", default["command"])
+            self.assertIn("--allow-terminal-target-tail-completion", tail["command"])
+            self.assertIn("--derive-terminal-targets-from-read-kmers", tail["command"])
+            self.assertIn("--max-terminal-target-tail-bases 125", tail["command"])
+            self.assertIn("--derived-terminal-target-audit-out", tail["command"])
 
     def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -387,13 +397,19 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "from pathlib import Path\n"
                 "Path(sys.argv[1]).write_text('id\\nrow1\\n')\n"
                 "Path(sys.argv[2]).write_text('>r1\\nAC\\n>r2\\nGT\\n')\n"
-                "Path(sys.argv[3]).write_text('candidate_rows\\tready_rows\\n3\\t2\\n')\n"
+                "Path(sys.argv[3]).write_text("
+                "'candidate_rows\\tready_rows\\tderived_terminal_target_tail_rows\\t"
+                "selected_derived_terminal_target_tail_rows\\t"
+                "selected_terminal_target_tail_completion_rows\\t"
+                "selected_terminal_target_tail_completion_bases\\n"
+                "3\\t2\\t5\\t4\\t1\\t125\\n')\n"
             )
             tool_summary = root / "tool.summary.tsv"
             plan.write_text(
-                "label\tcandidate_id\ttool\tsource_record\tside\tout\tselected_out\t"
-                "summary_out\tfasta_out\treplay_out\tcommand\n"
-                f"seedA\twalk1\tmock.py\textended1\tleft\t{root / 'out.tsv'}\t"
+                "label\tcandidate_id\tplan_variant\ttool\tsource_record\tside\tout\t"
+                "selected_out\tsummary_out\tfasta_out\treplay_out\tcommand\n"
+                f"seedA\twalk1\tread_derived_target_tail\tmock.py\textended1\tleft\t"
+                f"{root / 'out.tsv'}\t"
                 f"{selected}\t{tool_summary}\t{root / 'out.fa'}\t"
                 f"{replay}\t{sys.executable} {script} {selected} {replay} {tool_summary}\n"
             )
@@ -406,9 +422,14 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             with summary.open() as handle:
                 rows = list(csv.DictReader(handle, delimiter="\t"))
             self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["plan_variant"], "read_derived_target_tail")
             self.assertEqual(rows[0]["returncode"], "0")
             self.assertEqual(rows[0]["candidate_rows"], "3")
             self.assertEqual(rows[0]["ready_rows"], "2")
+            self.assertEqual(rows[0]["derived_terminal_target_tail_rows"], "5")
+            self.assertEqual(rows[0]["selected_derived_terminal_target_tail_rows"], "4")
+            self.assertEqual(rows[0]["selected_terminal_target_tail_completion_rows"], "1")
+            self.assertEqual(rows[0]["selected_terminal_target_tail_completion_bases"], "125")
             self.assertEqual(rows[0]["selected_rows"], "1")
             self.assertEqual(rows[0]["replay_records"], "2")
 
