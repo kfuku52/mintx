@@ -4,6 +4,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle722 extends the direct terminal-partial read-overhang summary with
+transcript-level effect columns. The runner-level
+`direct_terminal_partial_read_overhang_summary.tsv` now mirrors the residual
+overhang effect audit by reporting applied transcript count, full+contained
+gains, partial/full gains, covered-base deltas, largest-gap reductions, and
+transcript status-delta counts. A threshold probe after Cycle721 showed that
+lowering the direct terminal-partial interval coverage floor below `0.8` only
+adds competing-overhang or no-overhang rows under the strict unique+mate gates,
+with no additional full recall gain. Running Cycle722 therefore keeps the
+Cycle721 direct overhang settings but makes their transcript effects explicit:
+total `applied_transcripts=2`, `full_plus_gain=2`,
+`partial_or_full_gain=0`, `total_delta_covered_bases=82`,
+`total_largest_gap_reduction_bases=82`, and
+`transcript_status_deltas=partial->full:2`. The direct as-assembly gate still
+passes with aggregate `full_plus_delta=0.01`,
+`mean_coverage_delta=0.000274749291099`, `uncontained_delta=0`, and
+`records_delta=0.5`. Across the four-case panel, Cycle722 matches Cycle721 and
+keeps the gain over Cycle712: full+contained recall `0.600` versus `0.585`,
+partial/full recall `0.920`, mean transcript coverage `0.781398` versus
+`0.780850`, records `180.25`, uncontained `9.0`, and chimeric rate `0.049359`.
+The comparison table is
+`work/cycle722-direct-terminal-effect-summary/cycle722_performance_comparison.tsv`,
+and the direct effect summary is
+`work/cycle722-direct-terminal-effect-summary/direct_terminal_partial_read_overhang_summary.tsv`.
+
 Cycle721 adds an opt-in direct terminal-partial read-overhang replay after the
 residual read-overhang stage. The runner now can scan the current
 `per_transcript.tsv` after prior promotions, select high-coverage partial
