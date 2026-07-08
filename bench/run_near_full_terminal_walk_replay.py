@@ -170,6 +170,27 @@ CANDIDATE_RESIDUAL_NEXT_STAGE_RUN_FIELDS = [
     "fasta_out",
     "replay_out",
 ]
+CANDIDATE_RESIDUAL_NEIGHBORHOOD_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "source_record",
+    "terminal_side",
+    "source_hit_start",
+    "source_hit_end",
+    "source_hit_orientation",
+    "transcript_left_gap_bases",
+    "transcript_right_gap_bases",
+    "transcript_largest_gap_bases",
+    "same_transcript_hit_records",
+    "nearest_upstream_record",
+    "nearest_upstream_gap_bases",
+    "nearest_upstream_overlap_bases",
+    "nearest_downstream_record",
+    "nearest_downstream_gap_bases",
+    "nearest_downstream_overlap_bases",
+    "next_action_hint",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -360,6 +381,12 @@ def main() -> int:
         write_candidate_residual_summary(
             args.outdir / "candidate_residual_summary.tsv",
             args.outdir / "candidate_delta_summary.tsv",
+        )
+        write_candidate_residual_neighborhood_summary(
+            args.outdir / "candidate_residual_neighborhood_summary.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            cases,
+            current_outdir=args.outdir,
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -820,6 +847,149 @@ def write_candidate_residual_next_stage_plan(
             )
         )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS)
+
+
+def write_candidate_residual_neighborhood_summary(
+    path: Path,
+    residual_path: Path,
+    cases: list[Case],
+    *,
+    current_outdir: Path,
+) -> None:
+    case_by_label = {case.label: case for case in cases}
+    rows = []
+    for residual in read_tsv(residual_path):
+        case = case_by_label.get(residual.get("label", ""))
+        if case is None:
+            continue
+        transcripts = read_transcripts(
+            current_outdir / case.label / "per_transcript.tsv"
+        )
+        for transcript in split_multi(residual.get("transcripts", "")):
+            rows.append(
+                candidate_residual_neighborhood_row(
+                    residual,
+                    transcript,
+                    transcripts.get(transcript, {}),
+                )
+            )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_NEIGHBORHOOD_FIELDS)
+
+
+def candidate_residual_neighborhood_row(
+    residual: dict[str, str],
+    transcript: str,
+    transcript_row: dict[str, str],
+) -> dict[str, str]:
+    source_record = residual.get("next_stage_source_record", "")
+    hits = parse_transcript_hits(transcript_row.get("hits", ""))
+    source_hits = [hit for hit in hits if hit["record"] == source_record]
+    source_hit = source_hits[0] if source_hits else {}
+    source_start = int(source_hit.get("start", "0") or "0")
+    source_end = int(source_hit.get("end", "0") or "0")
+    upstream = nearest_upstream_hit(hits, source_record, source_start)
+    downstream = nearest_downstream_hit(hits, source_record, source_end)
+    return {
+        "label": residual.get("label", ""),
+        "candidate_id": residual.get("candidate_id", ""),
+        "transcript": transcript,
+        "source_record": source_record,
+        "terminal_side": residual.get("terminal_side", ""),
+        "source_hit_start": str(source_start) if source_hit else "",
+        "source_hit_end": str(source_end) if source_hit else "",
+        "source_hit_orientation": source_hit.get("orientation", ""),
+        "transcript_left_gap_bases": transcript_row.get("left_gap_bases", ""),
+        "transcript_right_gap_bases": transcript_row.get("right_gap_bases", ""),
+        "transcript_largest_gap_bases": transcript_row.get("largest_gap_bases", ""),
+        "same_transcript_hit_records": ";".join(hit["record"] for hit in hits),
+        "nearest_upstream_record": upstream.get("record", ""),
+        "nearest_upstream_gap_bases": upstream.get("gap_bases", ""),
+        "nearest_upstream_overlap_bases": upstream.get("overlap_bases", ""),
+        "nearest_downstream_record": downstream.get("record", ""),
+        "nearest_downstream_gap_bases": downstream.get("gap_bases", ""),
+        "nearest_downstream_overlap_bases": downstream.get("overlap_bases", ""),
+        "next_action_hint": residual_neighborhood_action_hint(
+            residual, transcript_row, upstream, downstream
+        ),
+    }
+
+
+def parse_transcript_hits(value: str) -> list[dict[str, str]]:
+    hits = []
+    for item in split_multi(value):
+        parts = item.rsplit(":", 2)
+        if len(parts) != 3 or "-" not in parts[1]:
+            continue
+        start, end = parts[1].split("-", 1)
+        hits.append(
+            {
+                "record": parts[0],
+                "start": start,
+                "end": end,
+                "orientation": parts[2],
+            }
+        )
+    return sorted(hits, key=lambda hit: (int(hit["start"]), int(hit["end"])))
+
+
+def nearest_upstream_hit(
+    hits: list[dict[str, str]], source_record: str, source_start: int
+) -> dict[str, str]:
+    candidates = [
+        hit
+        for hit in hits
+        if hit["record"] != source_record and int(hit["start"]) < source_start
+    ]
+    if not candidates:
+        return {}
+    hit = max(candidates, key=lambda row: int(row["end"]))
+    end = int(hit["end"])
+    return {
+        "record": hit["record"],
+        "gap_bases": str(max(source_start - end, 0)),
+        "overlap_bases": str(max(end - source_start, 0)),
+    }
+
+
+def nearest_downstream_hit(
+    hits: list[dict[str, str]], source_record: str, source_end: int
+) -> dict[str, str]:
+    candidates = [
+        hit
+        for hit in hits
+        if hit["record"] != source_record and int(hit["end"]) > source_end
+    ]
+    if not candidates:
+        return {}
+    hit = min(candidates, key=lambda row: int(row["start"]))
+    start = int(hit["start"])
+    return {
+        "record": hit["record"],
+        "gap_bases": str(max(start - source_end, 0)),
+        "overlap_bases": str(max(source_end - start, 0)),
+    }
+
+
+def residual_neighborhood_action_hint(
+    residual: dict[str, str],
+    transcript_row: dict[str, str],
+    upstream: dict[str, str],
+    downstream: dict[str, str],
+) -> str:
+    side = residual.get("terminal_side", "")
+    left_gap = int_or_zero(transcript_row.get("left_gap_bases", ""))
+    right_gap = int_or_zero(transcript_row.get("right_gap_bases", ""))
+    if side == "left" and left_gap > 0 and not upstream:
+        return "terminal_left_gap_no_upstream_sibling"
+    if side == "right" and right_gap > 0 and not downstream:
+        return "terminal_right_gap_no_downstream_sibling"
+    if downstream and int_or_zero(downstream.get("gap_bases", "")) > 0:
+        return "downstream_sibling_gap_bridge_candidate"
+    if upstream and int_or_zero(upstream.get("gap_bases", "")) > 0:
+        return "upstream_sibling_gap_bridge_candidate"
+    if upstream or downstream:
+        return "overlapping_sibling_stitch_candidate"
+    return "no_same_transcript_sibling"
 
 
 def candidate_residual_next_stage_plan_rows(

@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle706 adds `candidate_residual_neighborhood_summary.tsv` to classify the
+truth-evaluated neighborhood around each residual terminal-walk candidate before
+trying more risky stitching. The table reports the residual source hit interval,
+same-transcript sibling records, nearest upstream/downstream sibling gaps or
+overlaps, transcript terminal gaps, and a `next_action_hint`. Replaying the
+Cycle705 operating point keeps all four materialized FASTA files byte-identical
+and leaves metrics unchanged: full+contained recall `0.585`, partial/full
+recall `0.920`, mean transcript coverage `0.780850`, records `179.50`,
+uncontained `9.0`, and chimeric rate `0.049622`. The only residual row remains
+seed3 `AT3G46440.1`; the source hit is `partial_terminal_extension_1:125-294:+`.
+The audit finds downstream sibling `MinTx_cp147` after a 42 bp gap, but no
+upstream sibling before the source while the transcript still has a 125 bp left
+terminal gap, so it classifies the next action as
+`terminal_left_gap_no_upstream_sibling`. This explains why read-overlap and
+read-derived-tail completion stayed empty: the blocking full-recall gap is a
+left-terminal absence rather than a simple same-transcript downstream stitch.
+Compared with the 10-cycle reference Cycle696 and previous Cycle705, Cycle706 is
+metric-neutral but turns the remaining partial-to-full target into a more
+specific upstream-terminal recovery problem. The comparison table is
+`work/cycle706-residual-neighborhood-audit/cycle706_performance_comparison.tsv`.
+
 Cycle705 adds a second residual next-stage plan variant for the remaining
 near-full terminal-walk residual gap. `candidate_residual_next_stage_plan.tsv`
 now carries `plan_variant` and emits both the previous
