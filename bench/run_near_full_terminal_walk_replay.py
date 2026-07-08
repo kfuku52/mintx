@@ -34,6 +34,16 @@ COMPARISON_FIELDS = [
     "uncontained",
     "chimeric_rate",
 ]
+INPUT_MANIFEST_FIELDS = [
+    "label",
+    "component_fasta",
+    "left_reads",
+    "left_read_records",
+    "right_reads",
+    "right_read_records",
+    "truth_fasta",
+    "truth_records",
+]
 TRANSCRIPT_DELTA_FIELDS = [
     "label",
     "transcript",
@@ -56,6 +66,7 @@ TRANSCRIPT_DELTA_FIELDS = [
 ]
 CANDIDATE_DELTA_FIELDS = [
     "label",
+    "impact_baseline",
     "candidate_id",
     "walk_stop_reason",
     "transcripts",
@@ -100,6 +111,14 @@ def main() -> int:
         type=Path,
         help="optional prior runner output directory for transcript-level delta summaries",
     )
+    parser.add_argument(
+        "--candidate-impact-baseline-outdir",
+        type=Path,
+        help=(
+            "optional output directory to use as the baseline for "
+            "candidate_delta_summary.tsv; defaults to --previous-outdir"
+        ),
+    )
     parser.add_argument("--eval-k", default="25")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -111,6 +130,8 @@ def main() -> int:
         validate_inputs(args.terminal_targets, cases)
 
     args.outdir.mkdir(parents=True, exist_ok=True)
+    if not args.dry_run:
+        write_input_manifest(args.outdir / "input_manifest.tsv", cases)
     commands = []
     for case in cases:
         paths = case_paths(args.outdir, case)
@@ -140,10 +161,14 @@ def main() -> int:
             previous_outdir=args.previous_outdir,
             current_outdir=args.outdir,
         )
+    candidate_impact_baseline = (
+        args.candidate_impact_baseline_outdir or args.previous_outdir
+    )
+    if candidate_impact_baseline:
         write_candidate_delta_summary(
             args.outdir / "candidate_delta_summary.tsv",
             cases,
-            previous_outdir=args.previous_outdir,
+            baseline_outdir=candidate_impact_baseline,
             current_outdir=args.outdir,
         )
     write_performance_comparison(
@@ -298,6 +323,40 @@ def shell_quote(value: str) -> str:
     return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
+def write_input_manifest(path: Path, cases: list[Case]) -> None:
+    rows = []
+    for case in cases:
+        left = case.reads_dir / "reads_1.fq"
+        right = case.reads_dir / "reads_2.fq"
+        rows.append(
+            {
+                "label": case.label,
+                "component_fasta": str(case.component_fasta),
+                "left_reads": str(left),
+                "left_read_records": str(count_fastq_records(left)),
+                "right_reads": str(right),
+                "right_read_records": str(count_fastq_records(right)),
+                "truth_fasta": str(case.truth_fasta),
+                "truth_records": str(count_fasta_records(case.truth_fasta)),
+            }
+        )
+    write_tsv(path, rows, INPUT_MANIFEST_FIELDS)
+
+
+def count_fastq_records(path: Path) -> int:
+    with path.open() as handle:
+        return sum(1 for _ in handle) // 4
+
+
+def count_fasta_records(path: Path) -> int:
+    count = 0
+    with path.open() as handle:
+        for line in handle:
+            if line.startswith(">"):
+                count += 1
+    return count
+
+
 def write_case_summary(outdir: Path, cases: list[Case]) -> None:
     rows = []
     for case in cases:
@@ -377,20 +436,24 @@ def write_candidate_delta_summary(
     path: Path,
     cases: list[Case],
     *,
-    previous_outdir: Path,
+    baseline_outdir: Path,
     current_outdir: Path,
 ) -> None:
     rows = []
     for case in cases:
-        previous = read_transcripts(
-            previous_outdir / case.label / "per_transcript.tsv"
+        baseline = read_transcripts(
+            baseline_outdir / case.label / "per_transcript.tsv"
         )
         current = read_transcripts(current_outdir / case.label / "per_transcript.tsv")
         applied_rows = read_applied_rows(
             current_outdir / case.label / "applied_selected.tsv"
         )
         for applied in applied_rows:
-            rows.append(candidate_delta_row(case.label, applied, previous, current))
+            rows.append(
+                candidate_delta_row(
+                    case.label, baseline_outdir.name, applied, baseline, current
+                )
+            )
     write_tsv(path, rows, CANDIDATE_DELTA_FIELDS)
 
 
@@ -457,8 +520,9 @@ def read_applied_rows(path: Path) -> list[dict[str, str]]:
 
 def candidate_delta_row(
     label: str,
+    impact_baseline: str,
     applied: dict[str, str],
-    previous: dict[str, dict[str, str]],
+    baseline: dict[str, dict[str, str]],
     current: dict[str, dict[str, str]],
 ) -> dict[str, str]:
     transcripts = split_multi(applied.get("transcripts", ""))
@@ -466,7 +530,7 @@ def candidate_delta_row(
         transcript_delta_row(
             label,
             transcript,
-            previous.get(transcript, {}),
+            baseline.get(transcript, {}),
             current.get(transcript, {}),
             [applied],
         )
@@ -477,6 +541,7 @@ def candidate_delta_row(
     largest_gap_deltas = integer_values(row["delta_largest_gap_bases"] for row in deltas)
     return {
         "label": label,
+        "impact_baseline": impact_baseline,
         "candidate_id": applied.get("candidate_id", ""),
         "walk_stop_reason": applied.get("walk_stop_reason", ""),
         "transcripts": ";".join(transcripts),

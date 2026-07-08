@@ -4,6 +4,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle691 separates candidate-impact baselines from previous-cycle transcript
+deltas and makes benchmark input drift explicit. The near-full terminal-walk
+runner now accepts `--candidate-impact-baseline-outdir`, so
+`candidate_delta_summary.tsv` can measure applied walk candidates against an
+older baseline such as Cycle674 while `transcript_delta_summary.tsv` still
+checks the previous cycle. The runner also writes `input_manifest.tsv` with the
+component FASTA, read FASTQs, read-pair counts, truth FASTA, and truth-record
+counts for each case. This exposed that the prior Cycle690 seed3 replay used
+the lower-depth `source-sink-terminal-tail-replay-status-cycle` read directory,
+whereas the intended seed3 panel input is the 10k-read
+`real-panel-core-50tx-10k-readext-suffixguard-seeds23` directory. Re-running
+with the intended seed3 input keeps full+contained recall at `0.585`, keeps
+partial/full recall at `0.920`, keeps uncontained at `9.0`, and improves mean
+transcript coverage `0.780619 -> 0.780850`; records rise `179.25 -> 179.5`
+and chimeric rate falls `0.049735 -> 0.049622`. The Cycle674-baseline
+candidate impact table shows six terminal-walk candidates that convert
+`partial -> full` and one seed3 candidate that improves a still-partial
+transcript by `+76` covered bases. Compared with the 10-cycle reference
+Cycle681, Cycle691 improves full+contained recall `0.580 -> 0.585` and mean
+coverage `0.780393 -> 0.780850` without raising uncontained. The comparison
+table is
+`work/cycle691-terminal-walk-impact-baseline/cycle691_performance_comparison.tsv`.
+
 Cycle690 adds candidate-level impact accounting to the near-full terminal-walk
 runner. When `--previous-outdir` is provided, the runner now writes
 `candidate_delta_summary.tsv` next to `transcript_delta_summary.tsv`, joining

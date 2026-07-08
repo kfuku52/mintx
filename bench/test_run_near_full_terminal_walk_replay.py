@@ -173,13 +173,14 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                         "seedA", Path("component.fa"), Path("reads"), Path("truth.fa")
                     )
                 ],
-                previous_outdir=previous,
+                baseline_outdir=previous,
                 current_outdir=current,
             )
 
             with (current / "candidate_delta_summary.tsv").open() as handle:
                 rows = list(csv.DictReader(handle, delimiter="\t"))
             self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["impact_baseline"], "previous")
             self.assertEqual(rows[0]["candidate_id"], "walk1")
             self.assertEqual(rows[0]["status_deltas"], "partial->full")
             self.assertEqual(rows[0]["full_plus_gain"], "1")
@@ -187,6 +188,31 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["mean_delta_interval_coverage"], "0.15")
             self.assertEqual(rows[0]["total_delta_covered_bases"], "15")
             self.assertEqual(rows[0]["total_largest_gap_reduction_bases"], "15")
+
+    def test_input_manifest_reports_read_and_truth_record_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reads = root / "reads"
+            reads.mkdir()
+            write_fastq(reads / "reads_1.fq", ["AAAA", "CCCC"])
+            write_fastq(reads / "reads_2.fq", ["TTTT", "GGGG"])
+            truth = root / "truth.fa"
+            truth.write_text(">tx1\nAAAA\n>tx2\nCCCC\n")
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_input_manifest(
+                root / "input_manifest.tsv",
+                [module.Case("seedA", root / "component.fa", reads, truth)],
+            )
+
+            with (root / "input_manifest.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["left_read_records"], "2")
+            self.assertEqual(rows[0]["right_read_records"], "2")
+            self.assertEqual(rows[0]["truth_records"], "2")
 
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
@@ -251,6 +277,12 @@ def write_applied_selected(
     path.write_text(
         "\t".join(fields) + "\n" + "\t".join(values[field] for field in fields) + "\n"
     )
+
+
+def write_fastq(path: Path, sequences: list[str]) -> None:
+    with path.open("w") as handle:
+        for idx, sequence in enumerate(sequences, start=1):
+            handle.write(f"@read{idx}\n{sequence}\n+\n{'I' * len(sequence)}\n")
 
 
 if __name__ == "__main__":
