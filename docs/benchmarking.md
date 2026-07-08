@@ -11,6 +11,52 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 638 Read-Terminal Noise Guard
+
+Cycle 638 targets the remaining read-terminal-derived noisy records after the
+Cycle637 boundary-join cleanup. The degraded full-chase noisy preset now enables
+two final component-output guards:
+
+- `--component-prune-read-terminal-boundary-join`
+- `--component-prune-read-terminal-source-sink-tail-max-bases 500`
+
+The first removes read-terminal-extended records that already contain a
+`boundary_join:` patch, and the second removes short read-terminal records built
+from source/sink selected-tail prefixes. A posthoc probe on Cycle637 showed both
+guards preserve full+contained recall, partial/full recall, and mean transcript
+coverage on the Arabidopsis degraded benchmark.
+
+Cycle638 pruned `5` read-terminal boundary-join records and `1` short
+read-terminal source/sink-tail record. Full+contained recall stayed at `0.54`,
+partial/full stayed at `0.86`, and mean transcript coverage stayed at `0.739`.
+Uncontained contigs dropped from `14` to `8`, below the latest rnaSPAdes row
+(`14`) for this benchmark, while runtime improved from `1.011s` to `0.890s`.
+
+Artifacts:
+
+- Comparison table: `work/cycle638-read-terminal-noise-guard/comparison_table.tsv`
+- Final summary: `work/cycle638-read-terminal-noise-guard/summary.tsv`
+- Compare run: `work/cycle638-read-terminal-noise-guard/compare/summary.tsv`
+- Origin summary: `work/cycle638-read-terminal-noise-guard/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle628-boundary-join-precheck/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle637-repeated-boundary-join-guard/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle628 | mintx_risky boundary precheck | 1.077 | 32.9 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle637 | mintx_risky repeated boundary-join guard | 1.011 | 38.0 | 0.540 | 0.860 | 0.739 | 1.0000 | 14 | 175 |
+| Cycle638 | mintx_risky read-terminal noise guard | 0.890 | 36.6 | 0.540 | 0.860 | 0.739 | 1.0000 | 8 | 169 |
+
+Cycle638 keeps the Cycle637 recall profile while removing another `6`
+uncontained records. The remaining uncontained origin audit is now `5`
+read-terminal-extension records and `3` base component-path records, all
+truth-kmer-supported and with no novel k-mers. The next cycle should look for a
+truth-free signal that separates these residual high-precision but uncontained
+variants without harming the current recall.
+
 ## Cycle 637 Repeated Boundary-Join Guard
 
 Cycle 637 targets the noisy-risky output inflation observed in Cycle636. The

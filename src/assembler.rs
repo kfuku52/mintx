@@ -914,6 +914,14 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_prune_repeated_boundary_join_max_annotations: usize,
 
+    /// Prune read-terminal-extended component records that already contain a boundary-join patch.
+    #[arg(long)]
+    pub component_prune_read_terminal_boundary_join: bool,
+
+    /// Prune short read-terminal-extended source/sink-tail records at or below this length. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_prune_read_terminal_source_sink_tail_max_bases: usize,
+
     /// Prune single-part component records shorter than this fraction of the longest same-component record. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_weak_single_max_len_fraction: f64,
@@ -2080,6 +2088,10 @@ struct ComponentPathStats {
     source_sink_short_selected_similar_promote_max_bases: usize,
     repeated_boundary_join_filtered_paths: usize,
     repeated_boundary_join_max_annotations: usize,
+    read_terminal_boundary_join_filtered_paths: usize,
+    read_terminal_boundary_join_prune_enabled: bool,
+    read_terminal_source_sink_tail_short_filtered_paths: usize,
+    read_terminal_source_sink_tail_short_max_bases: usize,
     weak_single_filtered_paths: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
@@ -2464,6 +2476,8 @@ struct ComponentPathWriteConfig<'a> {
     source_sink_short_low_bridge_max_min_bridge_support: u32,
     source_sink_short_selected_similar_promote_max_bases: usize,
     repeated_boundary_join_max_annotations: usize,
+    read_terminal_boundary_join_prune: bool,
+    read_terminal_source_sink_tail_short_max_bases: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
     delete_patch_min_bridge_cov_ratio: f64,
@@ -3397,6 +3411,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_source_sink_short_selected_similar_promote_max_bases,
                     repeated_boundary_join_max_annotations: args
                         .component_prune_repeated_boundary_join_max_annotations,
+                    read_terminal_boundary_join_prune: args
+                        .component_prune_read_terminal_boundary_join,
+                    read_terminal_source_sink_tail_short_max_bases: args
+                        .component_prune_read_terminal_source_sink_tail_max_bases,
                     weak_single_max_len_fraction: args.component_prune_weak_single_max_len_fraction,
                     weak_single_min_adj_pair_fraction: args
                         .component_prune_weak_single_min_adj_pair_fraction,
@@ -3768,6 +3786,8 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_prune_source_sink_short_low_bridge_max_min_bridge_support = 2;
     args.component_prune_source_sink_short_selected_similar_promote_max_bases = 600;
     args.component_prune_repeated_boundary_join_max_annotations = 1;
+    args.component_prune_read_terminal_boundary_join = true;
+    args.component_prune_read_terminal_source_sink_tail_max_bases = 500;
     if read_terminal_extend_preset_was_manual {
         args.component_read_terminal_extend_preset =
             ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
@@ -8054,6 +8074,26 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_repeated_boundary_join_max_annotations\t{}",
             paths.repeated_boundary_join_max_annotations
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_boundary_join_filtered_paths\t{}",
+            paths.read_terminal_boundary_join_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_boundary_join_prune_enabled\t{}",
+            paths.read_terminal_boundary_join_prune_enabled
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_source_sink_tail_short_filtered_paths\t{}",
+            paths.read_terminal_source_sink_tail_short_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_source_sink_tail_short_max_bases\t{}",
+            paths.read_terminal_source_sink_tail_short_max_bases
         )?;
         writeln!(
             writer,
@@ -18393,6 +18433,45 @@ fn filter_repeated_boundary_join_path_sequence_records(
     (records, removed)
 }
 
+fn filter_read_terminal_boundary_join_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    enabled: bool,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if !enabled {
+        return (records, 0);
+    }
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .filter(|record| {
+            !(path_sequence_record_has_read_terminal_annotation(record)
+                && path_sequence_record_boundary_join_annotation_count(record) > 0)
+        })
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
+}
+
+fn filter_read_terminal_source_sink_tail_short_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    max_bases: usize,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if max_bases == 0 {
+        return (records, 0);
+    }
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .filter(|record| {
+            !(record.seq.len() <= max_bases
+                && path_sequence_record_has_read_terminal_annotation(record)
+                && path_sequence_record_has_source_sink_selected_tail_annotation(record))
+        })
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
+}
+
 fn path_sequence_record_has_source_sink_annotation(record: &PathSequenceRecord) -> bool {
     record.path.starts_with("source_sink")
         || record.path.contains("|source_sink")
@@ -18415,6 +18494,20 @@ fn path_sequence_record_has_source_sink_selected_similar_promote_annotation(
 
 fn path_sequence_record_boundary_join_annotation_count(record: &PathSequenceRecord) -> usize {
     record.path.match_indices("boundary_join:").count()
+}
+
+fn path_sequence_record_has_read_terminal_annotation(record: &PathSequenceRecord) -> bool {
+    record.path.starts_with("read_terminal_")
+        || record.path.contains("|read_terminal_")
+        || record.path.contains(":read_terminal_")
+}
+
+fn path_sequence_record_has_source_sink_selected_tail_annotation(
+    record: &PathSequenceRecord,
+) -> bool {
+    record.path.starts_with("source_sink_selected_tail")
+        || record.path.contains("|source_sink_selected_tail")
+        || record.path.contains(":source_sink_selected_tail")
 }
 
 fn filter_weak_single_path_sequence_records(
@@ -32200,6 +32293,24 @@ fn write_component_paths(
     if repeated_boundary_join_filtered_paths > 0 {
         fit_records = component_fit_records(&records, unitigs);
     }
+    let (filtered, read_terminal_boundary_join_filtered_paths) =
+        filter_read_terminal_boundary_join_path_sequence_records(
+            records,
+            config.read_terminal_boundary_join_prune,
+        );
+    records = filtered;
+    if read_terminal_boundary_join_filtered_paths > 0 {
+        fit_records = component_fit_records(&records, unitigs);
+    }
+    let (filtered, read_terminal_source_sink_tail_short_filtered_paths) =
+        filter_read_terminal_source_sink_tail_short_path_sequence_records(
+            records,
+            config.read_terminal_source_sink_tail_short_max_bases,
+        );
+    records = filtered;
+    if read_terminal_source_sink_tail_short_filtered_paths > 0 {
+        fit_records = component_fit_records(&records, unitigs);
+    }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
         write_path_sequence_records_fasta(writer, "MinTx_cp", &records)?;
@@ -32480,6 +32591,11 @@ fn write_component_paths(
             .source_sink_short_selected_similar_promote_max_bases,
         repeated_boundary_join_filtered_paths,
         repeated_boundary_join_max_annotations: config.repeated_boundary_join_max_annotations,
+        read_terminal_boundary_join_filtered_paths,
+        read_terminal_boundary_join_prune_enabled: config.read_terminal_boundary_join_prune,
+        read_terminal_source_sink_tail_short_filtered_paths,
+        read_terminal_source_sink_tail_short_max_bases: config
+            .read_terminal_source_sink_tail_short_max_bases,
         weak_single_filtered_paths,
         weak_single_max_len_fraction: config.weak_single_max_len_fraction,
         weak_single_min_adj_pair_fraction: config.weak_single_min_adj_pair_fraction,
@@ -42338,6 +42454,11 @@ mod tests {
             args.component_prune_repeated_boundary_join_max_annotations,
             1
         );
+        assert!(args.component_prune_read_terminal_boundary_join);
+        assert_eq!(
+            args.component_prune_read_terminal_source_sink_tail_max_bases,
+            500
+        );
     }
 
     #[test]
@@ -44785,6 +44906,72 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_boundary_join_filter_targets_terminal_patch_records() {
+        let terminal_boundary = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "MinTx_u1|boundary_join:left_cut=10,right_start=0|MinTx_u2|read_terminal_prefix=1",
+        );
+        let boundary_only = test_path_sequence_record(
+            0,
+            b"CCCCGGGGAAAA",
+            "MinTx_u1|boundary_join:left_cut=10,right_start=0|MinTx_u2",
+        );
+        let terminal_only =
+            test_path_sequence_record(0, b"GGGGAAAACCCC", "MinTx_u1|read_terminal_prefix=1");
+
+        let (filtered, removed) = filter_read_terminal_boundary_join_path_sequence_records(
+            vec![terminal_boundary, boundary_only, terminal_only],
+            true,
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 2);
+        assert!(filtered.iter().any(
+            |record| record.path == "MinTx_u1|boundary_join:left_cut=10,right_start=0|MinTx_u2"
+        ));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "MinTx_u1|read_terminal_prefix=1"));
+    }
+
+    #[test]
+    fn read_terminal_source_sink_tail_short_filter_targets_short_tail_records() {
+        let short_tail_terminal = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "source_sink_selected_tail_prefix:candidate=1|MinTx_u1|read_terminal_prefix=1",
+        );
+        let long_tail_terminal = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGGAAAACCCCGGGG",
+            "source_sink_selected_tail_prefix:candidate=2|MinTx_u1|read_terminal_prefix=1",
+        );
+        let short_tail_only = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "source_sink_selected_tail_prefix:candidate=3|MinTx_u1",
+        );
+
+        let (filtered, removed) = filter_read_terminal_source_sink_tail_short_path_sequence_records(
+            vec![short_tail_terminal, long_tail_terminal, short_tail_only],
+            12,
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 2);
+        assert!(!filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=1")));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=2")));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=3")));
+    }
+
+    #[test]
     fn component_record_filter_can_exclude_underanchored_recycled_containers() {
         let mut raw = test_path_sequence_record(
             0,
@@ -47086,6 +47273,8 @@ mod tests {
             component_prune_source_sink_short_low_bridge_max_min_bridge_support: 0,
             component_prune_source_sink_short_selected_similar_promote_max_bases: 0,
             component_prune_repeated_boundary_join_max_annotations: 0,
+            component_prune_read_terminal_boundary_join: false,
+            component_prune_read_terminal_source_sink_tail_max_bases: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47413,6 +47602,8 @@ mod tests {
             component_prune_source_sink_short_low_bridge_max_min_bridge_support: 0,
             component_prune_source_sink_short_selected_similar_promote_max_bases: 0,
             component_prune_repeated_boundary_join_max_annotations: 0,
+            component_prune_read_terminal_boundary_join: false,
+            component_prune_read_terminal_source_sink_tail_max_bases: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47754,6 +47945,8 @@ mod tests {
             component_prune_source_sink_short_low_bridge_max_min_bridge_support: 0,
             component_prune_source_sink_short_selected_similar_promote_max_bases: 0,
             component_prune_repeated_boundary_join_max_annotations: 0,
+            component_prune_read_terminal_boundary_join: false,
+            component_prune_read_terminal_source_sink_tail_max_bases: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
