@@ -328,6 +328,52 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["max_current_largest_gap_bases"], "125")
             self.assertEqual(rows[0]["next_stage_hint"], "residual_gap_bridge_or_extend")
 
+    def test_candidate_residual_next_stage_plan_points_to_materialized_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reads = root / "reads"
+            reads.mkdir()
+            residual = root / "candidate_residual_summary.tsv"
+            residual.write_text(
+                "label\tcandidate_id\ttranscripts\tnext_stage_hint\t"
+                "next_stage_source_record\tterminal_side\tgap_remaining_bases\n"
+                "seedA\twalk1\ttx1\tresidual_gap_bridge_or_extend\t"
+                "extended1\tleft\t125\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_next_stage_plan(
+                root / "candidate_residual_next_stage_plan.tsv",
+                residual,
+                [module.Case("seedA", Path("component.fa"), reads, Path("truth.fa"))],
+                root,
+            )
+
+            with (root / "candidate_residual_next_stage_plan.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["source_record"], "extended1")
+            self.assertEqual(rows[0]["side"], "left")
+            self.assertEqual(rows[0]["max_extension_bases"], "125")
+            self.assertEqual(
+                rows[0]["component_fasta"],
+                str(root / "seedA" / "mintx.materialized_walk_gap75.fa"),
+            )
+            self.assertEqual(
+                rows[0]["out"],
+                str(
+                    root
+                    / "seedA"
+                    / "residual_next_stage"
+                    / "walk1.read_overlap.tsv"
+                ),
+            )
+            self.assertIn("--source-record extended1", rows[0]["command"])
+            self.assertIn("--summary-out", rows[0]["command"])
+            self.assertIn("--replay-out", rows[0]["command"])
+
     def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

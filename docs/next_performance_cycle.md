@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle703 adds a runnable residual next-stage plan beside the terminal-walk
+residual worklist. The runner now writes
+`candidate_residual_next_stage_plan.tsv`, converting each residual-gap row into
+a `materialize_terminal_read_overlap_extensions.py` command with the current
+materialized FASTA, read pairs, `--source-record`, terminal side, residual
+`--max-extension-bases`, and concrete output paths. Replaying the Cycle702
+operating point keeps all four materialized FASTA files byte-identical and
+leaves metrics unchanged: full+contained recall `0.585`, partial/full recall
+`0.920`, mean transcript coverage `0.780850`, records `179.50`, uncontained
+`9.0`, and chimeric rate `0.049622`. The plan contains one row for seed3
+`AT3G46440.1`, invoking read-overlap extension on
+`source_record=partial_terminal_extension_1`, `side=left`, and
+`max_extension_bases=125`, with outputs under
+`work/cycle703-residual-next-stage-plan/arabidopsis_seed3/residual_next_stage/`.
+Compared with the 10-cycle reference Cycle693 and previous Cycle702, Cycle703
+keeps the same recall and coverage while preserving the lower record count
+introduced after the no-effect gap-bound candidate was removed. The comparison
+table is
+`work/cycle703-residual-next-stage-plan/cycle703_performance_comparison.tsv`.
+
 Cycle702 enriches the terminal-walk candidate impact and residual tables with
 materialized record names. `candidate_delta_summary.tsv` now carries each
 candidate's `terminal_record` and `output_record_name`, and

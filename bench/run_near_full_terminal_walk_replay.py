@@ -127,6 +127,25 @@ CANDIDATE_RESIDUAL_SUMMARY_FIELDS = [
     "gap_reduction_per_extension_base",
     "next_stage_hint",
 ]
+CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcripts",
+    "next_stage_hint",
+    "tool",
+    "component_fasta",
+    "left_reads",
+    "right_reads",
+    "source_record",
+    "side",
+    "max_extension_bases",
+    "out",
+    "selected_out",
+    "summary_out",
+    "fasta_out",
+    "replay_out",
+    "command",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -309,6 +328,12 @@ def main() -> int:
         write_candidate_residual_summary(
             args.outdir / "candidate_residual_summary.tsv",
             args.outdir / "candidate_delta_summary.tsv",
+        )
+        write_candidate_residual_next_stage_plan(
+            args.outdir / "candidate_residual_next_stage_plan.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            cases,
+            args.outdir,
         )
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
@@ -739,6 +764,93 @@ def write_candidate_residual_summary(path: Path, candidate_delta_path: Path) -> 
         if candidate_has_residual_gap(row)
     ]
     write_tsv(path, rows, CANDIDATE_RESIDUAL_SUMMARY_FIELDS)
+
+
+def write_candidate_residual_next_stage_plan(
+    path: Path,
+    residual_path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    case_by_label = {case.label: case for case in cases}
+    rows = [
+        candidate_residual_next_stage_plan_row(
+            row, case_by_label[row["label"]], current_outdir
+        )
+        for row in read_tsv(residual_path)
+        if row.get("label", "") in case_by_label
+    ]
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS)
+
+
+def candidate_residual_next_stage_plan_row(
+    row: dict[str, str],
+    case: Case,
+    current_outdir: Path,
+) -> dict[str, str]:
+    paths = case_paths(current_outdir, case)
+    source_record = row.get("next_stage_source_record", "")
+    side = row.get("terminal_side", "")
+    max_extension_bases = row.get("gap_remaining_bases", "")
+    plan_dir = current_outdir / case.label / "residual_next_stage"
+    out = plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.tsv"
+    selected_out = (
+        plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.selected.tsv"
+    )
+    summary_out = (
+        plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.summary.tsv"
+    )
+    fasta_out = plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.fa"
+    replay_out = (
+        plan_dir / f"{row.get('candidate_id', 'candidate')}.read_overlap.replay.fa"
+    )
+    command = [
+        sys.executable,
+        str(SCRIPT_DIR / "materialize_terminal_read_overlap_extensions.py"),
+        "--component-fasta",
+        str(paths["materialized"]),
+        "--left",
+        str(case.reads_dir / "reads_1.fq"),
+        "--right",
+        str(case.reads_dir / "reads_2.fq"),
+        "--label",
+        case.label,
+        "--source-record",
+        source_record,
+        "--side",
+        side,
+        "--max-extension-bases",
+        max_extension_bases,
+        "--out",
+        str(out),
+        "--selected-out",
+        str(selected_out),
+        "--summary-out",
+        str(summary_out),
+        "--fasta-out",
+        str(fasta_out),
+        "--replay-out",
+        str(replay_out),
+    ]
+    return {
+        "label": row.get("label", ""),
+        "candidate_id": row.get("candidate_id", ""),
+        "transcripts": row.get("transcripts", ""),
+        "next_stage_hint": row.get("next_stage_hint", ""),
+        "tool": "materialize_terminal_read_overlap_extensions.py",
+        "component_fasta": str(paths["materialized"]),
+        "left_reads": str(case.reads_dir / "reads_1.fq"),
+        "right_reads": str(case.reads_dir / "reads_2.fq"),
+        "source_record": source_record,
+        "side": side,
+        "max_extension_bases": max_extension_bases,
+        "out": str(out),
+        "selected_out": str(selected_out),
+        "summary_out": str(summary_out),
+        "fasta_out": str(fasta_out),
+        "replay_out": str(replay_out),
+        "command": " ".join(shell_quote(part) for part in command),
+    }
 
 
 def candidate_has_residual_gap(row: dict[str, str]) -> bool:
