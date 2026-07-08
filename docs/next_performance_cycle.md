@@ -4,6 +4,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle740 adds a sequence-level mixed-stitch candidate table on top of the
+Cycle739 post-bridge mixed-context diagnostics. The runner now writes
+`direct_terminal_partial_post_bridge_mixed_stitch_candidates.tsv` after the
+second-pass bridge assembly is available. For each mixed residual it loads the
+current assembly records, orients the source/upstream/downstream sibling
+records by their transcript hit orientation, measures suffix-prefix sequence
+overlap between upstream->source and source->downstream, and assigns a
+`candidate_status` plus `stitch_action`. This keeps the next stitch step tied
+to assembly-observable sequence overlap rather than truth-only coordinates. On
+the four-case panel the table contains thirteen mixed residuals: nine
+`overlap_stitchable`, one `overlap_bound_with_residual_gap`, two
+`gap_bound_without_sequence_overlap`, and one
+`neighbor_bound_without_sequence_overlap`. The key next target remains
+`arabidopsis_seed2` `AT4G29950.2`: its source and downstream sibling share a
+1903 bp sequence overlap, while the upstream sibling remains separated by a
+247 bp residual gap, so the next implementation can first collapse the
+downstream overlap and then bridge the upstream gap with read or pair evidence.
+As expected for a diagnostic-only cycle, aggregate performance is unchanged
+from Cycle739: full+contained recall `0.615`, partial/full recall `0.920`, mean
+transcript coverage `0.783651`, records `181.25`, uncontained `9.0`, and
+chimeric rate `0.048983`. The comparison table is
+`work/cycle740-post-bridge-mixed-stitch-candidates/cycle740_performance_comparison.tsv`.
+
 Cycle739 adds a mixed-context diagnostic table for the post-bridge near-full
 worklist. After the second-pass bridge and the guarded post-bridge side-gap
 replay, the runner now writes

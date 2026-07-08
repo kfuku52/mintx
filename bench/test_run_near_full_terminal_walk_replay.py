@@ -1476,6 +1476,55 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["nearest_downstream_gap_bases"], "20")
             self.assertEqual(rows[0]["mixed_context_class"], "bounded_by_gapped_siblings")
 
+    def test_post_bridge_mixed_stitch_candidate_uses_sequence_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            paths["dir"].mkdir(parents=True)
+            (root / "out" / "direct_terminal_partial_post_bridge_near_full_worklist.tsv").write_text(
+                "label\ttranscript\tpartial_missing_side\tinterval_coverage\t"
+                "left_gap_bases\tright_gap_bases\tlargest_gap_bases\t"
+                "best_kmer_record\thit_records\n"
+                "seedA\ttx1\tmixed\t0.88\t20\t10\t40\t"
+                "source1\tupA;source1;downB\n"
+            )
+            paths["direct_terminal_partial_gap_bridge"].write_text(
+                ">upA\nAAAACCCC\n"
+                ">source1\nGGGGTTTT\n"
+                ">downB\nTTTTCCCC\n"
+            )
+            paths["direct_terminal_partial_gap_bridge_per_transcript"].write_text(
+                "transcript\thits\n"
+                "tx1\tupA:1-100:+;source1:120-220:+;downB:200-320:+\n"
+            )
+
+            rows = module.direct_terminal_partial_post_bridge_mixed_stitch_candidate_rows(
+                paths
+            )
+
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["mixed_context_class"], "bounded_by_gapped_siblings")
+            self.assertEqual(rows[0]["upstream_gap_bases"], "20")
+            self.assertEqual(rows[0]["source_downstream_sequence_overlap_bases"], "4")
+            self.assertEqual(
+                rows[0]["candidate_status"],
+                "overlap_bound_with_residual_gap",
+            )
+            self.assertEqual(
+                rows[0]["stitch_action"],
+                "stitch_overlap_then_bridge_gap",
+            )
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

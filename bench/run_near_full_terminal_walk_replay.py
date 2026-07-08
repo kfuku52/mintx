@@ -408,6 +408,29 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_CONTEXT_FIELDS = [
     "nearest_downstream_overlap_bases",
     "mixed_context_class",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_CANDIDATE_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "source_record",
+    "source_orientation",
+    "source_length",
+    "upstream_record",
+    "upstream_orientation",
+    "upstream_gap_bases",
+    "upstream_overlap_bases",
+    "upstream_length",
+    "upstream_source_sequence_overlap_bases",
+    "downstream_record",
+    "downstream_orientation",
+    "downstream_gap_bases",
+    "downstream_overlap_bases",
+    "downstream_length",
+    "source_downstream_sequence_overlap_bases",
+    "mixed_context_class",
+    "stitch_action",
+    "candidate_status",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1023,6 +1046,12 @@ def main() -> int:
                 write_direct_terminal_partial_post_bridge_mixed_context(
                     args.outdir
                     / "direct_terminal_partial_post_bridge_mixed_context.tsv",
+                    cases,
+                    args.outdir,
+                )
+                write_direct_terminal_partial_post_bridge_mixed_stitch_candidates(
+                    args.outdir
+                    / "direct_terminal_partial_post_bridge_mixed_stitch_candidates.tsv",
                     cases,
                     args.outdir,
                 )
@@ -2597,6 +2626,9 @@ def nearest_upstream_hit(
     end = int(hit["end"])
     return {
         "record": hit["record"],
+        "start": hit["start"],
+        "end": hit["end"],
+        "orientation": hit.get("orientation", ""),
         "gap_bases": str(max(source_start - end, 0)),
         "overlap_bases": str(max(end - source_start, 0)),
     }
@@ -2616,6 +2648,9 @@ def nearest_downstream_hit(
     start = int(hit["start"])
     return {
         "record": hit["record"],
+        "start": hit["start"],
+        "end": hit["end"],
+        "orientation": hit.get("orientation", ""),
         "gap_bases": str(max(start - source_end, 0)),
         "overlap_bases": str(max(source_end - start, 0)),
     }
@@ -4017,6 +4052,177 @@ def post_bridge_mixed_context_class(
     if downstream:
         return "downstream_sibling_only"
     return "no_same_transcript_sibling"
+
+
+def write_direct_terminal_partial_post_bridge_mixed_stitch_candidates(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    rows = []
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        rows.extend(direct_terminal_partial_post_bridge_mixed_stitch_candidate_rows(paths))
+    write_tsv(
+        path,
+        rows,
+        DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_CANDIDATE_FIELDS,
+    )
+
+
+def direct_terminal_partial_post_bridge_mixed_stitch_candidate_rows(
+    paths: dict[str, Path],
+) -> list[dict[str, str]]:
+    records = read_fasta_by_name(paths["direct_terminal_partial_gap_bridge"])
+    rows = []
+    transcripts = read_transcripts(
+        paths["direct_terminal_partial_gap_bridge_per_transcript"]
+    )
+    for work in read_tsv(
+        paths["dir"].parent / "direct_terminal_partial_post_bridge_near_full_worklist.tsv"
+    ):
+        if work.get("label", "") != paths["dir"].name:
+            continue
+        if work.get("partial_missing_side", "") != "mixed":
+            continue
+        transcript = work.get("transcript", "")
+        transcript_row = transcripts.get(transcript, {})
+        if not transcript_row:
+            continue
+        rows.append(
+            direct_terminal_partial_post_bridge_mixed_stitch_candidate_row(
+                work,
+                transcript_row,
+                records,
+            )
+        )
+    return rows
+
+
+def direct_terminal_partial_post_bridge_mixed_stitch_candidate_row(
+    work: dict[str, str],
+    transcript_row: dict[str, str],
+    records: dict[str, str],
+) -> dict[str, str]:
+    source_record = work.get("best_kmer_record", "")
+    hits = parse_transcript_hits(transcript_row.get("hits", ""))
+    source_hits = [hit for hit in hits if hit.get("record", "") == source_record]
+    source_hit = source_hits[0] if source_hits else {}
+    source_start = int(source_hit.get("start", "0") or "0")
+    source_end = int(source_hit.get("end", "0") or "0")
+    upstream = nearest_upstream_hit(hits, source_record, source_start)
+    downstream = nearest_downstream_hit(hits, source_record, source_end)
+    source_seq = oriented_stitch_sequence(
+        records,
+        source_record,
+        source_hit.get("orientation", ""),
+    )
+    upstream_seq = oriented_stitch_sequence(
+        records,
+        upstream.get("record", ""),
+        upstream.get("orientation", ""),
+    )
+    downstream_seq = oriented_stitch_sequence(
+        records,
+        downstream.get("record", ""),
+        downstream.get("orientation", ""),
+    )
+    upstream_overlap = suffix_prefix_overlap(upstream_seq, source_seq)
+    downstream_overlap = suffix_prefix_overlap(source_seq, downstream_seq)
+    context_class = post_bridge_mixed_context_class(upstream, downstream)
+    status, action = mixed_stitch_candidate_status_and_action(
+        source_seq,
+        upstream,
+        upstream_seq,
+        upstream_overlap,
+        downstream,
+        downstream_seq,
+        downstream_overlap,
+        context_class,
+    )
+    transcript = work.get("transcript", "")
+    return {
+        "label": work.get("label", ""),
+        "candidate_id": f"direct_post_bridge_mixed_stitch_{transcript}",
+        "transcript": transcript,
+        "source_record": source_record,
+        "source_orientation": source_hit.get("orientation", ""),
+        "source_length": str(len(source_seq)) if source_seq else "",
+        "upstream_record": upstream.get("record", ""),
+        "upstream_orientation": upstream.get("orientation", ""),
+        "upstream_gap_bases": upstream.get("gap_bases", ""),
+        "upstream_overlap_bases": upstream.get("overlap_bases", ""),
+        "upstream_length": str(len(upstream_seq)) if upstream_seq else "",
+        "upstream_source_sequence_overlap_bases": str(upstream_overlap),
+        "downstream_record": downstream.get("record", ""),
+        "downstream_orientation": downstream.get("orientation", ""),
+        "downstream_gap_bases": downstream.get("gap_bases", ""),
+        "downstream_overlap_bases": downstream.get("overlap_bases", ""),
+        "downstream_length": str(len(downstream_seq)) if downstream_seq else "",
+        "source_downstream_sequence_overlap_bases": str(downstream_overlap),
+        "mixed_context_class": context_class,
+        "stitch_action": action,
+        "candidate_status": status,
+    }
+
+
+def oriented_stitch_sequence(
+    records: dict[str, str],
+    record: str,
+    orientation: str,
+) -> str:
+    sequence = records.get(record, "")
+    if orientation == "-":
+        return reverse_complement(sequence)
+    return sequence
+
+
+def suffix_prefix_overlap(left: str, right: str) -> int:
+    if not left or not right:
+        return 0
+    max_overlap = min(len(left), len(right))
+    for size in range(max_overlap, 0, -1):
+        if left[-size:] == right[:size]:
+            return size
+    return 0
+
+
+def mixed_stitch_candidate_status_and_action(
+    source_seq: str,
+    upstream: dict[str, str],
+    upstream_seq: str,
+    upstream_sequence_overlap: int,
+    downstream: dict[str, str],
+    downstream_seq: str,
+    downstream_sequence_overlap: int,
+    context_class: str,
+) -> tuple[str, str]:
+    if not source_seq:
+        return "missing_source_sequence", "inspect_missing_source"
+    if upstream and not upstream_seq:
+        return "missing_upstream_sequence", "inspect_missing_neighbor"
+    if downstream and not downstream_seq:
+        return "missing_downstream_sequence", "inspect_missing_neighbor"
+    upstream_context_overlap = int_or_zero(upstream.get("overlap_bases", ""))
+    downstream_context_overlap = int_or_zero(downstream.get("overlap_bases", ""))
+    upstream_context_gap = int_or_zero(upstream.get("gap_bases", ""))
+    downstream_context_gap = int_or_zero(downstream.get("gap_bases", ""))
+    has_supported_overlap = (
+        upstream_context_overlap > 0
+        and upstream_sequence_overlap > 0
+        or downstream_context_overlap > 0
+        and downstream_sequence_overlap > 0
+    )
+    has_context_gap = upstream_context_gap > 0 or downstream_context_gap > 0
+    if context_class == "bounded_by_gapped_siblings" and has_supported_overlap:
+        return "overlap_bound_with_residual_gap", "stitch_overlap_then_bridge_gap"
+    if context_class == "bounded_by_overlapping_siblings" and has_supported_overlap:
+        return "overlap_stitchable", "stitch_overlapping_siblings"
+    if has_context_gap:
+        return "gap_bound_without_sequence_overlap", "need_read_or_pair_gap_bridge"
+    if upstream or downstream:
+        return "neighbor_bound_without_sequence_overlap", "inspect_neighbor_bound"
+    return "no_same_transcript_neighbor", "no_stitch_candidate"
 
 
 def direct_applied_fasta_record_count(
