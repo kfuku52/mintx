@@ -232,6 +232,85 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["nested_overhang_family_rows"], "1")
 
+    def test_top_support_fuzzy_nested_family_ignores_lower_support_noise(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            assembly = root / "assembly.fa"
+            left = root / "reads_1.fq"
+            right = root / "reads_2.fq"
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            plan.write_text(
+                "label\tcandidate_id\ttranscripts\tsource_record\tterminal_side\n"
+                "seedA\tres1\ttx1\tsource1\tleft\n"
+            )
+            assembly.write_text(">source1\nAACCGGTT\n")
+            left.write_text(
+                "@r1/1\nTTTTAAAACCGG\n+\n############\n"
+                "@r2/1\nTTTTAAAACCGG\n+\n############\n"
+                "@r3/1\nTTATAAAACCGG\n+\n############\n"
+                "@r4/1\nTTATAAAACCGG\n+\n############\n"
+                "@r5/1\nGGGGTTTTAAAACCGG\n+\n################\n"
+            )
+            right.write_text(
+                "@r1/2\nCCAACCGGTTA\n+\n###########\n"
+                "@r2/2\nCCAACCGGTTA\n+\n###########\n"
+                "@r3/2\nCCAACCGGTTA\n+\n###########\n"
+                "@r4/2\nCCAACCGGTTA\n+\n###########\n"
+                "@r5/2\nCCAACCGGTTA\n+\n###########\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    str(plan),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                    "--min-anchor-bases",
+                    "4",
+                    "--min-added-bases",
+                    "4",
+                    "--mate-source-k",
+                    "4",
+                    "--require-mate-source-kmer-support",
+                    "--require-unique-overhang",
+                    "--min-support-margin",
+                    "1",
+                    "--allow-nested-overhang-family",
+                    "--min-nested-overhang-family-support",
+                    "2",
+                    "--nested-overhang-family-max-mismatches",
+                    "1",
+                    "--nested-overhang-family-top-support-only",
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual(len(records), 2)
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["selected_overhang_support"], "2")
+            self.assertGreaterEqual(int(applied_row["distinct_overhangs"]), 3)
+            self.assertEqual(applied_row["support_margin"], "0")
+            self.assertEqual(applied_row["selected_nested_overhang_family"], "true")
+            self.assertEqual(read_tsv(summary)[0]["nested_overhang_family_rows"], "1")
+
     def test_mate_source_support_gate_can_reject_single_read_overhang(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

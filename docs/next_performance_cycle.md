@@ -4,6 +4,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle725 broadens the direct nested-overhang-family probe to support
+top-support-only fuzzy suffix families, while adding a stricter safety gate.
+`--nested-overhang-family-max-mismatches` allows a bounded number of
+suffix-aligned differences, and
+`--nested-overhang-family-top-support-only` ignores lower-support overhang noise
+when deciding whether the selected top-support overhangs are one family. The
+direct runner exposes these through
+`--direct-terminal-partial-read-overhang-nested-overhang-family-max-mismatches`
+and
+`--direct-terminal-partial-read-overhang-nested-overhang-family-top-support-only`.
+Running Cycle725 with support `>=2`, max mismatches `1`, and top-support-only
+does recover the high-support seed3 family for `AT1G30814.1`, but that replay is
+harmful: seed3 has `full_plus_delta=-0.02` and
+`mean_coverage_delta=-0.00109356014581`, while the four-case comparison drops
+from Cycle724 full+contained recall `0.600` to `0.595`. To prevent this class of
+regression from being hidden by a passing total row, the direct runner now also
+has `--direct-terminal-partial-read-overhang-require-all-case-gates`, which
+fails promotion when any per-case gate row fails. The comparison table is
+`work/cycle725-fuzzy-top-support-overhang-family/cycle725_performance_comparison.tsv`,
+and the direct gate table is
+`work/cycle725-fuzzy-top-support-overhang-family/direct_terminal_partial_read_overhang_as_assembly_gate.tsv`.
+This cycle shows that top-support fuzzy overhang families still need additional
+sequence/context validation before they can improve recall safely.
+
 Cycle724 adds an opt-in nested-overhang-family relaxation for direct
 terminal-partial read-overhang replay. The read-overhang materializer now can
 mark a nonunique overhang set as a nested family when every competing overhang

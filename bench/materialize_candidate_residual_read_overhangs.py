@@ -63,6 +63,8 @@ SUMMARY_FIELDS = [
     "require_unique_overhang",
     "allow_nested_overhang_family",
     "min_nested_overhang_family_support",
+    "nested_overhang_family_max_mismatches",
+    "nested_overhang_family_top_support_only",
     "min_support_margin",
     "read_records",
     "unique_overhang_rows",
@@ -122,6 +124,17 @@ def main() -> int:
         help="minimum selected support required for nested-overhang-family relaxation",
     )
     parser.add_argument(
+        "--nested-overhang-family-max-mismatches",
+        type=int,
+        default=0,
+        help="maximum suffix-aligned mismatches allowed within a nested family",
+    )
+    parser.add_argument(
+        "--nested-overhang-family-top-support-only",
+        action="store_true",
+        help="only require overhangs tied with the selected support to match the family",
+    )
+    parser.add_argument(
         "--min-support-margin",
         type=int,
         default=1,
@@ -151,6 +164,8 @@ def main() -> int:
             args.require_unique_overhang,
             args.allow_nested_overhang_family,
             args.min_nested_overhang_family_support,
+            args.nested_overhang_family_max_mismatches,
+            args.nested_overhang_family_top_support_only,
             args.min_support_margin,
             mate_by_read_id,
             len(appended) + 1,
@@ -210,6 +225,12 @@ def main() -> int:
                 "min_nested_overhang_family_support": str(
                     args.min_nested_overhang_family_support
                 ),
+                "nested_overhang_family_max_mismatches": str(
+                    args.nested_overhang_family_max_mismatches
+                ),
+                "nested_overhang_family_top_support_only": str(
+                    args.nested_overhang_family_top_support_only
+                ).lower(),
                 "min_support_margin": str(args.min_support_margin),
                 "read_records": str(len(reads)),
                 "unique_overhang_rows": str(unique_overhang_rows),
@@ -238,6 +259,8 @@ def materialize_row(
     require_unique_overhang: bool,
     allow_nested_overhang_family: bool,
     min_nested_overhang_family_support: int,
+    nested_overhang_family_max_mismatches: int,
+    nested_overhang_family_top_support_only: bool,
     min_support_margin: int,
     mate_by_read_id: dict[str, str],
     replay_index: int,
@@ -282,7 +305,12 @@ def materialize_row(
         source.seq,
         mate_source_k,
     )
-    nested_overhang_family = is_nested_overhang_family(selected, overhang_reads)
+    nested_overhang_family = is_nested_overhang_family(
+        selected,
+        overhang_reads,
+        max_mismatches=nested_overhang_family_max_mismatches,
+        top_support_only=nested_overhang_family_top_support_only,
+    )
     if len(names) < min_support:
         return (
             applied_row(
@@ -410,13 +438,28 @@ def overhang_audit_rows(
     return rows
 
 
-def is_nested_overhang_family(selected: str, overhang_reads: dict[str, list[str]]) -> bool:
+def is_nested_overhang_family(
+    selected: str,
+    overhang_reads: dict[str, list[str]],
+    max_mismatches: int = 0,
+    top_support_only: bool = False,
+) -> bool:
     if not selected or len(overhang_reads) <= 1:
         return False
+    selected_support = len(overhang_reads.get(selected, []))
     return all(
-        overhang == selected or selected.endswith(overhang)
-        for overhang in overhang_reads
+        overhang == selected
+        or suffix_aligned_mismatches(selected, overhang) <= max_mismatches
+        for overhang, names in overhang_reads.items()
+        if not top_support_only or len(names) >= selected_support
     )
+
+
+def suffix_aligned_mismatches(selected: str, overhang: str) -> int:
+    if len(overhang) > len(selected):
+        return max(len(selected), len(overhang))
+    selected_suffix = selected[-len(overhang) :]
+    return sum(left != right for left, right in zip(selected_suffix, overhang))
 
 
 def terminal_overhang(read_seq: str, anchor: str, side: str, max_added: int) -> str:

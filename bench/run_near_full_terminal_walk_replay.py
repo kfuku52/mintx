@@ -518,6 +518,11 @@ def main() -> int:
         help="fail before direct terminal-partial promotion when the gate fails",
     )
     parser.add_argument(
+        "--direct-terminal-partial-read-overhang-require-all-case-gates",
+        action="store_true",
+        help="require every per-case direct terminal-partial gate row to pass",
+    )
+    parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
         type=float,
         default=0.8,
@@ -540,6 +545,17 @@ def main() -> int:
         type=int,
         default=1,
         help="minimum selected support for direct nested-overhang-family relaxation",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-nested-overhang-family-max-mismatches",
+        type=int,
+        default=0,
+        help="maximum suffix-aligned mismatches for direct nested-overhang-family relaxation",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-nested-overhang-family-top-support-only",
+        action="store_true",
+        help="only require top-support direct overhangs to match the nested family",
     )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -770,11 +786,13 @@ def main() -> int:
             )
             if (
                 args.direct_terminal_partial_read_overhang_require_as_assembly_gate
-                and gate_rows[-1]["gate_status"] != "pass"
+                and direct_terminal_partial_read_overhang_gate_failed(gate_rows, args)
             ):
                 raise SystemExit(
                     "direct terminal-partial read-overhang as-assembly gate failed: "
-                    + gate_rows[-1]["reasons"]
+                    + direct_terminal_partial_read_overhang_gate_failure_reasons(
+                        gate_rows, args
+                    )
                 )
             if args.direct_terminal_partial_read_overhang_as_assembly:
                 promote_direct_terminal_partial_read_overhang_replay(
@@ -2635,8 +2653,19 @@ def build_direct_terminal_partial_read_overhang_command(
             str(
                 args.direct_terminal_partial_read_overhang_min_nested_overhang_family_support
             ),
+            "--nested-overhang-family-max-mismatches",
+            str(
+                args.direct_terminal_partial_read_overhang_nested_overhang_family_max_mismatches
+            ),
         ]
         if args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
+        else []
+    ) + (
+        ["--nested-overhang-family-top-support-only"]
+        if (
+            args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
+            and args.direct_terminal_partial_read_overhang_nested_overhang_family_top_support_only
+        )
         else []
     )
 
@@ -2839,6 +2868,34 @@ def write_direct_terminal_partial_read_overhang_as_assembly_gate(
     )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
     return rows
+
+
+def direct_terminal_partial_read_overhang_gate_failed(
+    gate_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> bool:
+    if not gate_rows:
+        return False
+    if gate_rows[-1]["gate_status"] != "pass":
+        return True
+    if args.direct_terminal_partial_read_overhang_require_all_case_gates:
+        return any(row["gate_status"] != "pass" for row in gate_rows[:-1])
+    return False
+
+
+def direct_terminal_partial_read_overhang_gate_failure_reasons(
+    gate_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> str:
+    failed_rows = []
+    if gate_rows and gate_rows[-1]["gate_status"] != "pass":
+        failed_rows.append(gate_rows[-1])
+    if args.direct_terminal_partial_read_overhang_require_all_case_gates:
+        failed_rows.extend(row for row in gate_rows[:-1] if row["gate_status"] != "pass")
+    return ";".join(
+        f"{row['label']}:{row['reasons']}" if row.get("reasons", "") else row["label"]
+        for row in failed_rows
+    )
 
 
 def write_candidate_residual_read_overhang_plan_input_summary(

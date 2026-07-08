@@ -1018,6 +1018,8 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 candidate_residual_read_overhang_require_unique_overhang=True,
                 direct_terminal_partial_read_overhang_allow_nested_overhang_family=True,
                 direct_terminal_partial_read_overhang_min_nested_overhang_family_support=2,
+                direct_terminal_partial_read_overhang_nested_overhang_family_max_mismatches=1,
+                direct_terminal_partial_read_overhang_nested_overhang_family_top_support_only=True,
             )
 
             command = module.build_direct_terminal_partial_read_overhang_command(
@@ -1040,6 +1042,51 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 command[command.index("--min-nested-overhang-family-support") + 1],
                 "2",
             )
+            self.assertEqual(
+                command[command.index("--nested-overhang-family-max-mismatches") + 1],
+                "1",
+            )
+            self.assertIn("--nested-overhang-family-top-support-only", command)
+
+    def test_direct_terminal_partial_gate_can_require_all_case_rows(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        rows = [
+            {"label": "seedA", "gate_status": "pass", "reasons": ""},
+            {
+                "label": "seedB",
+                "gate_status": "fail",
+                "reasons": "full_plus_delta_below_min",
+            },
+            {"label": "total", "gate_status": "pass", "reasons": ""},
+        ]
+        total_only_args = argparse.Namespace(
+            direct_terminal_partial_read_overhang_require_all_case_gates=False
+        )
+        all_case_args = argparse.Namespace(
+            direct_terminal_partial_read_overhang_require_all_case_gates=True
+        )
+
+        self.assertFalse(
+            module.direct_terminal_partial_read_overhang_gate_failed(
+                rows,
+                total_only_args,
+            )
+        )
+        self.assertTrue(
+            module.direct_terminal_partial_read_overhang_gate_failed(
+                rows,
+                all_case_args,
+            )
+        )
+        self.assertEqual(
+            module.direct_terminal_partial_read_overhang_gate_failure_reasons(
+                rows,
+                all_case_args,
+            ),
+            "seedB:full_plus_delta_below_min",
+        )
 
     def test_direct_terminal_partial_overhang_summary_reports_transcript_effect(
         self,
