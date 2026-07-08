@@ -230,6 +230,24 @@ CANDIDATE_RESIDUAL_TERMINAL_MATE_SUPPORT_FIELDS = [
     "top_mate_kmers",
     "support_class",
 ]
+CANDIDATE_RESIDUAL_MISSING_WINDOW_ASSEMBLY_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "source_record",
+    "terminal_side",
+    "missing_window_start",
+    "missing_window_end",
+    "missing_window_bases",
+    "assembly_overlap_bases",
+    "assembly_overlap_fraction",
+    "overlap_records",
+    "best_overlap_record",
+    "best_overlap_bases",
+    "nearest_record",
+    "nearest_gap_bases",
+    "support_class",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -455,6 +473,12 @@ def main() -> int:
             mate_k=args.terminal_mate_support_k,
             anchor_bases=args.terminal_mate_anchor_bases,
             truth_window_bases=args.terminal_mate_truth_window_bases,
+        )
+        write_candidate_residual_missing_window_assembly_summary(
+            args.outdir / "candidate_residual_missing_window_assembly.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            cases,
+            current_outdir=args.outdir,
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -1101,6 +1125,165 @@ def write_candidate_residual_terminal_mate_support_summary(
                 )
             )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_TERMINAL_MATE_SUPPORT_FIELDS)
+
+
+def write_candidate_residual_missing_window_assembly_summary(
+    path: Path,
+    residual_path: Path,
+    cases: list[Case],
+    *,
+    current_outdir: Path,
+) -> None:
+    case_by_label = {case.label: case for case in cases}
+    rows = []
+    for residual in read_tsv(residual_path):
+        case = case_by_label.get(residual.get("label", ""))
+        if case is None:
+            continue
+        transcripts = read_transcripts(
+            current_outdir / case.label / "per_transcript.tsv"
+        )
+        for transcript in split_multi(residual.get("transcripts", "")):
+            rows.append(
+                candidate_residual_missing_window_assembly_row(
+                    residual,
+                    transcript,
+                    transcripts.get(transcript, {}),
+                )
+            )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_MISSING_WINDOW_ASSEMBLY_FIELDS)
+
+
+def candidate_residual_missing_window_assembly_row(
+    residual: dict[str, str],
+    transcript: str,
+    transcript_row: dict[str, str],
+) -> dict[str, str]:
+    source_record = residual.get("next_stage_source_record", "")
+    side = residual.get("terminal_side", "")
+    hits = parse_transcript_hits(transcript_row.get("hits", ""))
+    source_hits = [hit for hit in hits if hit["record"] == source_record]
+    source_hit = source_hits[0] if source_hits else {}
+    window_start, window_end = missing_window_bounds(source_hit, side, transcript_row)
+    overlap_rows = [
+        (hit, interval_overlap(window_start, window_end, int(hit["start"]), int(hit["end"])))
+        for hit in hits
+        if hit["record"] != source_record
+    ]
+    overlap_rows = [(hit, bases) for hit, bases in overlap_rows if bases > 0]
+    overlap_bases = covered_interval_bases(
+        [
+            (max(window_start, int(hit["start"])), min(window_end, int(hit["end"])))
+            for hit, _bases in overlap_rows
+        ]
+    )
+    best_hit, best_bases = best_overlap_hit(overlap_rows)
+    nearest_hit, nearest_gap = nearest_window_hit_gap(
+        hits, source_record, window_start, window_end
+    )
+    window_bases = max(window_end - window_start, 0)
+    return {
+        "label": residual.get("label", ""),
+        "candidate_id": residual.get("candidate_id", ""),
+        "transcript": transcript,
+        "source_record": source_record,
+        "terminal_side": side,
+        "missing_window_start": str(window_start) if source_hit else "",
+        "missing_window_end": str(window_end) if source_hit else "",
+        "missing_window_bases": str(window_bases) if source_hit else "",
+        "assembly_overlap_bases": str(overlap_bases),
+        "assembly_overlap_fraction": ratio_string(overlap_bases, window_bases),
+        "overlap_records": ";".join(hit["record"] for hit, _bases in overlap_rows),
+        "best_overlap_record": best_hit.get("record", ""),
+        "best_overlap_bases": str(best_bases) if best_hit else "",
+        "nearest_record": nearest_hit.get("record", ""),
+        "nearest_gap_bases": str(nearest_gap) if nearest_hit else "",
+        "support_class": missing_window_assembly_support_class(
+            source_hit, window_bases, overlap_bases, nearest_hit
+        ),
+    }
+
+
+def missing_window_bounds(
+    source_hit: dict[str, str], side: str, transcript_row: dict[str, str]
+) -> tuple[int, int]:
+    if not source_hit:
+        return 0, 0
+    if side == "left":
+        source_start = int(source_hit["start"])
+        left_gap = int_or_zero(transcript_row.get("left_gap_bases", ""))
+        return max(source_start - left_gap, 0), source_start
+    if side == "right":
+        start = int(source_hit["end"])
+        return start, start + int_or_zero(transcript_row.get("right_gap_bases", ""))
+    return 0, 0
+
+
+def interval_overlap(left_start: int, left_end: int, right_start: int, right_end: int) -> int:
+    return max(min(left_end, right_end) - max(left_start, right_start), 0)
+
+
+def covered_interval_bases(intervals: list[tuple[int, int]]) -> int:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(intervals):
+        if start >= end:
+            continue
+        if not merged or start > merged[-1][1]:
+            merged.append((start, end))
+        else:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+    return sum(end - start for start, end in merged)
+
+
+def best_overlap_hit(
+    overlap_rows: list[tuple[dict[str, str], int]]
+) -> tuple[dict[str, str], int]:
+    if not overlap_rows:
+        return {}, 0
+    return max(overlap_rows, key=lambda item: (item[1], item[0]["record"]))
+
+
+def nearest_window_hit_gap(
+    hits: list[dict[str, str]],
+    source_record: str,
+    window_start: int,
+    window_end: int,
+) -> tuple[dict[str, str], int]:
+    candidates = []
+    for hit in hits:
+        if hit["record"] == source_record:
+            continue
+        start = int(hit["start"])
+        end = int(hit["end"])
+        if end <= window_start:
+            gap = window_start - end
+        elif start >= window_end:
+            gap = start - window_end
+        else:
+            gap = 0
+        candidates.append((hit, gap))
+    if not candidates:
+        return {}, 0
+    return min(candidates, key=lambda item: (item[1], item[0]["record"]))
+
+
+def missing_window_assembly_support_class(
+    source_hit: dict[str, str],
+    window_bases: int,
+    overlap_bases: int,
+    nearest_hit: dict[str, str],
+) -> str:
+    if not source_hit:
+        return "source_hit_missing"
+    if window_bases <= 0:
+        return "no_missing_window"
+    if overlap_bases >= window_bases:
+        return "missing_window_fully_covered_by_other_records"
+    if overlap_bases > 0:
+        return "missing_window_partially_covered_by_other_records"
+    if nearest_hit:
+        return "no_missing_window_overlap_nearest_record_only"
+    return "no_missing_window_assembly_support"
 
 
 def terminal_kmer_support_ks(args: argparse.Namespace) -> list[int]:

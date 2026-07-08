@@ -562,6 +562,45 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["truth_window_mate_pair_count"], "1")
             self.assertEqual(rows[0]["support_class"], "truth_window_mate_supported")
 
+    def test_candidate_residual_missing_window_assembly_summary_reports_nearest_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            case_dir = root / "seedA"
+            case_dir.mkdir()
+            residual = root / "candidate_residual_summary.tsv"
+            residual.write_text(
+                "label\tcandidate_id\ttranscripts\tnext_stage_source_record\t"
+                "terminal_side\n"
+                "seedA\twalk1\ttx1\textended1\tleft\n"
+            )
+            (case_dir / "per_transcript.tsv").write_text(
+                "transcript\tleft_gap_bases\tright_gap_bases\thits\n"
+                "tx1\t125\t0\textended1:125-294:+;siblingA:336-437:+\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_missing_window_assembly_summary(
+                root / "candidate_residual_missing_window_assembly.tsv",
+                residual,
+                [module.Case("seedA", Path("component.fa"), root, Path("truth.fa"))],
+                current_outdir=root,
+            )
+
+            with (root / "candidate_residual_missing_window_assembly.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["missing_window_start"], "0")
+            self.assertEqual(rows[0]["missing_window_end"], "125")
+            self.assertEqual(rows[0]["assembly_overlap_bases"], "0")
+            self.assertEqual(rows[0]["nearest_record"], "siblingA")
+            self.assertEqual(rows[0]["nearest_gap_bases"], "211")
+            self.assertEqual(
+                rows[0]["support_class"],
+                "no_missing_window_overlap_nearest_record_only",
+            )
+
     def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle710 adds `candidate_residual_missing_window_assembly.tsv` to check whether
+the remaining residual terminal gap is already covered by any other assembly
+record. The audit uses the evaluated transcript hit intervals to define the
+missing terminal window, counts overlap bases from non-source records, and
+records the nearest other hit when no overlap exists. Running the Cycle709
+operating point keeps all four materialized FASTA files byte-identical and
+leaves metrics unchanged: full+contained recall `0.585`, partial/full recall
+`0.920`, mean transcript coverage `0.780850`, records `179.50`, uncontained
+`9.0`, and chimeric rate `0.049622`. For seed3 `AT3G46440.1`, the blocking
+left-terminal window is bases `0-125`; existing assembly records cover `0` of
+those `125` bases, and the nearest other hit is `MinTx_cp163` at a `76` bp gap.
+The support class is `no_missing_window_overlap_nearest_record_only`, so the
+remaining gap is not simply an unstitched same-transcript contig. Compared with
+the 10-cycle reference Cycle700 and previous Cycle709, Cycle710 is
+metric-neutral but rules out direct missing-window coverage by other assembly
+records, pushing the next attempt toward raw graph traversal or earlier
+component-level recovery. The comparison table is
+`work/cycle710-residual-missing-window-assembly/cycle710_performance_comparison.tsv`.
+
 Cycle709 adds `candidate_residual_terminal_mate_support.tsv` to check whether a
 residual terminal source has paired-end mate evidence pointing into the missing
 terminal sequence. The audit anchors read pairs on the residual source terminal
