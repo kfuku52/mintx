@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle660 turns the Cycle659 exact-block trim calibration into a truth-free
+feature-rule materialization probe. `bench/summarize_kmer_exact_block_trim_rules.py`
+selects only candidates with a nonzero bounded trim, exact-block transcript
+fraction at least `0.90`, exact-block record fraction at least `0.95`, best
+other-record k-mer Jaccard at least `0.95`, unsupported terminal overhang, and
+adjacent read-kmer support on the retained body. On the four tracked degraded
+cases in `work/cycle660-truthfree-trim-rule/cycle660_rule_summary.tsv`, this
+rule matches the Cycle658 oracle-selected trims exactly: `3` true positives,
+`0` false positives, and `0` false negatives. `bench/materialize_kmer_exact_block_feature_trims.py`
+then appends the selected trimmed records without using truth sidecar fields.
+The evaluated FASTA matches the Cycle658/Cycle659 performance profile:
+mean full+contained recall `0.555`, partial/full recall `0.920`, mean
+transcript coverage `0.777`, full k-mer recall `0.725`, k-mer precision
+`0.9991`, `177.5` records, and `9.0` uncontained records. Compared with the
+same tracked Cycle650 default rows, mean full+contained recall is up
+`0.535 -> 0.555`, full k-mer recall is up `0.720 -> 0.725`, records are down
+`178.8 -> 177.5`, and uncontained records are down `10.2 -> 9.0`, while
+partial/full recall is slightly lower (`0.925 -> 0.920`) because the current
+guard rejects riskier overhangs. The machine-readable comparison is
+`work/cycle660-truthfree-trim-rule/cycle660_performance_comparison.tsv`.
+
 最新の Cycle659 は partial-to-full の本丸である exact-block trim を
 production gate に落とすための診断サイクルです。Cycle658 で truth
 sidecar を使うと Arabidopsis seed2/seed3 の partial を full+contained に
