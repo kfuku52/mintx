@@ -4,6 +4,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle742 adds read/pair evidence diagnostics for the residual-gap side of
+post-bridge mixed candidates. The runner now writes
+`direct_terminal_partial_post_bridge_mixed_gap_evidence.tsv` after the mixed
+stitch candidate table. For every mixed candidate with a nonzero upstream or
+downstream gap, it orients the two flanking assembly records, builds k-mer sets
+with
+`--direct-terminal-partial-post-bridge-mixed-gap-evidence-k` (default `21`),
+and counts read pairs where a single read spans both sides or the two mates
+jointly touch both sides. On the four-case panel this produces three residual
+gap rows. `arabidopsis_seed2` `AT4G29950.2`, previously the tempting
+`overlap_bound_with_residual_gap` target, has zero single-read and zero
+paired-read support across its 247 bp upstream gap at k=21, so it should not be
+forced. `arabidopsis_seed1` `AT4G25880.1` is also unsupported. In contrast,
+yeast `YER011W_mRNA` has strong source->downstream gap evidence:
+`single_read_link_support=12` and `read_pair_link_support=132` across a 122 bp
+gap. Aggregate performance is unchanged from Cycle741 because this is a
+diagnostic-only cycle: full+contained recall `0.615`, partial/full recall
+`0.920`, mean transcript coverage `0.783651`, records `181.25`, uncontained
+`9.0`, and chimeric rate `0.048983`. The comparison table is
+`work/cycle742-mixed-gap-read-pair-evidence/cycle742_performance_comparison.tsv`.
+The next conversion step should use this table to materialize only
+read/pair-supported mixed gap bridges, starting with `YER011W_mRNA`, rather
+than pushing unsupported Arabidopsis gaps.
+
 Cycle741 turns the Cycle740 mixed-stitch candidates into an evaluated
 diagnostic replay. When
 `--run-direct-terminal-partial-post-bridge-mixed-stitch-replay` is enabled, the

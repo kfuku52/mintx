@@ -447,6 +447,21 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_APPLIED_FIELDS = [
     "stitched_records",
     "stitched_bases",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_EVIDENCE_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "gap_side",
+    "left_record",
+    "right_record",
+    "gap_bases",
+    "k",
+    "left_record_kmers",
+    "right_record_kmers",
+    "single_read_link_support",
+    "read_pair_link_support",
+    "gap_bridge_evidence_class",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -758,6 +773,12 @@ def main() -> int:
             "fail before promoting the mixed-stitch replay when its gate fails; "
             "by default failed mixed stitches remain diagnostic-only"
         ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-mixed-gap-evidence-k",
+        type=int,
+        default=21,
+        help="k-mer size for read/pair support around mixed residual gap candidates",
     )
     parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
@@ -1086,6 +1107,13 @@ def main() -> int:
                     / "direct_terminal_partial_post_bridge_mixed_stitch_candidates.tsv",
                     cases,
                     args.outdir,
+                )
+                write_direct_terminal_partial_post_bridge_mixed_gap_evidence(
+                    args.outdir
+                    / "direct_terminal_partial_post_bridge_mixed_gap_evidence.tsv",
+                    cases,
+                    args.outdir,
+                    args.direct_terminal_partial_post_bridge_mixed_gap_evidence_k,
                 )
                 if direct_terminal_partial_read_overhang_gate_failed(
                     bridge_gate_rows,
@@ -4336,6 +4364,169 @@ def mixed_stitch_candidate_status_and_action(
     if upstream or downstream:
         return "neighbor_bound_without_sequence_overlap", "inspect_neighbor_bound"
     return "no_same_transcript_neighbor", "no_stitch_candidate"
+
+
+def write_direct_terminal_partial_post_bridge_mixed_gap_evidence(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    k: int,
+) -> None:
+    candidates = read_tsv(
+        current_outdir
+        / "direct_terminal_partial_post_bridge_mixed_stitch_candidates.tsv"
+    )
+    rows = []
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        records = read_fasta_by_name(paths["direct_terminal_partial_gap_bridge"])
+        read_pairs = list(
+            read_pair_sequences(
+                case.reads_dir / "reads_1.fq",
+                case.reads_dir / "reads_2.fq",
+            )
+        )
+        for candidate in candidates:
+            if candidate.get("label", "") != case.label:
+                continue
+            rows.extend(mixed_gap_evidence_rows(candidate, records, read_pairs, k))
+    write_tsv(
+        path,
+        rows,
+        DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_EVIDENCE_FIELDS,
+    )
+
+
+def mixed_gap_evidence_rows(
+    candidate: dict[str, str],
+    records: dict[str, str],
+    read_pairs: list[tuple[str, str]],
+    k: int,
+) -> list[dict[str, str]]:
+    rows = []
+    source_record = candidate.get("source_record", "")
+    source_seq = oriented_stitch_sequence(
+        records,
+        source_record,
+        candidate.get("source_orientation", ""),
+    )
+    upstream_gap = int_or_zero(candidate.get("upstream_gap_bases", ""))
+    if upstream_gap > 0 and candidate.get("upstream_record", ""):
+        upstream_seq = oriented_stitch_sequence(
+            records,
+            candidate.get("upstream_record", ""),
+            candidate.get("upstream_orientation", ""),
+        )
+        rows.append(
+            mixed_gap_evidence_row(
+                candidate,
+                "upstream_source",
+                candidate.get("upstream_record", ""),
+                source_record,
+                upstream_gap,
+                upstream_seq,
+                source_seq,
+                read_pairs,
+                k,
+            )
+        )
+    downstream_gap = int_or_zero(candidate.get("downstream_gap_bases", ""))
+    if downstream_gap > 0 and candidate.get("downstream_record", ""):
+        downstream_seq = oriented_stitch_sequence(
+            records,
+            candidate.get("downstream_record", ""),
+            candidate.get("downstream_orientation", ""),
+        )
+        rows.append(
+            mixed_gap_evidence_row(
+                candidate,
+                "source_downstream",
+                source_record,
+                candidate.get("downstream_record", ""),
+                downstream_gap,
+                source_seq,
+                downstream_seq,
+                read_pairs,
+                k,
+            )
+        )
+    return rows
+
+
+def mixed_gap_evidence_row(
+    candidate: dict[str, str],
+    gap_side: str,
+    left_record: str,
+    right_record: str,
+    gap_bases: int,
+    left_seq: str,
+    right_seq: str,
+    read_pairs: list[tuple[str, str]],
+    k: int,
+) -> dict[str, str]:
+    left_kmers = sequence_kmers(left_seq, k)
+    right_kmers = sequence_kmers(right_seq, k)
+    single_support = 0
+    pair_support = 0
+    for left_read, right_read in read_pairs:
+        left_read_has_left = read_sequence_has_kmer(left_read, left_kmers, k)
+        left_read_has_right = read_sequence_has_kmer(left_read, right_kmers, k)
+        right_read_has_left = read_sequence_has_kmer(right_read, left_kmers, k)
+        right_read_has_right = read_sequence_has_kmer(right_read, right_kmers, k)
+        if (left_read_has_left and left_read_has_right) or (
+            right_read_has_left and right_read_has_right
+        ):
+            single_support += 1
+        if (left_read_has_left or right_read_has_left) and (
+            left_read_has_right or right_read_has_right
+        ):
+            pair_support += 1
+    return {
+        "label": candidate.get("label", ""),
+        "candidate_id": candidate.get("candidate_id", ""),
+        "transcript": candidate.get("transcript", ""),
+        "gap_side": gap_side,
+        "left_record": left_record,
+        "right_record": right_record,
+        "gap_bases": str(gap_bases),
+        "k": str(k),
+        "left_record_kmers": str(len(left_kmers)),
+        "right_record_kmers": str(len(right_kmers)),
+        "single_read_link_support": str(single_support),
+        "read_pair_link_support": str(pair_support),
+        "gap_bridge_evidence_class": mixed_gap_evidence_class(
+            single_support,
+            pair_support,
+        ),
+    }
+
+
+def sequence_kmers(sequence: str, k: int) -> set[str]:
+    if k <= 0 or len(sequence) < k:
+        return set()
+    return {
+        sequence[i : i + k]
+        for i in range(len(sequence) - k + 1)
+        if set(sequence[i : i + k]) <= {"A", "C", "G", "T"}
+    }
+
+
+def read_sequence_has_kmer(sequence: str, kmers: set[str], k: int) -> bool:
+    if not kmers or k <= 0:
+        return False
+    return any(
+        read_seq[i : i + k] in kmers
+        for read_seq in (sequence, reverse_complement(sequence))
+        for i in range(max(0, len(read_seq) - k + 1))
+    )
+
+
+def mixed_gap_evidence_class(single_support: int, pair_support: int) -> str:
+    if single_support > 0:
+        return "single_read_spans_gap"
+    if pair_support > 0:
+        return "paired_reads_bridge_gap"
+    return "no_read_pair_gap_bridge"
 
 
 def direct_terminal_partial_mixed_stitch_input_stage(args: argparse.Namespace) -> str:

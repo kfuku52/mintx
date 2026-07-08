@@ -1558,6 +1558,34 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["stitched_records"], "upA;source1;downB")
         self.assertEqual(row["stitched_sequence"], "AAAACCCCGGGG")
 
+    def test_mixed_gap_evidence_counts_single_and_pair_links(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.mixed_gap_evidence_row(
+            {
+                "label": "seedA",
+                "candidate_id": "cand1",
+                "transcript": "tx1",
+            },
+            "upstream_source",
+            "upA",
+            "source1",
+            12,
+            "AAAACCCCGGGG",
+            "TTTTACACGCGC",
+            [
+                ("AAAACCCCTTTTACAC", "NNNNNNNN"),
+                ("AAAACCCC", "TTTTACAC"),
+                ("CCCCCCCC", "GGGGGGGG"),
+            ],
+            5,
+        )
+
+        self.assertEqual(row["single_read_link_support"], "1")
+        self.assertEqual(row["read_pair_link_support"], "2")
+        self.assertEqual(row["gap_bridge_evidence_class"], "single_read_spans_gap")
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:
