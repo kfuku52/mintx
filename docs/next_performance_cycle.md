@@ -4,6 +4,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle664 replaces Cycle663's bounded terminal-trim window emission with
+selected offset emission in `bench/probe_terminal_zero_support_trims.py`.
+`--emit-trim-offset` is repeatable and, when present, emits only
+`center+offset` trim boundaries instead of the whole before/after window. On
+the four tracked degraded cases, the guarded
+`source_sink_selected_tail_prefix`/left-side probe with `--emit-trim-offset 3`
+keeps the Cycle660/Cycle663 recall profile while removing the Cycle663 window
+noise: mean full+contained recall is `0.555`, partial/full recall is `0.920`,
+and mean transcript coverage is `0.777`; records fall from Cycle663 `190.8`
+to `177.8`, and uncontained records fall from `15.5` to `9.0`. Relative to
+Cycle654, full+contained recall is up (`0.540 -> 0.555`) with slightly fewer
+records (`176.8 -> 177.8`) and slightly lower uncontained noise
+(`9.2 -> 9.0`). This validates the boundary-offset idea as the next candidate
+production rule, but it still depends on a chosen offset rather than a fully
+derived reads-only boundary selector.
+
 Cycle663 narrows the Cycle662 terminal trim window with a truth-free
 candidate-level guard. `bench/probe_terminal_zero_support_trims.py` now accepts
 `--require-record-token` and `--allowed-side`, allowing the probe to apply the

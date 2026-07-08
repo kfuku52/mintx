@@ -43,6 +43,7 @@ SUMMARY_FIELDS = [
     "min_best_other_jaccard",
     "emit_trim_window_before",
     "emit_trim_window_after",
+    "emit_trim_offsets",
 ]
 
 
@@ -65,6 +66,12 @@ def main() -> int:
     parser.add_argument("--emit-trim-window-before", type=int, default=0)
     parser.add_argument("--emit-trim-window-after", type=int, default=0)
     parser.add_argument(
+        "--emit-trim-offset",
+        action="append",
+        default=[],
+        help="emit center+OFFSET instead of the full window; repeatable",
+    )
+    parser.add_argument(
         "--require-record-token",
         default="",
         help="only select records whose FASTA header contains this token",
@@ -82,6 +89,7 @@ def main() -> int:
         raise SystemExit("--k must be positive")
     if args.emit_trim_window_before < 0 or args.emit_trim_window_after < 0:
         raise SystemExit("--emit-trim-window-before/after must be non-negative")
+    trim_offsets = [parse_int(raw) for raw in args.emit_trim_offset]
     records = read_fasta(Path(args.assembly))
     read_counts = read_kmer_counts([Path(path) for path in args.left + args.right], args.k)
     record_kmers = {
@@ -106,7 +114,7 @@ def main() -> int:
             candidates.append(candidate)
             if candidate["selected"] != "1":
                 continue
-            for trim_bases in emitted_trim_bases(candidate, args):
+            for trim_bases in emitted_trim_bases(candidate, args, trim_offsets):
                 trimmed = trim_sequence(sequence, candidate["side"], trim_bases)
                 if not trimmed or trimmed in seen_sequences:
                     duplicate_records += 1
@@ -140,13 +148,27 @@ def main() -> int:
             "min_best_other_jaccard": str(args.min_best_other_jaccard),
             "emit_trim_window_before": str(args.emit_trim_window_before),
             "emit_trim_window_after": str(args.emit_trim_window_after),
+            "emit_trim_offsets": ",".join(str(offset) for offset in trim_offsets),
         },
     )
     return 0
 
 
-def emitted_trim_bases(candidate: dict[str, str], args: argparse.Namespace) -> list[int]:
+def emitted_trim_bases(
+    candidate: dict[str, str],
+    args: argparse.Namespace,
+    trim_offsets: list[int],
+) -> list[int]:
     center = parse_int(candidate["trim_bases"])
+    if trim_offsets:
+        values = []
+        seen = set()
+        for offset in trim_offsets:
+            trim_bases = center + offset
+            if args.min_trim_bases <= trim_bases <= args.max_trim_bases and trim_bases not in seen:
+                values.append(trim_bases)
+                seen.add(trim_bases)
+        return values
     start = max(args.min_trim_bases, center - args.emit_trim_window_before)
     end = min(args.max_trim_bases, center + args.emit_trim_window_after)
     return list(range(start, end + 1))
