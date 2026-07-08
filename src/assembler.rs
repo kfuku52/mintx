@@ -24407,6 +24407,22 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
                 }
                 continue;
             }
+            let actual_best_possible_spec = BoundaryJoinPendingSpec {
+                left_cut,
+                right_start,
+                right_join_start,
+                output_len,
+                overlap,
+                join_novel_kmers: 0,
+            };
+            if !boundary_join_spec_can_enter_top(
+                &specs,
+                &actual_best_possible_spec,
+                config.max_candidates_per_pair,
+            ) {
+                stats.top_bound_skipped_candidates += 1;
+                continue;
+            }
             let join_novel_kmers = if config.max_join_novel_kmers == 0 {
                 if let Some(reject_kind) = boundary_join_zero_novel_reject_kind(
                     &left.seq,

@@ -11,6 +11,35 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 629 Boundary-Join Post-Overlap Top-Bound Recheck
+
+Cycle 629 tightens the Cycle 628 boundary-join precheck by re-running the
+per-pair top-candidate admission test after the exact overlap is known. Some
+cutpoint pairs pass the optimistic precheck but, after their actual overlap and
+output length are calculated, can no longer enter the capped top set. MinTx now
+skips those pairs before novel-kmer scoring and pending-candidate
+materialization.
+
+Artifacts:
+
+- Comparison table: `work/cycle629-boundary-cutpoint-cache/comparison_table.tsv`
+- Final MinTx run: `work/cycle629-boundary-cutpoint-cache/final/summary.tsv`
+- 10-cycle reference source: `work/cycle619-risk-metrics-profile-subset/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records | read-terminal ms | boundary-join ms | boundary candidate-generation ms | pending candidates |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle619 | mintx_swissprot_sketch_internal | 6.568 | 37.4 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | n/a | n/a | n/a | n/a |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 | n/a | n/a | n/a | n/a |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 | n/a | n/a | n/a | n/a |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 | n/a | n/a | n/a | n/a |
+| Cycle628 | mintx_risky boundary precheck | 1.077 | 32.9 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 328 | 442 | 430 | 9695 |
+| Cycle629 | mintx_risky post-overlap top-bound recheck | 1.068 | 31.1 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 348 | 410 | 398 | 6711 |
+
+Cycle629 preserves the Cycle628 assembly metrics exactly while cutting wall time
+from `1.077s` to `1.068s` and peak RSS from `32.9` to `31.1 MiB`. Boundary-join
+time drops from `442ms` to `410ms`, candidate-generation time drops from
+`430ms` to `398ms`, and pending candidates drop from `9695` to `6711`.
+
 ## Cycle 628 Boundary-Join Precheck Before Overlap Scan
 
 Cycle 628 adds a conservative precheck inside boundary-join candidate
