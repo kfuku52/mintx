@@ -104,6 +104,69 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual([row[0].split()[0] for row in union_rows], ["rec1", "partial_terminal_walk_1"])
             self.assertEqual([row[1] for row in union_rows], ["AAAACCCC", "AAAACCCCGGGGTT"])
 
+    def test_recovers_reverse_oriented_right_terminal_walk_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nGGGGTTTT\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe\tright\t6\t"
+                "rec1\t-\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nCCCCGGGGTT\n+\n##########\n")
+            empty_reads = root / "empty.fq"
+            empty_reads.write_text("")
+            out = root / "walks.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "walks.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--side",
+                    "right",
+                    "--left",
+                    str(reads),
+                    "--right",
+                    str(empty_reads),
+                    "--walk-k",
+                    "4",
+                    "--min-edge-count",
+                    "1",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["status"], "walk_candidate")
+            self.assertEqual(rows[0]["record_orientation"], "-")
+            self.assertEqual(rows[0]["seed"], "CCCC")
+            self.assertEqual(rows[0]["extension_sequence"], "GGGGTT")
+            self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCGGGGTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["unsupported_orientation_rows"], "0")
+            self.assertEqual(summary_row["walk_candidate_rows"], "1")
+
     def test_marks_ambiguous_walk(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

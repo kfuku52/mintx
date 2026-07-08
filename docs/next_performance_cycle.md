@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle685 removes an artificial orientation blind spot from the near-full
+terminal-walk probe. `bench/probe_partial_terminal_walk_extensions.py` now
+handles `record_orientation=-` by reverse-complementing the terminal record into
+target orientation before choosing the walk seed; emitted extensions and FASTA
+records are written in the same target-oriented sequence convention already
+used by `bench/materialize_partial_terminal_extensions.py`. A new unit test
+covers a reverse-oriented right-terminal walk that recovers
+`AAAACCCCGGGGTT` from a stored `GGGGTTTT` terminal record. Re-running the
+four-case near-full runner changes all formerly unsupported-orientation rows
+into real walk outcomes: Arabidopsis seed2 has one `ambiguous_walk` and two
+`no_walk` rows, and seed3 has two `no_walk` rows. None passes the current
+gap75/materializer selection gates, so Cycle685 preserves the Cycle684 sequence
+sets and metrics: mean full+contained recall `0.580`, partial/full recall
+`0.920`, mean transcript coverage `0.780393`, records `179.0`, uncontained
+`9.0`, and chimeric rate `0.049768`. Compared with the 10-cycle reference
+Cycle675, Cycle685 improves full+contained recall `0.555 -> 0.580` and mean
+coverage `0.777473 -> 0.780393` while keeping uncontained at `9.0`. The
+comparison table is
+`work/cycle685-reverse-oriented-terminal-walk/cycle685_performance_comparison.tsv`.
+
 Cycle684 turns the Cycle681-Cycle683 near-full terminal-walk replay into a
 single runner. `bench/run_near_full_terminal_walk_replay.py` accepts repeated
 `--case LABEL=COMPONENT_FASTA:READ_DIR:TRUTH_FASTA` entries, runs

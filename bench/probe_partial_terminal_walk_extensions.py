@@ -290,22 +290,23 @@ def probe_row(
     record = records.get(row.get("terminal_record", ""))
     if record is None:
         return result_row(row, row_index, "missing_record", "", empty_walk(), record, args), None
-    if row.get("record_orientation", "+") != "+":
+    terminal_seq = orient_sequence(record.seq, row.get("record_orientation", "+"))
+    if terminal_seq is None:
         return (
             result_row(row, row_index, "unsupported_orientation", "", empty_walk(), record, args),
             None,
         )
-    if len(record.seq) < args.walk_k:
+    if len(terminal_seq) < args.walk_k:
         return result_row(row, row_index, "seed_too_short", "", empty_walk(), record, args), None
 
     side = row.get("terminal_side", "")
     if side == "left":
-        walk_seed_seq = reverse_complement(record.seq)
+        walk_seed_seq = reverse_complement(terminal_seq)
         seed = walk_seed_seq[-args.walk_k :]
         walk = terminal_walk(graph, seed, args)
         extension = reverse_complement(walk.extension)
     else:
-        seed = record.seq[-args.walk_k :]
+        seed = terminal_seq[-args.walk_k :]
         walk = terminal_walk(graph, seed, args)
         extension = walk.extension
 
@@ -336,7 +337,7 @@ def probe_row(
     if status != "walk_candidate":
         return out, None
     extended_seq = (
-        emitted_extension + record.seq if side == "left" else record.seq + emitted_extension
+        emitted_extension + terminal_seq if side == "left" else terminal_seq + emitted_extension
     )
     return out, FastaRecord(extended_header(out, row, record), extended_seq)
 
@@ -808,6 +809,16 @@ def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
 
 def reverse_complement(seq: str) -> str:
     return seq.translate(DNA_COMPLEMENT)[::-1]
+
+
+def orient_sequence(seq: str, orientation: str) -> str | None:
+    orientation = orientation or "+"
+    seq = seq.upper()
+    if orientation == "+":
+        return seq
+    if orientation == "-":
+        return reverse_complement(seq)
+    return None
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
