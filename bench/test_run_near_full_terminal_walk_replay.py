@@ -182,6 +182,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["impact_baseline"], "previous")
             self.assertEqual(rows[0]["candidate_id"], "walk1")
+            self.assertEqual(rows[0]["terminal_side"], "right")
+            self.assertEqual(rows[0]["extension_bases"], "15")
+            self.assertEqual(rows[0]["gap_remaining_bases"], "10")
+            self.assertEqual(rows[0]["read_support"], "3")
             self.assertEqual(rows[0]["status_deltas"], "partial->full")
             self.assertEqual(rows[0]["effect_class"], "full_plus_gain")
             self.assertEqual(rows[0]["full_plus_gain"], "1")
@@ -333,10 +337,32 @@ def write_applied_selected(
     transcript: str,
     stop_reason: str,
 ) -> None:
-    fields = ["candidate_id", "transcripts", "walk_stop_reason"]
+    fields = [
+        "candidate_id",
+        "transcripts",
+        "terminal_side",
+        "extension_bases",
+        "gap_bases",
+        "gap_remaining_bases",
+        "read_support",
+        "support_margin",
+        "branch_points",
+        "branch_min_count_ratio",
+        "branch_max_second_count",
+        "walk_stop_reason",
+    ]
     values = {
         "candidate_id": candidate_id,
         "transcripts": transcript,
+        "terminal_side": "right",
+        "extension_bases": "15",
+        "gap_bases": "25",
+        "gap_remaining_bases": "10",
+        "read_support": "3",
+        "support_margin": "2",
+        "branch_points": "1",
+        "branch_min_count_ratio": "5",
+        "branch_max_second_count": "1",
         "walk_stop_reason": stop_reason,
     }
     path.write_text(

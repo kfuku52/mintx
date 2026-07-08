@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle696 adds truth-independent candidate metadata to the terminal-walk impact
+table. `candidate_delta_summary.tsv` now carries the applied candidate's
+terminal side, extension length, gap size, remaining gap, read support, support
+margin, and branch metadata beside the truth-derived `effect_class`. Re-running
+the Cycle695 operating point with the expected input manifest exactly
+reproduces all four materialized sequence sets and keeps metrics unchanged:
+mean full+contained recall `0.585`, partial/full recall `0.920`, mean
+transcript coverage `0.780850`, records `179.75`, uncontained `9.0`, and
+chimeric rate `0.049511`. The metadata shows why the Cycle693 gap-bound
+`AT2G43120.2` no-effect row should not be pruned by simple support or gap guards:
+it is a right-terminal exact gap closure (`extension_bases=142`,
+`gap_bases=142`, `gap_remaining_bases=0`) with `read_support=7`,
+`support_margin=7`, `branch_points=2`, and branch ratio `17` with second count
+`1`, yet transcript coverage/status do not improve. Compared with the 10-cycle
+reference Cycle686, Cycle696 improves full+contained recall `0.580 -> 0.585`
+and mean coverage `0.780393 -> 0.780850` without raising uncontained. The
+comparison table is
+`work/cycle696-candidate-metadata-audit/cycle696_performance_comparison.tsv`.
+
 Cycle695 adds an aggregate candidate-effect summary for the near-full
 terminal-walk runner. After writing `candidate_delta_summary.tsv`, the runner
 now also writes `candidate_effect_summary.tsv`, grouping applied candidates by
