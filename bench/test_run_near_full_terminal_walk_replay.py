@@ -1615,12 +1615,21 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "leftA": "GGGAAA",
                 "rightB": "CCCGGG",
             },
-            [
-                ("read1", "AAATTTCCC"),
-                ("read2", "AAATTTCCC"),
-                ("read3", "AAAGGGCCC"),
-            ],
+            list(
+                module.oriented_named_reads_from_pairs(
+                    [
+                        ("AAATTTCCC", "GGGCCC"),
+                        ("AAATTTCCC", "TTTAAA"),
+                        ("AAAGGGCCC", "AAAGGG"),
+                    ]
+                )
+            ),
             1,
+            read_pairs=[
+                ("AAATTTCCC", "GGGCCC"),
+                ("AAATTTCCC", "TTTAAA"),
+                ("AAAGGGCCC", "AAAGGG"),
+            ],
         )
 
         self.assertEqual(row["status"], "applied")
@@ -1629,6 +1638,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["distinct_bridge_inserts"], "2")
         self.assertEqual(row["selected_bridge_insert_gap_delta"], "-9")
         self.assertEqual(row["selected_bridge_insert_gap_fraction"], "0.25")
+        self.assertEqual(row["selected_bridge_mate_any_terminal_support"], "2")
+        self.assertEqual(row["selected_bridge_mate_left_terminal_support"], "1")
+        self.assertEqual(row["selected_bridge_mate_right_terminal_support"], "1")
+        self.assertEqual(row["selected_bridge_mate_both_terminal_support"], "0")
         self.assertEqual(row["stitched_sequence"], "GGGAAATTTCCCGGG")
 
     def test_materialize_mixed_gap_bridge_skips_short_insert_for_gap(
@@ -1654,11 +1667,19 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "leftA": "GGGAAA",
                 "rightB": "CCCGGG",
             },
-            [
-                ("read1", "AAATTTCCC"),
-                ("read2", "AAATTTCCC"),
-            ],
+            list(
+                module.oriented_named_reads_from_pairs(
+                    [
+                        ("AAATTTCCC", "GGGCCC"),
+                        ("AAATTTCCC", "AAACCC"),
+                    ]
+                )
+            ),
             1,
+            read_pairs=[
+                ("AAATTTCCC", "GGGCCC"),
+                ("AAATTTCCC", "AAACCC"),
+            ],
             min_insert_gap_fraction=0.9,
         )
 
@@ -1667,6 +1688,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["selected_bridge_support"], "2")
         self.assertEqual(row["selected_bridge_insert_gap_delta"], "-9")
         self.assertEqual(row["selected_bridge_insert_gap_fraction"], "0.25")
+        self.assertEqual(row["selected_bridge_mate_any_terminal_support"], "2")
+        self.assertEqual(row["selected_bridge_mate_left_terminal_support"], "1")
+        self.assertEqual(row["selected_bridge_mate_right_terminal_support"], "2")
+        self.assertEqual(row["selected_bridge_mate_both_terminal_support"], "1")
         self.assertEqual(row["stitched_sequence"], "")
 
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(

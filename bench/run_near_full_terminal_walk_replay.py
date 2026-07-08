@@ -484,6 +484,10 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "distinct_bridge_inserts",
     "selected_bridge_insert_gap_delta",
     "selected_bridge_insert_gap_fraction",
+    "selected_bridge_mate_any_terminal_support",
+    "selected_bridge_mate_left_terminal_support",
+    "selected_bridge_mate_right_terminal_support",
+    "selected_bridge_mate_both_terminal_support",
     "status",
     "replay_record",
     "stitched_bases",
@@ -4730,12 +4734,13 @@ def run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
     )
     for case in cases:
         paths = case_paths(current_outdir, case)
-        reads = list(
-            oriented_named_reads(
+        read_pairs = list(
+            read_pair_sequences(
                 case.reads_dir / "reads_1.fq",
                 case.reads_dir / "reads_2.fq",
             )
         )
+        reads = list(oriented_named_reads_from_pairs(read_pairs))
         materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
             case.label,
             paths[input_stage],
@@ -4743,6 +4748,7 @@ def run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
             paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_applied"],
             evidence_rows,
             reads,
+            read_pairs=read_pairs,
             min_insert_gap_fraction=min_insert_gap_fraction,
         )
         command = build_eval_for_assembly_command(
@@ -4766,6 +4772,7 @@ def materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
     applied_out: Path,
     evidence_rows: list[dict[str, str]],
     reads: list[tuple[str, str]],
+    read_pairs: list[tuple[str, str]] | None = None,
     min_insert_gap_fraction: float = 0.0,
 ) -> None:
     records = read_fasta_records(assembly)
@@ -4781,6 +4788,7 @@ def materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
             records_by_name,
             reads,
             replay_index,
+            read_pairs=read_pairs,
             min_insert_gap_fraction=min_insert_gap_fraction,
         )
         applied_rows.append(result)
@@ -4810,6 +4818,7 @@ def materialize_mixed_gap_bridge_evidence(
     records_by_name: dict[str, str],
     reads: list[tuple[str, str]],
     replay_index: int,
+    read_pairs: list[tuple[str, str]] | None = None,
     min_insert_gap_fraction: float = 0.0,
 ) -> dict[str, str]:
     if evidence.get("terminal_gap_bridge_evidence_class", "") != "single_read_spans_gap":
@@ -4844,6 +4853,12 @@ def materialize_mixed_gap_bridge_evidence(
         inserts.items(),
         key=lambda item: (len(item[1]), -len(item[0]), item[0]),
     )
+    mate_terminal_support = selected_bridge_mate_terminal_support(
+        read_names,
+        read_pairs or [],
+        evidence.get("terminal_left_kmer", ""),
+        evidence.get("terminal_right_kmer", ""),
+    )
     gap_bases = int_or_zero(evidence.get("gap_bases", ""))
     if (
         min_insert_gap_fraction > 0
@@ -4858,6 +4873,7 @@ def materialize_mixed_gap_bridge_evidence(
             read_names,
             "",
             distinct_bridge_inserts=len(inserts),
+            mate_terminal_support=mate_terminal_support,
         )
     replay_record = f"direct_terminal_partial_post_bridge_mixed_gap_bridge_{replay_index}"
     seq = left_seq + selected + right_seq
@@ -4869,6 +4885,7 @@ def materialize_mixed_gap_bridge_evidence(
         read_names,
         seq,
         distinct_bridge_inserts=len(inserts),
+        mate_terminal_support=mate_terminal_support,
     )
 
 
@@ -4885,6 +4902,58 @@ def mixed_gap_bridge_inserts_from_reads(
         if insert is not None:
             inserts.setdefault(insert, []).append(name)
     return inserts
+
+
+def selected_bridge_mate_terminal_support(
+    read_names: list[str],
+    read_pairs: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+) -> dict[str, int]:
+    support = {"any": 0, "left": 0, "right": 0, "both": 0}
+    if not read_pairs or not left_kmer or not right_kmer:
+        return support
+    seen = set()
+    for read_name in read_names:
+        parsed = parse_synthetic_read_name(read_name)
+        if parsed is None:
+            continue
+        index, side = parsed
+        if index < 1 or index > len(read_pairs):
+            continue
+        key = (index, side)
+        if key in seen:
+            continue
+        seen.add(key)
+        mate_side = 1 if side == 2 else 2
+        mate_sequence = read_pairs[index - 1][mate_side - 1]
+        has_left = sequence_contains_oriented_kmer(mate_sequence, left_kmer)
+        has_right = sequence_contains_oriented_kmer(mate_sequence, right_kmer)
+        if has_left:
+            support["left"] += 1
+        if has_right:
+            support["right"] += 1
+        if has_left and has_right:
+            support["both"] += 1
+        if has_left or has_right:
+            support["any"] += 1
+    return support
+
+
+def parse_synthetic_read_name(read_name: str) -> tuple[int, int] | None:
+    parts = read_name.split("/")
+    if len(parts) < 2 or not parts[0].startswith("read"):
+        return None
+    raw_index = parts[0][4:]
+    if not raw_index.isdigit() or parts[1] not in {"1", "2"}:
+        return None
+    return int(raw_index), int(parts[1])
+
+
+def sequence_contains_oriented_kmer(sequence: str, kmer: str) -> bool:
+    if not sequence or not kmer:
+        return False
+    return kmer in sequence or kmer in reverse_complement(sequence)
 
 
 def oriented_gap_left_sequence(sequence: str, terminal_left_kmer: str) -> str:
@@ -4931,7 +5000,9 @@ def mixed_gap_bridge_applied_row(
     read_names: list[str],
     stitched_sequence: str,
     distinct_bridge_inserts: int = 0,
+    mate_terminal_support: dict[str, int] | None = None,
 ) -> dict[str, str]:
+    mate_terminal_support = mate_terminal_support or {}
     return {
         "label": evidence.get("label", ""),
         "candidate_id": evidence.get("candidate_id", ""),
@@ -4958,6 +5029,18 @@ def mixed_gap_bridge_applied_row(
         "selected_bridge_insert_gap_fraction": bridge_insert_gap_fraction(
             evidence.get("gap_bases", ""),
             selected_insert,
+        ),
+        "selected_bridge_mate_any_terminal_support": str(
+            mate_terminal_support.get("any", 0)
+        ),
+        "selected_bridge_mate_left_terminal_support": str(
+            mate_terminal_support.get("left", 0)
+        ),
+        "selected_bridge_mate_right_terminal_support": str(
+            mate_terminal_support.get("right", 0)
+        ),
+        "selected_bridge_mate_both_terminal_support": str(
+            mate_terminal_support.get("both", 0)
         ),
         "status": status,
         "replay_record": replay_record,
@@ -4989,8 +5072,14 @@ def mixed_gap_bridge_header(row: dict[str, str]) -> str:
 
 
 def oriented_named_reads(left_path: Path, right_path: Path):
-    for side, path in (("1", left_path), ("2", right_path)):
-        for index, sequence in enumerate(fastq_sequences(path), start=1):
+    return oriented_named_reads_from_pairs(
+        list(read_pair_sequences(left_path, right_path))
+    )
+
+
+def oriented_named_reads_from_pairs(read_pairs: list[tuple[str, str]]):
+    for index, (left_sequence, right_sequence) in enumerate(read_pairs, start=1):
+        for side, sequence in (("1", left_sequence), ("2", right_sequence)):
             name = f"read{index}/{side}"
             yield name, sequence
             yield name + "/rc", reverse_complement(sequence)

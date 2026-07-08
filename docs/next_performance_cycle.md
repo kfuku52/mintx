@@ -4,6 +4,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle746 adds mate-terminal diagnostics for terminal mixed-gap bridge rows. The
+mixed-gap bridge materializer now keeps the paired FASTQ context for selected
+bridge-supporting reads and reports whether their mates touch the left terminal
+k-mer, right terminal k-mer, either terminal, or both terminals. This is meant
+to distinguish a short single-read bridge that has pair evidence for the
+missing residual sequence from one that only has a local short repeat-like
+span. With the Cycle745 short-insert guard still set to `0.9`, final promoted
+performance remains unchanged:
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle736 | 4 | 0.610 | 0.920 | 0.783461 | 181.00 | 9.00 | 0.049015 |
+| Cycle745 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle746 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+
+The comparison table is
+`work/cycle746-mixed-gap-bridge-mate-terminal-diagnostic/cycle746_performance_comparison.tsv`.
+The mixed-gap bridge gate passes with zero full/partial/coverage,
+uncontained, chimeric, and record deltas. The key diagnostic is the yeast
+`YER011W_mRNA` row in
+`work/cycle746-mixed-gap-bridge-mate-terminal-diagnostic/yeast_seed1/direct_terminal_partial_post_bridge_mixed_gap_bridge_applied.tsv`:
+the selected insert remains 50 bp for a 122 bp gap, and only one of the five
+supporting reads has a mate touching either terminal. That mate touches the
+left terminal only (`mate_left=1`, `mate_right=0`, `mate_both=0`). This argues
+against a simple paired-read completion of the remaining 72 bp for this
+candidate. The next recall-seeking step should therefore stop treating this
+specific YER011W bridge as a promising full-conversion target and instead look
+for other partials with either insert/gap fraction near 1.0 or stronger
+mate-both-terminal support.
+
 Cycle745 adds a pre-evaluation insert-vs-gap guard for terminal mixed-gap
 bridge materialization. The new
 `--direct-terminal-partial-post-bridge-mixed-gap-bridge-min-insert-gap-fraction`
