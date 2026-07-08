@@ -11,6 +11,53 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 644 Kmer-Preserving Read-Terminal Prune
+
+Cycle 644 backs off the Cycle643 read-terminal stronger-alternative guard enough
+to preserve full-transcript k-mer recall. The bridge-sum tie-break remains in
+place, but the noisy full-chase preset now requires a slightly tighter
+same-neighborhood unitig-Jaccard match before pruning a read-terminal record:
+
+- `--component-prune-read-terminal-stronger-alt-min-unitig-jaccard 0.84`
+
+The Cycle643 `0.83` threshold removed one additional uncontained
+read-terminal/source-sink-tail record, but that record carried the only
+full-kmer support for `AT1G30814.2`. A direct trim audit showed it does not
+become truth-contained after <=20 bp terminal trimming; it is an isoform-internal
+composition problem rather than a simple terminal overhang. Because the noisy
+risky preset is meant to chase recall, Cycle644 restores that record instead of
+accepting the full-kmer loss.
+
+On the Arabidopsis degraded seed1 benchmark, full+contained remains `0.58`,
+partial/full remains `0.86`, mean transcript coverage remains `0.7426`,
+full-kmer recall recovers from `0.74` to `0.76`, and k-mer precision remains
+`1.0000`. Uncontained contigs return from `4` to `5`; all five are
+truth-kmer-supported and have no novel k-mers. Runtime is `0.931s` and RSS is
+`37.4` MiB in the single formal run.
+
+Artifacts:
+
+- Comparison table: `work/cycle644-read-terminal-kmer-preserving-prune/comparison_table.tsv`
+- Compare run: `work/cycle644-read-terminal-kmer-preserving-prune/j084-compare/summary.tsv`
+- Origin summary: `work/cycle644-read-terminal-kmer-preserving-prune/j084-compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle634-near-duplicate-replay-drop/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle643-read-terminal-stronger-sum-prune/j083-compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 |
+| Cycle634 | mintx_risky length-gated near-duplicate replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | n/a | 0.9990 | 19 | 88 |
+| Cycle643 | mintx_risky read-terminal stronger-sum prune | 0.935 | 38.3 | 0.580 | 0.860 | 0.743 | 0.740 | 1.0000 | 4 | 186 |
+| Cycle644 | mintx_risky kmer-preserving stronger-sum prune | 0.931 | 37.4 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 187 |
+
+The next uncontained-reduction attempt should avoid pruning truth-kmer-rich
+read-terminal records outright. Better directions are isoform-internal path
+composition checks, read-pair consistency across the suspected swapped interval,
+or emitting a contained/trimmed companion when a risky record is the only
+full-kmer support for a transcript-like k-mer set.
+
 ## Cycle 643 Read-Terminal Stronger-Sum Prune
 
 Cycle 643 tightens the default noisy full-chase component preset's

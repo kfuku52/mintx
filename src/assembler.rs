@@ -3815,7 +3815,7 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_prune_read_terminal_boundary_join = true;
     args.component_prune_read_terminal_source_sink_tail_max_bases = 500;
     args.component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard = 0.80;
-    args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard = 0.83;
+    args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard = 0.84;
     args.component_prune_multipart_high_mean_cov = 50.0;
     if read_terminal_extend_preset_was_manual {
         args.component_read_terminal_extend_preset =
@@ -42695,7 +42695,7 @@ mod tests {
         );
         assert_eq!(
             args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard,
-            0.83
+            0.84
         );
         assert_eq!(args.component_prune_multipart_high_mean_cov, 50.0);
     }
