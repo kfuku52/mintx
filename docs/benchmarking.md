@@ -11,6 +11,80 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 649 Recent-Prune Overfit Audit
+
+Cycle 649 audits whether the recent risky-profile cleanup rules generalize or
+overfit the Arabidopsis degraded seed1 benchmark. No new assembler behavior is
+promoted in this cycle; the output is an ablation matrix over four held-out-ish
+checks:
+
+- Arabidopsis degraded seed1, the development target;
+- Arabidopsis degraded seed2;
+- Arabidopsis degraded seed3;
+- yeast degraded seed1.
+
+Each dataset was evaluated with the current default and with recent pruning
+features disabled singly and in pairs:
+
+- terminal-kmer-contained source drop;
+- path-overlap alternative prune;
+- tail-alternative prune;
+- all three recent prunes disabled.
+
+Artifacts:
+
+- Full ablation table: `work/cycle649-overfit-ablation/ablation_summary.tsv`
+- Per-run summaries: `work/cycle649-overfit-ablation/<dataset>/<variant>/summary.tsv`
+
+Delta values below are relative to the current default for the same dataset.
+Positive `records`/`bases` means disabling a feature emitted more output.
+Positive `uncontained` means disabling a feature left more uncontained contigs.
+Positive recall means disabling the feature improved recall, which is a red
+flag for the default.
+
+| dataset | variant | delta full+contained | delta partial/full | delta full-kmer | delta uncontained | delta records | delta bases |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Arabidopsis seed1 | no terminal-contained | 0.00 | 0.00 | 0.00 | 0 | +21 | +18,972 |
+| Arabidopsis seed1 | no path-overlap | 0.00 | 0.00 | 0.00 | +2 | +2 | +2,916 |
+| Arabidopsis seed1 | no tail-alternative | 0.00 | 0.00 | 0.00 | +2 | +2 | +2,449 |
+| Arabidopsis seed1 | no recent prunes | 0.00 | 0.00 | 0.00 | +4 | +25 | +24,337 |
+| Arabidopsis seed2 | no terminal-contained | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| Arabidopsis seed2 | no path-overlap | 0.00 | 0.00 | 0.00 | 0 | 0 | +2,876 |
+| Arabidopsis seed2 | no tail-alternative | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| Arabidopsis seed2 | no recent prunes | 0.00 | 0.00 | 0.00 | 0 | +24 | +19,739 |
+| Arabidopsis seed3 | no terminal-contained | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| Arabidopsis seed3 | no path-overlap | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| Arabidopsis seed3 | no tail-alternative | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| Arabidopsis seed3 | no terminal + no path | +0.02 | 0.00 | +0.02 | 0 | +31 | +23,119 |
+| Arabidopsis seed3 | no recent prunes | +0.02 | 0.00 | +0.02 | 0 | +31 | +23,119 |
+| yeast seed1 | no terminal-contained | 0.00 | 0.00 | -0.04 | 0 | 0 | -3,000 |
+| yeast seed1 | no path-overlap | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| yeast seed1 | no tail-alternative | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 |
+| yeast seed1 | no recent prunes | 0.00 | 0.00 | -0.04 | 0 | 0 | -3,000 |
+
+Interpretation:
+
+- Terminal-kmer-contained source drop is the strongest generalization candidate.
+  It compacts Arabidopsis seed1 without recall loss, is neutral on
+  Arabidopsis seed2/seed3 when disabled singly, and appears beneficial for
+  yeast full-kmer recall in this replay pipeline. It still participates in a
+  seed3 interaction with path-overlap pruning, so it should stay monitored.
+- Path-overlap alternative pruning is useful on Arabidopsis seed1 and trims
+  bases on seed2, but it does not help seed3 or yeast in this panel. More
+  importantly, `terminal + path` together reduce Arabidopsis seed3
+  full+contained and full-kmer recall by `0.02` relative to disabling both.
+  This is a concrete overfit/intersection-risk signal.
+- Tail-alternative pruning is the least generalized rule so far. It improves
+  only the development target seed1 in this audit and is neutral elsewhere. It
+  did not damage recall in the tested panel, but it should not be described as
+  broadly validated.
+- The current default remains better than external assemblers on the original
+  target for full+contained and partial/full recall, but the recent pruning
+  stack is not fully generalization-proven. The next implementation cycle
+  should add a promotion gate for these pruning features across seed2/seed3, or
+  disable the path-overlap prune by default until the seed3 interaction is
+  fixed.
+
 ## Cycle 648 Adaptive Indexed Tail-Prune Scan
 
 Cycle 648 keeps the Cycle647 output behavior but reduces the scaling risk of
