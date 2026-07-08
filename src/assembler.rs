@@ -24053,7 +24053,10 @@ fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
         (right, left)
     };
     if short.len().saturating_mul(long.len()) > 4096
-        && short.iter().chain(long.iter()).all(|&base| dna_base_index(base).is_some())
+        && short
+            .iter()
+            .chain(long.iter())
+            .all(|&base| dna_base_index(base).is_some())
     {
         return longest_shared_substring_bases_by_suffix_automaton(short, long);
     }
@@ -24176,10 +24179,7 @@ mod longest_shared_substring_tests {
         right.extend_from_slice(&shared);
         right.extend_from_slice(b"AAAACCCC");
         assert!(left.len() * right.len() > 4096);
-        assert_eq!(
-            longest_shared_substring_bases(&left, &right),
-            shared.len()
-        );
+        assert_eq!(longest_shared_substring_bases(&left, &right), shared.len());
     }
 
     #[test]
@@ -24342,7 +24342,7 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
     Vec<BoundaryJoinPendingCandidate>,
     BoundaryJoinPairCandidateStats,
 ) {
-    let mut specs = Vec::new();
+    let mut specs = BoundaryJoinTopSpecBuffer::new(config.max_candidates_per_pair);
     let mut stats = BoundaryJoinPairCandidateStats::default();
     for &left_cut in &left_info.prefix_cutpoints {
         if left_cut < config.min_prefix_bases || left_cut > left.seq.len() {
@@ -24365,10 +24365,7 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
                 }
                 continue;
             }
-            let max_overlap_bound = config
-                .max_exact_overlap
-                .min(left_cut)
-                .min(suffix_bases);
+            let max_overlap_bound = config.max_exact_overlap.min(left_cut).min(suffix_bases);
             let best_output_len = no_overlap_output_len.saturating_sub(max_overlap_bound);
             if config.max_output_bases > 0 && best_output_len > config.max_output_bases {
                 if COLLECT_STATS {
@@ -24384,11 +24381,7 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
                 overlap: max_overlap_bound,
                 join_novel_kmers: 0,
             };
-            if !boundary_join_spec_can_enter_top(
-                &specs,
-                &best_possible_spec,
-                config.max_candidates_per_pair,
-            ) {
+            if !specs.can_enter(&best_possible_spec) {
                 stats.top_bound_skipped_candidates += 1;
                 continue;
             }
@@ -24415,11 +24408,7 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
                 overlap,
                 join_novel_kmers: 0,
             };
-            if !boundary_join_spec_can_enter_top(
-                &specs,
-                &actual_best_possible_spec,
-                config.max_candidates_per_pair,
-            ) {
+            if !specs.can_enter(&actual_best_possible_spec) {
                 stats.top_bound_skipped_candidates += 1;
                 continue;
             }
@@ -24467,22 +24456,18 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
                 continue;
             }
             stats.generated_candidates += 1;
-            boundary_join_push_top_spec(
-                &mut specs,
-                BoundaryJoinPendingSpec {
-                    left_cut,
-                    right_start,
-                    right_join_start,
-                    output_len,
-                    overlap,
-                    join_novel_kmers,
-                },
-                config.max_candidates_per_pair,
-            );
+            specs.push(BoundaryJoinPendingSpec {
+                left_cut,
+                right_start,
+                right_join_start,
+                output_len,
+                overlap,
+                join_novel_kmers,
+            });
         }
     }
-    specs.sort_by(boundary_join_pending_spec_order);
     let pending = specs
+        .into_sorted_vec()
         .into_iter()
         .filter_map(|spec| {
             let left_prefix_unitigs = boundary_join_unitigs_before_cut(left_info, spec.left_cut);
@@ -24512,6 +24497,64 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
         })
         .collect::<Vec<_>>();
     (pending, stats)
+}
+
+struct BoundaryJoinTopSpecBuffer {
+    specs: Vec<BoundaryJoinPendingSpec>,
+    max_specs: usize,
+    worst_idx: Option<usize>,
+}
+
+impl BoundaryJoinTopSpecBuffer {
+    fn new(max_specs: usize) -> Self {
+        Self {
+            specs: Vec::new(),
+            max_specs,
+            worst_idx: None,
+        }
+    }
+
+    fn can_enter(&self, best_possible_spec: &BoundaryJoinPendingSpec) -> bool {
+        if self.max_specs == 0 {
+            return false;
+        }
+        if self.specs.len() < self.max_specs {
+            return true;
+        }
+        let Some(worst_idx) = self.worst_idx else {
+            return false;
+        };
+        boundary_join_pending_spec_is_better(best_possible_spec, &self.specs[worst_idx])
+    }
+
+    fn push(&mut self, spec: BoundaryJoinPendingSpec) {
+        if self.max_specs == 0 {
+            return;
+        }
+        if self.specs.len() < self.max_specs {
+            self.specs.push(spec);
+            if self.specs.len() == self.max_specs {
+                self.refresh_worst();
+            }
+            return;
+        }
+        let Some(worst_idx) = self.worst_idx else {
+            return;
+        };
+        if boundary_join_pending_spec_is_better(&spec, &self.specs[worst_idx]) {
+            self.specs[worst_idx] = spec;
+            self.refresh_worst();
+        }
+    }
+
+    fn into_sorted_vec(mut self) -> Vec<BoundaryJoinPendingSpec> {
+        self.specs.sort_by(boundary_join_pending_spec_order);
+        self.specs
+    }
+
+    fn refresh_worst(&mut self) {
+        self.worst_idx = boundary_join_worst_pending_spec_idx(&self.specs);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24685,17 +24728,9 @@ fn boundary_join_pending_spec_is_better(
     left_spec.right_start < right_spec.right_start
 }
 
-fn boundary_join_push_top_spec(
-    specs: &mut Vec<BoundaryJoinPendingSpec>,
-    spec: BoundaryJoinPendingSpec,
-    max_specs: usize,
-) {
-    if max_specs == 0 {
-        return;
-    }
-    if specs.len() < max_specs {
-        specs.push(spec);
-        return;
+fn boundary_join_worst_pending_spec_idx(specs: &[BoundaryJoinPendingSpec]) -> Option<usize> {
+    if specs.is_empty() {
+        return None;
     }
     let mut worst_idx = 0_usize;
     for idx in 1..specs.len() {
@@ -24703,29 +24738,7 @@ fn boundary_join_push_top_spec(
             worst_idx = idx;
         }
     }
-    if boundary_join_pending_spec_is_better(&spec, &specs[worst_idx]) {
-        specs[worst_idx] = spec;
-    }
-}
-
-fn boundary_join_spec_can_enter_top(
-    specs: &[BoundaryJoinPendingSpec],
-    best_possible_spec: &BoundaryJoinPendingSpec,
-    max_specs: usize,
-) -> bool {
-    if max_specs == 0 {
-        return false;
-    }
-    if specs.len() < max_specs {
-        return true;
-    }
-    let mut worst_idx = 0_usize;
-    for idx in 1..specs.len() {
-        if boundary_join_pending_spec_is_better(&specs[worst_idx], &specs[idx]) {
-            worst_idx = idx;
-        }
-    }
-    boundary_join_pending_spec_is_better(best_possible_spec, &specs[worst_idx])
+    Some(worst_idx)
 }
 
 fn boundary_join_candidate_record(

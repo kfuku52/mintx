@@ -11,6 +11,40 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 630 Boundary-Join Top-Spec Buffer
+
+Cycle 630 replaces repeated scans of the capped boundary-join candidate vector
+with a small top-spec buffer that caches the current worst retained candidate.
+The candidate ranking, cap, and final sorted order are unchanged; the buffer
+only avoids rescanning the same capped set when a prechecked candidate can no
+longer enter the per-pair top list.
+
+Artifacts:
+
+- Comparison table: `work/cycle630-top-spec-buffer/comparison_table.tsv`
+- Final MinTx run: `work/cycle630-top-spec-buffer/final/summary.tsv`
+- 10-cycle reference source: `work/cycle620-explicit-preset-default/summary.tsv`
+- 1-cycle reference source: `work/cycle629-boundary-cutpoint-cache/final/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records | read-terminal ms | boundary-join ms | boundary candidate-generation ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle620 | mintx_swissprot_sketch_internal | 6.822 | 39.6 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | n/a | n/a | n/a |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 | n/a | n/a | n/a |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 | n/a | n/a | n/a |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 | n/a | n/a | n/a |
+| Cycle629 | mintx_risky post-overlap top-bound recheck | 1.068 | 31.1 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 348 | 410 | 398 |
+| Cycle630 | mintx_risky top-spec buffer | 1.010 | 32.7 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 330 | 404 | 392 |
+
+Cycle630 preserves the Cycle629 final assembly byte-for-byte
+(`mintx.component_paths.fa` SHA256
+`b6081a2afa3dd1047fbc5780783d08ac776961afcbe701b97254908a6d958bd3`) and keeps
+the final mate-union replay metrics unchanged. The representative warm run
+improves wall time from `1.068s` to `1.010s`; boundary-join time drops from
+`410ms` to `404ms`, and boundary candidate generation drops from `398ms` to
+`392ms`. Additional warm repeats showed peak footprint variation from
+`27.2` to `31.3 MiB`, so the `32.7 MiB` representative row should be read as a
+conservative single-run RSS observation rather than a quality tradeoff.
+
 ## Cycle 629 Boundary-Join Post-Overlap Top-Bound Recheck
 
 Cycle 629 tightens the Cycle 628 boundary-join precheck by re-running the
