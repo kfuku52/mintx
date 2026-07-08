@@ -4,6 +4,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle760 adds repeat-copy conflict classification to the guarded full-kmer
+internal local-path diagnostics. When the gap-closest local path and the
+pair-span-best local path disagree, the applied TSV now records a conflict
+class, the repeat-step delta when the ladder gcd explains the length
+difference, and the pair-span in-library support margin. This is diagnostic
+only; the promotion guard remains unchanged.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle750 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle759 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle760 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle760-repeat-copy-conflict-diagnostic/cycle760_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle760-repeat-copy-conflict-diagnostic/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row is
+`work/cycle760-repeat-copy-conflict-diagnostic/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the 36 bp repeat ladder still offers candidate inserts
+`14;50;86;122;158;194`. The gap-closest path remains 122 bp, while the
+pair-span-best path remains 86 bp. Cycle760 classifies this as
+`pair_span_prefers_different_repeat_copy`, with repeat-copy step delta `1` and
+pair-span support margin `3` in favor of the shorter copy. The next mutating
+step should use this classification as a negative gate for blindly promoting
+gap-closest repeat copies, then look for a bridge rule that can either explain
+that one-copy shift with independent evidence or choose a non-exact/noisy
+bridge while recording the risk explicitly.
+
 Cycle759 makes the guarded full-kmer internal local-path diagnostics explicitly
 gap-aware. The applied TSV now reports the local-path candidate closest to the
 expected gap, the pair-span-best candidate's gap delta/fraction, and the

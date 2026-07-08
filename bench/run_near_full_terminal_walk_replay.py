@@ -599,6 +599,9 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_local_path_gap_closest_pair_span_support",
     "selected_bridge_local_path_gap_closest_pair_span_median",
     "selected_bridge_local_path_gap_closest_pair_span_in_library_support",
+    "selected_bridge_local_path_repeat_copy_conflict_class",
+    "selected_bridge_local_path_repeat_copy_step_delta",
+    "selected_bridge_local_path_repeat_copy_pair_span_support_margin",
     "selected_bridge_exact_source_count",
     "selected_bridge_exact_source_near_gap_count",
     "selected_bridge_exact_source_best_type",
@@ -6457,6 +6460,39 @@ def add_local_path_pair_span_summary(
             summary["gap_closest_pair_span_in_library_support"] = in_library_counts[
                 gap_closest_index
             ]
+    add_local_path_repeat_copy_conflict_summary(summary)
+
+
+def add_local_path_repeat_copy_conflict_summary(
+    summary: dict[str, str | int | list[int] | list[str]],
+) -> None:
+    best_bases = int_or_none(summary.get("best_pair_span_insert_bases", ""))
+    closest_bases = int_or_none(summary.get("gap_closest_insert_bases", ""))
+    best_support = int_or_none(summary.get("best_pair_span_support", ""))
+    closest_support = int_or_none(
+        summary.get("gap_closest_pair_span_in_library_support", "")
+    )
+    step_gcd = int_or_none(summary.get("candidate_length_step_gcd", ""))
+    if best_bases is None or closest_bases is None:
+        return
+    support_margin = ""
+    if best_support is not None and closest_support is not None:
+        support_margin = best_support - closest_support
+        summary["repeat_copy_pair_span_support_margin"] = support_margin
+    if step_gcd and step_gcd > 0:
+        step_delta = closest_bases - best_bases
+        if step_delta % step_gcd == 0:
+            summary["repeat_copy_step_delta"] = step_delta // step_gcd
+    if best_bases == closest_bases:
+        summary["repeat_copy_conflict_class"] = "gap_closest_pair_span_agree"
+    elif isinstance(support_margin, int) and support_margin > 0:
+        summary["repeat_copy_conflict_class"] = (
+            "pair_span_prefers_different_repeat_copy"
+        )
+    elif isinstance(support_margin, int) and support_margin == 0:
+        summary["repeat_copy_conflict_class"] = "gap_closest_tied_pair_span"
+    else:
+        summary["repeat_copy_conflict_class"] = "gap_closest_prefers_different_copy"
 
 
 def paired_read_span_distribution(
@@ -6824,6 +6860,15 @@ def mixed_gap_bridge_applied_row(
         ),
         "selected_bridge_local_path_gap_closest_pair_span_in_library_support": str(
             local_path_summary.get("gap_closest_pair_span_in_library_support", "")
+        ),
+        "selected_bridge_local_path_repeat_copy_conflict_class": str(
+            local_path_summary.get("repeat_copy_conflict_class", "")
+        ),
+        "selected_bridge_local_path_repeat_copy_step_delta": str(
+            local_path_summary.get("repeat_copy_step_delta", "")
+        ),
+        "selected_bridge_local_path_repeat_copy_pair_span_support_margin": str(
+            local_path_summary.get("repeat_copy_pair_span_support_margin", "")
         ),
         "selected_bridge_exact_source_count": str(
             exact_source_summary.get("source_count", "")
@@ -8275,6 +8320,15 @@ def int_or_zero(value: str) -> int:
     if value == "":
         return 0
     return int(value)
+
+
+def int_or_none(value: object) -> int | None:
+    try:
+        if value == "":
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def ratio_string(numerator: int, denominator: int) -> str:
