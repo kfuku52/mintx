@@ -5813,13 +5813,12 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(
                 summary_row["allow_walk_stop_reasons"],
-                "dead_end;dominant_branch_dead_end;dominant_branch_ambiguous_prefix;"
-                "dominant_branch_ambiguous_prefix_gap_bound",
+                "dead_end;dominant_branch_dead_end;dominant_branch_ambiguous_prefix",
             )
             self.assertEqual(summary_row["min_candidate_branch_count_ratio"], "2.0")
             self.assertEqual(summary_row["min_candidate_gap_closed_fraction"], "0.35")
 
-    def test_branch_prefix35_preset_accepts_gap_bound_ambiguous_prefix(self) -> None:
+    def test_branch_prefix35_preset_filters_gap_bound_ambiguous_prefix(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             component = root / "component.fa"
@@ -5864,13 +5863,14 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
 
             rows = read_tsv(applied)
-            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["status"], "filtered_walk_stop_reason")
             self.assertEqual(
                 rows[0]["walk_stop_reason"],
                 "dominant_branch_ambiguous_prefix_gap_bound",
             )
-            self.assertEqual(read_tsv(selected)[0]["candidate_id"], "walk1")
-            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGGGGGG")
+            self.assertEqual(rows[0]["reject_reason"], "allow_walk_stop_reason")
+            self.assertEqual(read_tsv(selected), [])
+            self.assertEqual(read_fasta(out), [("rec1", "AAAACCCC")])
 
     def test_branch_metadata_guard_filters_weak_dominant_walk(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

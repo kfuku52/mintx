@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle700 turns the Cycle699 no-effect ablation into a truth-independent
+materialization guard. The `near-full-gap75-branch-prefix35-selected` preset no
+longer accepts `dominant_branch_ambiguous_prefix_gap_bound`, so the seed3
+`partial_terminal_walk_1` row is rejected by the materializer as
+`filtered_walk_stop_reason` without reading any candidate-delta truth table.
+The seed3 materializer now reports `candidate_rows=2`, `applied_walk_rows=1`,
+`filtered_walk_stop_reason_rows=1`, and allowed stop reasons
+`dead_end;dominant_branch_dead_end;dominant_branch_ambiguous_prefix`. The four
+Cycle700 materialized FASTA files are byte-identical to the Cycle699
+truth-table reject ablation. Metrics match Cycle699 exactly: full+contained
+recall `0.585`, partial/full recall `0.920`, mean transcript coverage
+`0.780850`, records `179.50`, uncontained `9.0`, and chimeric rate `0.049622`.
+Compared with the 10-cycle reference Cycle690, Cycle700 keeps full+contained
+recall `0.585` while retaining the coverage gain (`0.780619 -> 0.780850`)
+without increasing uncontained. The comparison table is
+`work/cycle700-gap-bound-preset-guard/cycle700_performance_comparison.tsv`.
+
 Cycle699 adds a candidate-delta reject filter to the near-full terminal-walk
 replay runner. When `--reject-candidate-delta-table` is supplied, rows whose
 `effect_class` matches `--reject-candidate-effect-class` are removed from each
