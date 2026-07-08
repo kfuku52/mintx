@@ -4,6 +4,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle676 adds a probe handoff summary for the Cycle675 near-full terminal-gap
+targets. The new `bench/summarize_partial_terminal_extension_probe.py` joins
+`probe_partial_terminal_extensions.py` candidate rows back to the terminal
+target worklist by label-local `source_target_row`, classifies each target as
+`gap_closed`, `near_closed`, `short_signal`, `unsupported`, or
+`missing_probe`, and records per-target extension length, remaining gap,
+support margin, mate-containment support, and the top aggregate signal. Running
+the standard read-overlap probe on the `28` Cycle675 targets finds `11`
+candidate rows, all positive-margin but all `short_signal`: no gap is closed,
+no target reaches the `0.5` near-closed threshold, max extension is `38` bp,
+max gap-closed fraction is `0.269231`, and total candidate extension sequence
+is `207` bp. This shows the current near-full backlog is real but not solvable
+by the simple read-overlap terminal extension probe alone; the next fullification
+step should route these targets into a longer walk/mate-chain or source-pair
+bridge rather than appending the short overlap snippets. Cycle676 does not
+alter the assembly FASTA; mean full+contained recall remains `0.555`,
+partial/full recall remains `0.920`, mean transcript coverage remains
+`0.777473`, records remain `177.75`, uncontained remains `9.0`, and chimeric
+rate remains `0.049913` versus Cycle675 and the 10-cycle reference Cycle666.
+The probe summary is
+`work/cycle676-near-full-terminal-probe/probe_target_summary.tsv` and the
+comparison table is
+`work/cycle676-near-full-terminal-probe/cycle676_performance_comparison.tsv`.
+
 Cycle675 adds a reproducible near-full terminal-gap worklist for the next
 partial-to-full extension pass. `bench/summarize_partial_terminal_targets.py`
 now accepts `--near-full-partial-only`, `--min-interval-coverage`,
