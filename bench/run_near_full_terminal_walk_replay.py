@@ -306,6 +306,27 @@ CANDIDATE_RESIDUAL_READ_OVERHANG_PLAN_INPUT_FIELDS = [
     "component_recovery_plan_rows",
     "component_recovery_route_counts",
 ]
+DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_PLAN_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcripts",
+    "source_record",
+    "terminal_side",
+    "interval_coverage",
+    "partial_completion_action",
+]
+DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS = [
+    "label",
+    "plan_rows",
+    "eligible_rows",
+    "applied_rows",
+    "appended_records",
+    "appended_bases",
+    "unique_overhang_rows",
+    "mate_source_supported_rows",
+    "risk_class_counts",
+    "status_counts",
+]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
     "gate_status",
@@ -474,6 +495,31 @@ def main() -> int:
         "--candidate-residual-read-overhang-min-support-margin",
         type=int,
         default=1,
+    )
+    parser.add_argument(
+        "--run-direct-terminal-partial-read-overhang-replay",
+        action="store_true",
+        help="run direct read-overhang replay for high-coverage terminal partials",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-as-assembly",
+        action="store_true",
+        help="use direct terminal-partial read-overhang replay as current assembly",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-require-as-assembly-gate",
+        action="store_true",
+        help="fail before direct terminal-partial promotion when the gate fails",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-min-interval-coverage",
+        type=float,
+        default=0.8,
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-allow-terminal-kmer-extend-sources",
+        action="store_true",
+        help="allow direct terminal-partial plans to use terminal_kmer_extend records",
     )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -682,6 +728,39 @@ def main() -> int:
             if args.candidate_residual_read_overhang_as_assembly:
                 promote_candidate_residual_read_overhang_replay(cases, args.outdir)
                 write_case_summary(args.outdir, cases)
+        if args.run_direct_terminal_partial_read_overhang_replay:
+            write_direct_terminal_partial_read_overhang_plans(cases, args.outdir, args)
+            run_direct_terminal_partial_read_overhang_replay(
+                cases,
+                args.outdir,
+                args.eval_k,
+                args,
+            )
+            write_direct_terminal_partial_read_overhang_summary(
+                args.outdir / "direct_terminal_partial_read_overhang_summary.tsv",
+                cases,
+                args.outdir,
+            )
+            gate_rows = write_direct_terminal_partial_read_overhang_as_assembly_gate(
+                args.outdir
+                / "direct_terminal_partial_read_overhang_as_assembly_gate.tsv",
+                cases,
+                args.outdir,
+                args,
+            )
+            if (
+                args.direct_terminal_partial_read_overhang_require_as_assembly_gate
+                and gate_rows[-1]["gate_status"] != "pass"
+            ):
+                raise SystemExit(
+                    "direct terminal-partial read-overhang as-assembly gate failed: "
+                    + gate_rows[-1]["reasons"]
+                )
+            if args.direct_terminal_partial_read_overhang_as_assembly:
+                promote_direct_terminal_partial_read_overhang_replay(
+                    cases, args.outdir
+                )
+                write_case_summary(args.outdir, cases)
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -750,6 +829,20 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "residual_read_overhang_per_record.tsv",
         "residual_read_overhang_per_transcript": case_dir
         / "residual_read_overhang_per_transcript.tsv",
+        "direct_terminal_partial_read_overhang_plan": case_dir
+        / "direct_terminal_partial_read_overhang_plan.tsv",
+        "direct_terminal_partial_read_overhang": case_dir
+        / "mintx.direct_terminal_partial_read_overhang.fa",
+        "direct_terminal_partial_read_overhang_applied": case_dir
+        / "direct_terminal_partial_read_overhang_applied.tsv",
+        "direct_terminal_partial_read_overhang_summary": case_dir
+        / "direct_terminal_partial_read_overhang_summary.tsv",
+        "direct_terminal_partial_read_overhang_eval": case_dir
+        / "direct_terminal_partial_read_overhang_eval.tsv",
+        "direct_terminal_partial_read_overhang_per_record": case_dir
+        / "direct_terminal_partial_read_overhang_per_record.tsv",
+        "direct_terminal_partial_read_overhang_per_transcript": case_dir
+        / "direct_terminal_partial_read_overhang_per_transcript.tsv",
     }
 
 
@@ -2367,6 +2460,269 @@ def promote_candidate_residual_read_overhang_replay(
             paths["residual_read_overhang_per_transcript"],
             paths["per_transcript"],
         )
+
+
+def write_direct_terminal_partial_read_overhang_plans(
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        transcripts = read_transcripts(paths["per_transcript"])
+        rows = direct_terminal_partial_read_overhang_plan_rows(
+            case.label,
+            transcripts,
+            args.direct_terminal_partial_read_overhang_min_interval_coverage,
+            allow_terminal_kmer_extend_sources=(
+                args.direct_terminal_partial_read_overhang_allow_terminal_kmer_extend_sources
+            ),
+        )
+        write_tsv(
+            paths["direct_terminal_partial_read_overhang_plan"],
+            rows,
+            DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_PLAN_FIELDS,
+        )
+
+
+def direct_terminal_partial_read_overhang_plan_rows(
+    label: str,
+    transcripts: dict[str, dict[str, str]],
+    min_interval_coverage: float,
+    *,
+    allow_terminal_kmer_extend_sources: bool,
+) -> list[dict[str, str]]:
+    rows = []
+    for transcript, row in sorted(transcripts.items()):
+        if row.get("status", "") != "partial":
+            continue
+        action = row.get("partial_completion_action", "")
+        if action not in {"extend_left", "extend_right"}:
+            continue
+        coverage = float(row.get("interval_coverage", "0") or "0")
+        if coverage < min_interval_coverage:
+            continue
+        source = terminal_partial_source_record(row, action)
+        if not source:
+            continue
+        if not allow_terminal_kmer_extend_sources and "|terminal_kmer_extend|" in source:
+            continue
+        rows.append(
+            {
+                "label": label,
+                "candidate_id": f"direct_terminal_overhang_{transcript}",
+                "transcripts": transcript,
+                "source_record": source,
+                "terminal_side": "left" if action == "extend_left" else "right",
+                "interval_coverage": format_float(coverage),
+                "partial_completion_action": action,
+            }
+        )
+    return rows
+
+
+def terminal_partial_source_record(row: dict[str, str], action: str) -> str:
+    hits = parse_transcript_hits(row.get("hits", ""))
+    if not hits:
+        return ""
+    if action == "extend_left":
+        return min(hits, key=lambda hit: (int(hit["start"]), int(hit["end"]))).get(
+            "record", ""
+        )
+    return max(hits, key=lambda hit: (int(hit["end"]), -int(hit["start"]))).get(
+        "record", ""
+    )
+
+
+def run_direct_terminal_partial_read_overhang_replay(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    args: argparse.Namespace,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        command = build_direct_terminal_partial_read_overhang_command(
+            case, paths, args
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+        command = build_eval_for_assembly_command(
+            case,
+            paths["direct_terminal_partial_read_overhang"],
+            paths["direct_terminal_partial_read_overhang_eval"],
+            paths["direct_terminal_partial_read_overhang_per_record"],
+            paths["direct_terminal_partial_read_overhang_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def build_direct_terminal_partial_read_overhang_command(
+    case: Case,
+    paths: dict[str, Path],
+    args: argparse.Namespace,
+) -> list[str]:
+    return [
+        sys.executable,
+        str(READ_OVERHANG_SCRIPT),
+        "--plan",
+        str(paths["direct_terminal_partial_read_overhang_plan"]),
+        "--assembly",
+        str(paths["materialized"]),
+        "--left",
+        str(case.reads_dir / "reads_1.fq"),
+        "--right",
+        str(case.reads_dir / "reads_2.fq"),
+        "--out",
+        str(paths["direct_terminal_partial_read_overhang"]),
+        "--applied-out",
+        str(paths["direct_terminal_partial_read_overhang_applied"]),
+        "--summary-out",
+        str(paths["direct_terminal_partial_read_overhang_summary"]),
+        "--min-anchor-bases",
+        str(args.candidate_residual_read_overhang_min_anchor_bases),
+        "--min-added-bases",
+        str(args.candidate_residual_read_overhang_min_added_bases),
+        "--min-support",
+        str(args.candidate_residual_read_overhang_min_support),
+        "--max-added-bases",
+        str(args.candidate_residual_read_overhang_max_added_bases),
+        "--mate-source-k",
+        str(args.candidate_residual_read_overhang_mate_source_k),
+        "--min-support-margin",
+        str(args.candidate_residual_read_overhang_min_support_margin),
+    ] + (
+        ["--require-mate-source-kmer-support"]
+        if args.candidate_residual_read_overhang_require_mate_source_kmer_support
+        else []
+    ) + (
+        ["--require-unique-overhang"]
+        if args.candidate_residual_read_overhang_require_unique_overhang
+        else []
+    )
+
+
+def promote_direct_terminal_partial_read_overhang_replay(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        shutil.copyfile(
+            paths["direct_terminal_partial_read_overhang"], paths["materialized"]
+        )
+        shutil.copyfile(paths["direct_terminal_partial_read_overhang_eval"], paths["eval"])
+        shutil.copyfile(
+            paths["direct_terminal_partial_read_overhang_per_record"],
+            paths["per_record"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_read_overhang_per_transcript"],
+            paths["per_transcript"],
+        )
+
+
+def write_direct_terminal_partial_read_overhang_summary(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    rows = []
+    totals = {
+        "label": "total",
+        "plan_rows": 0,
+        "eligible_rows": 0,
+        "applied_rows": 0,
+        "appended_records": 0,
+        "appended_bases": 0,
+        "unique_overhang_rows": 0,
+        "mate_source_supported_rows": 0,
+    }
+    risk_counts: Counter[str] = Counter()
+    status_counts: Counter[str] = Counter()
+    for case in cases:
+        row = direct_terminal_partial_read_overhang_summary_row(
+            case_paths(current_outdir, case)
+        )
+        rows.append(row)
+        for field in totals:
+            if field == "label":
+                continue
+            totals[field] += int(row.get(field, "0") or "0")
+        risk_counts.update(parse_counter_text(row.get("risk_class_counts", "")))
+        status_counts.update(parse_counter_text(row.get("status_counts", "")))
+    total_row = {field: str(value) for field, value in totals.items()}
+    total_row["risk_class_counts"] = counter_text(risk_counts)
+    total_row["status_counts"] = counter_text(status_counts)
+    rows.append(total_row)
+    write_tsv(path, rows, DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS)
+
+
+def direct_terminal_partial_read_overhang_summary_row(
+    paths: dict[str, Path],
+) -> dict[str, str]:
+    summary = read_single_tsv(paths["direct_terminal_partial_read_overhang_summary"])
+    applied = read_tsv(paths["direct_terminal_partial_read_overhang_applied"])
+    return {
+        "label": paths["dir"].name,
+        "plan_rows": summary.get("plan_rows", "0"),
+        "eligible_rows": summary.get("eligible_rows", "0"),
+        "applied_rows": summary.get("applied_rows", "0"),
+        "appended_records": summary.get("appended_records", "0"),
+        "appended_bases": summary.get("appended_bases", "0"),
+        "unique_overhang_rows": summary.get("unique_overhang_rows", "0"),
+        "mate_source_supported_rows": summary.get("mate_source_supported_rows", "0"),
+        "risk_class_counts": summary.get("risk_class_counts", ""),
+        "status_counts": counter_text(
+            Counter(row.get("status", "") for row in applied)
+        ),
+    }
+
+
+def write_direct_terminal_partial_read_overhang_as_assembly_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)["eval"]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_read_overhang_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [read_metric_tsv(case_paths(current_outdir, case)["eval"]) for case in cases]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_read_overhang_eval"
+                ]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
 
 
 def write_candidate_residual_read_overhang_plan_input_summary(

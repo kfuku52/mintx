@@ -4,6 +4,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle721 adds an opt-in direct terminal-partial read-overhang replay after the
+residual read-overhang stage. The runner now can scan the current
+`per_transcript.tsv` after prior promotions, select high-coverage partial
+transcripts whose completion action is a simple `extend_left` or `extend_right`,
+choose the terminal source record from the transcript hit layout, and feed those
+rows into the existing strict read-overhang materializer. To avoid the unsafe
+seed3 probe seen during calibration, direct plans skip source records containing
+`|terminal_kmer_extend|` unless
+`--direct-terminal-partial-read-overhang-allow-terminal-kmer-extend-sources` is
+set. `--run-direct-terminal-partial-read-overhang-replay` writes per-case direct
+plans and replay evaluations; `--direct-terminal-partial-read-overhang-as-assembly`
+promotes them after the same as-assembly gate shape used for residual overhangs.
+Running Cycle721 with residual overhang plus direct terminal-partial overhang
+applies two additional strict single-read/mate-supported unique overhangs:
+`AT5G35715.1` in Arabidopsis seed2 and `YBR293W_mRNA` in yeast seed1. The direct
+summary reports total `plan_rows=15`, `applied_rows=2`, `appended_records=2`,
+`appended_bases=610`, and
+`risk_class_counts=...;single_read_unique_overhang_with_mate_source_support:2`.
+The direct as-assembly gate passes with aggregate `full_plus_delta=0.01`,
+`mean_coverage_delta=0.000274749291099`, `uncontained_delta=0`,
+`chimeric_rate_delta=-0.000151730337477`, and `records_delta=0.5`. Across the
+four-case panel, Cycle721 improves over Cycle720 and Cycle711: full+contained
+recall rises to `0.600` versus `0.590` and `0.585`, partial/full recall remains
+`0.920`, mean transcript coverage rises to `0.781398`, records rise to
+`180.25`, uncontained remains `9.0`, and chimeric rate falls to `0.049359`.
+The comparison table is
+`work/cycle721-direct-terminal-partial-overhang/cycle721_performance_comparison.tsv`,
+and the direct gate table is
+`work/cycle721-direct-terminal-partial-overhang/direct_terminal_partial_read_overhang_as_assembly_gate.tsv`.
+
 Cycle720 adds provenance and an empty-plan guard for the residual read-overhang
 replay input. `bench/run_near_full_terminal_walk_replay.py` now writes
 `candidate_residual_read_overhang_plan_input_summary.tsv` before executing the

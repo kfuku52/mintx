@@ -936,6 +936,99 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[2]["candidate_delta_impact_baselines"], "cycle674:2;cycle718:1")
             self.assertEqual(rows[2]["component_recovery_plan_rows"], "1")
 
+    def test_direct_terminal_partial_overhang_plan_skips_terminal_kmer_sources(
+        self,
+    ) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        transcripts = {
+            "tx_left": {
+                "status": "partial",
+                "partial_completion_action": "extend_left",
+                "interval_coverage": "0.86",
+                "hits": "sourceA:45-200:+",
+            },
+            "tx_terminal_kmer": {
+                "status": "partial",
+                "partial_completion_action": "extend_left",
+                "interval_coverage": "0.89",
+                "hits": "sourceB|terminal_kmer_extend|k=17:132-500:+",
+            },
+            "tx_low": {
+                "status": "partial",
+                "partial_completion_action": "extend_right",
+                "interval_coverage": "0.40",
+                "hits": "sourceC:1-120:+",
+            },
+        }
+
+        rows = module.direct_terminal_partial_read_overhang_plan_rows(
+            "seedA",
+            transcripts,
+            0.8,
+            allow_terminal_kmer_extend_sources=False,
+        )
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["candidate_id"], "direct_terminal_overhang_tx_left")
+        self.assertEqual(rows[0]["source_record"], "sourceA")
+        self.assertEqual(rows[0]["terminal_side"], "left")
+
+        rows = module.direct_terminal_partial_read_overhang_plan_rows(
+            "seedA",
+            transcripts,
+            0.8,
+            allow_terminal_kmer_extend_sources=True,
+        )
+
+        self.assertEqual(
+            [row["candidate_id"] for row in rows],
+            [
+                "direct_terminal_overhang_tx_left",
+                "direct_terminal_overhang_tx_terminal_kmer",
+            ],
+        )
+
+    def test_direct_terminal_partial_overhang_command_uses_read_overhang_tool(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            args = argparse.Namespace(
+                candidate_residual_read_overhang_min_anchor_bases=10,
+                candidate_residual_read_overhang_min_added_bases=20,
+                candidate_residual_read_overhang_min_support=1,
+                candidate_residual_read_overhang_max_added_bases=120,
+                candidate_residual_read_overhang_mate_source_k=21,
+                candidate_residual_read_overhang_min_support_margin=1,
+                candidate_residual_read_overhang_require_mate_source_kmer_support=True,
+                candidate_residual_read_overhang_require_unique_overhang=True,
+            )
+
+            command = module.build_direct_terminal_partial_read_overhang_command(
+                case, paths, args
+            )
+
+            self.assertIn("materialize_candidate_residual_read_overhangs.py", command[1])
+            self.assertIn(
+                str(paths["direct_terminal_partial_read_overhang_plan"]),
+                command,
+            )
+            self.assertIn("--require-mate-source-kmer-support", command)
+            self.assertIn("--require-unique-overhang", command)
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
