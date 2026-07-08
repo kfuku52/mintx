@@ -11,6 +11,41 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 624 DIAMOND Assembly-Positive Replay
+
+Cycle 624 reruns the older Swiss-Prot candidate-replay condition that previously
+made assembly metrics move, using the current release binary on the Arabidopsis
+degraded seed1 quick panel. The comparison isolates whether the improvement is
+DIAMOND-specific or whether the same replay policy also works with the internal
+Swiss-Prot sketch backend.
+
+Artifacts:
+
+- Compact table: `work/cycle624-diamond-assembly-positive/comparison_table.tsv`
+- Risky-only baseline: `work/cycle624-diamond-assembly-positive/arabidopsis_risky_only/summary.tsv`
+- Sketch replay: `work/cycle624-diamond-assembly-positive/arabidopsis_sketch_plus_risky/summary.tsv`
+- DIAMOND replay: `work/cycle624-diamond-assembly-positive/arabidopsis_diamond_plus_risky/summary.tsv`
+
+| cycle | config | backend | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | path chimeric rate | records | candidate hits | selected | materialized |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle624 | risky_only | off | 2.011 | 34.2 | 0.480 | 0.860 | 0.645 | 0.9966 | 21 | 0.236 | 89 | n/a | n/a | n/a |
+| Cycle624 | sketch_plus_risky | sketch | 16.189 | 109.8 | 0.540 | 0.920 | 0.718 | 0.9955 | 48 | 0.390 | 123 | 4100 | 4078 | 53 |
+| Cycle624 | diamond_plus_risky | DIAMOND | 70.521 | 890.8 | 0.540 | 0.920 | 0.718 | 0.9955 | 48 | 0.390 | 123 | 4016 | 4100 | 54 |
+
+This is an assembly-positive Swiss-Prot condition: enabling candidate replay
+raises full+contained recall from `0.480` to `0.540`, partial/full recall from
+`0.860` to `0.920`, and mean transcript coverage from `0.645` to `0.718`.
+However, the gain is not DIAMOND-specific. The sketch backend reaches identical
+assembly metrics while running `4.36x` faster and using `8.11x` less RSS than
+DIAMOND on this run. The tradeoff is also noisy: uncontained contigs increase
+from `21` to `48`, path chimeric rate from `0.236` to `0.390`, and k-mer
+precision drops from `0.9966` to `0.9955`.
+
+The current conclusion is that Swiss-Prot candidate replay can improve recall,
+but DIAMOND has not yet shown a unique final-assembly advantage over the
+internal sketch backend. If Swiss-Prot support continues, the next work should
+be noise-gated replay selection rather than replacing sketch with DIAMOND.
+
 ## Cycle 623 DIAMOND Positive-Control Stress
 
 Cycle 623 tests a condition where DIAMOND can clearly outperform the internal
