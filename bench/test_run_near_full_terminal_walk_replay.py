@@ -2141,6 +2141,9 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(rejected_summary["best_shorter_min_edge_support"], 2)
         self.assertEqual(rejected_summary["best_overrun_insert_bases"], 8)
         self.assertEqual(rejected_summary["best_overrun_min_edge_support"], 1)
+        self.assertEqual(rejected_summary["candidate_insert_bases"], [0, 8, 16])
+        self.assertEqual(rejected_summary["candidate_min_edge_supports"], [2, 1, 1])
+        self.assertEqual(rejected_summary["candidate_length_step_gcd"], "8")
 
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))

@@ -4,6 +4,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle756 adds local-path repeat-spectrum diagnostics for guarded full-kmer
+internal gap bridging. The applied TSV now records all terminal-k-mer path
+insert lengths seen before acceptance/rejection, their minimum edge supports,
+and the gcd of adjacent candidate-length steps. This keeps the Cycle754/755
+guards unchanged while exposing whether a rejected local path is an isolated
+near miss or part of a repeat ladder.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle746 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle755 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle756 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle756-local-path-repeat-spectrum/cycle756_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle756-local-path-repeat-spectrum/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row is
+`work/cycle756-local-path-repeat-spectrum/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the local paths form a clean repeat ladder:
+`selected_bridge_local_path_candidate_insert_bases=14;50;86;122;158;194`,
+all with min edge support 45, and
+`selected_bridge_local_path_candidate_length_step_gcd=36`. The 121 bp interval
+gap sits between the 86 bp and 122 bp repeat states, so the 122 bp path is not
+just an isolated one-base overrun. Aggregate recall remains unchanged, but the
+next fullization step is now well-scoped: choose the repeat state using
+paired-end insert/span consistency rather than relaxing the length guard.
+
 Cycle755 adds rejection diagnostics for the guarded full-kmer internal local
 path search. Instead of only reporting the selected local path, the applied TSV
 now records how many terminal-k-mer paths were found, how many were accepted by
