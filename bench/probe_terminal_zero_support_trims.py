@@ -75,6 +75,7 @@ def main() -> int:
             "source-sink-contained-skip",
             "source-sink-contained-skip-jaccard90",
             "source-sink-contained-skip-jaccard90-long1800",
+            "source-sink-contained-skip-jaccard80-long1200",
         ],
         default="manual",
         help="named selection/emission preset for reproducible terminal trim probes",
@@ -230,6 +231,7 @@ def apply_selection_preset(args: argparse.Namespace) -> None:
         "source-sink-contained-skip",
         "source-sink-contained-skip-jaccard90",
         "source-sink-contained-skip-jaccard90-long1800",
+        "source-sink-contained-skip-jaccard80-long1200",
     }:
         args.emit_source_sink_side_bases_offset = True
         args.require_source_sink_side_marker = True
@@ -240,6 +242,9 @@ def apply_selection_preset(args: argparse.Namespace) -> None:
         "source-sink-contained-skip-jaccard90-long1800",
     }:
         args.min_best_other_jaccard = 0.90
+    if args.selection_preset == "source-sink-contained-skip-jaccard80-long1200":
+        args.min_best_other_jaccard = 0.80
+        args.min_effective_trim_length = 1200
     if args.selection_preset == "source-sink-contained-skip-jaccard90-long1800":
         args.min_effective_trim_length = 1800
 

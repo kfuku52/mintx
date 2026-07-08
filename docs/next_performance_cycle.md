@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle673 adds and rejects a broader relaxed source-sink audit preset,
+`--selection-preset source-sink-contained-skip-jaccard80-long1200`. The preset
+keeps side-aware source-sink offset emission, short-trim rescue, and
+other-record containment suppression, but relaxes `min_best_other_jaccard` to
+`0.80` and lowers the effective retained-length floor to `1200` bp. It admits
+the two Cycle670 Arabidopsis seed2 prefix trims plus one additional
+Arabidopsis seed3 prefix trim (`MinTx_cp26`). The seed2 additions are
+truth-contained but redundant, while the seed3 addition is exact-uncontained
+despite `truth_kmer_precision=1.0` and no novel k-mers. As a result, mean
+full+contained recall remains `0.555`, partial/full recall remains `0.920`,
+and mean transcript coverage remains `0.777473`, but records rise from
+Cycle672 `177.75` to `178.5` and uncontained rises `9.0 -> 9.25`. Compared
+with the 10-cycle reference Cycle663, Cycle673 keeps the same recall but still
+has fewer records and less noise; compared with Cycle672 it is a regression,
+so this preset is rejected. The comparison table is
+`work/cycle673-source-sink-jaccard80-long1200/cycle673_performance_comparison.tsv`.
+
 Cycle672 adds an opt-in effective-trim-length gate for relaxed source-sink
 terminal trim probes. `--min-effective-trim-length` rejects candidates after
 the source-sink offset has been applied when the retained sequence is shorter
