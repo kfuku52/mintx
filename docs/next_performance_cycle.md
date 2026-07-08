@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle692 turns the Cycle691 input manifest into an enforceable benchmark gate.
+`bench/run_near_full_terminal_walk_replay.py` now accepts
+`--expected-input-manifest`; non-dry-run replays write the current
+`input_manifest.tsv` and then compare labels, input paths, read counts, and
+truth-record counts against the expected manifest before launching probe,
+materialization, or evaluation commands. This prevents silent panel drift like
+the seed3 depth mismatch found in Cycle691. Re-running the four-case
+branch-prefix35 operating point with Cycle691's manifest as the expected
+manifest passes with an empty manifest diff, produces a header-only
+`transcript_delta_summary.tsv`, and exactly reproduces the Cycle691 materialized
+sequence sets in all four cases. Metrics are unchanged from Cycle691: mean
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.5`, uncontained `9.0`, and chimeric rate
+`0.049622`. Compared with the 10-cycle reference Cycle682, Cycle692 improves
+full+contained recall `0.580 -> 0.585` and mean coverage
+`0.780393 -> 0.780850` without raising uncontained. The comparison table is
+`work/cycle692-expected-input-manifest-gate/cycle692_performance_comparison.tsv`.
+
 Cycle691 separates candidate-impact baselines from previous-cycle transcript
 deltas and makes benchmark input drift explicit. The near-full terminal-walk
 runner now accepts `--candidate-impact-baseline-outdir`, so

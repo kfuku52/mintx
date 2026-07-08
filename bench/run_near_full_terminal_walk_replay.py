@@ -119,6 +119,11 @@ def main() -> int:
             "candidate_delta_summary.tsv; defaults to --previous-outdir"
         ),
     )
+    parser.add_argument(
+        "--expected-input-manifest",
+        type=Path,
+        help="optional input_manifest.tsv to require before running the replay",
+    )
     parser.add_argument("--eval-k", default="25")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -131,7 +136,10 @@ def main() -> int:
 
     args.outdir.mkdir(parents=True, exist_ok=True)
     if not args.dry_run:
-        write_input_manifest(args.outdir / "input_manifest.tsv", cases)
+        input_rows = input_manifest_rows(cases)
+        write_input_manifest(args.outdir / "input_manifest.tsv", input_rows)
+        if args.expected_input_manifest:
+            validate_expected_input_manifest(args.expected_input_manifest, input_rows)
     commands = []
     for case in cases:
         paths = case_paths(args.outdir, case)
@@ -323,7 +331,7 @@ def shell_quote(value: str) -> str:
     return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
-def write_input_manifest(path: Path, cases: list[Case]) -> None:
+def input_manifest_rows(cases: list[Case]) -> list[dict[str, str]]:
     rows = []
     for case in cases:
         left = case.reads_dir / "reads_1.fq"
@@ -340,7 +348,51 @@ def write_input_manifest(path: Path, cases: list[Case]) -> None:
                 "truth_records": str(count_fasta_records(case.truth_fasta)),
             }
         )
+    return rows
+
+
+def write_input_manifest(path: Path, rows: list[dict[str, str]]) -> None:
     write_tsv(path, rows, INPUT_MANIFEST_FIELDS)
+
+
+def validate_expected_input_manifest(
+    expected_path: Path, actual_rows: list[dict[str, str]]
+) -> None:
+    expected_rows = read_rows_by_label(expected_path, INPUT_MANIFEST_FIELDS)
+    actual_by_label = {row["label"]: row for row in actual_rows}
+    problems = []
+    for label in sorted(set(expected_rows) - set(actual_by_label)):
+        problems.append(f"{label}: missing current case")
+    for label in sorted(set(actual_by_label) - set(expected_rows)):
+        problems.append(f"{label}: unexpected current case")
+    for label in sorted(set(expected_rows) & set(actual_by_label)):
+        expected = expected_rows[label]
+        actual = actual_by_label[label]
+        for field in INPUT_MANIFEST_FIELDS:
+            if expected.get(field, "") != actual.get(field, ""):
+                problems.append(
+                    f"{label}.{field}: expected {expected.get(field, '')!r}, "
+                    f"got {actual.get(field, '')!r}"
+                )
+    if problems:
+        raise SystemExit(
+            f"{expected_path}: input manifest mismatch:\n" + "\n".join(problems)
+        )
+
+
+def read_rows_by_label(
+    path: Path, required_fields: list[str]
+) -> dict[str, dict[str, str]]:
+    with path.open() as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        missing = [
+            field for field in required_fields if field not in (reader.fieldnames or [])
+        ]
+        if missing:
+            raise SystemExit(
+                f"{path}: missing required manifest fields: {', '.join(missing)}"
+            )
+        return {row["label"]: row for row in reader}
 
 
 def count_fastq_records(path: Path) -> int:

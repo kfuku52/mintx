@@ -202,10 +202,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             sys.path.insert(0, str(Path(__file__).parent))
             import run_near_full_terminal_walk_replay as module
 
-            module.write_input_manifest(
-                root / "input_manifest.tsv",
-                [module.Case("seedA", root / "component.fa", reads, truth)],
+            rows = module.input_manifest_rows(
+                [module.Case("seedA", root / "component.fa", reads, truth)]
             )
+            module.write_input_manifest(root / "input_manifest.tsv", rows)
 
             with (root / "input_manifest.tsv").open() as handle:
                 rows = list(csv.DictReader(handle, delimiter="\t"))
@@ -213,6 +213,36 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["left_read_records"], "2")
             self.assertEqual(rows[0]["right_read_records"], "2")
             self.assertEqual(rows[0]["truth_records"], "2")
+
+    def test_expected_input_manifest_rejects_mismatched_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = root / "expected.tsv"
+            expected.write_text(
+                "label\tcomponent_fasta\tleft_reads\tleft_read_records\t"
+                "right_reads\tright_read_records\ttruth_fasta\ttruth_records\n"
+                "seedA\tcomponent.fa\treads/reads_1.fq\t2\t"
+                "reads/reads_2.fq\t2\ttruth.fa\t2\n"
+            )
+            actual_rows = [
+                {
+                    "label": "seedA",
+                    "component_fasta": "component.fa",
+                    "left_reads": "reads/reads_1.fq",
+                    "left_read_records": "3",
+                    "right_reads": "reads/reads_2.fq",
+                    "right_read_records": "2",
+                    "truth_fasta": "truth.fa",
+                    "truth_records": "2",
+                }
+            ]
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            with self.assertRaises(SystemExit) as raised:
+                module.validate_expected_input_manifest(expected, actual_rows)
+            self.assertIn("seedA.left_read_records", str(raised.exception))
 
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
