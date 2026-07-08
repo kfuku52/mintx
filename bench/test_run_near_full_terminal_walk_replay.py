@@ -601,6 +601,57 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "no_missing_window_overlap_nearest_record_only",
             )
 
+    def test_candidate_residual_recovery_decision_routes_no_support_to_raw_graph(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            residual = root / "candidate_residual_summary.tsv"
+            kmer = root / "candidate_residual_terminal_kmer_support.tsv"
+            mate = root / "candidate_residual_terminal_mate_support.tsv"
+            assembly = root / "candidate_residual_missing_window_assembly.tsv"
+            residual.write_text(
+                "label\tcandidate_id\ttranscripts\tnext_stage_source_record\t"
+                "terminal_side\n"
+                "seedA\twalk1\ttx1\textended1\tleft\n"
+            )
+            kmer.write_text(
+                "label\tcandidate_id\ttranscript\tsupport_class\n"
+                "seedA\twalk1\ttx1\tno_next_kmer_read_support\n"
+            )
+            mate.write_text(
+                "label\tcandidate_id\ttranscript\tsupport_class\n"
+                "seedA\twalk1\ttx1\tanchored_mates_without_truth_window_support\n"
+            )
+            assembly.write_text(
+                "label\tcandidate_id\ttranscript\tsupport_class\n"
+                "seedA\twalk1\ttx1\tno_missing_window_overlap_nearest_record_only\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_recovery_decision_summary(
+                root / "candidate_residual_recovery_decision.tsv",
+                residual,
+                kmer,
+                mate,
+                assembly,
+            )
+
+            with (root / "candidate_residual_recovery_decision.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(
+                rows[0]["next_recovery_route"],
+                "raw_graph_or_component_recovery_required",
+            )
+            self.assertIn(
+                "no_direct_terminal_kmer_support", rows[0]["blocked_reasons"]
+            )
+            self.assertIn(
+                "anchored_mates_without_truth_window_support",
+                rows[0]["blocked_reasons"],
+            )
+
     def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

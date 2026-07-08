@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle711 adds `candidate_residual_recovery_decision.tsv`, a compact decision
+table that combines the residual terminal k-mer, mate-support, and
+missing-window assembly audits into a single next-route label. Running the
+Cycle710 operating point keeps all four materialized FASTA files byte-identical
+and leaves metrics unchanged: full+contained recall `0.585`, partial/full
+recall `0.920`, mean transcript coverage `0.780850`, records `179.50`,
+uncontained `9.0`, and chimeric rate `0.049622`. For seed3 `AT3G46440.1`, the
+decision table records `no_next_kmer_read_support`,
+`anchored_mates_without_truth_window_support`, and
+`no_missing_window_overlap_nearest_record_only`, then assigns
+`next_recovery_route=raw_graph_or_component_recovery_required`. Compared with
+the 10-cycle reference Cycle701 and previous Cycle710, Cycle711 is
+metric-neutral but turns the accumulated negative evidence into a runnable gate
+for the next implementation cycle: stop retrying direct terminal extension,
+mate rescue, or same-transcript stitching for this residual, and move to raw
+graph/component recovery. The comparison table is
+`work/cycle711-residual-recovery-decision/cycle711_performance_comparison.tsv`.
+
 Cycle710 adds `candidate_residual_missing_window_assembly.tsv` to check whether
 the remaining residual terminal gap is already covered by any other assembly
 record. The audit uses the evaluated transcript hit intervals to define the

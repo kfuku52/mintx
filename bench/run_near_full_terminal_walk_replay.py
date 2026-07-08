@@ -248,6 +248,18 @@ CANDIDATE_RESIDUAL_MISSING_WINDOW_ASSEMBLY_FIELDS = [
     "nearest_gap_bases",
     "support_class",
 ]
+CANDIDATE_RESIDUAL_RECOVERY_DECISION_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcripts",
+    "source_record",
+    "terminal_side",
+    "kmer_support_classes",
+    "mate_support_class",
+    "missing_window_assembly_support_class",
+    "next_recovery_route",
+    "blocked_reasons",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -479,6 +491,13 @@ def main() -> int:
             args.outdir / "candidate_residual_summary.tsv",
             cases,
             current_outdir=args.outdir,
+        )
+        write_candidate_residual_recovery_decision_summary(
+            args.outdir / "candidate_residual_recovery_decision.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            args.outdir / "candidate_residual_terminal_kmer_support.tsv",
+            args.outdir / "candidate_residual_terminal_mate_support.tsv",
+            args.outdir / "candidate_residual_missing_window_assembly.tsv",
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -1154,6 +1173,104 @@ def write_candidate_residual_missing_window_assembly_summary(
     write_tsv(path, rows, CANDIDATE_RESIDUAL_MISSING_WINDOW_ASSEMBLY_FIELDS)
 
 
+def write_candidate_residual_recovery_decision_summary(
+    path: Path,
+    residual_path: Path,
+    kmer_support_path: Path,
+    mate_support_path: Path,
+    missing_window_assembly_path: Path,
+) -> None:
+    kmer_by_key = grouped_rows_by_residual_key(read_tsv(kmer_support_path))
+    mate_by_key = first_row_by_residual_key(read_tsv(mate_support_path))
+    assembly_by_key = first_row_by_residual_key(read_tsv(missing_window_assembly_path))
+    rows = []
+    for residual in read_tsv(residual_path):
+        for transcript in split_multi(residual.get("transcripts", "")):
+            key = residual_key(residual, transcript)
+            rows.append(
+                candidate_residual_recovery_decision_row(
+                    residual,
+                    transcript,
+                    kmer_by_key.get(key, []),
+                    mate_by_key.get(key, {}),
+                    assembly_by_key.get(key, {}),
+                )
+            )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_RECOVERY_DECISION_FIELDS)
+
+
+def candidate_residual_recovery_decision_row(
+    residual: dict[str, str],
+    transcript: str,
+    kmer_rows: list[dict[str, str]],
+    mate_row: dict[str, str],
+    assembly_row: dict[str, str],
+) -> dict[str, str]:
+    kmer_classes = sorted({row.get("support_class", "") for row in kmer_rows if row})
+    mate_class = mate_row.get("support_class", "")
+    assembly_class = assembly_row.get("support_class", "")
+    route, blocked_reasons = residual_recovery_route(
+        kmer_classes, mate_class, assembly_class
+    )
+    return {
+        "label": residual.get("label", ""),
+        "candidate_id": residual.get("candidate_id", ""),
+        "transcripts": transcript,
+        "source_record": residual.get("next_stage_source_record", ""),
+        "terminal_side": residual.get("terminal_side", ""),
+        "kmer_support_classes": ";".join(kmer_classes),
+        "mate_support_class": mate_class,
+        "missing_window_assembly_support_class": assembly_class,
+        "next_recovery_route": route,
+        "blocked_reasons": ";".join(blocked_reasons),
+    }
+
+
+def residual_recovery_route(
+    kmer_classes: list[str],
+    mate_class: str,
+    assembly_class: str,
+) -> tuple[str, list[str]]:
+    blocked = []
+    if "truth_expected_kmer_read_supported" in kmer_classes:
+        return "direct_terminal_kmer_extension_candidate", blocked
+    blocked.append("no_direct_terminal_kmer_support")
+    if mate_class == "truth_window_mate_supported":
+        return "terminal_mate_recovery_candidate", blocked
+    if mate_class:
+        blocked.append(mate_class)
+    if assembly_class in {
+        "missing_window_fully_covered_by_other_records",
+        "missing_window_partially_covered_by_other_records",
+    }:
+        return "assembly_missing_window_stitch_candidate", blocked
+    if assembly_class:
+        blocked.append(assembly_class)
+    return "raw_graph_or_component_recovery_required", blocked
+
+
+def grouped_rows_by_residual_key(
+    rows: list[dict[str, str]],
+) -> dict[tuple[str, str, str], list[dict[str, str]]]:
+    grouped: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for row in rows:
+        grouped.setdefault(residual_key(row, row.get("transcript", "")), []).append(row)
+    return grouped
+
+
+def first_row_by_residual_key(
+    rows: list[dict[str, str]],
+) -> dict[tuple[str, str, str], dict[str, str]]:
+    out = {}
+    for row in rows:
+        out.setdefault(residual_key(row, row.get("transcript", "")), row)
+    return out
+
+
+def residual_key(row: dict[str, str], transcript: str) -> tuple[str, str, str]:
+    return row.get("label", ""), row.get("candidate_id", ""), transcript
+
+
 def candidate_residual_missing_window_assembly_row(
     residual: dict[str, str],
     transcript: str,
@@ -1165,11 +1282,18 @@ def candidate_residual_missing_window_assembly_row(
     source_hits = [hit for hit in hits if hit["record"] == source_record]
     source_hit = source_hits[0] if source_hits else {}
     window_start, window_end = missing_window_bounds(source_hit, side, transcript_row)
-    overlap_rows = [
-        (hit, interval_overlap(window_start, window_end, int(hit["start"]), int(hit["end"])))
-        for hit in hits
-        if hit["record"] != source_record
-    ]
+    overlap_rows = []
+    for hit in hits:
+        if hit["record"] == source_record:
+            continue
+        overlap_rows.append(
+            (
+                hit,
+                interval_overlap(
+                    window_start, window_end, int(hit["start"]), int(hit["end"])
+                ),
+            )
+        )
     overlap_rows = [(hit, bases) for hit, bases in overlap_rows if bases > 0]
     overlap_bases = covered_interval_bases(
         [
@@ -1219,7 +1343,9 @@ def missing_window_bounds(
     return 0, 0
 
 
-def interval_overlap(left_start: int, left_end: int, right_start: int, right_end: int) -> int:
+def interval_overlap(
+    left_start: int, left_end: int, right_start: int, right_end: int
+) -> int:
     return max(min(left_end, right_end) - max(left_start, right_start), 0)
 
 
