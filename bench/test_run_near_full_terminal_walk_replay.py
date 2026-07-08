@@ -1866,6 +1866,67 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             float(terminal["priority_score"]),
         )
 
+    def test_full_kmer_partial_boundary_diagnostic_splits_gap_modes(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        internal = module.full_kmer_partial_boundary_row(
+            "seedA",
+            {
+                "transcript": "tx_internal",
+                "gene_id": "gene1",
+                "interval_coverage": "0.84",
+                "kmer_coverage": "1.0",
+                "hit_contigs": "2",
+                "best_kmer_record": "contig1",
+                "covered_bases": "640",
+                "uncovered_bases": "125",
+                "left_gap_bases": "2",
+                "right_gap_bases": "1",
+                "largest_gap_bases": "122",
+                "covered_intervals": "2-488;610-764",
+            },
+        )
+        terminal = module.full_kmer_partial_boundary_row(
+            "seedA",
+            {
+                "transcript": "tx_terminal",
+                "gene_id": "gene2",
+                "interval_coverage": "0.57",
+                "kmer_coverage": "1.0",
+                "hit_contigs": "1",
+                "best_kmer_record": "contig2",
+                "covered_bases": "238",
+                "uncovered_bases": "176",
+                "left_gap_bases": "6",
+                "right_gap_bases": "170",
+                "largest_gap_bases": "170",
+                "covered_intervals": "6-244",
+            },
+        )
+
+        self.assertEqual(internal["covered_interval_count"], "2")
+        self.assertEqual(internal["internal_gap_count"], "1")
+        self.assertEqual(internal["internal_gap_bases"], "121")
+        self.assertEqual(internal["boundary_gap_bases"], "3")
+        self.assertEqual(internal["diagnostic_class"], "internal_interval_gap")
+        self.assertEqual(
+            internal["next_action_hint"],
+            "stitch_internal_interval_boundary",
+        )
+        self.assertEqual(terminal["covered_interval_count"], "1")
+        self.assertEqual(terminal["internal_gap_count"], "0")
+        self.assertEqual(terminal["boundary_gap_bases"], "176")
+        self.assertEqual(terminal["diagnostic_class"], "terminal_boundary_gap")
+        self.assertEqual(
+            terminal["next_action_hint"],
+            "extend_terminal_boundary",
+        )
+        self.assertGreater(
+            float(internal["diagnostic_score"]),
+            float(terminal["diagnostic_score"]),
+        )
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

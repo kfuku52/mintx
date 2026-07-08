@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle749 adds a full-kmer partial boundary diagnostic for the highest-priority
+residual partial class from Cycle748. The runner now writes
+`full_kmer_partial_boundary_diagnostic.tsv`, parsing `covered_intervals` for
+every final partial with `full_kmer=1` and classifying the missing interval as
+`internal_interval_gap`, `mixed_internal_and_terminal_gap`,
+`terminal_boundary_gap`, `fragmented_no_gap_estimate`, or
+`single_interval_partial`. This separates cases where all k-mers are present
+but interval coverage is split internally from cases that mainly need terminal
+extension. The four-case panel has `23` full-kmer partial diagnostics:
+`1` `internal_interval_gap`, `9` `mixed_internal_and_terminal_gap`, `11`
+`terminal_boundary_gap`, and `2` `single_interval_partial`.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle739 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle748 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle749 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+
+The comparison table is
+`work/cycle749-full-kmer-boundary-diagnostic/cycle749_performance_comparison.tsv`.
+The new diagnostic table is
+`work/cycle749-full-kmer-boundary-diagnostic/full_kmer_partial_boundary_diagnostic.tsv`.
+The top row is yeast `YER011W_mRNA`: it is full-kmer but has two covered
+intervals (`2-488;610-764`), one 121 bp internal gap, and only 3 bp of terminal
+boundary gap. This confirms that the next mutating cycle should target an
+internal interval stitch/boundary fix for `YER011W_mRNA`, not a terminal
+extension or the previous mixed-gap insert append. The second Cycle748 target,
+`YCR031C_mRNA`, is a `terminal_boundary_gap` case with a 176 bp boundary gap,
+so it should be handled by terminal extension logic rather than the same
+internal stitch path.
+
 Cycle748 adds a broad residual partial priority worklist built from the final
 promoted per-transcript tables, instead of continuing to mine only the terminal
 mixed-gap bridge branch. The runner now writes

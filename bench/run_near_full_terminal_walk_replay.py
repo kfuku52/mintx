@@ -414,6 +414,30 @@ RESIDUAL_PARTIAL_PRIORITY_WORKLIST_FIELDS = [
     "next_action_hint",
     "priority_score",
 ]
+FULL_KMER_PARTIAL_BOUNDARY_DIAGNOSTIC_FIELDS = [
+    "rank",
+    "label",
+    "transcript",
+    "gene_id",
+    "interval_coverage",
+    "kmer_coverage",
+    "hit_contigs",
+    "best_kmer_record",
+    "covered_bases",
+    "uncovered_bases",
+    "left_gap_bases",
+    "right_gap_bases",
+    "largest_gap_bases",
+    "covered_intervals",
+    "covered_interval_count",
+    "internal_gap_count",
+    "internal_gap_bases",
+    "max_internal_gap_bases",
+    "boundary_gap_bases",
+    "diagnostic_class",
+    "next_action_hint",
+    "diagnostic_score",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_CONTEXT_FIELDS = [
     "label",
     "transcript",
@@ -1383,6 +1407,11 @@ def main() -> int:
                         write_case_summary(args.outdir, cases)
     write_residual_partial_priority_worklist(
         args.outdir / "residual_partial_priority_worklist.tsv",
+        cases,
+        args.outdir,
+    )
+    write_full_kmer_partial_boundary_diagnostic(
+        args.outdir / "full_kmer_partial_boundary_diagnostic.tsv",
         cases,
         args.outdir,
     )
@@ -4371,6 +4400,146 @@ def residual_partial_priority_score(
         + (5.0 if contained else 0.0)
         - gap_penalty
         - uncovered_penalty
+    )
+
+
+def write_full_kmer_partial_boundary_diagnostic(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    rows = []
+    for case in cases:
+        transcripts = read_transcripts(case_paths(current_outdir, case)["per_transcript"])
+        for row in transcripts.values():
+            if row.get("status", "") != "partial" or row.get("full_kmer", "") != "1":
+                continue
+            rows.append(full_kmer_partial_boundary_row(case.label, row))
+    rows.sort(
+        key=lambda row: (
+            -float(row["diagnostic_score"] or "0"),
+            row["label"],
+            row["transcript"],
+        )
+    )
+    for rank, row in enumerate(rows, start=1):
+        row["rank"] = str(rank)
+    write_tsv(path, rows, FULL_KMER_PARTIAL_BOUNDARY_DIAGNOSTIC_FIELDS)
+    return rows
+
+
+def full_kmer_partial_boundary_row(label: str, row: dict[str, str]) -> dict[str, str]:
+    intervals = parse_covered_intervals(row.get("covered_intervals", ""))
+    internal_gaps = covered_interval_internal_gaps(intervals)
+    internal_gap_bases = sum(internal_gaps)
+    max_internal_gap = max(internal_gaps, default=0)
+    left_gap = int_or_zero(row.get("left_gap_bases", ""))
+    right_gap = int_or_zero(row.get("right_gap_bases", ""))
+    boundary_gap = left_gap + right_gap
+    diagnostic_class, next_action = full_kmer_boundary_diagnostic_class(
+        len(intervals),
+        internal_gap_bases,
+        boundary_gap,
+        int_or_zero(row.get("hit_contigs", "")),
+    )
+    diagnostic_score = full_kmer_boundary_diagnostic_score(
+        diagnostic_class,
+        float_or_zero(row.get("interval_coverage", "")),
+        int_or_zero(row.get("largest_gap_bases", "")),
+        internal_gap_bases,
+        boundary_gap,
+        int_or_zero(row.get("hit_contigs", "")),
+    )
+    return {
+        "rank": "",
+        "label": label,
+        "transcript": row.get("transcript", ""),
+        "gene_id": row.get("gene_id", ""),
+        "interval_coverage": row.get("interval_coverage", ""),
+        "kmer_coverage": row.get("kmer_coverage", ""),
+        "hit_contigs": row.get("hit_contigs", ""),
+        "best_kmer_record": row.get("best_kmer_record", ""),
+        "covered_bases": row.get("covered_bases", ""),
+        "uncovered_bases": row.get("uncovered_bases", ""),
+        "left_gap_bases": row.get("left_gap_bases", ""),
+        "right_gap_bases": row.get("right_gap_bases", ""),
+        "largest_gap_bases": row.get("largest_gap_bases", ""),
+        "covered_intervals": row.get("covered_intervals", ""),
+        "covered_interval_count": str(len(intervals)),
+        "internal_gap_count": str(len(internal_gaps)),
+        "internal_gap_bases": str(internal_gap_bases),
+        "max_internal_gap_bases": str(max_internal_gap),
+        "boundary_gap_bases": str(boundary_gap),
+        "diagnostic_class": diagnostic_class,
+        "next_action_hint": next_action,
+        "diagnostic_score": format_float(diagnostic_score),
+    }
+
+
+def parse_covered_intervals(value: str) -> list[tuple[int, int]]:
+    intervals = []
+    for token in split_multi(value):
+        if "-" not in token:
+            continue
+        start, end = token.split("-", 1)
+        if not start.isdigit() or not end.isdigit():
+            continue
+        left = int(start)
+        right = int(end)
+        if right < left:
+            left, right = right, left
+        intervals.append((left, right))
+    return sorted(intervals)
+
+
+def covered_interval_internal_gaps(intervals: list[tuple[int, int]]) -> list[int]:
+    gaps = []
+    for previous, current in zip(intervals, intervals[1:]):
+        gap = current[0] - previous[1] - 1
+        if gap > 0:
+            gaps.append(gap)
+    return gaps
+
+
+def full_kmer_boundary_diagnostic_class(
+    interval_count: int,
+    internal_gap_bases: int,
+    boundary_gap_bases: int,
+    hit_contigs: int,
+) -> tuple[str, str]:
+    if internal_gap_bases > 0 and boundary_gap_bases <= 20:
+        return "internal_interval_gap", "stitch_internal_interval_boundary"
+    if internal_gap_bases > 0:
+        return "mixed_internal_and_terminal_gap", "split_internal_vs_terminal_fix"
+    if boundary_gap_bases > 0 and hit_contigs <= 1:
+        return "terminal_boundary_gap", "extend_terminal_boundary"
+    if interval_count > 1:
+        return "fragmented_no_gap_estimate", "inspect_interval_parser_or_overlap"
+    return "single_interval_partial", "inspect_evaluation_threshold"
+
+
+def full_kmer_boundary_diagnostic_score(
+    diagnostic_class: str,
+    interval_coverage: float,
+    largest_gap: int,
+    internal_gap_bases: int,
+    boundary_gap_bases: int,
+    hit_contigs: int,
+) -> float:
+    class_weight = {
+        "internal_interval_gap": 100.0,
+        "mixed_internal_and_terminal_gap": 80.0,
+        "terminal_boundary_gap": 60.0,
+        "fragmented_no_gap_estimate": 40.0,
+        "single_interval_partial": 20.0,
+    }.get(diagnostic_class, 0.0)
+    return (
+        class_weight
+        + interval_coverage * 20.0
+        + min(hit_contigs, 5) * 2.0
+        - min(largest_gap, 1000) / 25.0
+        - min(internal_gap_bases, 1000) / 100.0
+        - min(boundary_gap_bases, 1000) / 150.0
     )
 
 
