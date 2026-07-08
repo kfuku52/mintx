@@ -881,6 +881,67 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "single_read_unique_overhang_with_mate_source_support:1",
             )
 
+    def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        args = read_overhang_gate_args()
+        row = module.candidate_residual_read_overhang_as_assembly_gate_row(
+            "seedA",
+            {
+                "full_interval_or_truth_contained_recall": "0.54",
+                "partial_or_full_transcript_recall": "0.92",
+                "mean_transcript_coverage": "0.765",
+                "uncontained_contigs": "15",
+                "path_chimeric_rate": "0.081967",
+                "assembly_records": "183",
+            },
+            {
+                "full_interval_or_truth_contained_recall": "0.56",
+                "partial_or_full_transcript_recall": "0.92",
+                "mean_transcript_coverage": "0.766",
+                "uncontained_contigs": "15",
+                "path_chimeric_rate": "0.08152",
+                "assembly_records": "184",
+            },
+            args,
+        )
+
+        self.assertEqual(row["gate_status"], "pass")
+        self.assertEqual(row["reasons"], "")
+        self.assertEqual(row["full_plus_delta"], "0.02")
+        self.assertEqual(row["uncontained_delta"], "0")
+        self.assertEqual(row["records_delta"], "1")
+
+    def test_read_overhang_as_assembly_gate_rejects_uncontained_increase(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        args = read_overhang_gate_args()
+        row = module.candidate_residual_read_overhang_as_assembly_gate_row(
+            "seedA",
+            {
+                "full_interval_or_truth_contained_recall": "0.54",
+                "partial_or_full_transcript_recall": "0.92",
+                "mean_transcript_coverage": "0.765",
+                "uncontained_contigs": "15",
+                "path_chimeric_rate": "0.081967",
+                "assembly_records": "183",
+            },
+            {
+                "full_interval_or_truth_contained_recall": "0.56",
+                "partial_or_full_transcript_recall": "0.92",
+                "mean_transcript_coverage": "0.766",
+                "uncontained_contigs": "17",
+                "path_chimeric_rate": "0.08152",
+                "assembly_records": "184",
+            },
+            args,
+        )
+
+        self.assertEqual(row["gate_status"], "fail")
+        self.assertIn("uncontained_increase_above_max", row["reasons"])
+
     def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -947,6 +1008,16 @@ def write_eval(path: Path, *, full: str, coverage: str) -> None:
         handle.write("metric\tvalue\n")
         for metric, value in values.items():
             handle.write(f"{metric}\t{value}\n")
+
+
+def read_overhang_gate_args() -> argparse.Namespace:
+    return argparse.Namespace(
+        candidate_residual_read_overhang_as_assembly_min_full_plus_delta=0.0,
+        candidate_residual_read_overhang_as_assembly_min_partial_or_full_delta=0.0,
+        candidate_residual_read_overhang_as_assembly_min_mean_coverage_delta=0.0,
+        candidate_residual_read_overhang_as_assembly_max_uncontained_increase=0.0,
+        candidate_residual_read_overhang_as_assembly_max_chimeric_rate_increase=0.0,
+    )
 
 
 def write_per_transcript(

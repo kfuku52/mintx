@@ -4,6 +4,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle719 adds an explicit as-assembly gate for the residual read-overhang replay.
+`bench/run_near_full_terminal_walk_replay.py` now writes
+`candidate_residual_read_overhang_as_assembly_gate.tsv` before optional replay
+promotion, comparing each case's base materialized evaluation against the
+read-overhang replay evaluation. The gate records deltas for full+contained
+recall, partial/full recall, mean transcript coverage, uncontained records,
+chimeric rate, and record count; `--candidate-residual-read-overhang-require-as-assembly-gate`
+fails the runner before promotion when the aggregate row does not pass. Running
+the Cycle718 replay recipe with the new required gate keeps the same accepted
+seed3 overhang and makes its promotion auditable: seed3 passes with
+`full_plus_delta=0.02`, `mean_coverage_delta=0.00109356014581`,
+`uncontained_delta=0`, `chimeric_rate_delta=-0.000445473984319`, and
+`records_delta=1`; the aggregate row passes with `full_plus_delta=0.005`,
+`mean_coverage_delta=0.000273390036452`, `uncontained_delta=0`, and
+`records_delta=0.25`. The residual summary still reports one strict
+mate-supported unique overhang, `applied_transcripts=1`,
+`full_plus_gain=1`, `total_delta_covered_bases=90`,
+`total_largest_gap_reduction_bases=83`, and
+`transcript_status_deltas=partial->full:1`. Across the four-case panel,
+Cycle719 matches Cycle718 and keeps the gain over Cycle709: full+contained
+recall `0.590` versus `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.781123` versus `0.780850`, records `179.75`, uncontained `9.0`,
+and chimeric rate `0.049511`. The comparison table is
+`work/cycle719-read-overhang-as-assembly-gate/cycle719_performance_comparison.tsv`,
+and the gate table is
+`work/cycle719-read-overhang-as-assembly-gate/candidate_residual_read_overhang_as_assembly_gate.tsv`.
+
 Cycle718 extends `candidate_residual_read_overhang_summary.tsv` with transcript
 effect columns, so the runner-level overhang summary reports not only which
 risky candidates were applied but also what they changed. The summary now

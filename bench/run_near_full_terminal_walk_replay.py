@@ -296,6 +296,17 @@ CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS = [
     "status_counts",
     "transcript_status_deltas",
 ]
+CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
+    "label",
+    "gate_status",
+    "reasons",
+    "full_plus_delta",
+    "partial_or_full_delta",
+    "mean_coverage_delta",
+    "uncontained_delta",
+    "chimeric_rate_delta",
+    "records_delta",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -400,6 +411,36 @@ def main() -> int:
         "--candidate-residual-read-overhang-as-assembly",
         action="store_true",
         help="use the read-overhang replay FASTA/eval as the current assembly result",
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-require-as-assembly-gate",
+        action="store_true",
+        help="fail before promotion when the read-overhang as-assembly gate fails",
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-as-assembly-min-full-plus-delta",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-as-assembly-min-partial-or-full-delta",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-as-assembly-min-mean-coverage-delta",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-as-assembly-max-uncontained-increase",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-as-assembly-max-chimeric-rate-increase",
+        type=float,
+        default=0.0,
     )
     parser.add_argument("--candidate-residual-read-overhang-min-anchor-bases", type=int, default=10)
     parser.add_argument("--candidate-residual-read-overhang-min-added-bases", type=int, default=20)
@@ -593,6 +634,21 @@ def main() -> int:
                 cases,
                 args.outdir,
             )
+            gate_rows = write_candidate_residual_read_overhang_as_assembly_gate(
+                args.outdir
+                / "candidate_residual_read_overhang_as_assembly_gate.tsv",
+                cases,
+                args.outdir,
+                args,
+            )
+            if (
+                args.candidate_residual_read_overhang_require_as_assembly_gate
+                and gate_rows[-1]["gate_status"] != "pass"
+            ):
+                raise SystemExit(
+                    "candidate residual read-overhang as-assembly gate failed: "
+                    + gate_rows[-1]["reasons"]
+                )
             if args.candidate_residual_read_overhang_as_assembly:
                 promote_candidate_residual_read_overhang_replay(cases, args.outdir)
                 write_case_summary(args.outdir, cases)
@@ -2331,6 +2387,143 @@ def write_candidate_residual_read_overhang_summary(
     total_row["transcript_status_deltas"] = counter_text(status_delta_counts)
     rows.append(total_row)
     write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS)
+
+
+def write_candidate_residual_read_overhang_as_assembly_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)["eval"]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)["residual_read_overhang_eval"]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [read_metric_tsv(case_paths(current_outdir, case)["eval"]) for case in cases]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)["residual_read_overhang_eval"]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
+def candidate_residual_read_overhang_as_assembly_gate_row(
+    label: str,
+    base_metrics: dict[str, str],
+    replay_metrics: dict[str, str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    full_delta = metric_delta(
+        base_metrics,
+        replay_metrics,
+        "full_interval_or_truth_contained_recall",
+    )
+    partial_delta = metric_delta(
+        base_metrics,
+        replay_metrics,
+        "partial_or_full_transcript_recall",
+    )
+    coverage_delta = metric_delta(
+        base_metrics,
+        replay_metrics,
+        "mean_transcript_coverage",
+    )
+    uncontained_delta = metric_delta(
+        base_metrics,
+        replay_metrics,
+        "uncontained_contigs",
+    )
+    chimeric_delta = metric_delta(
+        base_metrics,
+        replay_metrics,
+        "path_chimeric_rate",
+    )
+    records_delta = metric_delta(base_metrics, replay_metrics, "assembly_records")
+    reasons = []
+    if full_delta < args.candidate_residual_read_overhang_as_assembly_min_full_plus_delta:
+        reasons.append("full_plus_delta_below_min")
+    if (
+        partial_delta
+        < args.candidate_residual_read_overhang_as_assembly_min_partial_or_full_delta
+    ):
+        reasons.append("partial_or_full_delta_below_min")
+    if (
+        coverage_delta
+        < args.candidate_residual_read_overhang_as_assembly_min_mean_coverage_delta
+    ):
+        reasons.append("mean_coverage_delta_below_min")
+    if (
+        uncontained_delta
+        > args.candidate_residual_read_overhang_as_assembly_max_uncontained_increase
+    ):
+        reasons.append("uncontained_increase_above_max")
+    if (
+        chimeric_delta
+        > args.candidate_residual_read_overhang_as_assembly_max_chimeric_rate_increase
+    ):
+        reasons.append("chimeric_rate_increase_above_max")
+    return {
+        "label": label,
+        "gate_status": "fail" if reasons else "pass",
+        "reasons": ";".join(reasons),
+        "full_plus_delta": format_float(full_delta),
+        "partial_or_full_delta": format_float(partial_delta),
+        "mean_coverage_delta": format_float(coverage_delta),
+        "uncontained_delta": format_float(uncontained_delta),
+        "chimeric_rate_delta": format_float(chimeric_delta),
+        "records_delta": format_float(records_delta),
+    }
+
+
+def metric_delta(
+    base_metrics: dict[str, str],
+    replay_metrics: dict[str, str],
+    metric: str,
+) -> float:
+    return float(replay_metrics.get(metric, "0") or "0") - float(
+        base_metrics.get(metric, "0") or "0"
+    )
+
+
+def averaged_metrics(metric_rows: list[dict[str, str]]) -> dict[str, str]:
+    out = {}
+    for metric in [
+        "full_interval_or_truth_contained_recall",
+        "partial_or_full_transcript_recall",
+        "mean_transcript_coverage",
+        "uncontained_contigs",
+        "path_chimeric_rate",
+        "assembly_records",
+    ]:
+        values = [float(row.get(metric, "0") or "0") for row in metric_rows]
+        out[metric] = str(sum(values) / len(values)) if values else "0"
+    return out
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
 
 
 def candidate_residual_read_overhang_summary_row(
