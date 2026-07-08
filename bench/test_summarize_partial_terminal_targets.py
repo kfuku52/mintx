@@ -213,6 +213,61 @@ class SummarizePartialTerminalTargetsTest(unittest.TestCase):
             self.assertEqual(summary_row["partial_status_terminal_targets"], "0")
             self.assertEqual(summary_row["full_status_terminal_gap_bases"], "20")
 
+    def test_near_full_partial_filters_terminal_worklist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_tx = root / "per_transcript.tsv"
+            per_tx.write_text(
+                "transcript\tgene_id\tlength\tstatus\tinterval_coverage\t"
+                "kmer_coverage\tleft_gap_bases\tright_gap_bases\t"
+                "largest_gap_bases\tuncovered_bases\thits\n"
+                "near_left\tgene1\t1000\tpartial\t0.88\t0.90\t120\t5\t120\t125\t"
+                "recA:120-1000:+\n"
+                "low_cov\tgene2\t1000\tpartial\t0.79\t0.90\t100\t0\t100\t100\t"
+                "recB:100-1000:+\n"
+                "big_terminal\tgene3\t1000\tpartial\t0.90\t0.90\t260\t0\t260\t260\t"
+                "recC:260-1000:+\n"
+                "internal_gap\tgene4\t1000\tpartial\t0.90\t0.90\t100\t5\t200\t220\t"
+                "recD:100-600:+;recE:720-995:+\n"
+                "already_full\tgene5\t1000\tfull\t0.95\t0.95\t100\t0\t100\t100\t"
+                "recF:100-1000:+\n"
+            )
+            out = root / "terminal.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--per-transcript",
+                    f"seedA={per_tx}",
+                    "--near-full-partial-only",
+                    "--min-interval-coverage",
+                    "0.85",
+                    "--max-terminal-gap-bases",
+                    "200",
+                    "--max-internal-gap-bases",
+                    "20",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["transcript"] for row in rows}, {"near_left"})
+            self.assertEqual({row["terminal_side"] for row in rows}, {"left", "right"})
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["near_full_partial_only"], "1")
+            self.assertEqual(summary_row["min_interval_coverage"], "0.85")
+            self.assertEqual(summary_row["max_terminal_gap_bases"], "200")
+            self.assertEqual(summary_row["max_internal_gap_bases"], "20")
+            self.assertEqual(summary_row["target_rows"], "1")
+            self.assertEqual(summary_row["partial_status_terminal_targets"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

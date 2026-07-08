@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle675 adds a reproducible near-full terminal-gap worklist for the next
+partial-to-full extension pass. `bench/summarize_partial_terminal_targets.py`
+now accepts `--near-full-partial-only`, `--min-interval-coverage`,
+`--max-terminal-gap-bases`, and `--max-internal-gap-bases`, letting the four
+tracked per-transcript evaluation TSVs be filtered directly to partial
+transcripts that are already close to full interval coverage and mainly need
+terminal sequence. With `--min-interval-coverage 0.85`,
+`--max-terminal-gap-bases 300`, `--max-internal-gap-bases 80`, and
+`--min-gap-bases 20`, the Cycle674 panel yields `21` target transcripts and
+`28` terminal targets, led by Arabidopsis `AT4G03450.2`, yeast
+`YBR293W_mRNA`, and Arabidopsis `AT1G30814.2`. Cycle675 does not alter the
+assembly FASTA; mean full+contained recall remains `0.555`, partial/full
+recall remains `0.920`, mean transcript coverage remains `0.777473`, records
+remain `177.75`, uncontained remains `9.0`, and chimeric rate remains
+`0.049913` versus Cycle674 and the 10-cycle reference Cycle665. The worklist
+is `work/cycle675-near-full-terminal-worklist/near_full_terminal_targets.tsv`
+and the comparison table is
+`work/cycle675-near-full-terminal-worklist/cycle675_performance_comparison.tsv`.
+
 Cycle674 moves the other-record containment guard from append-time cleanup into
 candidate selection for source-sink terminal trim probes.
 `bench/probe_terminal_zero_support_trims.py` now accepts

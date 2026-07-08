@@ -39,6 +39,10 @@ SUMMARY_FIELDS = [
     "worklist_genes",
     "target_transcripts",
     "status_filters",
+    "near_full_partial_only",
+    "min_interval_coverage",
+    "max_terminal_gap_bases",
+    "max_internal_gap_bases",
     "rows_read",
     "target_rows",
     "partial_status_target_rows",
@@ -106,6 +110,29 @@ def main() -> int:
         default=[],
         help="restrict rows by per-transcript status, e.g. full or partial",
     )
+    parser.add_argument(
+        "--near-full-partial-only",
+        action="store_true",
+        help="restrict target rows to partial transcripts passing the near-full coverage/gap filters",
+    )
+    parser.add_argument(
+        "--min-interval-coverage",
+        type=float,
+        default=0.0,
+        help="minimum interval_coverage required for target rows",
+    )
+    parser.add_argument(
+        "--max-terminal-gap-bases",
+        type=int,
+        default=0,
+        help="maximum larger terminal gap size for target rows; 0 disables this filter",
+    )
+    parser.add_argument(
+        "--max-internal-gap-bases",
+        type=int,
+        default=0,
+        help="maximum inferred internal uncovered bases for target rows; 0 disables this filter",
+    )
     parser.add_argument("--min-gap-bases", type=int, default=1)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", type=Path)
@@ -120,7 +147,7 @@ def main() -> int:
         labels.append(label)
         for row in read_tsv(path):
             rows_read += 1
-            if not target_matches(row, targets, args.status):
+            if not target_matches(row, targets, args):
                 continue
             target_rows.append(row)
             out_rows.extend(terminal_rows(label, row, targets, args.min_gap_bases))
@@ -182,9 +209,22 @@ def labeled_paths(specs: list[str]) -> list[tuple[str, Path]]:
 def target_matches(
     row: dict[str, str],
     targets: dict[str, set[str]],
-    statuses: list[str],
+    args: argparse.Namespace,
 ) -> bool:
-    if statuses and row.get("status", "") not in set(statuses):
+    if args.status and row.get("status", "") not in set(args.status):
+        return False
+    if args.near_full_partial_only and row.get("status", "") != "partial":
+        return False
+    if parse_float(row.get("interval_coverage", "0")) < args.min_interval_coverage:
+        return False
+    terminal_gap = max(
+        parse_int(row.get("left_gap_bases", "0")),
+        parse_int(row.get("right_gap_bases", "0")),
+    )
+    if args.max_terminal_gap_bases > 0 and terminal_gap > args.max_terminal_gap_bases:
+        return False
+    internal_gap = max(0, parse_int(row.get("uncovered_bases", "0")) - terminal_gap_sum(row))
+    if args.max_internal_gap_bases > 0 and internal_gap > args.max_internal_gap_bases:
         return False
     transcripts = targets.get("transcripts", set())
     genes = targets.get("genes", set())
@@ -193,6 +233,10 @@ def target_matches(
     if genes:
         return row.get("gene_id", "") in genes
     return not transcripts and not genes
+
+
+def terminal_gap_sum(row: dict[str, str]) -> int:
+    return parse_int(row.get("left_gap_bases", "0")) + parse_int(row.get("right_gap_bases", "0"))
 
 
 def terminal_rows(
@@ -341,6 +385,10 @@ def summary_row(
         "worklist_genes": ";".join(sorted(targets.get("genes", set()))),
         "target_transcripts": ";".join(sorted(targets.get("transcripts", set()))),
         "status_filters": ";".join(args.status),
+        "near_full_partial_only": str(int(args.near_full_partial_only)),
+        "min_interval_coverage": str(args.min_interval_coverage),
+        "max_terminal_gap_bases": str(args.max_terminal_gap_bases),
+        "max_internal_gap_bases": str(args.max_internal_gap_bases),
         "rows_read": str(rows_read),
         "target_rows": str(len(target_rows)),
         "partial_status_target_rows": str(count_status(target_rows, "partial")),
