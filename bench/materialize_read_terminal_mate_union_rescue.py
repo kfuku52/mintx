@@ -56,6 +56,10 @@ SUMMARY_FIELDS = [
     "terminal_kmer_extend_rejected_new_contained_bases",
     "terminal_kmer_extend_reject_fallback_records",
     "terminal_kmer_extend_reject_fallback_bases",
+    "terminal_kmer_extend_rejected_high_overlap_records",
+    "terminal_kmer_extend_rejected_high_overlap_bases",
+    "terminal_kmer_extend_high_overlap_fallback_records",
+    "terminal_kmer_extend_high_overlap_fallback_bases",
     "terminal_kmer_extend_total_add_filtered_records",
     "terminal_kmer_extend_total_add_filtered_bases",
     "terminal_kmer_extend_skipped_short_records",
@@ -64,6 +68,8 @@ SUMMARY_FIELDS = [
     "terminal_kmer_extend_min_count",
     "terminal_kmer_extend_max_add_per_side",
     "terminal_kmer_extend_reject_fallback_max_add_per_side",
+    "terminal_kmer_extend_reject_high_overlap_fraction",
+    "terminal_kmer_extend_reject_high_overlap_min_bases",
     "terminal_kmer_extend_min_record_bases",
     "terminal_kmer_extend_min_total_add_bases",
     "terminal_kmer_extend_read_records",
@@ -142,6 +148,10 @@ class TerminalKmerExtensionSummary:
     rejected_new_contained_bases: int = 0
     reject_fallback_records: int = 0
     reject_fallback_bases: int = 0
+    rejected_high_overlap_records: int = 0
+    rejected_high_overlap_bases: int = 0
+    high_overlap_fallback_records: int = 0
+    high_overlap_fallback_bases: int = 0
     total_add_filtered_records: int = 0
     total_add_filtered_bases: int = 0
     skipped_short_records: int = 0
@@ -151,6 +161,8 @@ class TerminalKmerExtensionSummary:
     min_count: int = 0
     max_add_per_side: int = 0
     reject_fallback_max_add_per_side: int = 0
+    reject_high_overlap_fraction: float = 0.0
+    reject_high_overlap_min_bases: int = 0
     min_record_bases: int = 0
     min_total_add_bases: int = 0
 
@@ -417,6 +429,25 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--terminal-kmer-extend-reject-high-overlap-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "reject a terminal k-mer extension when another output record shares "
+            "a contiguous block covering at least this fraction of the extended "
+            "record; zero disables"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kmer-extend-reject-high-overlap-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum contiguous overlap bases before high-overlap terminal "
+            "extension rejection can trigger"
+        ),
+    )
+    parser.add_argument(
         "--terminal-kmer-extend-append",
         action="store_true",
         help=(
@@ -585,6 +616,14 @@ def main() -> int:
         ):
             raise SystemExit(
                 "--terminal-kmer-extend-reject-fallback-max-add-per-side must be smaller than --terminal-kmer-extend-max-add-per-side"
+            )
+        if not 0.0 <= args.terminal_kmer_extend_reject_high_overlap_fraction <= 1.0:
+            raise SystemExit(
+                "--terminal-kmer-extend-reject-high-overlap-fraction must be between 0 and 1"
+            )
+        if args.terminal_kmer_extend_reject_high_overlap_min_bases < 0:
+            raise SystemExit(
+                "--terminal-kmer-extend-reject-high-overlap-min-bases must be non-negative"
             )
     if args.terminal_kmer_restitch_min_overlap < 1:
         raise SystemExit("--terminal-kmer-restitch-min-overlap must be positive")
@@ -837,6 +876,12 @@ def main() -> int:
             reject_fallback_max_add_per_side=(
                 args.terminal_kmer_extend_reject_fallback_max_add_per_side
             ),
+            reject_high_overlap_fraction=(
+                args.terminal_kmer_extend_reject_high_overlap_fraction
+            ),
+            reject_high_overlap_min_bases=(
+                args.terminal_kmer_extend_reject_high_overlap_min_bases
+            ),
             append_extended_records=args.terminal_kmer_extend_append,
             require_both_sides=args.terminal_kmer_extend_require_both_sides,
         )
@@ -872,6 +917,8 @@ def main() -> int:
                     args.terminal_kmer_extend_reject_new_contained_records
                 ),
                 reject_fallback_max_add_per_side=0,
+                reject_high_overlap_fraction=0.0,
+                reject_high_overlap_min_bases=0,
                 append_extended_records=False,
                 require_both_sides=False,
             )
@@ -1287,6 +1334,8 @@ def terminal_kmer_extend_records(
     min_total_add_bases: int = 0,
     reject_new_contained_records: bool = False,
     reject_fallback_max_add_per_side: int = 0,
+    reject_high_overlap_fraction: float = 0.0,
+    reject_high_overlap_min_bases: int = 0,
     append_extended_records: bool = False,
     require_both_sides: bool = False,
 ) -> tuple[list[tuple[str, str]], TerminalKmerExtensionSummary]:
@@ -1303,6 +1352,8 @@ def terminal_kmer_extend_records(
         min_count=min_count,
         max_add_per_side=max_add_per_side,
         reject_fallback_max_add_per_side=reject_fallback_max_add_per_side,
+        reject_high_overlap_fraction=reject_high_overlap_fraction,
+        reject_high_overlap_min_bases=reject_high_overlap_min_bases,
         min_record_bases=min_record_bases,
         min_total_add_bases=min_total_add_bases,
     )
@@ -1378,6 +1429,63 @@ def terminal_kmer_extend_records(
                 summary.rejected_new_contained_bases += len(prefix) + len(suffix)
                 extended.append((name, sequence))
                 continue
+        if reject_high_overlap_fraction and has_high_overlap_with_other_record(
+            new_sequence,
+            idx,
+            records,
+            min_fraction=reject_high_overlap_fraction,
+            min_bases=reject_high_overlap_min_bases,
+        ):
+            if reject_fallback_max_add_per_side:
+                (
+                    fallback_sequence,
+                    fallback_prefix,
+                    fallback_suffix,
+                ) = terminal_kmer_extend_sequence(
+                    sequence,
+                    counts,
+                    k=k,
+                    min_count=min_count,
+                    max_add_per_side=reject_fallback_max_add_per_side,
+                )
+                fallback_total_add = len(fallback_prefix) + len(fallback_suffix)
+                if (
+                    fallback_sequence != sequence
+                    and (not require_both_sides or (fallback_prefix and fallback_suffix))
+                    and fallback_total_add >= min_total_add_bases
+                    and (
+                        not reject_new_contained_records
+                        or not newly_contains_other_record(
+                            sequence,
+                            fallback_sequence,
+                            idx,
+                            records,
+                        )
+                    )
+                    and not has_high_overlap_with_other_record(
+                        fallback_sequence,
+                        idx,
+                        records,
+                        min_fraction=reject_high_overlap_fraction,
+                        min_bases=reject_high_overlap_min_bases,
+                    )
+                ):
+                    summary.high_overlap_fallback_records += 1
+                    summary.high_overlap_fallback_bases += fallback_total_add
+                    new_sequence = fallback_sequence
+                    prefix = fallback_prefix
+                    suffix = fallback_suffix
+                    total_add = fallback_total_add
+                else:
+                    summary.rejected_high_overlap_records += 1
+                    summary.rejected_high_overlap_bases += total_add
+                    extended.append((name, sequence))
+                    continue
+            else:
+                summary.rejected_high_overlap_records += 1
+                summary.rejected_high_overlap_bases += total_add
+                extended.append((name, sequence))
+                continue
         summary.records += 1
         summary.prefix_bases += len(prefix)
         summary.suffix_bases += len(suffix)
@@ -1411,6 +1519,51 @@ def newly_contains_other_record(
         if not original_contains:
             return True
     return False
+
+
+def has_high_overlap_with_other_record(
+    sequence: str,
+    idx: int,
+    records: list[tuple[str, str]],
+    *,
+    min_fraction: float,
+    min_bases: int,
+) -> bool:
+    if not sequence or min_fraction <= 0.0:
+        return False
+    required_bases = max(min_bases, int(len(sequence) * min_fraction + 0.999999))
+    if required_bases <= 0:
+        return False
+    for other_idx, (_, other_sequence) in enumerate(records):
+        if other_idx == idx or len(other_sequence) < required_bases:
+            continue
+        if has_contiguous_overlap_at_least(sequence, other_sequence, required_bases):
+            return True
+    return False
+
+
+def has_contiguous_overlap_at_least(left: str, right: str, min_bases: int) -> bool:
+    if min_bases <= 0:
+        return True
+    if len(left) < min_bases or len(right) < min_bases:
+        return False
+    if len(left) <= len(right):
+        windows = (
+            left[idx : idx + min_bases]
+            for idx in range(len(left) - min_bases + 1)
+        )
+        right_reverse = revcomp(right)
+        return any(window in right or window in right_reverse for window in windows)
+    left_windows = {
+        left[idx : idx + min_bases]
+        for idx in range(len(left) - min_bases + 1)
+    }
+    right_reverse = revcomp(right)
+    return any(
+        right[idx : idx + min_bases] in left_windows
+        or right_reverse[idx : idx + min_bases] in left_windows
+        for idx in range(len(right) - min_bases + 1)
+    )
 
 
 def terminal_kmer_extend_sequence(
@@ -2101,6 +2254,18 @@ def write_summary(
         "terminal_kmer_extend_reject_fallback_bases": str(
             terminal_kmer_extend_summary.reject_fallback_bases
         ),
+        "terminal_kmer_extend_rejected_high_overlap_records": str(
+            terminal_kmer_extend_summary.rejected_high_overlap_records
+        ),
+        "terminal_kmer_extend_rejected_high_overlap_bases": str(
+            terminal_kmer_extend_summary.rejected_high_overlap_bases
+        ),
+        "terminal_kmer_extend_high_overlap_fallback_records": str(
+            terminal_kmer_extend_summary.high_overlap_fallback_records
+        ),
+        "terminal_kmer_extend_high_overlap_fallback_bases": str(
+            terminal_kmer_extend_summary.high_overlap_fallback_bases
+        ),
         "terminal_kmer_extend_total_add_filtered_records": str(
             terminal_kmer_extend_summary.total_add_filtered_records
         ),
@@ -2131,6 +2296,16 @@ def write_summary(
         "terminal_kmer_extend_reject_fallback_max_add_per_side": (
             str(terminal_kmer_extend_summary.reject_fallback_max_add_per_side)
             if terminal_kmer_extend_summary.reject_fallback_max_add_per_side
+            else ""
+        ),
+        "terminal_kmer_extend_reject_high_overlap_fraction": (
+            str(terminal_kmer_extend_summary.reject_high_overlap_fraction)
+            if terminal_kmer_extend_summary.reject_high_overlap_fraction
+            else ""
+        ),
+        "terminal_kmer_extend_reject_high_overlap_min_bases": (
+            str(terminal_kmer_extend_summary.reject_high_overlap_min_bases)
+            if terminal_kmer_extend_summary.reject_high_overlap_min_bases
             else ""
         ),
         "terminal_kmer_extend_min_record_bases": str(

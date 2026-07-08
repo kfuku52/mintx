@@ -2667,6 +2667,18 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-reject-high-overlap-fraction",
+        type=float,
+        default=0.0,
+        help="reject terminal-kmer extensions that mostly duplicate another output record",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-reject-high-overlap-min-bases",
+        type=int,
+        default=0,
+        help="minimum contiguous overlap for high-overlap terminal extension rejection",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-record-bases",
         type=int,
         default=None,
@@ -3584,6 +3596,16 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_max_add_per_side",
         60 if additive else 0,
+    )
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_fraction",
+        0.90 if additive else 0.0,
+    )
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_min_bases",
+        1000 if additive else 0,
     )
     if (
         getattr(
@@ -6971,6 +6993,26 @@ def run_read_terminal_mate_union_rescue_replay(
                         str(fallback_max_add),
                     ]
                 )
+        high_overlap_fraction = getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_fraction",
+            0.0,
+        )
+        if high_overlap_fraction:
+            cmd.extend(
+                [
+                    "--terminal-kmer-extend-reject-high-overlap-fraction",
+                    str(high_overlap_fraction),
+                    "--terminal-kmer-extend-reject-high-overlap-min-bases",
+                    str(
+                        getattr(
+                            args,
+                            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_min_bases",
+                            0,
+                        )
+                    ),
+                ]
+            )
         if getattr(
             args,
             "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_append",
@@ -12610,12 +12652,18 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_new_contained_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_high_overlap_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_high_overlap_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_high_overlap_fallback_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_high_overlap_fallback_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_skipped_short_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_skipped_short_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_count",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_max_add_per_side",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_fraction",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_min_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_read_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",

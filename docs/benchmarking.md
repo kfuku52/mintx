@@ -11,6 +11,65 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 655 High-Overlap Terminal Guard
+
+Cycle 655 tightens the Cycle654 long terminal-kmer extension path. The
+Cycle654 cap90/fallback60 change recovered Arabidopsis seed3 full+contained
+recall, but Arabidopsis seed1 gained one extra truth-kmer-supported
+uncontained record: `MinTx_cp5|terminal_kmer_extend|prefix=90|suffix=28`.
+That record was not novel-kmer noise; it was an over-extension of a long record
+that already had a very large contiguous overlap with another output record.
+
+Implementation:
+
+- `bench/materialize_read_terminal_mate_union_rescue.py` adds
+  `--terminal-kmer-extend-reject-high-overlap-fraction` and
+  `--terminal-kmer-extend-reject-high-overlap-min-bases`.
+- The additive preset uses high-overlap fraction `0.90` and min overlap
+  `1000` bp. If a cap90 extension trips this guard, the materializer first
+  tries the existing fallback cap; if the fallback also trips the guard, it
+  keeps the original record.
+- The overlap check is truth-free and exact: it looks for a contiguous window
+  of the required length in another output record or its reverse complement.
+
+Artifacts:
+
+- Current Cycle655 panel:
+  `work/cycle655-high-overlap-terminal-guard/<dataset>/summary.tsv`
+- 1-cycle reference:
+  `work/cycle654-terminal-cap-fallback/<dataset>/summary.tsv`
+- 10-cycle traceable same-benchmark reference:
+  `work/cycle645-contained-terminal-drop/compare-source-only/summary.tsv`
+  for `arabidopsis_seed1`; the other three panel datasets were not run in that
+  Cycle645 artifact.
+
+Cycle655 comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases | terminal extensions | high-overlap rejects |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | 645 | 0.927 | 33.8 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 5 | 166 | 104,897 | 21 | n/a |
+| arabidopsis_seed1 | 654 | 1.023 | 40.7 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 2 | 162 | 100,810 | 24 | n/a |
+| arabidopsis_seed1 | 655 | 0.955 | 37.2 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 | 20 | 4 |
+| arabidopsis_seed2 | 645 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed2 | 654 | 9.963 | 51.8 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 | 29 | n/a |
+| arabidopsis_seed2 | 655 | 10.130 | 59.2 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 | 26 | 3 |
+| arabidopsis_seed3 | 645 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed3 | 654 | 1.070 | 37.3 | 0.50 | 0.92 | 0.7293 | 0.72 | 0.9991 | 15 | 180 | 111,917 | 38 | n/a |
+| arabidopsis_seed3 | 655 | 1.033 | 38.9 | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 | 37 | 1 |
+| yeast_seed1 | 645 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| yeast_seed1 | 654 | 0.509 | 33.3 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,768 | 29 | n/a |
+| yeast_seed1 | 655 | 0.461 | 34.1 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 | 28 | 1 |
+
+Interpretation:
+
+- Cycle655 keeps the Cycle654 seed3 full+contained gain at `0.50` and does not
+  lower partial/full, full-kmer recall, or precision on the four-run panel.
+- Arabidopsis seed1 uncontained improves `2 -> 1`, better than both Cycle654
+  and the traceable Cycle645 same-benchmark reference (`5`).
+- The guard is deliberately narrow. It rejects only high-overlap terminal
+  extension overreach, not all long one-sided extensions; the seed3 cap90
+  recovery survives.
+
 ## Cycle 654 Terminal-Cap Reject Fallback
 
 Cycle 654 promotes the useful part of the Cycle653 cap probe. The additive

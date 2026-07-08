@@ -395,6 +395,14 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             60,
         )
         self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_fraction,
+            0.90,
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_high_overlap_min_bases,
+            1000,
+        )
+        self.assertEqual(
             args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss,
             0.0005,
         )
