@@ -279,11 +279,12 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
                     "--k",
                     "3",
                     "--min-trim-bases",
-                    "1",
+                    "3",
                     "--min-best-other-jaccard",
                     "0.1",
                     "--emit-source-sink-side-bases-offset",
                     "--require-source-sink-side-marker",
+                    "--allow-source-sink-offset-short-trim",
                 ],
                 check=True,
             )
@@ -293,6 +294,7 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(selected[0]["side"], "right")
             self.assertEqual(selected[0]["trim_bases"], "2")
             self.assertEqual(selected[0]["source_sink_side_bases_offset"], "1")
+            self.assertEqual(selected[0]["effective_trim_bases"], "3")
             fasta = out.read_text()
             self.assertNotIn(">terminal_zero_support_trim|source=source|side=right|trim=2\n", fasta)
             self.assertIn(">terminal_zero_support_trim|source=source|side=right|trim=3\nCATGATGC\n", fasta)
@@ -300,6 +302,7 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["emit_source_sink_side_bases_offset"], "1")
             self.assertEqual(summary_row["require_source_sink_side_marker"], "1")
+            self.assertEqual(summary_row["allow_source_sink_offset_short_trim"], "1")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

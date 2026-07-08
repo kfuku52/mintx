@@ -25,6 +25,7 @@ CANDIDATE_FIELDS = [
     "record_token_required",
     "allowed_side",
     "source_sink_side_bases_offset",
+    "effective_trim_bases",
 ]
 
 SUMMARY_FIELDS = [
@@ -48,6 +49,7 @@ SUMMARY_FIELDS = [
     "emit_source_sink_bases_offset",
     "emit_source_sink_side_bases_offset",
     "require_source_sink_side_marker",
+    "allow_source_sink_offset_short_trim",
 ]
 
 
@@ -89,6 +91,11 @@ def main() -> int:
         "--require-source-sink-side-marker",
         action="store_true",
         help="only select candidates with a source-sink prefix/suffix marker matching the trim side",
+    )
+    parser.add_argument(
+        "--allow-source-sink-offset-short-trim",
+        action="store_true",
+        help="allow short zero-run trims when side-marker center+bases reaches --min-trim-bases",
     )
     parser.add_argument(
         "--require-record-token",
@@ -171,6 +178,7 @@ def main() -> int:
             "emit_source_sink_bases_offset": str(int(args.emit_source_sink_bases_offset)),
             "emit_source_sink_side_bases_offset": str(int(args.emit_source_sink_side_bases_offset)),
             "require_source_sink_side_marker": str(int(args.require_source_sink_side_marker)),
+            "allow_source_sink_offset_short_trim": str(int(args.allow_source_sink_offset_short_trim)),
         },
     )
     return 0
@@ -266,10 +274,13 @@ def terminal_candidates(
             if side == "left"
             else segment_counts(sequence, len(sequence) - trim_bases, len(sequence), args.k, read_counts)
         )
+        side_offset = source_sink_side_bases_offset(name, side)
+        effective_trim_bases = effective_candidate_trim_bases(trim_bases, side_offset, args)
         selected, reason = select_candidate(
             name,
             side,
             trim_bases,
+            effective_trim_bases,
             mean(adjacent_counts),
             mean(body_counts),
             best_jaccard,
@@ -292,32 +303,42 @@ def terminal_candidates(
                     "reason": reason,
                     "record_token_required": args.require_record_token,
                     "allowed_side": args.allowed_side,
-                    "source_sink_side_bases_offset": format_optional_int(
-                        source_sink_side_bases_offset(name, side)
-                    ),
+                    "source_sink_side_bases_offset": format_optional_int(side_offset),
+                    "effective_trim_bases": str(effective_trim_bases),
                 }
             )
     return rows
+
+
+def effective_candidate_trim_bases(
+    trim_bases: int,
+    side_offset: int | None,
+    args: argparse.Namespace,
+) -> int:
+    if args.allow_source_sink_offset_short_trim and side_offset is not None:
+        return trim_bases + side_offset
+    return trim_bases
 
 
 def select_candidate(
     record_name: str,
     side: str,
     trim_bases: int,
+    effective_trim_bases: int,
     adjacent_mean: float,
     body_mean: float,
     best_jaccard: float,
     args: argparse.Namespace,
 ) -> tuple[bool, str]:
-    if trim_bases < args.min_trim_bases:
-        return False, "short_trim"
     if args.allowed_side != "both" and args.allowed_side != side:
         return False, "side_filtered"
     if args.require_record_token and args.require_record_token not in record_name:
         return False, "missing_record_token"
     if args.require_source_sink_side_marker and source_sink_side_bases_offset(record_name, side) is None:
         return False, "missing_source_sink_side_marker"
-    if trim_bases > args.max_trim_bases:
+    if effective_trim_bases < args.min_trim_bases:
+        return False, "short_trim"
+    if effective_trim_bases > args.max_trim_bases:
         return False, "long_trim"
     if adjacent_mean < args.min_adjacent_read_kmer_mean:
         return False, "weak_adjacent_read_support"

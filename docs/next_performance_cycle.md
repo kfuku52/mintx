@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle667 tests a narrow suffix/right relaxation for the side-aware source-sink
+terminal trim probe. `bench/probe_terminal_zero_support_trims.py` now records
+`effective_trim_bases` and accepts the opt-in
+`--allow-source-sink-offset-short-trim`, allowing candidates with a short
+zero-run center to pass when a matching source-sink side marker makes
+`center+bases` reach `--min-trim-bases`. This specifically targets the
+Cycle666 finding that Arabidopsis seed3 had three suffix/right
+`source_sink_selected_tail_suffix` rows with `trim_bases=0`, `bases=11`, strong
+body/adjacent support, and high other-record Jaccard. The probe appends those
+three extra right-trim records, and per-record evaluation labels all three as
+`truth_contained` with `truth_kmer_precision=1.0` and `novel_kmers=0`.
+However, they are redundant with already recovered truth coverage: mean
+full+contained recall stays `0.555`, partial/full recall stays `0.920`, and
+mean transcript coverage stays `0.777`, while records increase from Cycle666
+`177.8` to `178.5` and uncontained remains `9.0`. Compared with the 10-cycle
+reference Cycle657, recall is still improved (`0.540 -> 0.555` full+contained;
+`0.915 -> 0.920` partial/full), but this relaxation is not promoted because it
+adds truth-contained redundancy without improving transcript-level recall. The
+comparison table is
+`work/cycle667-source-sink-offset-short-trim/cycle667_performance_comparison.tsv`.
+
 Cycle666 extends the terminal zero-support trim probe from prefix-only offset
 emission to side-aware source-sink offset emission. The new
 `--emit-source-sink-side-bases-offset` mode uses
