@@ -4,6 +4,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle761 turns the repeat-copy conflict diagnostics into an explicit
+full-kmer internal repeat-copy worklist. The runner now writes
+`full_kmer_internal_repeat_copy_worklist.tsv`, ranking rows with repeat-copy
+classifications and assigning a recommended action so the next mutating cycle
+can target the highest-priority bridge rule instead of re-inspecting all
+applied diagnostics by hand. This is still diagnostic/worklist-only; the
+promotion guard remains unchanged.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle751 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle760 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle761 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle761-repeat-copy-worklist/cycle761_performance_comparison.tsv`.
+The new repeat-copy worklist is
+`work/cycle761-repeat-copy-worklist/full_kmer_internal_repeat_copy_worklist.tsv`.
+It contains one ranked row: yeast `YER011W_mRNA` with
+`pair_span_prefers_different_repeat_copy`, repeat-copy step delta `1`, support
+margin `3`, exact near-gap sources `0`, and recommended action
+`require_independent_repeat_copy_or_non_exact_bridge` (`priority_score=109`).
+This preserves the negative gate against blind 122 bp gap-closest promotion and
+gives the next mutating cycle a concrete target: either find independent
+evidence for the one-copy shift, or implement a noisy/non-exact bridge probe
+that records the risk explicitly before any promotion.
+
 Cycle760 adds repeat-copy conflict classification to the guarded full-kmer
 internal local-path diagnostics. When the gap-closest local path and the
 pair-span-best local path disagree, the applied TSV now records a conflict

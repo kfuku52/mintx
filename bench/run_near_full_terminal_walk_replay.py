@@ -637,6 +637,31 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_PRIORITY_FIELDS = [
     "next_action_hint",
     "priority_score",
 ]
+FULL_KMER_INTERNAL_REPEAT_COPY_WORKLIST_FIELDS = [
+    "rank",
+    "label",
+    "candidate_id",
+    "transcript",
+    "gap_side",
+    "left_record",
+    "right_record",
+    "gap_bases",
+    "repeat_copy_conflict_class",
+    "repeat_copy_step_delta",
+    "repeat_copy_pair_span_support_margin",
+    "candidate_insert_bases",
+    "candidate_pair_span_in_library_supports",
+    "gap_closest_insert_bases",
+    "gap_closest_gap_delta",
+    "gap_closest_pair_span_in_library_support",
+    "best_pair_span_insert_bases",
+    "best_pair_span_gap_delta",
+    "best_pair_span_support",
+    "exact_source_near_gap_count",
+    "status",
+    "recommended_action",
+    "priority_score",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1633,6 +1658,11 @@ def main() -> int:
         ):
             promote_full_kmer_internal_interval_gap_bridge_replay(cases, args.outdir)
             write_case_summary(args.outdir, cases)
+        write_full_kmer_internal_repeat_copy_worklist(
+            args.outdir / "full_kmer_internal_repeat_copy_worklist.tsv",
+            cases,
+            args.outdir,
+        )
     write_residual_partial_priority_worklist(
         args.outdir / "residual_partial_priority_worklist.tsv",
         cases,
@@ -7673,6 +7703,142 @@ def write_full_kmer_internal_interval_gap_bridge_gate(
     )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
     return rows
+
+
+def write_full_kmer_internal_repeat_copy_worklist(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for case in cases:
+        applied_path = case_paths(current_outdir, case)[
+            "full_kmer_internal_interval_gap_bridge_applied"
+        ]
+        if not applied_path.exists():
+            continue
+        for row in read_tsv(applied_path):
+            worklist_row = full_kmer_internal_repeat_copy_worklist_row(row)
+            if worklist_row is not None:
+                rows.append(worklist_row)
+    rows.sort(
+        key=lambda row: (
+            -int_or_zero(row["priority_score"]),
+            row["label"],
+            row["candidate_id"],
+        )
+    )
+    for rank, row in enumerate(rows, start=1):
+        row["rank"] = str(rank)
+    write_tsv(path, rows, FULL_KMER_INTERNAL_REPEAT_COPY_WORKLIST_FIELDS)
+    return rows
+
+
+def full_kmer_internal_repeat_copy_worklist_row(
+    row: dict[str, str],
+) -> dict[str, str] | None:
+    conflict_class = row.get(
+        "selected_bridge_local_path_repeat_copy_conflict_class", ""
+    )
+    if not conflict_class:
+        return None
+    near_gap_exact = row.get("selected_bridge_exact_source_near_gap_count", "")
+    support_margin = row.get(
+        "selected_bridge_local_path_repeat_copy_pair_span_support_margin", ""
+    )
+    recommended_action = repeat_copy_recommended_action(
+        conflict_class,
+        row.get("status", ""),
+        near_gap_exact,
+    )
+    return {
+        "rank": "",
+        "label": row.get("label", ""),
+        "candidate_id": row.get("candidate_id", ""),
+        "transcript": row.get("transcript", ""),
+        "gap_side": row.get("gap_side", ""),
+        "left_record": row.get("left_record", ""),
+        "right_record": row.get("right_record", ""),
+        "gap_bases": row.get("gap_bases", ""),
+        "repeat_copy_conflict_class": conflict_class,
+        "repeat_copy_step_delta": row.get(
+            "selected_bridge_local_path_repeat_copy_step_delta", ""
+        ),
+        "repeat_copy_pair_span_support_margin": support_margin,
+        "candidate_insert_bases": row.get(
+            "selected_bridge_local_path_candidate_insert_bases", ""
+        ),
+        "candidate_pair_span_in_library_supports": row.get(
+            "selected_bridge_local_path_candidate_pair_span_in_library_supports", ""
+        ),
+        "gap_closest_insert_bases": row.get(
+            "selected_bridge_local_path_gap_closest_insert_bases", ""
+        ),
+        "gap_closest_gap_delta": row.get(
+            "selected_bridge_local_path_gap_closest_gap_delta", ""
+        ),
+        "gap_closest_pair_span_in_library_support": row.get(
+            "selected_bridge_local_path_gap_closest_pair_span_in_library_support", ""
+        ),
+        "best_pair_span_insert_bases": row.get(
+            "selected_bridge_local_path_best_pair_span_insert_bases", ""
+        ),
+        "best_pair_span_gap_delta": row.get(
+            "selected_bridge_local_path_best_pair_span_gap_delta", ""
+        ),
+        "best_pair_span_support": row.get(
+            "selected_bridge_local_path_best_pair_span_support", ""
+        ),
+        "exact_source_near_gap_count": near_gap_exact,
+        "status": row.get("status", ""),
+        "recommended_action": recommended_action,
+        "priority_score": str(
+            repeat_copy_worklist_priority_score(
+                conflict_class,
+                support_margin,
+                row.get("selected_bridge_local_path_repeat_copy_step_delta", ""),
+                near_gap_exact,
+            )
+        ),
+    }
+
+
+def repeat_copy_recommended_action(
+    conflict_class: str,
+    status: str,
+    exact_source_near_gap_count: str,
+) -> str:
+    if conflict_class == "gap_closest_pair_span_agree":
+        return "probe_guarded_gap_closest_promotion"
+    if conflict_class == "pair_span_prefers_different_repeat_copy":
+        if int_or_zero(exact_source_near_gap_count) == 0:
+            return "require_independent_repeat_copy_or_non_exact_bridge"
+        return "inspect_near_gap_exact_sources_before_promotion"
+    if conflict_class == "gap_closest_tied_pair_span":
+        return "probe_tie_broken_gap_closest_promotion"
+    if status.endswith("shorter_than_gap"):
+        return "inspect_gap_closest_with_noise_accounting"
+    return "inspect_repeat_copy_conflict"
+
+
+def repeat_copy_worklist_priority_score(
+    conflict_class: str,
+    support_margin: str,
+    step_delta: str,
+    exact_source_near_gap_count: str,
+) -> int:
+    score = 10
+    if conflict_class == "pair_span_prefers_different_repeat_copy":
+        score += 80
+    elif conflict_class == "gap_closest_tied_pair_span":
+        score += 50
+    elif conflict_class == "gap_closest_pair_span_agree":
+        score += 40
+    score += max(0, int_or_zero(support_margin)) * 3
+    score += abs(int_or_zero(step_delta)) * 5
+    if int_or_zero(exact_source_near_gap_count) == 0:
+        score += 5
+    return score
 
 
 def direct_terminal_partial_read_overhang_gate_failed(

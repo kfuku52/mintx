@@ -2208,6 +2208,34 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(summary["repeat_copy_step_delta"], 1)
         self.assertEqual(summary["repeat_copy_pair_span_support_margin"], 1)
 
+    def test_repeat_copy_worklist_row_recommends_independent_evidence(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.full_kmer_internal_repeat_copy_worklist_row(
+            {
+                "label": "yeast_seed1",
+                "candidate_id": "candidate1",
+                "transcript": "YER011W_mRNA",
+                "gap_bases": "121",
+                "selected_bridge_local_path_repeat_copy_conflict_class": (
+                    "pair_span_prefers_different_repeat_copy"
+                ),
+                "selected_bridge_local_path_repeat_copy_step_delta": "1",
+                "selected_bridge_local_path_repeat_copy_pair_span_support_margin": "3",
+                "selected_bridge_exact_source_near_gap_count": "0",
+                "status": "bridge_insert_shorter_than_gap",
+            }
+        )
+
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(
+            row["recommended_action"],
+            "require_independent_repeat_copy_or_non_exact_bridge",
+        )
+        self.assertEqual(row["priority_score"], "109")
+
     def test_bridge_exact_source_summary_reports_near_gap_sources(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
