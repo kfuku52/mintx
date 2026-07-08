@@ -56,6 +56,7 @@ SUMMARY_FIELDS = [
     "require_source_sink_side_marker",
     "allow_source_sink_offset_short_trim",
     "skip_other_contained_trims",
+    "reject_other_contained_effective_trim",
     "selection_preset",
 ]
 
@@ -76,6 +77,7 @@ def main() -> int:
             "source-sink-contained-skip-jaccard90",
             "source-sink-contained-skip-jaccard90-long1800",
             "source-sink-contained-skip-jaccard80-long1200",
+            "source-sink-contained-reject",
         ],
         default="manual",
         help="named selection/emission preset for reproducible terminal trim probes",
@@ -121,6 +123,11 @@ def main() -> int:
         "--skip-other-contained-trims",
         action="store_true",
         help="do not append a trimmed sequence already exact-contained in another input record",
+    )
+    parser.add_argument(
+        "--reject-other-contained-effective-trim",
+        action="store_true",
+        help="reject candidates whose emitted effective trim is exact-contained in another input record",
     )
     parser.add_argument(
         "--require-record-token",
@@ -218,6 +225,9 @@ def main() -> int:
             "require_source_sink_side_marker": str(int(args.require_source_sink_side_marker)),
             "allow_source_sink_offset_short_trim": str(int(args.allow_source_sink_offset_short_trim)),
             "skip_other_contained_trims": str(int(args.skip_other_contained_trims)),
+            "reject_other_contained_effective_trim": str(
+                int(args.reject_other_contained_effective_trim)
+            ),
             "selection_preset": args.selection_preset,
         },
     )
@@ -232,11 +242,20 @@ def apply_selection_preset(args: argparse.Namespace) -> None:
         "source-sink-contained-skip-jaccard90",
         "source-sink-contained-skip-jaccard90-long1800",
         "source-sink-contained-skip-jaccard80-long1200",
+        "source-sink-contained-reject",
     }:
         args.emit_source_sink_side_bases_offset = True
         args.require_source_sink_side_marker = True
         args.allow_source_sink_offset_short_trim = True
+    if args.selection_preset in {
+        "source-sink-contained-skip",
+        "source-sink-contained-skip-jaccard90",
+        "source-sink-contained-skip-jaccard90-long1800",
+        "source-sink-contained-skip-jaccard80-long1200",
+    }:
         args.skip_other_contained_trims = True
+    if args.selection_preset == "source-sink-contained-reject":
+        args.reject_other_contained_effective_trim = True
     if args.selection_preset in {
         "source-sink-contained-skip-jaccard90",
         "source-sink-contained-skip-jaccard90-long1800",
@@ -362,6 +381,7 @@ def terminal_candidates(
             trim_bases,
             effective_trim_bases,
             effective_trim_length,
+            effective_trim_contained,
             mean(adjacent_counts),
             mean(body_counts),
             best_jaccard,
@@ -412,6 +432,7 @@ def select_candidate(
     trim_bases: int,
     effective_trim_bases: int,
     effective_trim_length: int,
+    effective_trim_contained: bool,
     adjacent_mean: float,
     body_mean: float,
     best_jaccard: float,
@@ -429,6 +450,8 @@ def select_candidate(
         return False, "long_trim"
     if args.min_effective_trim_length > 0 and effective_trim_length < args.min_effective_trim_length:
         return False, "short_effective_trim"
+    if args.reject_other_contained_effective_trim and effective_trim_contained:
+        return False, "other_contained_effective_trim"
     if adjacent_mean < args.min_adjacent_read_kmer_mean:
         return False, "weak_adjacent_read_support"
     if body_mean < args.min_body_read_kmer_mean:

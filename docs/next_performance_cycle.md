@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle674 moves the other-record containment guard from append-time cleanup into
+candidate selection for source-sink terminal trim probes.
+`bench/probe_terminal_zero_support_trims.py` now accepts
+`--reject-other-contained-effective-trim`, and the new
+`--selection-preset source-sink-contained-reject` enables side-aware
+source-sink offset emission, side-marker matching, short-trim rescue, and this
+selection-stage rejection. Candidates whose effective emitted trim is already
+exact-contained in another input record are now recorded as
+`other_contained_effective_trim` instead of appearing as selected rows that are
+later skipped. On the tracked four-case panel, Cycle674 is byte-identical to
+the preferred Cycle664 output and reverses the Cycle673 noise regression:
+mean full+contained recall remains `0.555`, partial/full recall remains
+`0.920`, mean transcript coverage remains `0.777473`, records return
+`178.5 -> 177.75`, uncontained returns `9.25 -> 9.0`, and chimeric rate returns
+`0.051098 -> 0.049913`. In Arabidopsis seed3, selected rows drop from the
+Cycle673 `5` useful-or-skipped candidates to `2` true append candidates, with
+the three redundant suffix candidates rejected during selection and
+`skipped_other_contained_records=0`. The comparison table is
+`work/cycle674-source-sink-contained-reject/cycle674_performance_comparison.tsv`.
+
 Cycle673 adds and rejects a broader relaxed source-sink audit preset,
 `--selection-preset source-sink-contained-skip-jaccard80-long1200`. The preset
 keeps side-aware source-sink offset emission, short-trim rescue, and
