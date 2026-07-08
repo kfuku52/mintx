@@ -138,6 +138,56 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "dominant_branch_ambiguous_prefix",
             )
 
+    def test_candidate_delta_summary_reports_applied_candidate_effects(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            previous = root / "previous"
+            current = root / "current"
+            for base, status, coverage, covered, gap in [
+                (previous, "partial", "0.75", "75", "25"),
+                (current, "full", "0.90", "90", "10"),
+            ]:
+                case_dir = base / "seedA"
+                case_dir.mkdir(parents=True)
+                write_per_transcript(
+                    case_dir / "per_transcript.tsv",
+                    status=status,
+                    coverage=coverage,
+                    covered=covered,
+                    gap=gap,
+                )
+            write_applied_selected(
+                current / "seedA" / "applied_selected.tsv",
+                candidate_id="walk1",
+                transcript="tx1",
+                stop_reason="dominant_branch_ambiguous_prefix",
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_delta_summary(
+                current / "candidate_delta_summary.tsv",
+                [
+                    module.Case(
+                        "seedA", Path("component.fa"), Path("reads"), Path("truth.fa")
+                    )
+                ],
+                previous_outdir=previous,
+                current_outdir=current,
+            )
+
+            with (current / "candidate_delta_summary.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["candidate_id"], "walk1")
+            self.assertEqual(rows[0]["status_deltas"], "partial->full")
+            self.assertEqual(rows[0]["full_plus_gain"], "1")
+            self.assertEqual(rows[0]["partial_or_full_gain"], "0")
+            self.assertEqual(rows[0]["mean_delta_interval_coverage"], "0.15")
+            self.assertEqual(rows[0]["total_delta_covered_bases"], "15")
+            self.assertEqual(rows[0]["total_largest_gap_reduction_bases"], "15")
+
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
     values = {

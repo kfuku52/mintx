@@ -54,6 +54,19 @@ TRANSCRIPT_DELTA_FIELDS = [
     "current_applied_stop_reasons",
     "current_hits",
 ]
+CANDIDATE_DELTA_FIELDS = [
+    "label",
+    "candidate_id",
+    "walk_stop_reason",
+    "transcripts",
+    "transcript_count",
+    "status_deltas",
+    "full_plus_gain",
+    "partial_or_full_gain",
+    "mean_delta_interval_coverage",
+    "total_delta_covered_bases",
+    "total_largest_gap_reduction_bases",
+]
 
 
 @dataclass(frozen=True)
@@ -123,6 +136,12 @@ def main() -> int:
     if args.previous_outdir:
         write_transcript_delta_summary(
             args.outdir / "transcript_delta_summary.tsv",
+            cases,
+            previous_outdir=args.previous_outdir,
+            current_outdir=args.outdir,
+        )
+        write_candidate_delta_summary(
+            args.outdir / "candidate_delta_summary.tsv",
             cases,
             previous_outdir=args.previous_outdir,
             current_outdir=args.outdir,
@@ -354,6 +373,27 @@ def write_transcript_delta_summary(
     write_tsv(path, rows, TRANSCRIPT_DELTA_FIELDS)
 
 
+def write_candidate_delta_summary(
+    path: Path,
+    cases: list[Case],
+    *,
+    previous_outdir: Path,
+    current_outdir: Path,
+) -> None:
+    rows = []
+    for case in cases:
+        previous = read_transcripts(
+            previous_outdir / case.label / "per_transcript.tsv"
+        )
+        current = read_transcripts(current_outdir / case.label / "per_transcript.tsv")
+        applied_rows = read_applied_rows(
+            current_outdir / case.label / "applied_selected.tsv"
+        )
+        for applied in applied_rows:
+            rows.append(candidate_delta_row(case.label, applied, previous, current))
+    write_tsv(path, rows, CANDIDATE_DELTA_FIELDS)
+
+
 def read_transcripts(path: Path) -> dict[str, dict[str, str]]:
     with path.open() as handle:
         return {row["transcript"]: row for row in csv.DictReader(handle, delimiter="\t")}
@@ -402,17 +442,98 @@ def transcript_delta_row(
 
 def read_applied_candidates(path: Path) -> dict[str, list[dict[str, str]]]:
     out: dict[str, list[dict[str, str]]] = {}
-    if not path.exists():
-        return out
-    with path.open() as handle:
-        for row in csv.DictReader(handle, delimiter="\t"):
-            for transcript in split_multi(row.get("transcripts", "")):
-                out.setdefault(transcript, []).append(row)
+    for row in read_applied_rows(path):
+        for transcript in split_multi(row.get("transcripts", "")):
+            out.setdefault(transcript, []).append(row)
     return out
+
+
+def read_applied_rows(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open() as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def candidate_delta_row(
+    label: str,
+    applied: dict[str, str],
+    previous: dict[str, dict[str, str]],
+    current: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    transcripts = split_multi(applied.get("transcripts", ""))
+    deltas = [
+        transcript_delta_row(
+            label,
+            transcript,
+            previous.get(transcript, {}),
+            current.get(transcript, {}),
+            [applied],
+        )
+        for transcript in transcripts
+    ]
+    coverage_deltas = numeric_values(row["delta_interval_coverage"] for row in deltas)
+    covered_base_deltas = integer_values(row["delta_covered_bases"] for row in deltas)
+    largest_gap_deltas = integer_values(row["delta_largest_gap_bases"] for row in deltas)
+    return {
+        "label": label,
+        "candidate_id": applied.get("candidate_id", ""),
+        "walk_stop_reason": applied.get("walk_stop_reason", ""),
+        "transcripts": ";".join(transcripts),
+        "transcript_count": str(len(transcripts)),
+        "status_deltas": ";".join(row["status_delta"] for row in deltas),
+        "full_plus_gain": str(
+            sum(
+                not_full_plus(row["previous_status"])
+                and is_full_plus(row["current_status"])
+                for row in deltas
+            )
+        ),
+        "partial_or_full_gain": str(
+            sum(
+                not_partial_or_full(row["previous_status"])
+                and is_partial_or_full(row["current_status"])
+                for row in deltas
+            )
+        ),
+        "mean_delta_interval_coverage": mean_string(coverage_deltas),
+        "total_delta_covered_bases": str(sum(covered_base_deltas)),
+        "total_largest_gap_reduction_bases": str(-sum(largest_gap_deltas)),
+    }
 
 
 def split_multi(value: str) -> list[str]:
     return [part for part in value.split(";") if part]
+
+
+def is_full_plus(status: str) -> bool:
+    return status in {"full", "contained"}
+
+
+def not_full_plus(status: str) -> bool:
+    return not is_full_plus(status)
+
+
+def is_partial_or_full(status: str) -> bool:
+    return status in {"partial", "full", "contained"}
+
+
+def not_partial_or_full(status: str) -> bool:
+    return not is_partial_or_full(status)
+
+
+def numeric_values(values) -> list[float]:
+    return [float(value) for value in values if value != ""]
+
+
+def integer_values(values) -> list[int]:
+    return [int(value) for value in values if value != ""]
+
+
+def mean_string(values: list[float]) -> str:
+    if not values:
+        return ""
+    return f"{sum(values) / len(values):.12g}"
 
 
 def row_has_delta(row: dict[str, str]) -> bool:

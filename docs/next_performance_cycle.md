@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle690 adds candidate-level impact accounting to the near-full terminal-walk
+runner. When `--previous-outdir` is provided, the runner now writes
+`candidate_delta_summary.tsv` next to `transcript_delta_summary.tsv`, joining
+each current `applied_selected.tsv` row to previous/current
+`per_transcript.tsv` records. The table keeps every applied candidate, including
+unchanged ones, and reports status deltas, full+contained gain,
+partial/full gain, mean interval-coverage delta, covered-base delta, and
+largest-gap reduction. Re-running the branch-prefix35 operating point against
+the pre-prefix Cycle686 output keeps the Cycle689 sequence sets exactly, but
+shows that only Arabidopsis seed2 `partial_terminal_walk_5`
+(`dominant_branch_ambiguous_prefix`) produced a real gain:
+`AT3G48330.3` changed `partial -> full`, interval coverage rose by
+`0.045279383430`, covered bases rose by `47`, and the largest gap shrank by
+`47`; the other five applied candidates are `unchanged` with zero measured
+delta. Metrics are unchanged from Cycle689: mean full+contained recall `0.585`,
+partial/full recall `0.920`, mean transcript coverage `0.780619`, records
+`179.25`, uncontained `9.0`, and chimeric rate `0.049735`. Compared with the
+10-cycle reference Cycle680, Cycle690 improves full+contained recall
+`0.580 -> 0.585` without raising uncontained. The comparison table is
+`work/cycle690-terminal-walk-candidate-impact-summary/cycle690_performance_comparison.tsv`.
+
 Cycle689 makes the transcript-delta summary causally actionable. The
 near-full terminal-walk runner now annotates each changed transcript with
 `current_applied_candidates` and `current_applied_stop_reasons` by joining the
