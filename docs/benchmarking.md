@@ -11,6 +11,81 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 658 Exact-Block Trim Potential Probe
+
+Cycle 658 implements a benchmark-only trim materializer for the exact-block
+surface exposed in Cycle657. This is not a production MinTx rule and it is not
+enabled by `bench/compare.py`; it uses evaluator sidecars to measure whether
+the newly identified endpoint-normalization opportunities can actually improve
+recall before spending a cycle on a truth-free approximation.
+
+Implementation:
+
+- Added `bench/materialize_kmer_exact_block_trims.py`.
+- The helper reads an assembly FASTA plus `evaluate_sim.py --per-transcript-out`
+  rows and appends trimmed records when the best-kmer record has:
+  exact-block transcript fraction at least `0.90`, exact-block record fraction
+  at least `0.90`, max record-side trim at most `200` bp, and max truth-side
+  residual gap at most `250` bp.
+- Added `bench/test_materialize_kmer_exact_block_trims.py` to verify candidate
+  selection, FASTA append behavior, and summary counters.
+
+Artifacts:
+
+- Current Cycle658 potential probe:
+  `work/cycle658-exact-block-trim-potential/<dataset>/`
+- 1-cycle reference:
+  `work/cycle657-kmer-exact-block-diagnostics/<dataset>/summary.tsv`
+- 10-cycle traceable same-benchmark reference for the standard MinTx row:
+  `work/cycle648-adaptive-index-tail-prune/final/summary.tsv` for
+  `arabidopsis_seed1`; the other three panel datasets were not run in that
+  Cycle648 artifact.
+
+Replay trim-potential comparison:
+
+| dataset | run | trims | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | Cycle657 replay | n/a | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed1 | Cycle658 trim potential | 0 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed2 | Cycle657 replay | n/a | 0.50 | 0.96 | 0.8025 | 0.80 | 0.9996 | 5 | 188 | 103,548 |
+| arabidopsis_seed2 | Cycle658 trim potential | 1 | 0.52 | 0.98 | 0.8213 | 0.80 | 0.9996 | 5 | 189 | 106,261 |
+| arabidopsis_seed3 | Cycle657 replay | n/a | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| arabidopsis_seed3 | Cycle658 trim potential | 2 | 0.54 | 0.92 | 0.7645 | 0.72 | 0.9991 | 15 | 182 | 115,983 |
+| yeast_seed1 | Cycle657 replay | n/a | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+| yeast_seed1 | Cycle658 trim potential | 0 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+
+Standard MinTx comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | 648 | 0.922 | 37.6 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 1 | 162 | 99,532 |
+| arabidopsis_seed1 | 657 | 1.009 | 39.4 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed1 | 658 | unchanged from 657 | unchanged | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed2 | 648 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed2 | 657 | 12.369 | 54.5 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed2 | 658 | unchanged from 657 | unchanged | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed3 | 648 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed3 | 657 | 1.092 | 37.0 | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| arabidopsis_seed3 | 658 | unchanged from 657 | unchanged | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| yeast_seed1 | 648 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| yeast_seed1 | 657 | 0.481 | 33.5 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+| yeast_seed1 | 658 | unchanged from 657 | unchanged | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+
+Interpretation:
+
+- The exact-block trim surface is real. On Arabidopsis seed3, two appended
+  trimmed records would improve full+contained recall `0.50 -> 0.54` with no
+  precision or uncontained regression. On Arabidopsis seed2 replay, one trim
+  improves full+contained `0.50 -> 0.52` and partial/full `0.96 -> 0.98`.
+- This also explains why the seed2 final MinTx row did not improve: Cycle657
+  does not adopt the replay assembly for seed2 because the replay still fails
+  the full-plus gate versus the component-path final assembly. The potential
+  probe improves the replay surface but does not yet beat the final assembly.
+- Next production target: replace the sidecar-derived exact-block coordinates
+  with truth-free endpoint evidence, likely combining read-kmer endpoint
+  support, absence of novel k-mers, high record k-mer precision, and eval-safe
+  replay-as-assembly gates.
+
 ## Cycle 657 K-mer Exact-Block Diagnostics
 
 Cycle 657 extends the Cycle656 per-transcript k-mer support diagnostics with
