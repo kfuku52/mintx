@@ -11,6 +11,54 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 645 Terminal-Contained Source Drop
+
+Cycle 645 reduces the high-recall risky output footprint without changing the
+recall/precision metrics. The additive read-terminal mate-union replay now
+drops only a narrow class of redundant output records:
+
+- the record is not itself a terminal-kmer extension record;
+- a terminal-kmer extension record exists for the same source record id; and
+- the source record sequence is exactly contained in that longer extension.
+
+This differs from generic contained-output pruning. A direct probe of generic
+`--drop-contained-output-records --min-bases 0` removed more records but reduced
+full+contained recall to `0.54` and full-transcript k-mer recall to `0.74`, so
+that route is rejected for the default risky profile. The accepted Cycle645
+guard prunes `21` source records and `18,972` bases, all replaced by their own
+terminal-kmer-extended companions.
+
+On the Arabidopsis degraded seed1 benchmark, records drop from `187` to `166`
+and bases from `123,869` to `104,897`. Full+contained recall remains `0.58`,
+partial/full remains `0.86`, mean transcript coverage remains `0.7426`,
+full-transcript k-mer recall remains `0.76`, k-mer precision remains `1.0000`,
+and uncontained contigs remain `5`. All `21` terminal-kmer extension records in
+the origin audit are truth-contained; the remaining `5` uncontained contigs are
+truth-kmer-supported and contain no novel k-mers.
+
+Artifacts:
+
+- Comparison table: `work/cycle645-contained-terminal-drop/comparison_table.tsv`
+- Compare run: `work/cycle645-contained-terminal-drop/compare-source-only/summary.tsv`
+- Origin summary: `work/cycle645-contained-terminal-drop/compare-source-only/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle635-contained-rich-replay-drop/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle644-read-terminal-kmer-preserving-prune/j084-compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records | bases |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 | 58,284 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 | 80,049 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 | 70,040 |
+| Cycle635 | mintx_risky contained-rich replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | n/a | 0.9990 | 18 | 87 | 78,321 |
+| Cycle644 | mintx_risky kmer-preserving stronger-sum prune | 0.931 | 37.4 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 187 | 123,869 |
+| Cycle645 | mintx_risky terminal-contained source drop | 0.927 | 33.8 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 166 | 104,897 |
+
+This is a compactness win rather than a new full-recall win. The remaining
+record count is still far above the `50` simulated truth transcripts, so the
+next cleanup target should be non-terminal short contained/near-duplicate
+records that can be removed without dropping the transcript-level k-mer support
+that Cycle644 restored.
+
 ## Cycle 644 Kmer-Preserving Read-Terminal Prune
 
 Cycle 644 backs off the Cycle643 read-terminal stronger-alternative guard enough

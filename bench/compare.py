@@ -2738,6 +2738,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-terminal-kmer-contained-output-records",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "drop replay output records exactly contained in a terminal-kmer "
+            "extension record"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records-min-bases",
         type=int,
         default=None,
@@ -3556,6 +3565,11 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records",
         not additive,
+    )
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_terminal_kmer_contained_output_records",
+        additive,
     )
     if not additive:
         set_default_arg(
@@ -6936,6 +6950,12 @@ def run_read_terminal_mate_union_rescue_replay(
                 ),
             ]
         )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_terminal_kmer_contained_output_records",
+        False,
+    ):
+        cmd.append("--drop-terminal-kmer-contained-output-records")
     if getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records",

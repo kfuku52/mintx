@@ -81,6 +81,8 @@ SUMMARY_FIELDS = [
     "terminal_kmer_restitch_extend_max_add_per_side",
     "terminal_kmer_restitch_extend_min_record_bases",
     "terminal_kmer_restitch_extend_read_records",
+    "terminal_kmer_contained_output_pruned_records",
+    "terminal_kmer_contained_output_pruned_bases",
     "contained_output_pruned_records",
     "contained_output_pruned_bases",
     "near_duplicate_output_pruned_records",
@@ -460,6 +462,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-terminal-kmer-contained-output-records",
+        action="store_true",
+        help=(
+            "after terminal-kmer extension, drop non-terminal-kmer output "
+            "records that are exactly contained in a terminal-kmer-extended "
+            "output record"
+        ),
+    )
+    parser.add_argument(
         "--drop-near-duplicate-output-records-max-diffs",
         type=int,
         default=0,
@@ -624,6 +635,7 @@ def main() -> int:
     assembly_stitched_duplicate_rows = 0
     terminal_kmer_restitched_duplicate_rows = 0
     contained_output_pruned_records: list[tuple[str, str]] = []
+    terminal_kmer_contained_output_pruned_records: list[tuple[str, str]] = []
     near_duplicate_output_pruned_records: list[tuple[str, str]] = []
     contained_rich_replay_pruned_records: list[tuple[str, str]] = []
     materialize_gate_rows = 0
@@ -811,6 +823,10 @@ def main() -> int:
             )
         output_records.extend(terminal_kmer_restitched_records)
 
+    if args.drop_terminal_kmer_contained_output_records:
+        output_records, terminal_kmer_contained_output_pruned_records = (
+            drop_records_contained_by_terminal_kmer_records(output_records)
+        )
     if args.drop_contained_output_records:
         output_records, contained_output_pruned_records = drop_contained_records(
             output_records,
@@ -869,6 +885,7 @@ def main() -> int:
         stitched_duplicate_rows,
         assembly_stitched_duplicate_rows,
         terminal_kmer_restitched_duplicate_rows,
+        terminal_kmer_contained_output_pruned_records,
         contained_output_pruned_records,
         near_duplicate_output_pruned_records,
         args.drop_near_duplicate_output_records_max_diffs,
@@ -1347,6 +1364,36 @@ def drop_contained_records(
     return kept, dropped
 
 
+def drop_records_contained_by_terminal_kmer_records(
+    records: list[tuple[str, str]],
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    terminal_records = [
+        (name.split()[0].split("|terminal_kmer_extend|", 1)[0], sequence)
+        for name, sequence in records
+        if "|terminal_kmer_extend|" in name
+    ]
+    if not terminal_records:
+        return records, []
+
+    kept: list[tuple[str, str]] = []
+    dropped: list[tuple[str, str]] = []
+    for name, sequence in records:
+        record_id = name.split()[0]
+        if "|terminal_kmer_extend|" in record_id:
+            kept.append((name, sequence))
+            continue
+        if any(
+            source_name == record_id
+            and
+            len(container) > len(sequence) and sequence in container
+            for source_name, container in terminal_records
+        ):
+            dropped.append((name, sequence))
+        else:
+            kept.append((name, sequence))
+    return kept, dropped
+
+
 def drop_same_length_near_duplicate_records(
     records: list[tuple[str, str]], *, max_diffs: int, min_bases: int = 0
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -1667,6 +1714,7 @@ def write_summary(
     stitched_duplicate_rows: int,
     assembly_stitched_duplicate_rows: int,
     terminal_kmer_restitched_duplicate_rows: int,
+    terminal_kmer_contained_output_pruned_records: list[tuple[str, str]],
     contained_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_max_diffs: int,
@@ -1876,6 +1924,15 @@ def write_summary(
             str(terminal_kmer_restitch_extend_summary.read_records)
             if terminal_kmer_restitch_extend_summary.read_records
             else ""
+        ),
+        "terminal_kmer_contained_output_pruned_records": str(
+            len(terminal_kmer_contained_output_pruned_records)
+        ),
+        "terminal_kmer_contained_output_pruned_bases": str(
+            sum(
+                len(sequence)
+                for _, sequence in terminal_kmer_contained_output_pruned_records
+            )
         ),
         "contained_output_pruned_records": str(len(contained_output_pruned_records)),
         "contained_output_pruned_bases": str(
