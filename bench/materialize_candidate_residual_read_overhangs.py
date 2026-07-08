@@ -44,6 +44,8 @@ SUMMARY_FIELDS = [
     "max_added_bases",
     "mate_source_k",
     "require_mate_source_kmer_support",
+    "require_unique_overhang",
+    "min_support_margin",
     "read_records",
     "unique_overhang_rows",
     "mate_source_supported_rows",
@@ -80,6 +82,17 @@ def main() -> int:
         action="store_true",
         help="only apply overhangs whose paired mate shares a k-mer with the source",
     )
+    parser.add_argument(
+        "--require-unique-overhang",
+        action="store_true",
+        help="only apply candidates when exactly one overhang sequence is observed",
+    )
+    parser.add_argument(
+        "--min-support-margin",
+        type=int,
+        default=1,
+        help="minimum selected overhang support minus best competing support",
+    )
     args = parser.parse_args()
 
     records = read_fasta(args.assembly)
@@ -100,6 +113,8 @@ def main() -> int:
             args.max_added_bases,
             args.mate_source_k,
             args.require_mate_source_kmer_support,
+            args.require_unique_overhang,
+            args.min_support_margin,
             mate_by_read_id,
             len(appended) + 1,
         )
@@ -145,6 +160,8 @@ def main() -> int:
                 "require_mate_source_kmer_support": str(
                     args.require_mate_source_kmer_support
                 ).lower(),
+                "require_unique_overhang": str(args.require_unique_overhang).lower(),
+                "min_support_margin": str(args.min_support_margin),
                 "read_records": str(len(reads)),
                 "unique_overhang_rows": str(unique_overhang_rows),
                 "mate_source_supported_rows": str(mate_source_supported_rows),
@@ -168,6 +185,8 @@ def materialize_row(
     max_added: int,
     mate_source_k: int,
     require_mate_source_kmer_support: bool,
+    require_unique_overhang: bool,
+    min_support_margin: int,
     mate_by_read_id: dict[str, str],
     replay_index: int,
 ) -> dict[str, str]:
@@ -209,6 +228,29 @@ def materialize_row(
             overhang_reads,
             mate_hits,
             "low_support",
+            "",
+        )
+    support_margin = selected_support_margin(selected, names, overhang_reads)
+    if support_margin < min_support_margin:
+        return applied_row(
+            row,
+            min_anchor,
+            selected,
+            names,
+            overhang_reads,
+            mate_hits,
+            "low_support_margin",
+            "",
+        )
+    if require_unique_overhang and len(overhang_reads) != 1:
+        return applied_row(
+            row,
+            min_anchor,
+            selected,
+            names,
+            overhang_reads,
+            mate_hits,
+            "nonunique_overhang",
             "",
         )
     if require_mate_source_kmer_support and mate_hits == 0:
@@ -267,6 +309,22 @@ def selected_mate_source_kmer_hits(
     return hits
 
 
+def selected_support_margin(
+    selected: str,
+    selected_names: list[str],
+    overhang_reads: dict[str, list[str]],
+) -> int:
+    competing_support = max(
+        (
+            len(names)
+            for overhang, names in overhang_reads.items()
+            if overhang != selected
+        ),
+        default=0,
+    )
+    return len(selected_names) - competing_support
+
+
 def read_has_kmer(read_seq: str, kmers: set[str], k: int) -> bool:
     seqs = [read_seq, reverse_complement(read_seq)]
     return any(
@@ -314,12 +372,8 @@ def applied_row(
     status: str,
     replay_record: str,
 ) -> dict[str, str]:
-    support_counts = sorted(
-        (len(names) for overhang, names in overhang_reads.items() if overhang != selected),
-        reverse=True,
-    )
-    competing_support = support_counts[0] if support_counts else 0
-    support_margin = len(read_names) - competing_support
+    support_margin = selected_support_margin(selected, read_names, overhang_reads)
+    competing_support = len(read_names) - support_margin
     unique_overhang = bool(selected) and len(overhang_reads) == 1
     return {
         "candidate_id": row.get("candidate_id", ""),

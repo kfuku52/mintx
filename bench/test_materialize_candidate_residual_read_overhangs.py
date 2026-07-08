@@ -59,6 +59,9 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
                     "--mate-source-k",
                     "4",
                     "--require-mate-source-kmer-support",
+                    "--require-unique-overhang",
+                    "--min-support-margin",
+                    "1",
                 ],
                 check=True,
             )
@@ -80,6 +83,70 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
                 "single_read_unique_overhang_with_mate_source_support",
             )
             self.assertEqual(read_tsv(summary)[0]["appended_records"], "1")
+
+    def test_unique_overhang_gate_rejects_competing_overhangs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            assembly = root / "assembly.fa"
+            left = root / "reads_1.fq"
+            right = root / "reads_2.fq"
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            plan.write_text(
+                "label\tcandidate_id\ttranscripts\tsource_record\tterminal_side\n"
+                "seedA\tres1\ttx1\tsource1\tleft\n"
+            )
+            assembly.write_text(">source1\nAACCGGTT\n")
+            left.write_text(
+                "@r1/1\nTTTTAAAACCGG\n+\n############\n"
+                "@r2/1\nGGGGAAAACCGG\n+\n############\n"
+            )
+            right.write_text(
+                "@r1/2\nCCAACCGGTTA\n+\n###########\n"
+                "@r2/2\nCCAACCGGTTA\n+\n###########\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    str(plan),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                    "--min-anchor-bases",
+                    "4",
+                    "--min-added-bases",
+                    "4",
+                    "--mate-source-k",
+                    "4",
+                    "--require-mate-source-kmer-support",
+                    "--require-unique-overhang",
+                    "--min-support-margin",
+                    "0",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(len(read_fasta(out)), 1)
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "nonunique_overhang")
+            self.assertEqual(applied_row["distinct_overhangs"], "2")
+            self.assertEqual(applied_row["support_margin"], "0")
+            self.assertEqual(read_tsv(summary)[0]["appended_records"], "0")
 
     def test_mate_source_support_gate_can_reject_single_read_overhang(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

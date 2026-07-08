@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle715 adds ambiguity controls to the residual read-overhang replay:
+`--require-unique-overhang` and `--min-support-margin`. These gates make the
+Cycle714 mate-source support rule reject candidates when multiple incompatible
+overhang sequences compete at the same short terminal anchor, or when the
+selected overhang does not beat the best competitor by the configured support
+margin. The Cycle713/714 recovery remains valid under these stricter settings:
+the seed3 `AT3G46440.1` overhang has `distinct_overhangs=1`,
+`competing_overhang_support_max=0`, `support_margin=1`,
+`selected_unique_overhang=true`, and `selected_mate_source_kmer_hits=1`, so it
+still materializes `residual_read_overhang_1` and keeps the transcript full.
+Across the four-case panel, Cycle715 matches Cycle714 while retaining the gain
+over Cycle705: full+contained recall `0.590` versus `0.585`, partial/full recall
+`0.920`, mean transcript coverage `0.781123` versus `0.780850`, records
+`179.75`, uncontained `9.0`, and chimeric rate `0.049511`. The comparison table
+is
+`work/cycle715-residual-read-overhang-unique-gate/cycle715_performance_comparison.tsv`.
+
 Cycle714 hardens the Cycle713 residual read-overhang replay by adding
 truth-free risk evidence and an optional mate-source support gate. The applied
 TSV now records the number of distinct competing overhangs, the selected
