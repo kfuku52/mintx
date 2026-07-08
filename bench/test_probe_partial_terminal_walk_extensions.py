@@ -501,7 +501,10 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
 
             rows = read_tsv(out)
             self.assertEqual(rows[0]["status"], "gap_fraction_filtered")
-            self.assertEqual(rows[0]["extension_sequence"], "")
+            self.assertEqual(rows[0]["extension_sequence"], "GGGG")
+            self.assertEqual(rows[0]["extension_bases"], "4")
+            self.assertEqual(rows[0]["path_min_edge_count"], "1")
+            self.assertEqual(rows[0]["extended_len"], "0")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["walk_candidate_rows"], "0")

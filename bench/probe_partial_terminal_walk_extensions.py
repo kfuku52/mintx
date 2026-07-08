@@ -431,6 +431,7 @@ def result_row(
     extension = walk.extension if extension is None else extension
     record_len = len(record.seq) if record else 0
     extended_len = record_len + len(extension) if status == "walk_candidate" else 0
+    report_extension = status in {"walk_candidate", "gap_fraction_filtered"}
     return {
         "candidate_id": f"target_row_{row_index}",
         "label": row.get("label", args.label or ""),
@@ -445,9 +446,9 @@ def result_row(
         "record_orientation": row.get("record_orientation", ""),
         "walk_k": str(args.walk_k),
         "seed": seed,
-        "extension_bases": str(len(extension) if status == "walk_candidate" else 0),
-        "extension_sequence": extension if status == "walk_candidate" else "",
-        "path_min_edge_count": str(walk.min_edge_count if status == "walk_candidate" else 0),
+        "extension_bases": str(len(extension) if report_extension else 0),
+        "extension_sequence": extension if report_extension else "",
+        "path_min_edge_count": str(walk.min_edge_count if report_extension else 0),
         "walk_status": walk.status,
         "walk_stop_reason": walk.stop_reason,
         "branch_points": str(walk.branch_points),
