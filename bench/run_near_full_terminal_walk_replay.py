@@ -591,6 +591,14 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_local_path_candidate_pair_span_in_library_supports",
     "selected_bridge_local_path_best_pair_span_insert_bases",
     "selected_bridge_local_path_best_pair_span_support",
+    "selected_bridge_exact_source_count",
+    "selected_bridge_exact_source_near_gap_count",
+    "selected_bridge_exact_source_best_type",
+    "selected_bridge_exact_source_best_name",
+    "selected_bridge_exact_source_best_insert_bases",
+    "selected_bridge_exact_source_best_gap_delta",
+    "selected_bridge_exact_source_near_gap_insert_bases",
+    "selected_bridge_exact_source_near_gap_names",
     "status",
     "replay_record",
     "stitched_bases",
@@ -5924,6 +5932,13 @@ def materialize_mixed_gap_bridge_evidence(
         evidence.get("terminal_left_kmer", ""),
         evidence.get("terminal_right_kmer", ""),
     )
+    exact_source_summary = bridge_exact_source_summary(
+        records_by_name,
+        reads,
+        evidence.get("terminal_left_kmer", ""),
+        evidence.get("terminal_right_kmer", ""),
+        int_or_zero(evidence.get("gap_bases", "")),
+    )
     if local_path_reads:
         min_local_insert_bases = 0
         max_local_insert_bases = 0
@@ -5971,6 +5986,7 @@ def materialize_mixed_gap_bridge_evidence(
                     local_path=local_path,
                     local_path_summary=local_path_summary,
                     terminal_pair_geometry=terminal_pair_geometry,
+                    exact_source_summary=exact_source_summary,
                 )
             replay_record = f"{replay_prefix}_{replay_index}"
             seq = left_seq + selected + right_seq
@@ -5986,6 +6002,7 @@ def materialize_mixed_gap_bridge_evidence(
                 local_path=local_path,
                 local_path_summary=local_path_summary,
                 terminal_pair_geometry=terminal_pair_geometry,
+                exact_source_summary=exact_source_summary,
             )
         return mixed_gap_bridge_applied_row(
             evidence,
@@ -5995,6 +6012,7 @@ def materialize_mixed_gap_bridge_evidence(
             [],
             "",
             local_path_summary=local_path_summary,
+            exact_source_summary=exact_source_summary,
         )
     selected, read_names = max(
         inserts.items(),
@@ -6031,6 +6049,7 @@ def materialize_mixed_gap_bridge_evidence(
             local_path=local_path,
             local_path_summary=local_path_summary,
             terminal_pair_geometry=terminal_pair_geometry,
+            exact_source_summary=exact_source_summary,
         )
     replay_record = f"{replay_prefix}_{replay_index}"
     seq = left_seq + selected + right_seq
@@ -6047,6 +6066,7 @@ def materialize_mixed_gap_bridge_evidence(
         local_path=local_path,
         local_path_summary=local_path_summary,
         terminal_pair_geometry=terminal_pair_geometry,
+        exact_source_summary=exact_source_summary,
     )
 
 
@@ -6063,6 +6083,58 @@ def mixed_gap_bridge_inserts_from_reads(
         if insert is not None:
             inserts.setdefault(insert, []).append(name)
     return inserts
+
+
+def bridge_exact_source_summary(
+    records_by_name: dict[str, str],
+    reads: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+    gap_bases: int,
+) -> dict[str, str | int | list[str] | list[int]]:
+    summary: dict[str, str | int | list[str] | list[int]] = {
+        "source_count": 0,
+        "near_gap_count": 0,
+        "best_type": "",
+        "best_name": "",
+        "best_insert_bases": "",
+        "best_gap_delta": "",
+        "near_gap_insert_bases": [],
+        "near_gap_names": [],
+    }
+    if not left_kmer or not right_kmer:
+        return summary
+    sources: list[tuple[str, str, str]] = [
+        ("record", name, sequence) for name, sequence in records_by_name.items()
+    ]
+    sources.extend(("read", name, sequence) for name, sequence in reads)
+    near_window = max(5, int(gap_bases * 0.05)) if gap_bases > 0 else 0
+    best_key = None
+    for source_type, name, sequence in sources:
+        insert = mixed_gap_bridge_insert_from_read_orientation(
+            sequence,
+            left_kmer,
+            right_kmer,
+        )
+        if insert is None:
+            continue
+        insert_bases = len(insert)
+        gap_delta = insert_bases - gap_bases if gap_bases > 0 else 0
+        summary["source_count"] = int(summary["source_count"]) + 1
+        key = (abs(gap_delta), source_type != "record", insert_bases, name)
+        if best_key is None or key < best_key:
+            best_key = key
+            summary["best_type"] = source_type
+            summary["best_name"] = name
+            summary["best_insert_bases"] = insert_bases
+            summary["best_gap_delta"] = gap_delta if gap_bases > 0 else ""
+        if gap_bases > 0 and abs(gap_delta) <= near_window:
+            summary["near_gap_count"] = int(summary["near_gap_count"]) + 1
+            assert isinstance(summary["near_gap_insert_bases"], list)
+            assert isinstance(summary["near_gap_names"], list)
+            summary["near_gap_insert_bases"].append(insert_bases)
+            summary["near_gap_names"].append(f"{source_type}:{name}")
+    return summary
 
 
 def selected_bridge_mate_terminal_support(
@@ -6524,11 +6596,13 @@ def mixed_gap_bridge_applied_row(
     local_path: dict[str, str | int] | None = None,
     local_path_summary: dict[str, str | int | list[int] | list[str]] | None = None,
     terminal_pair_geometry: dict[str, str | int | list[int]] | None = None,
+    exact_source_summary: dict[str, str | int | list[int] | list[str]] | None = None,
 ) -> dict[str, str]:
     mate_terminal_support = mate_terminal_support or {}
     local_path = local_path or {}
     local_path_summary = local_path_summary or {}
     terminal_pair_geometry = terminal_pair_geometry or {}
+    exact_source_summary = exact_source_summary or {}
     same_read_insert_bases = terminal_pair_geometry.get("same_read_insert_bases", [])
     if isinstance(same_read_insert_bases, list):
         same_read_insert_bases_text = ";".join(
@@ -6550,6 +6624,12 @@ def mixed_gap_bridge_applied_row(
     )
     candidate_pair_span_in_library_supports_text = local_path_summary_list_text(
         local_path_summary.get("candidate_pair_span_in_library_supports", [])
+    )
+    near_gap_insert_bases_text = local_path_summary_list_text(
+        exact_source_summary.get("near_gap_insert_bases", [])
+    )
+    near_gap_names_text = local_path_summary_list_text(
+        exact_source_summary.get("near_gap_names", [])
     )
     return {
         "label": evidence.get("label", ""),
@@ -6671,6 +6751,28 @@ def mixed_gap_bridge_applied_row(
         "selected_bridge_local_path_best_pair_span_support": str(
             local_path_summary.get("best_pair_span_support", "")
         ),
+        "selected_bridge_exact_source_count": str(
+            exact_source_summary.get("source_count", "")
+        ),
+        "selected_bridge_exact_source_near_gap_count": str(
+            exact_source_summary.get("near_gap_count", "")
+        ),
+        "selected_bridge_exact_source_best_type": str(
+            exact_source_summary.get("best_type", "")
+        ),
+        "selected_bridge_exact_source_best_name": str(
+            exact_source_summary.get("best_name", "")
+        ),
+        "selected_bridge_exact_source_best_insert_bases": str(
+            exact_source_summary.get("best_insert_bases", "")
+        ),
+        "selected_bridge_exact_source_best_gap_delta": str(
+            exact_source_summary.get("best_gap_delta", "")
+        ),
+        "selected_bridge_exact_source_near_gap_insert_bases": (
+            near_gap_insert_bases_text
+        ),
+        "selected_bridge_exact_source_near_gap_names": near_gap_names_text,
         "status": status,
         "replay_record": replay_record,
         "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",

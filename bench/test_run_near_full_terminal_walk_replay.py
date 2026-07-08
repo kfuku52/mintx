@@ -2191,6 +2191,30 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(summary["best_pair_span_insert_bases"], 2)
         self.assertEqual(summary["best_pair_span_support"], 1)
 
+    def test_bridge_exact_source_summary_reports_near_gap_sources(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        summary = module.bridge_exact_source_summary(
+            {"record1": "AAAACCCCTTTT", "record2": "AAAAGGGGGGTTTT"},
+            [("read1/1", "AAAACCTTTT")],
+            "AAAA",
+            "TTTT",
+            gap_bases=4,
+        )
+
+        self.assertEqual(summary["source_count"], 3)
+        self.assertEqual(summary["near_gap_count"], 3)
+        self.assertEqual(summary["best_type"], "record")
+        self.assertEqual(summary["best_name"], "record1")
+        self.assertEqual(summary["best_insert_bases"], 4)
+        self.assertEqual(summary["best_gap_delta"], 0)
+        self.assertEqual(summary["near_gap_insert_bases"], [4, 6, 2])
+        self.assertEqual(
+            summary["near_gap_names"],
+            ["record:record1", "record:record2", "read:read1/1"],
+        )
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

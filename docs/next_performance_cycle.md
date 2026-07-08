@@ -4,6 +4,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle758 adds exact bridge-source diagnostics for guarded full-kmer internal
+gap bridging. For each selected mixed gap bridge, the replay now scans both
+current assembly records and oriented reads for exact occurrences of the
+terminal left/right k-mers, reports the closest insert length to the expected
+gap, and counts exact sources within a near-gap window. This is diagnostic
+only; the promotion guard remains unchanged.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle748 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle757 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle758 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle758-exact-bridge-source-diagnostic/cycle758_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle758-exact-bridge-source-diagnostic/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row is
+`work/cycle758-exact-bridge-source-diagnostic/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the 121 bp interval has 10 exact sources with the terminal
+k-mer pair, but none are near the expected gap length. The closest exact source
+is read `read5240/2` with a 50 bp insert (`gap_delta=-71`), while
+`selected_bridge_exact_source_near_gap_count=0`. That means the missing 121 bp
+bridge is not simply hidden as an exact read/record source in the current
+inputs. The next mutating step should stop searching for a direct exact source
+for this row and instead use mate/graph repeat-copy resolution or a non-exact
+bridge model that can explain the 36 bp repeat ladder without accepting the
+unsupported 122 bp overrun.
+
 Cycle757 adds paired-end span-consistency diagnostics for the guarded
 full-kmer internal local-path repeat ladder. For each candidate insert length,
 the materializer now maps read pairs exactly onto the stitched candidate,
