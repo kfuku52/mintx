@@ -591,6 +591,14 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_local_path_candidate_pair_span_in_library_supports",
     "selected_bridge_local_path_best_pair_span_insert_bases",
     "selected_bridge_local_path_best_pair_span_support",
+    "selected_bridge_local_path_best_pair_span_gap_delta",
+    "selected_bridge_local_path_best_pair_span_gap_fraction",
+    "selected_bridge_local_path_gap_closest_insert_bases",
+    "selected_bridge_local_path_gap_closest_gap_delta",
+    "selected_bridge_local_path_gap_closest_min_edge_support",
+    "selected_bridge_local_path_gap_closest_pair_span_support",
+    "selected_bridge_local_path_gap_closest_pair_span_median",
+    "selected_bridge_local_path_gap_closest_pair_span_in_library_support",
     "selected_bridge_exact_source_count",
     "selected_bridge_exact_source_near_gap_count",
     "selected_bridge_exact_source_best_type",
@@ -5961,6 +5969,7 @@ def materialize_mixed_gap_bridge_evidence(
             right_seq,
             read_pairs or [],
             records_by_name,
+            gap_bases,
         )
     if not inserts:
         if local_path:
@@ -6377,11 +6386,13 @@ def add_local_path_pair_span_summary(
     right_seq: str,
     read_pairs: list[tuple[str, str]],
     records_by_name: dict[str, str],
+    gap_bases: int = 0,
 ) -> None:
     if not summary:
         return
     insert_sequences = summary.get("candidate_insert_sequences", [])
     insert_bases = summary.get("candidate_insert_bases", [])
+    min_edge_supports = summary.get("candidate_min_edge_supports", [])
     if not isinstance(insert_sequences, list) or not isinstance(insert_bases, list):
         return
     library_spans = paired_read_span_distribution(records_by_name, read_pairs)
@@ -6420,6 +6431,32 @@ def add_local_path_pair_span_summary(
     if best_index is not None:
         summary["best_pair_span_insert_bases"] = insert_bases[best_index]
         summary["best_pair_span_support"] = in_library_counts[best_index]
+        if gap_bases > 0:
+            summary["best_pair_span_gap_delta"] = insert_bases[best_index] - gap_bases
+            summary["best_pair_span_gap_fraction"] = format_float(
+                insert_bases[best_index] / gap_bases
+            )
+    gap_closest_index = gap_closest_candidate_index(insert_bases, gap_bases)
+    if gap_closest_index is not None:
+        closest_bases = insert_bases[gap_closest_index]
+        summary["gap_closest_insert_bases"] = closest_bases
+        summary["gap_closest_gap_delta"] = closest_bases - gap_bases
+        if isinstance(min_edge_supports, list) and gap_closest_index < len(
+            min_edge_supports
+        ):
+            summary["gap_closest_min_edge_support"] = min_edge_supports[
+                gap_closest_index
+            ]
+        if gap_closest_index < len(support_counts):
+            summary["gap_closest_pair_span_support"] = support_counts[
+                gap_closest_index
+            ]
+        if gap_closest_index < len(span_medians):
+            summary["gap_closest_pair_span_median"] = span_medians[gap_closest_index]
+        if gap_closest_index < len(in_library_counts):
+            summary["gap_closest_pair_span_in_library_support"] = in_library_counts[
+                gap_closest_index
+            ]
 
 
 def paired_read_span_distribution(
@@ -6510,6 +6547,19 @@ def best_pair_span_candidate_index(
             median_distance = abs(int(median) - int(library_median))
         key = (support, -median_distance, -abs(insert_bases[index]))
         if best_key is None or key > best_key:
+            best_key = key
+            best_index = index
+    return best_index
+
+
+def gap_closest_candidate_index(insert_bases: list[int], gap_bases: int) -> int | None:
+    if not insert_bases or gap_bases <= 0:
+        return None
+    best_index = None
+    best_key = None
+    for index, bases in enumerate(insert_bases):
+        key = (abs(bases - gap_bases), bases < gap_bases, bases)
+        if best_key is None or key < best_key:
             best_key = key
             best_index = index
     return best_index
@@ -6750,6 +6800,30 @@ def mixed_gap_bridge_applied_row(
         ),
         "selected_bridge_local_path_best_pair_span_support": str(
             local_path_summary.get("best_pair_span_support", "")
+        ),
+        "selected_bridge_local_path_best_pair_span_gap_delta": str(
+            local_path_summary.get("best_pair_span_gap_delta", "")
+        ),
+        "selected_bridge_local_path_best_pair_span_gap_fraction": str(
+            local_path_summary.get("best_pair_span_gap_fraction", "")
+        ),
+        "selected_bridge_local_path_gap_closest_insert_bases": str(
+            local_path_summary.get("gap_closest_insert_bases", "")
+        ),
+        "selected_bridge_local_path_gap_closest_gap_delta": str(
+            local_path_summary.get("gap_closest_gap_delta", "")
+        ),
+        "selected_bridge_local_path_gap_closest_min_edge_support": str(
+            local_path_summary.get("gap_closest_min_edge_support", "")
+        ),
+        "selected_bridge_local_path_gap_closest_pair_span_support": str(
+            local_path_summary.get("gap_closest_pair_span_support", "")
+        ),
+        "selected_bridge_local_path_gap_closest_pair_span_median": str(
+            local_path_summary.get("gap_closest_pair_span_median", "")
+        ),
+        "selected_bridge_local_path_gap_closest_pair_span_in_library_support": str(
+            local_path_summary.get("gap_closest_pair_span_in_library_support", "")
         ),
         "selected_bridge_exact_source_count": str(
             exact_source_summary.get("source_count", "")

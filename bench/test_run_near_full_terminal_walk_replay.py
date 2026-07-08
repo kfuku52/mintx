@@ -2174,6 +2174,7 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         summary = {
             "candidate_insert_bases": [2, 4],
             "candidate_insert_sequences": ["TT", "TTTT"],
+            "candidate_min_edge_supports": [3, 2],
         }
 
         module.add_local_path_pair_span_summary(
@@ -2182,6 +2183,7 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             "TTGGCCTA",
             [read_pair],
             {"reference": "AACCGTTATTTTGGCCTA"},
+            gap_bases=4,
         )
 
         self.assertEqual(summary["pair_span_library_median"], 18)
@@ -2190,6 +2192,14 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(summary["candidate_pair_span_in_library_supports"], [1, 0])
         self.assertEqual(summary["best_pair_span_insert_bases"], 2)
         self.assertEqual(summary["best_pair_span_support"], 1)
+        self.assertEqual(summary["best_pair_span_gap_delta"], -2)
+        self.assertEqual(summary["best_pair_span_gap_fraction"], "0.5")
+        self.assertEqual(summary["gap_closest_insert_bases"], 4)
+        self.assertEqual(summary["gap_closest_gap_delta"], 0)
+        self.assertEqual(summary["gap_closest_min_edge_support"], 2)
+        self.assertEqual(summary["gap_closest_pair_span_support"], 1)
+        self.assertEqual(summary["gap_closest_pair_span_median"], 20)
+        self.assertEqual(summary["gap_closest_pair_span_in_library_support"], 0)
 
     def test_bridge_exact_source_summary_reports_near_gap_sources(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))

@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle759 makes the guarded full-kmer internal local-path diagnostics explicitly
+gap-aware. The applied TSV now reports the local-path candidate closest to the
+expected gap, the pair-span-best candidate's gap delta/fraction, and the
+gap-closest candidate's edge support, pair-span support, median span, and
+in-library support. This is diagnostic only; the promotion guard remains
+unchanged.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle749 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle758 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle759 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle759-local-path-gap-closest-diagnostic/cycle759_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle759-local-path-gap-closest-diagnostic/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row is
+`work/cycle759-local-path-gap-closest-diagnostic/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the repeat ladder remains
+`14;50;86;122;158;194` with in-library support `0;15;21;18;5;1`.
+The gap-closest candidate is the 122 bp path (`gap_delta=1`) with minimum edge
+support 45, pair-span support 25, median span 330, and in-library support 18.
+The pair-span-best candidate is 86 bp (`gap_delta=-35`,
+`gap_fraction=0.710743801653`) with in-library support 21. Since Cycle758 also
+found no near-gap exact source, the next mutating step should not simply pick
+the 122 bp overrun by length. A safer rule should require a repeat-copy model
+that explains why the gap-closest state has lower in-library support than the
+shorter 86 bp state, or else move to a non-exact bridge model with explicit
+noise accounting.
+
 Cycle758 adds exact bridge-source diagnostics for guarded full-kmer internal
 gap bridging. For each selected mixed gap bridge, the replay now scans both
 current assembly records and oriented reads for exact occurrences of the
