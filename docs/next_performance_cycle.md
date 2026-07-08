@@ -4,6 +4,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle739 adds a mixed-context diagnostic table for the post-bridge near-full
+worklist. After the second-pass bridge and the guarded post-bridge side-gap
+replay, the runner now writes
+`direct_terminal_partial_post_bridge_mixed_context.tsv` for rows whose
+remaining gaps are mixed rather than purely left or right. Each row records the
+current source record, whether it came from terminal-kmer extension, the source
+hit coordinates, nearest same-transcript upstream and downstream sibling
+records, their gap/overlap distances, and a `mixed_context_class`. On the
+four-case panel this exposes thirteen mixed residuals: nine
+`bounded_by_overlapping_siblings`, one `bounded_by_gapped_siblings`, two
+`upstream_sibling_only`, and one `downstream_sibling_only`. Aggregate
+performance is intentionally unchanged from Cycle738: full+contained recall
+`0.615`, partial/full recall `0.920`, mean transcript coverage `0.783651`,
+records `181.25`, uncontained `9.0`, and chimeric rate `0.048983`. The
+comparison table is
+`work/cycle739-post-bridge-mixed-context/cycle739_performance_comparison.tsv`.
+The most immediate next full-conversion target is the single
+`bounded_by_gapped_siblings` row, `arabidopsis_seed2` `AT4G29950.2`, where the
+source record is bounded by an upstream sibling with a 247 bp residual gap and
+a downstream overlapping sibling. This cycle does not promote a new contig, but
+it turns the mixed-gap class from an opaque bucket into local component context
+that can drive a targeted sibling stitch rather than another broad overhang
+relaxation.
+
 Cycle738 separates the post-bridge near-full gap ceiling from the earlier
 direct near-full worklist ceiling. The new
 `--direct-terminal-partial-post-bridge-near-full-max-gap` option lets the final

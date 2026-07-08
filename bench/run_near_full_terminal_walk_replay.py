@@ -387,6 +387,27 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_NEAR_FULL_FIELDS = [
     "hit_records",
     "next_stage_action",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_CONTEXT_FIELDS = [
+    "label",
+    "transcript",
+    "source_record",
+    "terminal_kmer_extend_source",
+    "interval_coverage",
+    "left_gap_bases",
+    "right_gap_bases",
+    "largest_gap_bases",
+    "source_hit_start",
+    "source_hit_end",
+    "source_hit_orientation",
+    "hit_records",
+    "nearest_upstream_record",
+    "nearest_upstream_gap_bases",
+    "nearest_upstream_overlap_bases",
+    "nearest_downstream_record",
+    "nearest_downstream_gap_bases",
+    "nearest_downstream_overlap_bases",
+    "mixed_context_class",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -998,6 +1019,12 @@ def main() -> int:
                     args.outdir,
                     post_bridge_near_full_max_gap(args),
                     args.direct_terminal_partial_post_bridge_near_full_min_coverage,
+                )
+                write_direct_terminal_partial_post_bridge_mixed_context(
+                    args.outdir
+                    / "direct_terminal_partial_post_bridge_mixed_context.tsv",
+                    cases,
+                    args.outdir,
                 )
                 if direct_terminal_partial_read_overhang_gate_failed(
                     bridge_gate_rows,
@@ -3889,6 +3916,107 @@ def direct_terminal_partial_post_bridge_near_full_row(
         "hit_records": ";".join(hit_records),
         "next_stage_action": near_full_gap_next_stage_action(missing_side),
     }
+
+
+def write_direct_terminal_partial_post_bridge_mixed_context(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    rows = []
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        rows.extend(direct_terminal_partial_post_bridge_mixed_context_rows(paths))
+    write_tsv(
+        path,
+        rows,
+        DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_CONTEXT_FIELDS,
+    )
+
+
+def direct_terminal_partial_post_bridge_mixed_context_rows(
+    paths: dict[str, Path],
+) -> list[dict[str, str]]:
+    rows = []
+    transcripts = read_transcripts(
+        paths["direct_terminal_partial_gap_bridge_per_transcript"]
+    )
+    for work in read_tsv(
+        paths["dir"].parent / "direct_terminal_partial_post_bridge_near_full_worklist.tsv"
+    ):
+        if work.get("label", "") != paths["dir"].name:
+            continue
+        if work.get("partial_missing_side", "") != "mixed":
+            continue
+        transcript = work.get("transcript", "")
+        transcript_row = transcripts.get(transcript, {})
+        if not transcript_row:
+            continue
+        rows.append(
+            direct_terminal_partial_post_bridge_mixed_context_row(
+                work,
+                transcript_row,
+            )
+        )
+    return rows
+
+
+def direct_terminal_partial_post_bridge_mixed_context_row(
+    work: dict[str, str],
+    transcript_row: dict[str, str],
+) -> dict[str, str]:
+    source_record = work.get("best_kmer_record", "")
+    hits = parse_transcript_hits(transcript_row.get("hits", ""))
+    source_hits = [hit for hit in hits if hit.get("record", "") == source_record]
+    source_hit = source_hits[0] if source_hits else {}
+    source_start = int(source_hit.get("start", "0") or "0")
+    source_end = int(source_hit.get("end", "0") or "0")
+    upstream = nearest_upstream_hit(hits, source_record, source_start)
+    downstream = nearest_downstream_hit(hits, source_record, source_end)
+    return {
+        "label": work.get("label", ""),
+        "transcript": work.get("transcript", ""),
+        "source_record": source_record,
+        "terminal_kmer_extend_source": str(
+            terminal_kmer_extend_source(source_record)
+        ).lower(),
+        "interval_coverage": work.get("interval_coverage", ""),
+        "left_gap_bases": work.get("left_gap_bases", ""),
+        "right_gap_bases": work.get("right_gap_bases", ""),
+        "largest_gap_bases": work.get("largest_gap_bases", ""),
+        "source_hit_start": str(source_start) if source_hit else "",
+        "source_hit_end": str(source_end) if source_hit else "",
+        "source_hit_orientation": source_hit.get("orientation", ""),
+        "hit_records": work.get("hit_records", ""),
+        "nearest_upstream_record": upstream.get("record", ""),
+        "nearest_upstream_gap_bases": upstream.get("gap_bases", ""),
+        "nearest_upstream_overlap_bases": upstream.get("overlap_bases", ""),
+        "nearest_downstream_record": downstream.get("record", ""),
+        "nearest_downstream_gap_bases": downstream.get("gap_bases", ""),
+        "nearest_downstream_overlap_bases": downstream.get("overlap_bases", ""),
+        "mixed_context_class": post_bridge_mixed_context_class(
+            upstream,
+            downstream,
+        ),
+    }
+
+
+def post_bridge_mixed_context_class(
+    upstream: dict[str, str],
+    downstream: dict[str, str],
+) -> str:
+    if upstream and downstream:
+        if (
+            int_or_zero(upstream.get("gap_bases", "")) == 0
+            and int_or_zero(downstream.get("gap_bases", "")) == 0
+        ):
+            return "bounded_by_overlapping_siblings"
+        return "bounded_by_gapped_siblings"
+    if upstream:
+        return "upstream_sibling_only"
+    if downstream:
+        return "downstream_sibling_only"
+    return "no_same_transcript_sibling"
 
 
 def direct_applied_fasta_record_count(
