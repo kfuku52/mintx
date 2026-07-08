@@ -26,6 +26,7 @@ APPLIED_FIELDS = [
     "competing_overhang_support_max",
     "support_margin",
     "selected_unique_overhang",
+    "selected_nested_overhang_family",
     "selected_mate_source_kmer_hits",
     "risk_class",
     "status",
@@ -60,9 +61,12 @@ SUMMARY_FIELDS = [
     "mate_source_k",
     "require_mate_source_kmer_support",
     "require_unique_overhang",
+    "allow_nested_overhang_family",
+    "min_nested_overhang_family_support",
     "min_support_margin",
     "read_records",
     "unique_overhang_rows",
+    "nested_overhang_family_rows",
     "mate_source_supported_rows",
     "risk_class_counts",
 ]
@@ -104,6 +108,20 @@ def main() -> int:
         help="only apply candidates when exactly one overhang sequence is observed",
     )
     parser.add_argument(
+        "--allow-nested-overhang-family",
+        action="store_true",
+        help=(
+            "treat nonunique overhangs as unique when every competing overhang is "
+            "a suffix of the selected longest overhang"
+        ),
+    )
+    parser.add_argument(
+        "--min-nested-overhang-family-support",
+        type=int,
+        default=1,
+        help="minimum selected support required for nested-overhang-family relaxation",
+    )
+    parser.add_argument(
         "--min-support-margin",
         type=int,
         default=1,
@@ -131,6 +149,8 @@ def main() -> int:
             args.mate_source_k,
             args.require_mate_source_kmer_support,
             args.require_unique_overhang,
+            args.allow_nested_overhang_family,
+            args.min_nested_overhang_family_support,
             args.min_support_margin,
             mate_by_read_id,
             len(appended) + 1,
@@ -160,6 +180,9 @@ def main() -> int:
     unique_overhang_rows = sum(
         1 for row in applied if row["selected_unique_overhang"] == "true"
     )
+    nested_overhang_family_rows = sum(
+        1 for row in applied if row["selected_nested_overhang_family"] == "true"
+    )
     mate_source_supported_rows = sum(
         1 for row in applied if int(row["selected_mate_source_kmer_hits"] or "0") > 0
     )
@@ -181,9 +204,16 @@ def main() -> int:
                     args.require_mate_source_kmer_support
                 ).lower(),
                 "require_unique_overhang": str(args.require_unique_overhang).lower(),
+                "allow_nested_overhang_family": str(
+                    args.allow_nested_overhang_family
+                ).lower(),
+                "min_nested_overhang_family_support": str(
+                    args.min_nested_overhang_family_support
+                ),
                 "min_support_margin": str(args.min_support_margin),
                 "read_records": str(len(reads)),
                 "unique_overhang_rows": str(unique_overhang_rows),
+                "nested_overhang_family_rows": str(nested_overhang_family_rows),
                 "mate_source_supported_rows": str(mate_source_supported_rows),
                 "risk_class_counts": counter_text(
                     Counter(row["risk_class"] for row in applied)
@@ -206,6 +236,8 @@ def materialize_row(
     mate_source_k: int,
     require_mate_source_kmer_support: bool,
     require_unique_overhang: bool,
+    allow_nested_overhang_family: bool,
+    min_nested_overhang_family_support: int,
     min_support_margin: int,
     mate_by_read_id: dict[str, str],
     replay_index: int,
@@ -250,6 +282,7 @@ def materialize_row(
         source.seq,
         mate_source_k,
     )
+    nested_overhang_family = is_nested_overhang_family(selected, overhang_reads)
     if len(names) < min_support:
         return (
             applied_row(
@@ -261,11 +294,17 @@ def materialize_row(
                 mate_hits,
                 "low_support",
                 "",
+                nested_overhang_family=nested_overhang_family,
             ),
             audit_rows,
         )
     support_margin = selected_support_margin(selected, names, overhang_reads)
-    if support_margin < min_support_margin:
+    allow_family_relaxation = (
+        allow_nested_overhang_family
+        and nested_overhang_family
+        and len(names) >= min_nested_overhang_family_support
+    )
+    if support_margin < min_support_margin and not allow_family_relaxation:
         return (
             applied_row(
                 row,
@@ -276,10 +315,15 @@ def materialize_row(
                 mate_hits,
                 "low_support_margin",
                 "",
+                nested_overhang_family=nested_overhang_family,
             ),
             audit_rows,
         )
-    if require_unique_overhang and len(overhang_reads) != 1:
+    if (
+        require_unique_overhang
+        and len(overhang_reads) != 1
+        and not allow_family_relaxation
+    ):
         return (
             applied_row(
                 row,
@@ -290,6 +334,7 @@ def materialize_row(
                 mate_hits,
                 "nonunique_overhang",
                 "",
+                nested_overhang_family=nested_overhang_family,
             ),
             audit_rows,
         )
@@ -304,6 +349,7 @@ def materialize_row(
                 mate_hits,
                 "no_mate_source_kmer_support",
                 "",
+                nested_overhang_family=nested_overhang_family,
             ),
             audit_rows,
         )
@@ -318,6 +364,7 @@ def materialize_row(
             mate_hits,
             "applied",
             replay_record,
+            nested_overhang_family=nested_overhang_family,
         ),
         audit_rows,
     )
@@ -361,6 +408,15 @@ def overhang_audit_rows(
             }
         )
     return rows
+
+
+def is_nested_overhang_family(selected: str, overhang_reads: dict[str, list[str]]) -> bool:
+    if not selected or len(overhang_reads) <= 1:
+        return False
+    return all(
+        overhang == selected or selected.endswith(overhang)
+        for overhang in overhang_reads
+    )
 
 
 def terminal_overhang(read_seq: str, anchor: str, side: str, max_added: int) -> str:
@@ -457,6 +513,7 @@ def applied_row(
     mate_source_kmer_hits: int,
     status: str,
     replay_record: str,
+    nested_overhang_family: bool = False,
 ) -> dict[str, str]:
     support_margin = selected_support_margin(selected, read_names, overhang_reads)
     competing_support = len(read_names) - support_margin
@@ -476,6 +533,7 @@ def applied_row(
         "competing_overhang_support_max": str(competing_support),
         "support_margin": str(support_margin),
         "selected_unique_overhang": str(unique_overhang).lower(),
+        "selected_nested_overhang_family": str(nested_overhang_family).lower(),
         "selected_mate_source_kmer_hits": str(mate_source_kmer_hits),
         "risk_class": overhang_risk_class(
             len(read_names),

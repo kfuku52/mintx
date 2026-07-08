@@ -527,6 +527,20 @@ def main() -> int:
         action="store_true",
         help="allow direct terminal-partial plans to use terminal_kmer_extend records",
     )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-allow-nested-overhang-family",
+        action="store_true",
+        help=(
+            "allow direct terminal-partial read-overhang replay when all competing "
+            "overhangs are suffixes of the selected overhang"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-min-nested-overhang-family-support",
+        type=int,
+        default=1,
+        help="minimum selected support for direct nested-overhang-family relaxation",
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -2610,6 +2624,19 @@ def build_direct_terminal_partial_read_overhang_command(
     ) + (
         ["--require-unique-overhang"]
         if args.candidate_residual_read_overhang_require_unique_overhang
+        else []
+    ) + (
+        ["--allow-nested-overhang-family"]
+        if args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
+        else []
+    ) + (
+        [
+            "--min-nested-overhang-family-support",
+            str(
+                args.direct_terminal_partial_read_overhang_min_nested_overhang_family_support
+            ),
+        ]
+        if args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
         else []
     )
 

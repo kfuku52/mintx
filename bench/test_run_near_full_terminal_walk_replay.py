@@ -777,6 +777,7 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertIn("materialize_candidate_residual_read_overhangs.py", command[1])
             self.assertIn("--require-mate-source-kmer-support", command)
             self.assertIn("--require-unique-overhang", command)
+            self.assertNotIn("--allow-nested-overhang-family", command)
             self.assertEqual(
                 command[command.index("--min-support-margin") + 1],
                 "1",
@@ -1015,6 +1016,8 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 candidate_residual_read_overhang_min_support_margin=1,
                 candidate_residual_read_overhang_require_mate_source_kmer_support=True,
                 candidate_residual_read_overhang_require_unique_overhang=True,
+                direct_terminal_partial_read_overhang_allow_nested_overhang_family=True,
+                direct_terminal_partial_read_overhang_min_nested_overhang_family_support=2,
             )
 
             command = module.build_direct_terminal_partial_read_overhang_command(
@@ -1032,6 +1035,11 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             )
             self.assertIn("--require-mate-source-kmer-support", command)
             self.assertIn("--require-unique-overhang", command)
+            self.assertIn("--allow-nested-overhang-family", command)
+            self.assertEqual(
+                command[command.index("--min-nested-overhang-family-support") + 1],
+                "2",
+            )
 
     def test_direct_terminal_partial_overhang_summary_reports_transcript_effect(
         self,

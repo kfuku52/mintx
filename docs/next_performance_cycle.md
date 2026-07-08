@@ -4,6 +4,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle724 adds an opt-in nested-overhang-family relaxation for direct
+terminal-partial read-overhang replay. The read-overhang materializer now can
+mark a nonunique overhang set as a nested family when every competing overhang
+is a suffix of the selected longest overhang, and `--allow-nested-overhang-family`
+can let that family bypass the support-margin/unique-overhang rejection. The
+direct runner exposes this as
+`--direct-terminal-partial-read-overhang-allow-nested-overhang-family` plus
+`--direct-terminal-partial-read-overhang-min-nested-overhang-family-support`.
+A permissive support-1 probe did append one extra seed3 candidate
+(`AT3G18310.1`) but degraded that case (`full_plus_delta=-0.02`), dropping the
+four-case full+contained recall to `0.595`. Requiring nested-family selected
+support `>=2` blocks that unsafe single-read family and restores Cycle723-level
+performance: full+contained recall `0.600`, partial/full recall `0.920`, mean
+transcript coverage `0.781398`, records `180.25`, uncontained `9.0`, and
+chimeric rate `0.049359`. The accepted Cycle724 comparison table is
+`work/cycle724-nested-overhang-family-s2/cycle724_performance_comparison.tsv`;
+the rejected permissive probe is in
+`work/cycle724-nested-overhang-family/cycle724_performance_comparison.tsv`.
+This cycle does not add recall over Cycle723, but it establishes that nested
+families need more than one selected read before they are safe enough to
+promote.
+
 Cycle723 adds a per-overhang audit for direct terminal-partial read-overhang
 replay. `bench/materialize_candidate_residual_read_overhangs.py` now accepts
 `--overhang-audit-out` and writes one row for every observed terminal overhang,
