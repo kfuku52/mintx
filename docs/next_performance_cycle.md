@@ -4,6 +4,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle737 adds mate-source-aware overhang selection and a guarded post-bridge
+nested-family relaxation. The read-overhang materializer now breaks ties among
+equal-support and equal-length overhangs by preferring the overhang whose read
+mates share more k-mers with the source record. The runner also gives the
+third-pass post-bridge gap bridge its own
+`--direct-terminal-partial-post-bridge-gap-bridge-min-nested-overhang-family-support`
+setting, defaulting to `1`; this narrower stage is still protected by the
+post-bridge as-assembly gate and the terminal-kmer-extend source guard from
+Cycle735. On the four-case panel this recovers `arabidopsis_seed2`
+`AT2G43120.2`: the post-bridge row selects the mate-supported 51 bp right
+overhang (`read808/2/rc`, mate-source support `1`), marks
+`selected_nested_overhang_family=true`, appends
+`direct_terminal_partial_post_bridge_gap_bridge_1`, and changes the transcript
+from partial coverage `0.863229` to full coverage `0.901345`, reducing the
+right gap from `141` to `90` bp. The post-bridge gate passes with
+`arabidopsis_seed2 full_plus_delta=0.02`, `uncontained_delta=0`, and a small
+chimeric-rate decrease. Aggregate performance improves from Cycle736 to
+Cycle737: full+contained recall `0.610` to `0.615`, mean transcript coverage
+`0.783461` to `0.783651`, records `181.0` to `181.25`, uncontained remains
+`9.0`, and chimeric rate drops from `0.049015` to `0.048983`. The comparison
+table is
+`work/cycle737-post-bridge-mate-tiebreak/cycle737_performance_comparison.tsv`.
+
 Cycle736 fixes the orientation used by nested overhang-family relaxation in the
 read-overhang materializer. Previous cycles treated every competing overhang as
 a suffix of the selected overhang, which is correct for left-side extension but

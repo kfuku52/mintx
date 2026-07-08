@@ -161,6 +161,67 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
                 ["1", "1"],
             )
 
+    def test_overhang_selection_prefers_mate_source_support_on_tie(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            assembly = root / "assembly.fa"
+            left = root / "reads_1.fq"
+            right = root / "reads_2.fq"
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            plan.write_text(
+                "label\tcandidate_id\ttranscripts\tsource_record\tterminal_side\n"
+                "seedA\tres1\ttx1\tsource1\tright\n"
+            )
+            assembly.write_text(">source1\nAACCGGTT\n")
+            left.write_text(
+                "@r1/1\nCCCCCCCC\n+\n########\n"
+                "@r2/1\nAACCAAAA\n+\n########\n"
+            )
+            right.write_text(
+                "@r1/2\nAACCGGTTTTTT\n+\n############\n"
+                "@r2/2\nAACCGGTTAAAA\n+\n############\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    str(plan),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                    "--min-anchor-bases",
+                    "4",
+                    "--min-added-bases",
+                    "4",
+                    "--mate-source-k",
+                    "4",
+                    "--require-unique-overhang",
+                    "--min-support-margin",
+                    "0",
+                ],
+                check=True,
+            )
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["selected_overhang_sequence"], "AAAA")
+            self.assertEqual(applied_row["selected_mate_source_kmer_hits"], "1")
+            self.assertEqual(applied_row["status"], "nonunique_overhang")
+
     def test_nested_overhang_family_can_relax_unique_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

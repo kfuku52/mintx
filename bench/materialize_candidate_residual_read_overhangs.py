@@ -290,9 +290,11 @@ def materialize_row(
     if not overhang_reads:
         return applied_row(row, min_anchor, "", [], {}, 0, "no_overhang", ""), []
 
-    selected, names = max(
-        overhang_reads.items(),
-        key=lambda item: (len(item[1]), len(item[0]), item[0]),
+    selected, names = select_overhang(
+        overhang_reads,
+        mate_by_read_id,
+        source.seq,
+        mate_source_k,
     )
     audit_rows = overhang_audit_rows(
         row,
@@ -440,6 +442,28 @@ def overhang_audit_rows(
             }
         )
     return rows
+
+
+def select_overhang(
+    overhang_reads: dict[str, list[str]],
+    mate_by_read_id: dict[str, str],
+    source_seq: str,
+    mate_source_k: int,
+) -> tuple[str, list[str]]:
+    return max(
+        overhang_reads.items(),
+        key=lambda item: (
+            len(item[1]),
+            len(item[0]),
+            selected_mate_source_kmer_hits(
+                item[1],
+                mate_by_read_id,
+                source_seq,
+                mate_source_k,
+            ),
+            item[0],
+        ),
+    )
 
 
 def is_nested_overhang_family(

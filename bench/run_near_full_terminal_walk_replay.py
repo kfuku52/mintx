@@ -666,6 +666,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--direct-terminal-partial-post-bridge-gap-bridge-min-nested-overhang-family-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum selected support for post-bridge nested-overhang-family "
+            "relaxation; this stage remains protected by the post-bridge gate"
+        ),
+    )
+    parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
         type=float,
         default=0.8,
@@ -2987,6 +2996,7 @@ def build_read_overhang_command(
     audit_out: Path,
     replay_record_prefix: str,
     args: argparse.Namespace,
+    min_nested_overhang_family_support: int | None = None,
 ) -> list[str]:
     return [
         sys.executable,
@@ -3037,7 +3047,9 @@ def build_read_overhang_command(
         [
             "--min-nested-overhang-family-support",
             str(
-                args.direct_terminal_partial_read_overhang_min_nested_overhang_family_support
+                min_nested_overhang_family_support
+                if min_nested_overhang_family_support is not None
+                else args.direct_terminal_partial_read_overhang_min_nested_overhang_family_support
             ),
             "--nested-overhang-family-max-mismatches",
             str(
@@ -3332,6 +3344,9 @@ def build_direct_terminal_partial_post_bridge_gap_bridge_command(
         audit_out=paths["direct_terminal_partial_post_bridge_gap_bridge_audit"],
         replay_record_prefix="direct_terminal_partial_post_bridge_gap_bridge",
         args=args,
+        min_nested_overhang_family_support=(
+            args.direct_terminal_partial_post_bridge_gap_bridge_min_nested_overhang_family_support
+        ),
     )
 
 
