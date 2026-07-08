@@ -1131,9 +1131,13 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "single_read_unique_overhang_with_mate_source_support:1\n"
             )
             paths["direct_terminal_partial_read_overhang_applied"].write_text(
-                "label\tcandidate_id\ttranscripts\tstatus\treplay_record\n"
+                "label\tcandidate_id\ttranscripts\tstatus\treplay_record\t"
+                "direct_filter_effect_class\tdirect_filter_status_delta\t"
+                "direct_filter_delta_covered_bases\t"
+                "direct_filter_largest_gap_reduction_bases\n"
                 "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\t"
-                "direct_terminal_partial_read_overhang_1\n"
+                "direct_terminal_partial_read_overhang_1\tfull_plus_gain\t"
+                "partial->full:1\t15\t20\n"
             )
             paths["direct_terminal_partial_read_overhang"].write_text(
                 ">source1\nAACCGGTT\n"
@@ -1150,6 +1154,13 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(row["total_largest_gap_reduction_bases"], "20")
             self.assertEqual(row["transcript_status_deltas"], "partial->full:1")
             self.assertEqual(row["appended_records"], "1")
+            self.assertEqual(row["direct_filter_effect_class_counts"], "full_plus_gain:1")
+            self.assertEqual(
+                row["direct_filter_status_delta_counts"],
+                "partial->full:1",
+            )
+            self.assertEqual(row["direct_filter_delta_covered_bases"], "15")
+            self.assertEqual(row["direct_filter_largest_gap_reduction_bases"], "20")
 
     def test_direct_terminal_partial_filter_marks_non_improving_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

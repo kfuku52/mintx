@@ -332,6 +332,10 @@ DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS = [
     "risk_class_counts",
     "status_counts",
     "transcript_status_deltas",
+    "direct_filter_effect_class_counts",
+    "direct_filter_status_delta_counts",
+    "direct_filter_delta_covered_bases",
+    "direct_filter_largest_gap_reduction_bases",
 ]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
@@ -2901,10 +2905,14 @@ def write_direct_terminal_partial_read_overhang_summary(
         "partial_or_full_gain": 0,
         "total_delta_covered_bases": 0,
         "total_largest_gap_reduction_bases": 0,
+        "direct_filter_delta_covered_bases": 0,
+        "direct_filter_largest_gap_reduction_bases": 0,
     }
     risk_counts: Counter[str] = Counter()
     status_counts: Counter[str] = Counter()
     status_delta_counts: Counter[str] = Counter()
+    filter_effect_counts: Counter[str] = Counter()
+    filter_status_delta_counts: Counter[str] = Counter()
     for case in cases:
         row = direct_terminal_partial_read_overhang_summary_row(
             case_paths(current_outdir, case)
@@ -2919,10 +2927,20 @@ def write_direct_terminal_partial_read_overhang_summary(
         status_delta_counts.update(
             parse_counter_text(row.get("transcript_status_deltas", ""))
         )
+        filter_effect_counts.update(
+            parse_counter_text(row.get("direct_filter_effect_class_counts", ""))
+        )
+        filter_status_delta_counts.update(
+            parse_counter_text(row.get("direct_filter_status_delta_counts", ""))
+        )
     total_row = {field: str(value) for field, value in totals.items()}
     total_row["risk_class_counts"] = counter_text(risk_counts)
     total_row["status_counts"] = counter_text(status_counts)
     total_row["transcript_status_deltas"] = counter_text(status_delta_counts)
+    total_row["direct_filter_effect_class_counts"] = counter_text(filter_effect_counts)
+    total_row["direct_filter_status_delta_counts"] = counter_text(
+        filter_status_delta_counts
+    )
     rows.append(total_row)
     write_tsv(path, rows, DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS)
 
@@ -2961,7 +2979,38 @@ def direct_terminal_partial_read_overhang_summary_row(
         "transcript_status_deltas": counter_text(
             transcript_effect["status_delta_counts"]
         ),
+        "direct_filter_effect_class_counts": counter_text(
+            Counter(
+                row.get("direct_filter_effect_class", "")
+                for row in applied
+                if row.get("direct_filter_effect_class", "")
+            )
+        ),
+        "direct_filter_status_delta_counts": counter_text(
+            parse_filter_status_delta_counts(applied)
+        ),
+        "direct_filter_delta_covered_bases": str(
+            sum(
+                int(row.get("direct_filter_delta_covered_bases", "0") or "0")
+                for row in applied
+            )
+        ),
+        "direct_filter_largest_gap_reduction_bases": str(
+            sum(
+                int(
+                    row.get("direct_filter_largest_gap_reduction_bases", "0") or "0"
+                )
+                for row in applied
+            )
+        ),
     }
+
+
+def parse_filter_status_delta_counts(rows: list[dict[str, str]]) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        counts.update(parse_counter_text(row.get("direct_filter_status_delta", "")))
+    return counts
 
 
 def direct_applied_fasta_record_count(

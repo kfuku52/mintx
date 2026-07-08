@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle729 promotes the direct replay filter diagnostics from per-row TSVs into
+the runner-level summary. `direct_terminal_partial_read_overhang_summary.tsv`
+now reports aggregate `direct_filter_effect_class_counts`,
+`direct_filter_status_delta_counts`, `direct_filter_delta_covered_bases`, and
+`direct_filter_largest_gap_reduction_bases`, making it possible to see at the
+total row whether a wider direct probe is mostly full-producing, coverage-only,
+or inert. Re-running the Cycle728 wide direct full-plus probe keeps the
+four-case performance unchanged: full+contained recall `0.600`,
+partial/full recall `0.920`, mean transcript coverage `0.781398`, records
+`180.25`, uncontained `9.0`, and chimeric rate `0.049359`. The comparison table
+is
+`work/cycle729-direct-filter-summary-counts/cycle729_performance_comparison.tsv`.
+The new total direct-filter summary is
+`direct_filter_effect_class_counts=coverage_gain:2;full_plus_gain:2;no_measured_effect:15`,
+`direct_filter_status_delta_counts=partial->full:2;unchanged:17`,
+`direct_filter_delta_covered_bases=252`, and
+`direct_filter_largest_gap_reduction_bases=172`. This confirms that only two of
+the nineteen direct candidates currently produce full+contained gains, while two
+additional candidates improve coverage without converting to full.
+
 Cycle728 adds explicit transcript-effect diagnostics to the direct replay
 filter. Filtered/applied direct overhang rows now include
 `direct_filter_effect_class`, `direct_filter_status_delta`,
