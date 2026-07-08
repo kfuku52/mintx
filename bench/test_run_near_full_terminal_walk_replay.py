@@ -782,6 +782,79 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "1",
             )
 
+    def test_read_overhang_summary_aggregates_case_statuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            cases = [
+                module.Case(
+                    "seedA",
+                    root / "a.fa",
+                    root / "readsA",
+                    root / "truthA.fa",
+                ),
+                module.Case(
+                    "seedB",
+                    root / "b.fa",
+                    root / "readsB",
+                    root / "truthB.fa",
+                ),
+            ]
+            for case in cases:
+                paths = module.case_paths(root / "out", case)
+                paths["dir"].mkdir(parents=True)
+            summary_a = module.case_paths(root / "out", cases[0])[
+                "residual_read_overhang_summary"
+            ]
+            summary_a.write_text(
+                "plan_rows\teligible_rows\tapplied_rows\tappended_records\t"
+                "appended_bases\tunique_overhang_rows\tmate_source_supported_rows\t"
+                "risk_class_counts\n"
+                "1\t1\t1\t1\t259\t1\t1\t"
+                "single_read_unique_overhang_with_mate_source_support:1\n"
+            )
+            applied_a = module.case_paths(root / "out", cases[0])[
+                "residual_read_overhang_applied"
+            ]
+            applied_a.write_text("candidate_id\tstatus\nwalk1\tapplied\n")
+            summary_b = module.case_paths(root / "out", cases[1])[
+                "residual_read_overhang_summary"
+            ]
+            summary_b.write_text(
+                "plan_rows\teligible_rows\tapplied_rows\tappended_records\t"
+                "appended_bases\tunique_overhang_rows\tmate_source_supported_rows\t"
+                "risk_class_counts\n"
+                "0\t0\t0\t0\t0\t0\t0\t\n"
+            )
+            applied_b = module.case_paths(root / "out", cases[1])[
+                "residual_read_overhang_applied"
+            ]
+            applied_b.write_text("candidate_id\tstatus\n")
+
+            out = root / "out" / "candidate_residual_read_overhang_summary.tsv"
+            module.write_candidate_residual_read_overhang_summary(
+                out,
+                cases,
+                root / "out",
+            )
+
+            with out.open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(
+                [row["label"] for row in rows],
+                ["seedA", "seedB", "total"],
+            )
+            self.assertEqual(rows[2]["applied_rows"], "1")
+            self.assertEqual(rows[2]["appended_bases"], "259")
+            self.assertEqual(rows[2]["status_counts"], "applied:1")
+            self.assertEqual(
+                rows[2]["risk_class_counts"],
+                "single_read_unique_overhang_with_mate_source_support:1",
+            )
+
     def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

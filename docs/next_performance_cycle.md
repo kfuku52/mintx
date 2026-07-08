@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle717 adds runner-level aggregation for residual read-overhang replay outputs.
+`run_near_full_terminal_walk_replay.py` now writes
+`candidate_residual_read_overhang_summary.tsv`, collecting each case's
+plan/applied/appended counts plus risk-class and status counts, with a final
+`total` row. This makes the risky partial-to-full recovery auditable without
+opening every case directory. Running the Cycle716 integrated replay with the
+same strict gates preserves the recovery and shows that only seed3 contributes
+an overhang: total `plan_rows=1`, `applied_rows=1`, `appended_records=1`,
+`appended_bases=259`, `unique_overhang_rows=1`,
+`mate_source_supported_rows=1`, and
+`risk_class_counts=single_read_unique_overhang_with_mate_source_support:1`.
+Across the four-case panel, Cycle717 matches Cycle716 and keeps the gain over
+Cycle707: full+contained recall `0.590` versus `0.585`, partial/full recall
+`0.920`, mean transcript coverage `0.781123` versus `0.780850`, records
+`179.75`, uncontained `9.0`, and chimeric rate `0.049511`. The comparison table
+is
+`work/cycle717-read-overhang-summary-integration/cycle717_performance_comparison.tsv`.
+
 Cycle716 integrates the strict residual read-overhang replay into
 `run_near_full_terminal_walk_replay.py` as an opt-in runner stage. The runner can
 now write label-filtered `residual_read_overhang_plan.tsv` files, execute

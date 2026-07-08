@@ -278,6 +278,18 @@ CANDIDATE_RESIDUAL_COMPONENT_RECOVERY_PLAN_FIELDS = [
     "recommended_recovery_stage",
     "blocked_reasons",
 ]
+CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS = [
+    "label",
+    "plan_rows",
+    "eligible_rows",
+    "applied_rows",
+    "appended_records",
+    "appended_bases",
+    "unique_overhang_rows",
+    "mate_source_supported_rows",
+    "risk_class_counts",
+    "status_counts",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -569,6 +581,11 @@ def main() -> int:
                 args.outdir,
                 args.eval_k,
                 args,
+            )
+            write_candidate_residual_read_overhang_summary(
+                args.outdir / "candidate_residual_read_overhang_summary.tsv",
+                cases,
+                args.outdir,
             )
             if args.candidate_residual_read_overhang_as_assembly:
                 promote_candidate_residual_read_overhang_replay(cases, args.outdir)
@@ -2258,6 +2275,76 @@ def promote_candidate_residual_read_overhang_replay(
             paths["residual_read_overhang_per_transcript"],
             paths["per_transcript"],
         )
+
+
+def write_candidate_residual_read_overhang_summary(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    rows = []
+    totals = {
+        "label": "total",
+        "plan_rows": 0,
+        "eligible_rows": 0,
+        "applied_rows": 0,
+        "appended_records": 0,
+        "appended_bases": 0,
+        "unique_overhang_rows": 0,
+        "mate_source_supported_rows": 0,
+    }
+    risk_counts: Counter[str] = Counter()
+    status_counts: Counter[str] = Counter()
+    for case in cases:
+        row = candidate_residual_read_overhang_summary_row(
+            case_paths(current_outdir, case)
+        )
+        rows.append(row)
+        for field in totals:
+            if field == "label":
+                continue
+            totals[field] += int(row.get(field, "0") or "0")
+        risk_counts.update(parse_counter_text(row.get("risk_class_counts", "")))
+        status_counts.update(parse_counter_text(row.get("status_counts", "")))
+    total_row = {field: str(value) for field, value in totals.items()}
+    total_row["risk_class_counts"] = counter_text(risk_counts)
+    total_row["status_counts"] = counter_text(status_counts)
+    rows.append(total_row)
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS)
+
+
+def candidate_residual_read_overhang_summary_row(
+    paths: dict[str, Path],
+) -> dict[str, str]:
+    summary = read_single_tsv(paths["residual_read_overhang_summary"])
+    applied_rows = read_tsv(paths["residual_read_overhang_applied"])
+    status_counts = Counter(row.get("status", "") for row in applied_rows)
+    return {
+        "label": paths["dir"].name,
+        "plan_rows": summary.get("plan_rows", "0"),
+        "eligible_rows": summary.get("eligible_rows", "0"),
+        "applied_rows": summary.get("applied_rows", "0"),
+        "appended_records": summary.get("appended_records", "0"),
+        "appended_bases": summary.get("appended_bases", "0"),
+        "unique_overhang_rows": summary.get("unique_overhang_rows", "0"),
+        "mate_source_supported_rows": summary.get("mate_source_supported_rows", "0"),
+        "risk_class_counts": summary.get("risk_class_counts", ""),
+        "status_counts": counter_text(status_counts),
+    }
+
+
+def parse_counter_text(value: str) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for item in split_multi(value):
+        if ":" not in item:
+            continue
+        key, raw_count = item.rsplit(":", 1)
+        counts[key] += int(raw_count or "0")
+    return counts
+
+
+def counter_text(counter: Counter[str]) -> str:
+    return ";".join(f"{key}:{counter[key]}" for key in sorted(counter) if key)
 
 
 def tool_summary_value(row: dict[str, str], field: str) -> str:
