@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle733 adds a post-bridge near-full residual worklist so the bridge machinery
+can keep advancing after a successful second-pass conversion. After
+`--run-direct-terminal-partial-gap-bridge-replay`, the runner now writes
+`direct_terminal_partial_post_bridge_near_full_worklist.tsv` from the bridge
+per-transcript table, selecting remaining partial transcripts with interval
+coverage at least `0.6` and largest gap at most `180` bp. The table records
+left/right/largest gaps, `best_kmer_record`, whether that best record is a
+`terminal_kmer_extend` record, hit records, and a side-specific
+`next_stage_action` including `bridge_mixed_residual_gap`. Running Cycle733
+keeps Cycle732 performance unchanged: full+contained recall `0.605`,
+partial/full recall `0.920`, mean transcript coverage `0.783158`, records
+`180.75`, uncontained `9.0`, and chimeric rate `0.049125`. The comparison table
+is
+`work/cycle733-post-bridge-near-full-worklist/cycle733_performance_comparison.tsv`.
+The new post-bridge worklist has ten rows: two right-gap targets
+(`AT2G43120.2` in seeds 2 and 3), one left-gap target (`AT1G58983.1`), and
+seven mixed-gap targets including terminal-kmer-extend best records such as
+`AT3G18710.1`, `AT4G32710.1`, `YBR225W_mRNA`, and `YLL032C_mRNA`. This cycle
+does not add another full transcript yet, but it exposes the next class of
+bridge candidates that were invisible to the direct coverage-gain worklist.
+
 Cycle732 turns the Cycle731 near-full gap worklist into a second-pass direct
 read-overhang bridge. When
 `--run-direct-terminal-partial-gap-bridge-replay` is enabled, the runner writes

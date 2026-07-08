@@ -1378,6 +1378,49 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["partial_completion_action"], "extend_right")
         self.assertEqual(row["bridge_source"], "direct_terminal_overhang_tx1")
 
+    def test_direct_terminal_partial_post_bridge_near_full_rows_report_residuals(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            paths["dir"].mkdir(parents=True)
+            paths["direct_terminal_partial_gap_bridge_per_transcript"].write_text(
+                "transcript\tstatus\tpartial_completion_class\tpartial_missing_side\t"
+                "interval_coverage\tcovered_bases\tuncovered_bases\tleft_gap_bases\t"
+                "right_gap_bases\tlargest_gap_bases\tbest_kmer_record\thits\n"
+                "tx1\tpartial\thigh_partial\tmixed\t0.87\t170\t30\t20\t10\t"
+                "30\tMinTx_cp1|terminal_kmer_extend|k=17\t"
+                "MinTx_cp1|terminal_kmer_extend|k=17:20-190:+;MinTx_cp2:40-200:+\n"
+                "tx2\tpartial\thigh_partial\tright\t0.50\t100\t100\t0\t100\t"
+                "100\tMinTx_cp3\tMinTx_cp3:1-100:+\n"
+            )
+
+            rows = module.direct_terminal_partial_post_bridge_near_full_rows(
+                paths,
+                80,
+                0.6,
+            )
+
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["transcript"], "tx1")
+            self.assertEqual(rows[0]["next_stage_action"], "bridge_mixed_residual_gap")
+            self.assertEqual(rows[0]["terminal_kmer_extend_best_record"], "true")
+            self.assertEqual(
+                rows[0]["hit_records"],
+                "MinTx_cp1|terminal_kmer_extend|k=17;MinTx_cp2",
+            )
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

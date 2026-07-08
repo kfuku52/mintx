@@ -370,6 +370,23 @@ DIRECT_TERMINAL_PARTIAL_GAP_BRIDGE_PLAN_FIELDS = [
     "bridge_source",
     "largest_gap_bases",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_NEAR_FULL_FIELDS = [
+    "label",
+    "transcript",
+    "status",
+    "partial_completion_class",
+    "partial_missing_side",
+    "interval_coverage",
+    "covered_bases",
+    "uncovered_bases",
+    "left_gap_bases",
+    "right_gap_bases",
+    "largest_gap_bases",
+    "best_kmer_record",
+    "terminal_kmer_extend_best_record",
+    "hit_records",
+    "next_stage_action",
+]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
     "gate_status",
@@ -593,6 +610,12 @@ def main() -> int:
         "--run-direct-terminal-partial-gap-bridge-replay",
         action="store_true",
         help="run a second direct read-overhang replay from near-full gap worklist rows",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-near-full-min-coverage",
+        type=float,
+        default=0.6,
+        help="minimum coverage for post-bridge near-full residual worklist rows",
     )
     parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
@@ -901,6 +924,14 @@ def main() -> int:
                     cases,
                     args.outdir,
                     args,
+                )
+                write_direct_terminal_partial_post_bridge_near_full_worklist(
+                    args.outdir
+                    / "direct_terminal_partial_post_bridge_near_full_worklist.tsv",
+                    cases,
+                    args.outdir,
+                    args.direct_terminal_partial_near_full_gap_worklist_max_gap,
+                    args.direct_terminal_partial_post_bridge_near_full_min_coverage,
                 )
                 if direct_terminal_partial_read_overhang_gate_failed(
                     bridge_gate_rows,
@@ -3406,7 +3437,84 @@ def near_full_gap_next_stage_action(missing_side: str) -> str:
         return "bridge_left_residual_gap"
     if missing_side == "right":
         return "bridge_right_residual_gap"
+    if missing_side == "mixed":
+        return "bridge_mixed_residual_gap"
     return "bridge_residual_gap"
+
+
+def write_direct_terminal_partial_post_bridge_near_full_worklist(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    max_gap_bases: int,
+    min_interval_coverage: float,
+) -> None:
+    rows = []
+    for case in cases:
+        rows.extend(
+            direct_terminal_partial_post_bridge_near_full_rows(
+                case_paths(current_outdir, case),
+                max_gap_bases,
+                min_interval_coverage,
+            )
+        )
+    write_tsv(path, rows, DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_NEAR_FULL_FIELDS)
+
+
+def direct_terminal_partial_post_bridge_near_full_rows(
+    paths: dict[str, Path],
+    max_gap_bases: int,
+    min_interval_coverage: float,
+) -> list[dict[str, str]]:
+    rows = []
+    transcripts = read_transcripts(paths["direct_terminal_partial_gap_bridge_per_transcript"])
+    for transcript, row in sorted(transcripts.items()):
+        if row.get("status", "") != "partial":
+            continue
+        coverage = float(row.get("interval_coverage", "0") or "0")
+        if coverage < min_interval_coverage:
+            continue
+        largest_gap = int_or_zero(row.get("largest_gap_bases", ""))
+        if largest_gap <= 0 or largest_gap > max_gap_bases:
+            continue
+        rows.append(
+            direct_terminal_partial_post_bridge_near_full_row(
+                paths["dir"].name,
+                transcript,
+                row,
+            )
+        )
+    return rows
+
+
+def direct_terminal_partial_post_bridge_near_full_row(
+    label: str,
+    transcript: str,
+    row: dict[str, str],
+) -> dict[str, str]:
+    hits = parse_transcript_hits(row.get("hits", ""))
+    hit_records = [hit.get("record", "") for hit in hits if hit.get("record", "")]
+    best = row.get("best_kmer_record", "")
+    missing_side = row.get("partial_missing_side", "")
+    return {
+        "label": label,
+        "transcript": transcript,
+        "status": row.get("status", ""),
+        "partial_completion_class": row.get("partial_completion_class", ""),
+        "partial_missing_side": missing_side,
+        "interval_coverage": row.get("interval_coverage", ""),
+        "covered_bases": row.get("covered_bases", ""),
+        "uncovered_bases": row.get("uncovered_bases", ""),
+        "left_gap_bases": row.get("left_gap_bases", ""),
+        "right_gap_bases": row.get("right_gap_bases", ""),
+        "largest_gap_bases": row.get("largest_gap_bases", ""),
+        "best_kmer_record": best,
+        "terminal_kmer_extend_best_record": str(
+            "|terminal_kmer_extend|" in best
+        ).lower(),
+        "hit_records": ";".join(hit_records),
+        "next_stage_action": near_full_gap_next_stage_action(missing_side),
+    }
 
 
 def direct_applied_fasta_record_count(
