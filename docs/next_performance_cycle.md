@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle688 adds transcript-level delta accounting to the near-full terminal-walk
+runner. `bench/run_near_full_terminal_walk_replay.py` now accepts
+`--previous-outdir` and writes `transcript_delta_summary.tsv`, comparing each
+case's current `per_transcript.tsv` with the prior runner output. The summary
+reports transcript status changes, interval-coverage deltas, covered-base
+deltas, largest-gap deltas, and current hit paths, so future guarded terminal
+walks can immediately show which transcript moved from partial to full or which
+gap shrank. Re-running the four-case branch-prefix35 preset against Cycle687 as
+the previous output reproduces the same sequence sets and writes a header-only
+delta table, as expected for an unchanged assembly. Metrics are unchanged from
+Cycle687: mean full+contained recall `0.585`, partial/full recall `0.920`,
+mean transcript coverage `0.780619`, records `179.25`, uncontained `9.0`, and
+chimeric rate `0.049735`. Compared with the 10-cycle reference Cycle678,
+Cycle688 keeps uncontained flat while improving full+contained recall
+`0.580 -> 0.585` and mean transcript coverage `0.780393 -> 0.780619`. The
+comparison table is
+`work/cycle688-terminal-walk-delta-summary/cycle688_performance_comparison.tsv`.
+
 Cycle687 turns the Cycle686 branch-choice audit into a guarded recall gain.
 `bench/probe_partial_terminal_walk_extensions.py` now has an opt-in
 `near-full-gap75-branch-prefix35` selection preset that extends the existing

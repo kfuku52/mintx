@@ -90,6 +90,43 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[-1]["full+contained_recall"], "0.6")
             self.assertEqual(rows[-1]["mean_transcript_coverage"], "0.8")
 
+    def test_transcript_delta_summary_reports_status_and_gap_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            previous = root / "previous"
+            current = root / "current"
+            for base, status, coverage, covered, gap in [
+                (previous, "partial", "0.75", "75", "25"),
+                (current, "full", "0.90", "90", "10"),
+            ]:
+                case_dir = base / "seedA"
+                case_dir.mkdir(parents=True)
+                write_per_transcript(
+                    case_dir / "per_transcript.tsv",
+                    status=status,
+                    coverage=coverage,
+                    covered=covered,
+                    gap=gap,
+                )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_transcript_delta_summary(
+                current / "transcript_delta_summary.tsv",
+                [module.Case("seedA", Path("component.fa"), Path("reads"), Path("truth.fa"))],
+                previous_outdir=previous,
+                current_outdir=current,
+            )
+
+            with (current / "transcript_delta_summary.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["transcript"], "tx1")
+            self.assertEqual(rows[0]["status_delta"], "partial->full")
+            self.assertEqual(rows[0]["delta_covered_bases"], "15")
+            self.assertEqual(rows[0]["delta_largest_gap_bases"], "-15")
+
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
     values = {
@@ -104,6 +141,37 @@ def write_eval(path: Path, *, full: str, coverage: str) -> None:
         handle.write("metric\tvalue\n")
         for metric, value in values.items():
             handle.write(f"{metric}\t{value}\n")
+
+
+def write_per_transcript(
+    path: Path,
+    *,
+    status: str,
+    coverage: str,
+    covered: str,
+    gap: str,
+) -> None:
+    fields = [
+        "transcript",
+        "gene_id",
+        "status",
+        "interval_coverage",
+        "covered_bases",
+        "largest_gap_bases",
+        "hits",
+    ]
+    values = {
+        "transcript": "tx1",
+        "gene_id": "gene1",
+        "status": status,
+        "interval_coverage": coverage,
+        "covered_bases": covered,
+        "largest_gap_bases": gap,
+        "hits": "contig1:1-10:+",
+    }
+    path.write_text(
+        "\t".join(fields) + "\n" + "\t".join(values[field] for field in fields) + "\n"
+    )
 
 
 if __name__ == "__main__":

@@ -34,6 +34,24 @@ COMPARISON_FIELDS = [
     "uncontained",
     "chimeric_rate",
 ]
+TRANSCRIPT_DELTA_FIELDS = [
+    "label",
+    "transcript",
+    "gene_id",
+    "previous_status",
+    "current_status",
+    "status_delta",
+    "previous_interval_coverage",
+    "current_interval_coverage",
+    "delta_interval_coverage",
+    "previous_covered_bases",
+    "current_covered_bases",
+    "delta_covered_bases",
+    "previous_largest_gap_bases",
+    "current_largest_gap_bases",
+    "delta_largest_gap_bases",
+    "current_hits",
+]
 
 
 @dataclass(frozen=True)
@@ -62,6 +80,11 @@ def main() -> int:
     parser.add_argument("--baseline-cycle")
     parser.add_argument("--previous-table", type=Path)
     parser.add_argument("--previous-cycle")
+    parser.add_argument(
+        "--previous-outdir",
+        type=Path,
+        help="optional prior runner output directory for transcript-level delta summaries",
+    )
     parser.add_argument("--eval-k", default="25")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -95,6 +118,13 @@ def main() -> int:
         subprocess.run(command, check=True)
 
     write_case_summary(args.outdir, cases)
+    if args.previous_outdir:
+        write_transcript_delta_summary(
+            args.outdir / "transcript_delta_summary.tsv",
+            cases,
+            previous_outdir=args.previous_outdir,
+            current_outdir=args.outdir,
+        )
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -293,6 +323,96 @@ def write_performance_comparison(
         rows.append(read_comparison_row(previous_table, previous_cycle))
     rows.append(current_comparison_row(outdir, cycle_label, cases))
     write_tsv(path, rows, COMPARISON_FIELDS)
+
+
+def write_transcript_delta_summary(
+    path: Path,
+    cases: list[Case],
+    *,
+    previous_outdir: Path,
+    current_outdir: Path,
+) -> None:
+    rows = []
+    for case in cases:
+        previous = read_transcripts(
+            previous_outdir / case.label / "per_transcript.tsv"
+        )
+        current = read_transcripts(current_outdir / case.label / "per_transcript.tsv")
+        for transcript in sorted(set(previous) | set(current)):
+            prev = previous.get(transcript, {})
+            cur = current.get(transcript, {})
+            row = transcript_delta_row(case.label, transcript, prev, cur)
+            if row_has_delta(row):
+                rows.append(row)
+    write_tsv(path, rows, TRANSCRIPT_DELTA_FIELDS)
+
+
+def read_transcripts(path: Path) -> dict[str, dict[str, str]]:
+    with path.open() as handle:
+        return {row["transcript"]: row for row in csv.DictReader(handle, delimiter="\t")}
+
+
+def transcript_delta_row(
+    label: str,
+    transcript: str,
+    previous: dict[str, str],
+    current: dict[str, str],
+) -> dict[str, str]:
+    return {
+        "label": label,
+        "transcript": transcript,
+        "gene_id": current.get("gene_id", previous.get("gene_id", "")),
+        "previous_status": previous.get("status", ""),
+        "current_status": current.get("status", ""),
+        "status_delta": status_delta(
+            previous.get("status", ""), current.get("status", "")
+        ),
+        "previous_interval_coverage": previous.get("interval_coverage", ""),
+        "current_interval_coverage": current.get("interval_coverage", ""),
+        "delta_interval_coverage": delta_float(
+            previous.get("interval_coverage", ""), current.get("interval_coverage", "")
+        ),
+        "previous_covered_bases": previous.get("covered_bases", ""),
+        "current_covered_bases": current.get("covered_bases", ""),
+        "delta_covered_bases": delta_int(
+            previous.get("covered_bases", ""), current.get("covered_bases", "")
+        ),
+        "previous_largest_gap_bases": previous.get("largest_gap_bases", ""),
+        "current_largest_gap_bases": current.get("largest_gap_bases", ""),
+        "delta_largest_gap_bases": delta_int(
+            previous.get("largest_gap_bases", ""), current.get("largest_gap_bases", "")
+        ),
+        "current_hits": current.get("hits", ""),
+    }
+
+
+def row_has_delta(row: dict[str, str]) -> bool:
+    return (
+        row["status_delta"] != "unchanged"
+        or row["delta_interval_coverage"] not in {"", "0"}
+        or row["delta_covered_bases"] not in {"", "0"}
+        or row["delta_largest_gap_bases"] not in {"", "0"}
+    )
+
+
+def status_delta(previous: str, current: str) -> str:
+    if previous == current:
+        return "unchanged"
+    if previous and current:
+        return f"{previous}->{current}"
+    return "added" if current else "removed"
+
+
+def delta_float(previous: str, current: str) -> str:
+    if previous == "" or current == "":
+        return ""
+    return f"{float(current) - float(previous):.12g}"
+
+
+def delta_int(previous: str, current: str) -> str:
+    if previous == "" or current == "":
+        return ""
+    return str(int(current) - int(previous))
 
 
 def read_comparison_row(path: Path, cycle: str) -> dict[str, str]:
