@@ -11,6 +11,34 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 626 Risky Speedup Past rnaSPAdes
+
+Cycle 626 optimizes the exact longest-shared-substring calculation used by
+read-terminal extension context scoring. The old dynamic-programming path is
+kept for tiny comparisons, while larger sequence pairs now use a suffix
+automaton. This preserves exact substring semantics but removes the dominant
+`read_terminal_extend` cost in the risky Arabidopsis degraded seed1 panel.
+
+Artifacts:
+
+- Comparison table: `work/cycle626-speed-rnaspades-chase/comparison_table.tsv`
+- Final MinTx run: `work/cycle626-speed-rnaspades-chase/final/summary.tsv`
+- Parameter sweep: `work/cycle626-speed-rnaspades-chase/sweep.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records | read-terminal ms | boundary-join ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 | n/a | n/a |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 | n/a | n/a |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 | n/a | n/a |
+| Cycle621 | mintx_risky previous | 2.728 | 32.3 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 1881 | 505 |
+| Cycle626 | mintx_risky suffix automaton | 1.895 | 35.1 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 1092 | 480 |
+
+The Cycle626 risky default is now faster than rnaSPAdes on this same panel
+while keeping the Cycle621 risky assembly metrics unchanged. The speedup is
+not a parameter tradeoff: the preliminary cap/iteration sweep preserved quality
+but stayed around `2.7s`. The successful change is algorithmic, reducing
+read-terminal extension wall time from `1881ms` to `1092ms`.
+
 ## Cycle 625 Pareto Front Without Swiss-Prot
 
 Cycle 625 pauses Swiss-Prot support and replots the latest same-panel

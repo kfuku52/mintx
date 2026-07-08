@@ -24052,6 +24052,9 @@ fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
     } else {
         (right, left)
     };
+    if short.len().saturating_mul(long.len()) > 4096 {
+        return longest_shared_substring_bases_by_suffix_automaton(short, long);
+    }
     let mut lengths = vec![0_usize; short.len() + 1];
     let mut best = 0_usize;
     for &long_base in long {
@@ -24068,6 +24071,107 @@ fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
         lengths[0] = 0;
     }
     best
+}
+
+#[derive(Clone, Default)]
+struct LongestSharedSubstringState {
+    next: HashMap<u8, usize>,
+    link: Option<usize>,
+    len: usize,
+}
+
+fn longest_shared_substring_bases_by_suffix_automaton(short: &[u8], long: &[u8]) -> usize {
+    let mut states = vec![LongestSharedSubstringState::default()];
+    let mut last = 0_usize;
+    for &base in short {
+        let cur = states.len();
+        states.push(LongestSharedSubstringState {
+            next: HashMap::new(),
+            link: Some(0),
+            len: states[last].len + 1,
+        });
+        let mut cursor = Some(last);
+        while let Some(state_idx) = cursor {
+            if states[state_idx].next.contains_key(&base) {
+                break;
+            }
+            states[state_idx].next.insert(base, cur);
+            cursor = states[state_idx].link;
+        }
+        if let Some(state_idx) = cursor {
+            let next_idx = states[state_idx].next[&base];
+            if states[state_idx].len + 1 == states[next_idx].len {
+                states[cur].link = Some(next_idx);
+            } else {
+                let clone_idx = states.len();
+                states.push(LongestSharedSubstringState {
+                    next: states[next_idx].next.clone(),
+                    link: states[next_idx].link,
+                    len: states[state_idx].len + 1,
+                });
+                let mut relink = Some(state_idx);
+                while let Some(relink_idx) = relink {
+                    if states[relink_idx].next.get(&base).copied() != Some(next_idx) {
+                        break;
+                    }
+                    states[relink_idx].next.insert(base, clone_idx);
+                    relink = states[relink_idx].link;
+                }
+                states[next_idx].link = Some(clone_idx);
+                states[cur].link = Some(clone_idx);
+            }
+        }
+        last = cur;
+    }
+
+    let mut state = 0_usize;
+    let mut current_len = 0_usize;
+    let mut best = 0_usize;
+    for &base in long {
+        if let Some(&next_state) = states[state].next.get(&base) {
+            state = next_state;
+            current_len += 1;
+        } else {
+            while state != 0 && !states[state].next.contains_key(&base) {
+                state = states[state].link.unwrap_or(0);
+            }
+            if let Some(&next_state) = states[state].next.get(&base) {
+                current_len = states[state].len + 1;
+                state = next_state;
+            } else {
+                state = 0;
+                current_len = 0;
+            }
+        }
+        best = best.max(current_len);
+    }
+    best
+}
+
+#[cfg(test)]
+mod longest_shared_substring_tests {
+    use super::*;
+
+    #[test]
+    fn suffix_automaton_path_matches_exact_shared_substring() {
+        let shared = b"ACGT".repeat(80);
+        let mut left = b"AAAAACCCCCGGGGGTTTTT".to_vec();
+        left.extend_from_slice(&shared);
+        left.extend_from_slice(b"GGGG");
+        let mut right = b"TTTTGGGG".to_vec();
+        right.extend_from_slice(&shared);
+        right.extend_from_slice(b"AAAACCCC");
+        assert!(left.len() * right.len() > 4096);
+        assert_eq!(
+            longest_shared_substring_bases(&left, &right),
+            shared.len()
+        );
+    }
+
+    #[test]
+    fn short_path_keeps_exact_shared_substring() {
+        assert_eq!(longest_shared_substring_bases(b"AACCTT", b"GGACCTAA"), 4);
+    }
 }
 
 fn annotate_boundary_join_effect_diagnostic(
