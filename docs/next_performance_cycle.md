@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle730 adds a bounded escape hatch for coverage-only direct replay gains.
+The direct terminal-partial filter now records
+`direct_filter_post_status_counts` and
+`direct_filter_max_post_largest_gap_bases` per candidate, and the runner summary
+reports the maximum post-replay largest gap. A new
+`--direct-terminal-partial-read-overhang-filter-coverage-gain-max-post-gap`
+option lets `full-plus` filtering keep coverage-gain candidates only when every
+target transcript's post-replay largest gap is at or below the threshold.
+Running Cycle730 with a `180` bp post-gap ceiling keeps the yeast
+`YNL105W_mRNA` coverage-gain replay (`max_post_largest_gap_bases=77`) while
+still filtering the Arabidopsis `AT1G30814.2` coverage-gain replay
+(`max_post_largest_gap_bases=239`). The four-case comparison improves mean
+transcript coverage from Cycle729 `0.781398` to `0.782447`, while preserving
+full+contained recall `0.600`, partial/full recall `0.920`, uncontained `9.0`,
+and lowering chimeric rate from `0.049359` to `0.049241`. The comparison table
+is
+`work/cycle730-post-gap-bounded-coverage-gain/cycle730_performance_comparison.tsv`.
+This does not add another full transcript yet, but it safely captures a
+near-full extension that the strict full-plus filter previously discarded and
+gives the next stitching cycle a smaller residual gap to close.
+
 Cycle729 promotes the direct replay filter diagnostics from per-row TSVs into
 the runner-level summary. `direct_terminal_partial_read_overhang_summary.tsv`
 now reports aggregate `direct_filter_effect_class_counts`,

@@ -336,6 +336,7 @@ DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS = [
     "direct_filter_status_delta_counts",
     "direct_filter_delta_covered_bases",
     "direct_filter_largest_gap_reduction_bases",
+    "direct_filter_max_post_largest_gap_bases",
 ]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
@@ -536,6 +537,16 @@ def main() -> int:
         choices=["any-effect", "full-plus"],
         default="any-effect",
         help="transcript-effect threshold for direct overhang replay filtering",
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-read-overhang-filter-coverage-gain-max-post-gap",
+        type=int,
+        default=None,
+        help=(
+            "when using the full-plus direct filter, also keep coverage-gain "
+            "rows whose target transcripts have no post-replay largest gap "
+            "above this many bases"
+        ),
     )
     parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
@@ -793,6 +804,7 @@ def main() -> int:
                     args.outdir,
                     args.eval_k,
                     args.direct_terminal_partial_read_overhang_filter_mode,
+                    args.direct_terminal_partial_read_overhang_filter_coverage_gain_max_post_gap,
                 )
             write_direct_terminal_partial_read_overhang_summary(
                 args.outdir / "direct_terminal_partial_read_overhang_summary.tsv",
@@ -2748,12 +2760,14 @@ def filter_direct_terminal_partial_read_overhang_replay(
     current_outdir: Path,
     eval_k: int,
     filter_mode: str,
+    coverage_gain_max_post_gap: int | None = None,
 ) -> None:
     for case in cases:
         paths = case_paths(current_outdir, case)
         filtered_rows = direct_terminal_partial_read_overhang_filtered_rows(
             paths,
             filter_mode,
+            coverage_gain_max_post_gap,
         )
         write_tsv(
             paths["direct_terminal_partial_read_overhang_applied"],
@@ -2782,6 +2796,7 @@ def filter_direct_terminal_partial_read_overhang_replay(
 def direct_terminal_partial_read_overhang_filtered_rows(
     paths: dict[str, Path],
     filter_mode: str = "any-effect",
+    coverage_gain_max_post_gap: int | None = None,
 ) -> list[dict[str, str]]:
     base_transcripts = read_transcripts(paths["per_transcript"])
     post_transcripts = read_transcripts(
@@ -2802,9 +2817,14 @@ def direct_terminal_partial_read_overhang_filtered_rows(
         out["direct_filter_largest_gap_reduction_bases"] = str(
             effect["largest_gap_reduction_bases"]
         )
+        out["direct_filter_post_status_counts"] = str(effect["post_status_counts"])
+        out["direct_filter_max_post_largest_gap_bases"] = str(
+            effect["max_post_largest_gap_bases"]
+        )
         if row.get("status", "") == "applied" and not direct_overhang_effect_passes_filter(
             effect,
             filter_mode,
+            coverage_gain_max_post_gap,
         ):
             out["status"] = "filtered_no_transcript_effect"
         filtered.append(out)
@@ -2821,6 +2841,8 @@ def direct_overhang_row_transcript_effect(
     partial_or_full_gain = 0
     total_delta_covered_bases = 0
     total_largest_gap_reduction_bases = 0
+    post_status_counts: Counter[str] = Counter()
+    post_largest_gap_bases: list[int] = []
     for transcript in split_multi(row.get("transcripts", "")):
         baseline = base_transcripts.get(transcript, {})
         post = post_transcripts.get(transcript, {})
@@ -2829,6 +2851,8 @@ def direct_overhang_row_transcript_effect(
         baseline_status = baseline.get("status", "")
         post_status = post.get("status", "")
         status_delta_counts[status_delta(baseline_status, post_status)] += 1
+        post_status_counts[post_status] += 1
+        post_largest_gap_bases.append(int_or_zero(post.get("largest_gap_bases", "")))
         if not_full_plus(baseline.get("status", "")) and is_full_plus(
             post.get("status", "")
         ):
@@ -2863,11 +2887,23 @@ def direct_overhang_row_transcript_effect(
         "partial_or_full_gain": partial_or_full_gain,
         "delta_covered_bases": total_delta_covered_bases,
         "largest_gap_reduction_bases": total_largest_gap_reduction_bases,
+        "post_status_counts": counter_text(post_status_counts),
+        "max_post_largest_gap_bases": max(post_largest_gap_bases, default=0),
     }
 
 
-def direct_overhang_effect_passes_filter(effect, filter_mode: str) -> bool:
+def direct_overhang_effect_passes_filter(
+    effect,
+    filter_mode: str,
+    coverage_gain_max_post_gap: int | None = None,
+) -> bool:
     if filter_mode == "full-plus":
+        if (
+            coverage_gain_max_post_gap is not None
+            and effect["effect_class"] == "coverage_gain"
+            and int(effect["max_post_largest_gap_bases"]) <= coverage_gain_max_post_gap
+        ):
+            return True
         return int(effect["full_plus_gain"]) > 0
     return effect["effect_class"] != "no_measured_effect"
 
@@ -2913,6 +2949,7 @@ def write_direct_terminal_partial_read_overhang_summary(
     status_delta_counts: Counter[str] = Counter()
     filter_effect_counts: Counter[str] = Counter()
     filter_status_delta_counts: Counter[str] = Counter()
+    max_post_largest_gap_bases = 0
     for case in cases:
         row = direct_terminal_partial_read_overhang_summary_row(
             case_paths(current_outdir, case)
@@ -2933,6 +2970,10 @@ def write_direct_terminal_partial_read_overhang_summary(
         filter_status_delta_counts.update(
             parse_counter_text(row.get("direct_filter_status_delta_counts", ""))
         )
+        max_post_largest_gap_bases = max(
+            max_post_largest_gap_bases,
+            int(row.get("direct_filter_max_post_largest_gap_bases", "0") or "0"),
+        )
     total_row = {field: str(value) for field, value in totals.items()}
     total_row["risk_class_counts"] = counter_text(risk_counts)
     total_row["status_counts"] = counter_text(status_counts)
@@ -2940,6 +2981,9 @@ def write_direct_terminal_partial_read_overhang_summary(
     total_row["direct_filter_effect_class_counts"] = counter_text(filter_effect_counts)
     total_row["direct_filter_status_delta_counts"] = counter_text(
         filter_status_delta_counts
+    )
+    total_row["direct_filter_max_post_largest_gap_bases"] = str(
+        max_post_largest_gap_bases
     )
     rows.append(total_row)
     write_tsv(path, rows, DIRECT_TERMINAL_PARTIAL_READ_OVERHANG_SUMMARY_FIELDS)
@@ -3001,6 +3045,15 @@ def direct_terminal_partial_read_overhang_summary_row(
                     row.get("direct_filter_largest_gap_reduction_bases", "0") or "0"
                 )
                 for row in applied
+            )
+        ),
+        "direct_filter_max_post_largest_gap_bases": str(
+            max(
+                (
+                    int(row.get("direct_filter_max_post_largest_gap_bases", "0") or "0")
+                    for row in applied
+                ),
+                default=0,
             )
         ),
     }

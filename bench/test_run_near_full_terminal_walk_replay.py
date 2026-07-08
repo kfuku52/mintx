@@ -1134,10 +1134,12 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "label\tcandidate_id\ttranscripts\tstatus\treplay_record\t"
                 "direct_filter_effect_class\tdirect_filter_status_delta\t"
                 "direct_filter_delta_covered_bases\t"
-                "direct_filter_largest_gap_reduction_bases\n"
+                "direct_filter_largest_gap_reduction_bases\t"
+                "direct_filter_post_status_counts\t"
+                "direct_filter_max_post_largest_gap_bases\n"
                 "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\t"
                 "direct_terminal_partial_read_overhang_1\tfull_plus_gain\t"
-                "partial->full:1\t15\t20\n"
+                "partial->full:1\t15\t20\tfull:1\t0\n"
             )
             paths["direct_terminal_partial_read_overhang"].write_text(
                 ">source1\nAACCGGTT\n"
@@ -1161,6 +1163,7 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             )
             self.assertEqual(row["direct_filter_delta_covered_bases"], "15")
             self.assertEqual(row["direct_filter_largest_gap_reduction_bases"], "20")
+            self.assertEqual(row["direct_filter_max_post_largest_gap_bases"], "0")
 
     def test_direct_terminal_partial_filter_marks_non_improving_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1250,6 +1253,20 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 paths,
                 "full-plus",
             )
+            full_plus_near_gap_rows = (
+                module.direct_terminal_partial_read_overhang_filtered_rows(
+                    paths,
+                    "full-plus",
+                    10,
+                )
+            )
+            full_plus_tight_gap_rows = (
+                module.direct_terminal_partial_read_overhang_filtered_rows(
+                    paths,
+                    "full-plus",
+                    9,
+                )
+            )
 
             self.assertEqual(any_effect_rows[0]["status"], "applied")
             self.assertEqual(
@@ -1266,6 +1283,19 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             )
             self.assertEqual(
                 full_plus_rows[0]["status"],
+                "filtered_no_transcript_effect",
+            )
+            self.assertEqual(
+                full_plus_rows[0]["direct_filter_post_status_counts"],
+                "partial:1",
+            )
+            self.assertEqual(
+                full_plus_rows[0]["direct_filter_max_post_largest_gap_bases"],
+                "10",
+            )
+            self.assertEqual(full_plus_near_gap_rows[0]["status"], "applied")
+            self.assertEqual(
+                full_plus_tight_gap_rows[0]["status"],
                 "filtered_no_transcript_effect",
             )
 
