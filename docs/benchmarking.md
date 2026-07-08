@@ -11,6 +11,39 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 623 DIAMOND Positive-Control Stress
+
+Cycle 623 tests a condition where DIAMOND can clearly outperform the internal
+Swiss-Prot sketch: candidate-level Swiss-Prot annotation with the sketch backend
+intentionally constrained to `--swissprot-sketch-max-query-fanout 1`. This is a
+positive-control stress condition, not the production default. It asks whether
+DIAMOND's fuller alignment search recovers protein evidence that the aggressively
+pruned sketch misses.
+
+Artifacts:
+
+- Stress run: `work/cycle623-diamond-positive-stress/summary.tsv`
+- Compact table: `work/cycle623-diamond-positive-stress/diamond_positive_table.tsv`
+
+| cycle | condition | backend | seconds | RSS MiB | full+contained | partial/full | mean coverage | primary records with hits | primary strong unique | candidate records with hits | candidate strong unique | candidate no-hit | boundary-join candidate hits | source-sink candidate hits | sketch fanout | sketch pruned edges |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle623 | candidate annotation stress | DIAMOND | 38.248 | 892.3 | 0.520 | 0.840 | 0.660 | 70 | 56 | 4016 | 3363 | 84 | 4014 | 2 | 1 | 0 |
+| Cycle623 | candidate annotation stress | sketch | 11.171 | 55.7 | 0.520 | 0.840 | 0.660 | 92 | 47 | 2 | 0 | 4098 | 0 | 2 | 1 | 10,187,877 |
+
+DIAMOND gives a real improvement at the protein-evidence layer in this stress
+condition: `4016` of `4100` candidate records receive hits versus only `2` for
+the fanout-1 sketch, and `3363` candidate records are strong-unique under
+DIAMOND versus `0` for the constrained sketch. The final assembly metrics do
+not change (`full+contained=0.520`, `partial/full=0.840` for both), because this
+backend-profile run attaches candidate evidence but does not yet turn the extra
+DIAMOND-supported candidates into different final selections. A full
+`tool=mintx` candidate-replay run was started to push the evidence into output
+selection, but the all-surface replay path was too slow and was interrupted
+during mate-union replay. The actionable next step is to add a small targeted
+DIAMOND-positive replay profile that limits the candidate surface before
+materialization, so the `4016` protein-supported candidate hits can be tested as
+assembly-changing evidence without paying the full replay cost.
+
 ## Cycle 622 DIAMOND Versus Swiss-Prot Sketch
 
 Cycle 622 reruns the current risky Arabidopsis degraded seed1 Swiss-Prot
