@@ -182,6 +182,8 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["impact_baseline"], "previous")
             self.assertEqual(rows[0]["candidate_id"], "walk1")
+            self.assertEqual(rows[0]["terminal_record"], "source1")
+            self.assertEqual(rows[0]["output_record_name"], "extended1")
             self.assertEqual(rows[0]["terminal_side"], "right")
             self.assertEqual(rows[0]["extension_bases"], "15")
             self.assertEqual(rows[0]["gap_remaining_bases"], "10")
@@ -297,15 +299,15 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             candidate_delta = root / "candidate_delta.tsv"
             candidate_delta.write_text(
                 "label\tcandidate_id\teffect_class\ttranscripts\tcurrent_statuses\t"
-                "terminal_side\textension_bases\tgap_remaining_bases\t"
+                "terminal_record\toutput_record_name\tterminal_side\textension_bases\tgap_remaining_bases\t"
                 "current_largest_gap_bases\ttotal_delta_covered_bases\t"
                 "total_largest_gap_reduction_bases\t"
                 "covered_bases_per_extension_base\tgap_reduction_per_extension_base\n"
-                "seedA\twalk1\tcoverage_gain\ttx1\tpartial\tleft\t76\t125\t"
+                "seedA\twalk1\tcoverage_gain\ttx1\tpartial\tsource1\textended1\tleft\t76\t125\t"
                 "125\t76\t76\t1\t1\n"
-                "seedA\twalk2\tfull_plus_gain\ttx2\tfull\tright\t140\t0\t"
+                "seedA\twalk2\tfull_plus_gain\ttx2\tfull\tsource2\textended2\tright\t140\t0\t"
                 "0\t140\t140\t1\t1\n"
-                "seedA\twalk3\tno_measured_effect\ttx3\tpartial\tright\t90\t90\t"
+                "seedA\twalk3\tno_measured_effect\ttx3\tpartial\tsource3\textended3\tright\t90\t90\t"
                 "90\t0\t0\t0\t0\n"
             )
 
@@ -320,6 +322,9 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 rows = list(csv.DictReader(handle, delimiter="\t"))
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["candidate_id"], "walk1")
+            self.assertEqual(rows[0]["terminal_record"], "source1")
+            self.assertEqual(rows[0]["output_record_name"], "extended1")
+            self.assertEqual(rows[0]["next_stage_source_record"], "extended1")
             self.assertEqual(rows[0]["max_current_largest_gap_bases"], "125")
             self.assertEqual(rows[0]["next_stage_hint"], "residual_gap_bridge_or_extend")
 
@@ -432,6 +437,8 @@ def write_applied_selected(
     fields = [
         "candidate_id",
         "transcripts",
+        "terminal_record",
+        "output_record_name",
         "terminal_side",
         "extension_bases",
         "gap_bases",
@@ -446,6 +453,8 @@ def write_applied_selected(
     values = {
         "candidate_id": candidate_id,
         "transcripts": transcript,
+        "terminal_record": "source1",
+        "output_record_name": "extended1",
         "terminal_side": "right",
         "extension_bases": "15",
         "gap_bases": "25",

@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle702 enriches the terminal-walk candidate impact and residual tables with
+materialized record names. `candidate_delta_summary.tsv` now carries each
+candidate's `terminal_record` and `output_record_name`, and
+`candidate_residual_summary.tsv` exposes `next_stage_source_record` as the
+materialized output record when available, falling back to the original terminal
+record otherwise. Replaying the Cycle701 operating point keeps all four
+materialized FASTA files byte-identical and leaves metrics unchanged:
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.50`, uncontained `9.0`, and chimeric rate
+`0.049622`. The residual worklist still contains the single seed3
+`AT3G46440.1` row, now with `terminal_record=MinTx_cp163`,
+`output_record_name=partial_terminal_extension_1`, and
+`next_stage_source_record=partial_terminal_extension_1`, making the next
+bridge/extend cycle directly runnable against the materialized source record.
+Compared with the 10-cycle reference Cycle692 and previous Cycle701, Cycle702
+is metric-neutral but removes a manual lookup step for the residual-gap
+follow-up. The comparison table is
+`work/cycle702-residual-source-records/cycle702_performance_comparison.tsv`.
+
 Cycle701 adds `candidate_residual_summary.tsv` to the near-full terminal-walk
 replay runner. The new table filters `candidate_delta_summary.tsv` to applied
 candidates that improved covered bases but still leave a partial transcript with

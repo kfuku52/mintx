@@ -71,6 +71,8 @@ CANDIDATE_DELTA_FIELDS = [
     "walk_stop_reason",
     "transcripts",
     "transcript_count",
+    "terminal_record",
+    "output_record_name",
     "terminal_side",
     "extension_bases",
     "gap_bases",
@@ -112,6 +114,9 @@ CANDIDATE_RESIDUAL_SUMMARY_FIELDS = [
     "effect_class",
     "transcripts",
     "current_statuses",
+    "terminal_record",
+    "output_record_name",
+    "next_stage_source_record",
     "terminal_side",
     "extension_bases",
     "gap_remaining_bases",
@@ -751,6 +756,9 @@ def candidate_residual_summary_row(row: dict[str, str]) -> dict[str, str]:
         "effect_class": row.get("effect_class", ""),
         "transcripts": row.get("transcripts", ""),
         "current_statuses": row.get("current_statuses", ""),
+        "terminal_record": row.get("terminal_record", ""),
+        "output_record_name": row.get("output_record_name", ""),
+        "next_stage_source_record": next_stage_source_record(row),
         "terminal_side": row.get("terminal_side", ""),
         "extension_bases": row.get("extension_bases", ""),
         "gap_remaining_bases": row.get("gap_remaining_bases", ""),
@@ -769,6 +777,10 @@ def candidate_residual_summary_row(row: dict[str, str]) -> dict[str, str]:
         ),
         "next_stage_hint": "residual_gap_bridge_or_extend",
     }
+
+
+def next_stage_source_record(row: dict[str, str]) -> str:
+    return row.get("output_record_name", "") or row.get("terminal_record", "")
 
 
 def max_int(values: list[str]) -> int:
@@ -882,6 +894,8 @@ def candidate_delta_row(
         "walk_stop_reason": applied.get("walk_stop_reason", ""),
         "transcripts": ";".join(transcripts),
         "transcript_count": str(len(transcripts)),
+        "terminal_record": applied.get("terminal_record", ""),
+        "output_record_name": applied.get("output_record_name", ""),
         "terminal_side": applied.get("terminal_side", ""),
         "extension_bases": applied.get("extension_bases", ""),
         "gap_bases": applied.get("gap_bases", ""),
