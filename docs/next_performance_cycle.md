@@ -4,6 +4,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle687 turns the Cycle686 branch-choice audit into a guarded recall gain.
+`bench/probe_partial_terminal_walk_extensions.py` now has an opt-in
+`near-full-gap75-branch-prefix35` selection preset that extends the existing
+gap75 walk settings with `--allow-dominant-ambiguous-prefix`. The new path only
+emits a right-side ambiguous prefix when the final unresolved branch is strongly
+dominated (`top/second >= 5`, second-best count `<=1`), the prefix adds at least
+`20` bases, and it closes at least `0.35` of the terminal gap. The matching
+`bench/materialize_partial_terminal_extensions.py` preset
+`near-full-gap75-branch-prefix35-selected` accepts
+`dominant_branch_ambiguous_prefix` rows while preserving the original gap75
+dead-end/dominant-branch rows. `bench/run_near_full_terminal_walk_replay.py`
+now exposes `--probe-selection-preset` and `--materialization-preset` so these
+operating points can be compared without editing the runner. On the four-case
+panel, Cycle687 selects one new Arabidopsis seed2 `AT3G48330.3` prefix
+(`47/130` bases closed, branch counts `6;1`), converting that transcript from
+partial to full interval recovery. Mean full+contained recall improves
+`0.580 -> 0.585`, mean transcript coverage improves `0.780393 -> 0.780619`,
+records rise `179.0 -> 179.25`, uncontained remains `9.0`, and chimeric rate is
+slightly lower (`0.049768 -> 0.049735`). Compared with the 10-cycle reference
+Cycle677, Cycle687 improves full+contained recall `0.580 -> 0.585` without
+raising uncontained. The comparison table is
+`work/cycle687-dominant-ambiguous-prefix35/cycle687_performance_comparison.tsv`.
+
 Cycle686 makes ambiguous terminal-walk branch points auditable. The probe now
 writes `branch_choice_counts` and `branch_choice_kmers` on every candidate row,
 recording the outgoing k-mer choices at the branch where a walk stops as

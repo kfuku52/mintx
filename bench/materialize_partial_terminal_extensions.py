@@ -402,7 +402,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--materialization-preset",
-        choices=["manual", "near-full-gap75-selected"],
+        choices=[
+            "manual",
+            "near-full-gap75-selected",
+            "near-full-gap75-branch-prefix35-selected",
+        ],
         default="manual",
         help="named materialization gate preset",
     )
@@ -1979,7 +1983,10 @@ def main() -> int:
 def apply_materialization_preset(args: argparse.Namespace) -> None:
     if args.materialization_preset == "manual":
         return
-    if args.materialization_preset == "near-full-gap75-selected":
+    if args.materialization_preset in {
+        "near-full-gap75-selected",
+        "near-full-gap75-branch-prefix35-selected",
+    }:
         args.require_safe = False
         args.allow_walk_candidates = True
         args.allow_walk_stop_reason = ["dead_end", "dominant_branch_dead_end"]
@@ -1990,6 +1997,14 @@ def apply_materialization_preset(args: argparse.Namespace) -> None:
         args.max_candidate_extension_bases = 300
         args.min_candidate_gap_closed_fraction = 0.75
         args.max_candidate_gap_overrun_bases = 0
+    if args.materialization_preset == "near-full-gap75-branch-prefix35-selected":
+        args.allow_walk_stop_reason = [
+            "dead_end",
+            "dominant_branch_dead_end",
+            "dominant_branch_ambiguous_prefix",
+        ]
+        args.min_candidate_branch_count_ratio = 2.0
+        args.min_candidate_gap_closed_fraction = 0.35
 
 
 def applied_only_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:

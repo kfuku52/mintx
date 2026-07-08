@@ -88,6 +88,11 @@ SUMMARY_FIELDS = [
     "max_dominant_branch_second_count",
     "allow_gap_bounded_ambiguous_prefix",
     "max_ambiguous_prefix_gap_overrun_bases",
+    "allow_dominant_ambiguous_prefix",
+    "min_dominant_ambiguous_prefix_count_ratio",
+    "max_dominant_ambiguous_prefix_second_count",
+    "min_dominant_ambiguous_prefix_extension_bases",
+    "min_dominant_ambiguous_prefix_gap_closed_fraction",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -129,7 +134,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--selection-preset",
-        choices=["manual", "near-full-gap75"],
+        choices=["manual", "near-full-gap75", "near-full-gap75-branch-prefix35"],
         default="manual",
         help="named terminal-walk selection/tuning preset",
     )
@@ -173,6 +178,22 @@ def main() -> int:
             "emit a right-side ambiguous walk prefix as a walk candidate when it "
             "can be trimmed to exactly close the reported terminal gap"
         ),
+    )
+    parser.add_argument(
+        "--allow-dominant-ambiguous-prefix",
+        action="store_true",
+        help=(
+            "emit a right-side ambiguous walk prefix when the final unresolved "
+            "branch is strongly dominated by one outgoing k-mer"
+        ),
+    )
+    parser.add_argument("--min-dominant-ambiguous-prefix-count-ratio", type=float, default=5.0)
+    parser.add_argument("--max-dominant-ambiguous-prefix-second-count", type=int, default=1)
+    parser.add_argument("--min-dominant-ambiguous-prefix-extension-bases", type=int, default=1)
+    parser.add_argument(
+        "--min-dominant-ambiguous-prefix-gap-closed-fraction",
+        type=float,
+        default=0.0,
     )
     parser.add_argument(
         "--max-ambiguous-prefix-gap-overrun-bases",
@@ -225,6 +246,14 @@ def main() -> int:
         parser.error("--max-dominant-branch-second-count must be at least -1")
     if args.max_ambiguous_prefix_gap_overrun_bases < -1:
         parser.error("--max-ambiguous-prefix-gap-overrun-bases must be at least -1")
+    if args.min_dominant_ambiguous_prefix_count_ratio < 1.0:
+        parser.error("--min-dominant-ambiguous-prefix-count-ratio must be at least 1.0")
+    if args.max_dominant_ambiguous_prefix_second_count < 0:
+        parser.error("--max-dominant-ambiguous-prefix-second-count must be non-negative")
+    if args.min_dominant_ambiguous_prefix_extension_bases < 1:
+        parser.error("--min-dominant-ambiguous-prefix-extension-bases must be positive")
+    if args.min_dominant_ambiguous_prefix_gap_closed_fraction < 0.0:
+        parser.error("--min-dominant-ambiguous-prefix-gap-closed-fraction must be non-negative")
 
     component_records = read_fasta(args.component_fasta)
     records = {record.name: record for record in component_records}
@@ -270,7 +299,7 @@ def main() -> int:
 def apply_selection_preset(args: argparse.Namespace) -> None:
     if args.selection_preset == "manual":
         return
-    if args.selection_preset == "near-full-gap75":
+    if args.selection_preset in {"near-full-gap75", "near-full-gap75-branch-prefix35"}:
         args.walk_k = 21
         args.min_edge_count = 1
         args.min_extension_bases = 1
@@ -282,6 +311,13 @@ def apply_selection_preset(args: argparse.Namespace) -> None:
         args.min_dominant_branch_count_ratio = 2.0
         args.allow_gap_bounded_ambiguous_prefix = True
         args.max_ambiguous_prefix_gap_overrun_bases = 20
+    if args.selection_preset == "near-full-gap75-branch-prefix35":
+        args.min_gap_closed_fraction = 0.35
+        args.allow_dominant_ambiguous_prefix = True
+        args.min_dominant_ambiguous_prefix_count_ratio = 5.0
+        args.max_dominant_ambiguous_prefix_second_count = 1
+        args.min_dominant_ambiguous_prefix_extension_bases = 20
+        args.min_dominant_ambiguous_prefix_gap_closed_fraction = 0.35
 
 
 def probe_row(
@@ -315,6 +351,8 @@ def probe_row(
         extension = walk.extension
 
     emitted_walk = gap_bounded_ambiguous_prefix(row, walk, extension, side, args)
+    if emitted_walk is None:
+        emitted_walk = dominant_ambiguous_prefix(row, walk, extension, side, args)
     emitted_extension = emitted_walk.extension if emitted_walk is not None else extension
     status = (
         "walk_candidate"
@@ -379,6 +417,47 @@ def gap_bounded_ambiguous_prefix(
         walk.branch_points,
         walk.branch_min_count_ratio,
         walk.branch_max_second_count,
+        walk.branch_choice_counts,
+        walk.branch_choice_kmers,
+        walk.states_visited,
+    )
+
+
+def dominant_ambiguous_prefix(
+    row: dict[str, str],
+    walk: TerminalWalk,
+    extension: str,
+    side: str,
+    args: argparse.Namespace,
+) -> TerminalWalk | None:
+    if not args.allow_dominant_ambiguous_prefix:
+        return None
+    if side != "right" or walk.status != "ambiguous":
+        return None
+    if len(extension) < args.min_dominant_ambiguous_prefix_extension_bases:
+        return None
+    if (
+        gap_closed_fraction_value(row, extension)
+        < args.min_dominant_ambiguous_prefix_gap_closed_fraction
+    ):
+        return None
+    counts = parse_branch_choice_counts(walk.branch_choice_counts)
+    if len(counts) < 2:
+        return None
+    top_count, second_count = counts[0], counts[1]
+    if second_count > args.max_dominant_ambiguous_prefix_second_count:
+        return None
+    ratio = top_count / second_count if second_count else float("inf")
+    if ratio < args.min_dominant_ambiguous_prefix_count_ratio:
+        return None
+    return TerminalWalk(
+        extension,
+        walk.min_edge_count,
+        "ambiguous_prefix",
+        "dominant_branch_ambiguous_prefix",
+        walk.branch_points,
+        min(walk.branch_min_count_ratio, ratio) if walk.branch_points else ratio,
+        max(walk.branch_max_second_count, second_count),
         walk.branch_choice_counts,
         walk.branch_choice_kmers,
         walk.states_visited,
@@ -563,6 +642,15 @@ def branch_choice_kmers(outs: list[tuple[str, int]]) -> str:
     return ";".join(kmer for kmer, _ in outs)
 
 
+def parse_branch_choice_counts(value: str) -> list[int]:
+    out = []
+    for part in value.split(";"):
+        if not part:
+            continue
+        out.append(parse_int(part))
+    return out
+
+
 def summary_row(
     targets: list[dict[str, str]],
     rows: list[dict[str, str]],
@@ -633,6 +721,21 @@ def summary_row(
         ),
         "max_ambiguous_prefix_gap_overrun_bases": str(
             args.max_ambiguous_prefix_gap_overrun_bases
+        ),
+        "allow_dominant_ambiguous_prefix": (
+            "true" if args.allow_dominant_ambiguous_prefix else "false"
+        ),
+        "min_dominant_ambiguous_prefix_count_ratio": str(
+            args.min_dominant_ambiguous_prefix_count_ratio
+        ),
+        "max_dominant_ambiguous_prefix_second_count": str(
+            args.max_dominant_ambiguous_prefix_second_count
+        ),
+        "min_dominant_ambiguous_prefix_extension_bases": str(
+            args.min_dominant_ambiguous_prefix_extension_bases
+        ),
+        "min_dominant_ambiguous_prefix_gap_closed_fraction": str(
+            args.min_dominant_ambiguous_prefix_gap_closed_fraction
         ),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),

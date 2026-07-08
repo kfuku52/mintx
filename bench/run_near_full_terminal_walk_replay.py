@@ -56,6 +56,8 @@ def main() -> int:
     parser.add_argument("--terminal-targets", required=True, type=Path)
     parser.add_argument("--outdir", required=True, type=Path)
     parser.add_argument("--cycle-label", default="Cycle684")
+    parser.add_argument("--probe-selection-preset", default="near-full-gap75")
+    parser.add_argument("--materialization-preset", default="near-full-gap75-selected")
     parser.add_argument("--baseline-table", type=Path)
     parser.add_argument("--baseline-cycle")
     parser.add_argument("--previous-table", type=Path)
@@ -76,8 +78,10 @@ def main() -> int:
         paths = case_paths(args.outdir, case)
         commands.extend(
             [
-                build_probe_command(args.terminal_targets, case, paths),
-                build_materialize_command(case, paths),
+                build_probe_command(
+                    args.terminal_targets, case, paths, args.probe_selection_preset
+                ),
+                build_materialize_command(case, paths, args.materialization_preset),
                 build_eval_command(case, paths, args.eval_k),
             ]
         )
@@ -152,12 +156,17 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
     }
 
 
-def build_probe_command(terminal_targets: Path, case: Case, paths: dict[str, Path]) -> list[str]:
+def build_probe_command(
+    terminal_targets: Path,
+    case: Case,
+    paths: dict[str, Path],
+    selection_preset: str,
+) -> list[str]:
     return [
         sys.executable,
         str(PROBE_SCRIPT),
         "--selection-preset",
-        "near-full-gap75",
+        selection_preset,
         "--terminal-targets",
         str(terminal_targets),
         "--component-fasta",
@@ -181,12 +190,14 @@ def build_probe_command(terminal_targets: Path, case: Case, paths: dict[str, Pat
     ]
 
 
-def build_materialize_command(case: Case, paths: dict[str, Path]) -> list[str]:
+def build_materialize_command(
+    case: Case, paths: dict[str, Path], materialization_preset: str
+) -> list[str]:
     return [
         sys.executable,
         str(MATERIALIZE_SCRIPT),
         "--materialization-preset",
-        "near-full-gap75-selected",
+        materialization_preset,
         "--component-fasta",
         str(case.component_fasta),
         "--terminal-extensions",

@@ -312,6 +312,84 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(fasta_rows[0][0].split()[0], "partial_terminal_walk_1")
             self.assertEqual(fasta_rows[0][1], "AAAACCCCGAA")
 
+    def test_can_emit_dominant_ambiguous_prefix_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nAAAACCCC\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\t\tright\t2\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text(
+                "".join(f"@r{i}\nCCCCGAAA\n+\n########\n" for i in range(6))
+                + "@alt\nCCCCGTTT\n+\n########\n"
+            )
+            empty_reads = root / "empty.fq"
+            empty_reads.write_text("")
+            out = root / "walks.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "walks.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--side",
+                    "right",
+                    "--left",
+                    str(reads),
+                    "--right",
+                    str(empty_reads),
+                    "--walk-k",
+                    "4",
+                    "--min-edge-count",
+                    "1",
+                    "--max-extension-bases",
+                    "10",
+                    "--min-gap-closed-fraction",
+                    "0.5",
+                    "--allow-dominant-ambiguous-prefix",
+                    "--min-dominant-ambiguous-prefix-count-ratio",
+                    "5",
+                    "--max-dominant-ambiguous-prefix-second-count",
+                    "1",
+                    "--min-dominant-ambiguous-prefix-extension-bases",
+                    "1",
+                    "--min-dominant-ambiguous-prefix-gap-closed-fraction",
+                    "0.5",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["status"], "walk_candidate")
+            self.assertEqual(rows[0]["walk_status"], "ambiguous_prefix")
+            self.assertEqual(rows[0]["walk_stop_reason"], "dominant_branch_ambiguous_prefix")
+            self.assertEqual(rows[0]["extension_sequence"], "G")
+            self.assertEqual(rows[0]["gap_closed_fraction"], "0.5")
+            self.assertEqual(rows[0]["branch_choice_counts"], "6;1")
+            self.assertEqual(rows[0]["branch_choice_kmers"], "CCGA;CCGT")
+            self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["walk_candidate_rows"], "1")
+            self.assertEqual(summary_row["allow_dominant_ambiguous_prefix"], "true")
+
     def test_gap_bounded_ambiguous_prefix_obeys_overrun_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

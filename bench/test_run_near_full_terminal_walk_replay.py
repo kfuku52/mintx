@@ -30,6 +30,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                     "targets.tsv",
                     "--outdir",
                     str(outdir),
+                    "--probe-selection-preset",
+                    "near-full-gap75-branch-prefix35",
+                    "--materialization-preset",
+                    "near-full-gap75-branch-prefix35-selected",
                     "--dry-run",
                 ],
                 check=True,
@@ -38,10 +42,13 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             commands = (outdir / "commands.sh").read_text().splitlines()
             self.assertEqual(len(commands), 3)
             self.assertIn("probe_partial_terminal_walk_extensions.py", commands[0])
-            self.assertIn("--selection-preset near-full-gap75", commands[0])
+            self.assertIn("--selection-preset near-full-gap75-branch-prefix35", commands[0])
             self.assertIn("--selected-out", commands[0])
             self.assertIn("materialize_partial_terminal_extensions.py", commands[1])
-            self.assertIn("--materialization-preset near-full-gap75-selected", commands[1])
+            self.assertIn(
+                "--materialization-preset near-full-gap75-branch-prefix35-selected",
+                commands[1],
+            )
             self.assertIn("evaluate_sim.py", commands[2])
 
     def test_performance_comparison_reads_baseline_and_current(self) -> None:
