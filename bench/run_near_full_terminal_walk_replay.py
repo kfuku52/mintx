@@ -572,6 +572,14 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_local_path_steps",
     "selected_bridge_local_path_min_edge_support",
     "selected_bridge_local_path_sequence",
+    "selected_bridge_local_path_candidate_count",
+    "selected_bridge_local_path_accepted_count",
+    "selected_bridge_local_path_shorter_count",
+    "selected_bridge_local_path_overrun_count",
+    "selected_bridge_local_path_best_shorter_insert_bases",
+    "selected_bridge_local_path_best_shorter_min_edge_support",
+    "selected_bridge_local_path_best_overrun_insert_bases",
+    "selected_bridge_local_path_best_overrun_min_edge_support",
     "status",
     "replay_record",
     "stitched_bases",
@@ -5899,6 +5907,7 @@ def materialize_mixed_gap_bridge_evidence(
     )
     bridge_source = "single_read_insert"
     local_path = None
+    local_path_summary = None
     terminal_pair_geometry = terminal_pair_bridge_geometry(
         read_pairs or [],
         evidence.get("terminal_left_kmer", ""),
@@ -5911,7 +5920,7 @@ def materialize_mixed_gap_bridge_evidence(
         if min_insert_gap_fraction > 0 and gap_bases > 0:
             min_local_insert_bases = math.ceil(gap_bases * min_insert_gap_fraction)
             max_local_insert_bases = gap_bases
-        local_path = local_path_bridge_between_kmers(
+        local_path, local_path_summary = local_path_bridge_search_between_kmers(
             local_path_reads,
             evidence.get("terminal_left_kmer", ""),
             evidence.get("terminal_right_kmer", ""),
@@ -5942,6 +5951,7 @@ def materialize_mixed_gap_bridge_evidence(
                     mate_terminal_support=mate_terminal_support,
                     bridge_source=bridge_source,
                     local_path=local_path,
+                    local_path_summary=local_path_summary,
                     terminal_pair_geometry=terminal_pair_geometry,
                 )
             replay_record = f"{replay_prefix}_{replay_index}"
@@ -5956,9 +5966,18 @@ def materialize_mixed_gap_bridge_evidence(
                 mate_terminal_support=mate_terminal_support,
                 bridge_source=bridge_source,
                 local_path=local_path,
+                local_path_summary=local_path_summary,
                 terminal_pair_geometry=terminal_pair_geometry,
             )
-        return mixed_gap_bridge_applied_row(evidence, "no_read_bridge_insert", "", "", [], "")
+        return mixed_gap_bridge_applied_row(
+            evidence,
+            "no_read_bridge_insert",
+            "",
+            "",
+            [],
+            "",
+            local_path_summary=local_path_summary,
+        )
     selected, read_names = max(
         inserts.items(),
         key=lambda item: (len(item[1]), -len(item[0]), item[0]),
@@ -5992,6 +6011,7 @@ def materialize_mixed_gap_bridge_evidence(
             mate_terminal_support=mate_terminal_support,
             bridge_source=bridge_source,
             local_path=local_path,
+            local_path_summary=local_path_summary,
             terminal_pair_geometry=terminal_pair_geometry,
         )
     replay_record = f"{replay_prefix}_{replay_index}"
@@ -6007,6 +6027,7 @@ def materialize_mixed_gap_bridge_evidence(
         mate_terminal_support=mate_terminal_support,
         bridge_source=bridge_source,
         local_path=local_path,
+        local_path_summary=local_path_summary,
         terminal_pair_geometry=terminal_pair_geometry,
     )
 
@@ -6118,10 +6139,41 @@ def local_path_bridge_between_kmers(
     min_insert_bases: int = 0,
     max_insert_bases: int = 0,
 ) -> dict[str, str | int] | None:
+    path, _summary = local_path_bridge_search_between_kmers(
+        reads,
+        left_kmer,
+        right_kmer,
+        k,
+        max_steps,
+        min_insert_bases=min_insert_bases,
+        max_insert_bases=max_insert_bases,
+    )
+    return path
+
+
+def local_path_bridge_search_between_kmers(
+    reads: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+    k: int,
+    max_steps: int,
+    min_insert_bases: int = 0,
+    max_insert_bases: int = 0,
+) -> tuple[dict[str, str | int] | None, dict[str, str | int]]:
+    summary = {
+        "candidate_count": 0,
+        "accepted_count": 0,
+        "shorter_count": 0,
+        "overrun_count": 0,
+        "best_shorter_insert_bases": "",
+        "best_shorter_min_edge_support": "",
+        "best_overrun_insert_bases": "",
+        "best_overrun_min_edge_support": "",
+    }
     if not left_kmer or not right_kmer or k <= 0 or len(left_kmer) != k:
-        return None
+        return None, summary
     if len(right_kmer) != k or max_steps <= 0:
-        return None
+        return None, summary
     edges: dict[str, Counter[str]] = {}
     for _name, sequence in reads:
         if len(sequence) <= k:
@@ -6137,15 +6189,32 @@ def local_path_bridge_between_kmers(
         negative_support, steps, node, sequence = heapq.heappop(queue)
         if node == right_kmer and steps > 0:
             insert = sequence[len(left_kmer) : -len(right_kmer)]
-            if len(insert) >= min_insert_bases and (
-                max_insert_bases <= 0 or len(insert) <= max_insert_bases
-            ):
+            min_edge_support = -negative_support
+            summary["candidate_count"] += 1
+            if len(insert) < min_insert_bases:
+                summary["shorter_count"] += 1
+                update_local_path_best_rejected(
+                    summary,
+                    "best_shorter",
+                    len(insert),
+                    min_edge_support,
+                )
+            elif max_insert_bases > 0 and len(insert) > max_insert_bases:
+                summary["overrun_count"] += 1
+                update_local_path_best_rejected(
+                    summary,
+                    "best_overrun",
+                    len(insert),
+                    min_edge_support,
+                )
+            else:
+                summary["accepted_count"] += 1
                 return {
                     "steps": steps,
-                    "min_edge_support": -negative_support,
+                    "min_edge_support": min_edge_support,
                     "sequence": sequence,
                     "insert_sequence": insert,
-                }
+                }, summary
         if steps >= max_steps:
             continue
         for target, support in edges.get(node, Counter()).most_common():
@@ -6162,7 +6231,34 @@ def local_path_bridge_between_kmers(
                     sequence + target[-1],
                 ),
             )
-    return None
+    return None, summary
+
+
+def update_local_path_best_rejected(
+    summary: dict[str, str | int],
+    prefix: str,
+    insert_bases: int,
+    min_edge_support: int,
+) -> None:
+    bases_key = f"{prefix}_insert_bases"
+    support_key = f"{prefix}_min_edge_support"
+    previous_bases = summary.get(bases_key, "")
+    previous_support = summary.get(support_key, "")
+    if previous_bases == "":
+        replace = True
+    elif prefix == "best_overrun":
+        replace = (
+            (min_edge_support, -insert_bases)
+            > (int(previous_support), -int(previous_bases))
+        )
+    else:
+        replace = (
+            (min_edge_support, insert_bases)
+            > (int(previous_support), int(previous_bases))
+        )
+    if replace:
+        summary[bases_key] = insert_bases
+        summary[support_key] = min_edge_support
 
 
 def parse_synthetic_read_name(read_name: str) -> tuple[int, int] | None:
@@ -6244,10 +6340,12 @@ def mixed_gap_bridge_applied_row(
     mate_terminal_support: dict[str, int] | None = None,
     bridge_source: str = "single_read_insert",
     local_path: dict[str, str | int] | None = None,
+    local_path_summary: dict[str, str | int] | None = None,
     terminal_pair_geometry: dict[str, str | int | list[int]] | None = None,
 ) -> dict[str, str]:
     mate_terminal_support = mate_terminal_support or {}
     local_path = local_path or {}
+    local_path_summary = local_path_summary or {}
     terminal_pair_geometry = terminal_pair_geometry or {}
     same_read_insert_bases = terminal_pair_geometry.get("same_read_insert_bases", [])
     if isinstance(same_read_insert_bases, list):
@@ -6321,6 +6419,30 @@ def mixed_gap_bridge_applied_row(
         "selected_bridge_local_path_sequence": str(local_path.get("sequence", ""))
         if local_path
         else "",
+        "selected_bridge_local_path_candidate_count": str(
+            local_path_summary.get("candidate_count", "")
+        ),
+        "selected_bridge_local_path_accepted_count": str(
+            local_path_summary.get("accepted_count", "")
+        ),
+        "selected_bridge_local_path_shorter_count": str(
+            local_path_summary.get("shorter_count", "")
+        ),
+        "selected_bridge_local_path_overrun_count": str(
+            local_path_summary.get("overrun_count", "")
+        ),
+        "selected_bridge_local_path_best_shorter_insert_bases": str(
+            local_path_summary.get("best_shorter_insert_bases", "")
+        ),
+        "selected_bridge_local_path_best_shorter_min_edge_support": str(
+            local_path_summary.get("best_shorter_min_edge_support", "")
+        ),
+        "selected_bridge_local_path_best_overrun_insert_bases": str(
+            local_path_summary.get("best_overrun_insert_bases", "")
+        ),
+        "selected_bridge_local_path_best_overrun_min_edge_support": str(
+            local_path_summary.get("best_overrun_min_edge_support", "")
+        ),
         "status": status,
         "replay_record": replay_record,
         "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",

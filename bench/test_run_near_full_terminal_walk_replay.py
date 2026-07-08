@@ -2118,12 +2118,29 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             min_insert_bases=7,
             max_insert_bases=7,
         )
+        rejected_path, rejected_summary = module.local_path_bridge_search_between_kmers(
+            reads,
+            "AACC",
+            "GGGG",
+            4,
+            max_steps=20,
+            min_insert_bases=7,
+            max_insert_bases=7,
+        )
 
         self.assertIsNotNone(unconstrained)
         self.assertEqual(unconstrained["insert_sequence"], "")
         self.assertIsNotNone(constrained)
         self.assertEqual(constrained["insert_sequence"], "TTTAAACC")
         self.assertIsNone(overrun_rejected)
+        self.assertIsNone(rejected_path)
+        self.assertEqual(rejected_summary["candidate_count"], 3)
+        self.assertEqual(rejected_summary["shorter_count"], 1)
+        self.assertEqual(rejected_summary["overrun_count"], 2)
+        self.assertEqual(rejected_summary["best_shorter_insert_bases"], 0)
+        self.assertEqual(rejected_summary["best_shorter_min_edge_support"], 2)
+        self.assertEqual(rejected_summary["best_overrun_insert_bases"], 8)
+        self.assertEqual(rejected_summary["best_overrun_min_edge_support"], 1)
 
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))

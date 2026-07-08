@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle755 adds rejection diagnostics for the guarded full-kmer internal local
+path search. Instead of only reporting the selected local path, the applied TSV
+now records how many terminal-k-mer paths were found, how many were accepted by
+the insert-length window, and the best shorter-than-window and overrun paths
+with their minimum edge support. This keeps Cycle754's safety guard while
+making the rejected repeat structure visible enough to plan the next mutating
+step.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle745 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle754 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle755 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle755-local-path-reject-diagnostics/cycle755_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle755-local-path-reject-diagnostics/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row is
+`work/cycle755-local-path-reject-diagnostics/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the local search now reports
+`selected_bridge_local_path_candidate_count=6`,
+`selected_bridge_local_path_accepted_count=0`,
+`selected_bridge_local_path_shorter_count=3`, and
+`selected_bridge_local_path_overrun_count=3`. The strongest rejected shorter
+path is 86 bp with min edge support 45, while the closest rejected overrun is
+122 bp with min edge support 45 against a 121 bp interval gap. Aggregate recall
+does not move, but the failure mode is now sharper: the next cycle should test
+whether the 122 bp path is a one-base boundary/indel artifact or a true repeat
+overrun before relaxing the upper bound.
+
 Cycle754 tightens the full-kmer internal local-path rescue so it cannot promote
 a repeat-expanded path just because the path is longer than the observed
 same-read shortcut. When a gap-fraction guard is active, local path search now
