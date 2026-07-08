@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+最新の Cycle659 は partial-to-full の本丸である exact-block trim を
+production gate に落とすための診断サイクルです。Cycle658 で truth
+sidecar を使うと Arabidopsis seed2/seed3 の partial を full+contained に
+変換できる候補が見えていたため、`bench/summarize_kmer_exact_block_trim_features.py`
+を追加し、assembly FASTA、reads、per-transcript sidecar から read-kmer
+端点 support、body support、他 record との k-mer Jaccard を同じ表に出せるようにしました。
+`work/cycle659-trim-feature-calibration/` では 4 ケース合計 67 候補中、
+oracle selected は Cycle658 と同じ 3 件でした。3 件はいずれも left overhang
+read-kmer mean `0.0`、body read-kmer mean `1.23..1.90`、best-other
+k-mer Jaccard `0.970..0.977` という特徴を持ちます。ただし非 selected
+候補にも近い Jaccard 値があり、read-kmer/body/Jaccard だけではまだ
+truth-free production trim gate として不十分です。性能は Cycle658 の
+truth-sidecar materialization probe を measured cycle として維持し、報告
+cycle は 659 として明示します。平均 full+contained recall は Cycle657
+`0.540` から Cycle658/659 measured `0.555`、partial/full recall は
+`0.915` から `0.920`、mean transcript coverage は `0.764` から `0.777`
+でした。機械可読表は
+`work/cycle659-trim-feature-calibration/cycle659_performance_summary.tsv` と
+`work/cycle659-trim-feature-calibration/cycle659_trim_feature_summary.tsv` です。
+
 The local smoke dataset still shows the intended engineering profile:
 
 - Cycle507 extends `bench/render_cycle_comparison.py` with
