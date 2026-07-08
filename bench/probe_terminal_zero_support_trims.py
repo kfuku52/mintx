@@ -22,6 +22,8 @@ CANDIDATE_FIELDS = [
     "best_other_kmer_jaccard",
     "selected",
     "reason",
+    "record_token_required",
+    "allowed_side",
 ]
 
 SUMMARY_FIELDS = [
@@ -62,6 +64,17 @@ def main() -> int:
     parser.add_argument("--min-best-other-jaccard", type=float, default=0.95)
     parser.add_argument("--emit-trim-window-before", type=int, default=0)
     parser.add_argument("--emit-trim-window-after", type=int, default=0)
+    parser.add_argument(
+        "--require-record-token",
+        default="",
+        help="only select records whose FASTA header contains this token",
+    )
+    parser.add_argument(
+        "--allowed-side",
+        choices=["both", "left", "right"],
+        default="both",
+        help="terminal side eligible for selected trims",
+    )
     parser.add_argument("--record-prefix", default="terminal_zero_support_trim")
     args = parser.parse_args()
 
@@ -169,6 +182,8 @@ def terminal_candidates(
             else segment_counts(sequence, len(sequence) - trim_bases, len(sequence), args.k, read_counts)
         )
         selected, reason = select_candidate(
+            name,
+            side,
             trim_bases,
             mean(adjacent_counts),
             mean(body_counts),
@@ -190,12 +205,16 @@ def terminal_candidates(
                     "best_other_kmer_jaccard": format_float(best_jaccard),
                     "selected": str(int(selected)),
                     "reason": reason,
+                    "record_token_required": args.require_record_token,
+                    "allowed_side": args.allowed_side,
                 }
             )
     return rows
 
 
 def select_candidate(
+    record_name: str,
+    side: str,
     trim_bases: int,
     adjacent_mean: float,
     body_mean: float,
@@ -204,6 +223,10 @@ def select_candidate(
 ) -> tuple[bool, str]:
     if trim_bases < args.min_trim_bases:
         return False, "short_trim"
+    if args.allowed_side != "both" and args.allowed_side != side:
+        return False, "side_filtered"
+    if args.require_record_token and args.require_record_token not in record_name:
+        return False, "missing_record_token"
     if trim_bases > args.max_trim_bases:
         return False, "long_trim"
     if adjacent_mean < args.min_adjacent_read_kmer_mean:

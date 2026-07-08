@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle663 narrows the Cycle662 terminal trim window with a truth-free
+candidate-level guard. `bench/probe_terminal_zero_support_trims.py` now accepts
+`--require-record-token` and `--allowed-side`, allowing the probe to apply the
+bounded window only to source-sink selected terminal-prefix records on the left
+side. With `source_sink_selected_tail_prefix`, `left`, and a narrower
+`before=10,after=3` window, the four tracked degraded cases keep the Cycle662
+recall profile while cutting much of the noise: mean full+contained recall
+stays `0.555`, partial/full stays `0.920`, and mean transcript coverage stays
+about `0.778`, while records drop `267.2 -> 190.8` and uncontained records
+drop `22.5 -> 15.5`. Compared with Cycle653, full+contained recall is improved
+(`0.530 -> 0.555`) but uncontained noise remains higher (`9.0 -> 15.5`), so
+this is still a probe rather than a production default. The comparison table is
+`work/cycle663-source-sink-zero-window-narrow/cycle663_performance_comparison.tsv`.
+Next guard target: distinguish the useful source-sink prefix trims from the
+remaining truth-supported-but-uncontained window variants, likely by selecting
+one or two boundary offsets per candidate rather than emitting the whole
+window.
+
 Cycle662 extends the reads-only terminal zero-support probe with bounded trim
 window emission (`--emit-trim-window-before/after`) so a selected zero-run
 candidate can materialize nearby trim boundaries rather than only the

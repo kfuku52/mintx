@@ -105,6 +105,52 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(summary_row["duplicate_records"], "1")
             self.assertEqual(summary_row["emit_trim_window_after"], "2")
 
+    def test_record_token_and_side_filter_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">source source_sink_selected_tail_prefix\nCCCCATGATG\n>near\nCATGATG\n")
+            reads.write_text("@r1\nATGATG\n+\nIIIIII\n@r2\nATGATG\n+\nIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "1",
+                    "--min-best-other-jaccard",
+                    "0.1",
+                    "--require-record-token",
+                    "source_sink_selected_tail_prefix",
+                    "--allowed-side",
+                    "right",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(candidates) if row["selected"] == "1"]
+            self.assertEqual(selected, [])
+            reasons = {row["reason"] for row in read_tsv(candidates)}
+            self.assertIn("side_filtered", reasons)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "0")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open() as handle:
