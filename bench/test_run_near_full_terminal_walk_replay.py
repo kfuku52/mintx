@@ -1421,6 +1421,40 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "MinTx_cp1|terminal_kmer_extend|k=17;MinTx_cp2",
             )
 
+    def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
+        self,
+    ) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        right = module.direct_terminal_partial_post_bridge_gap_bridge_plan_row(
+            {
+                "label": "seedA",
+                "transcript": "tx1",
+                "partial_missing_side": "right",
+                "best_kmer_record": "MinTx_cp30",
+                "interval_coverage": "0.86",
+                "largest_gap_bases": "141",
+                "next_stage_action": "bridge_right_residual_gap",
+            }
+        )
+        mixed = {
+            "label": "seedA",
+            "transcript": "tx2",
+            "partial_missing_side": "mixed",
+            "best_kmer_record": "MinTx_cp31",
+            "interval_coverage": "0.87",
+            "largest_gap_bases": "120",
+            "next_stage_action": "bridge_mixed_residual_gap",
+        }
+
+        self.assertEqual(right["candidate_id"], "direct_post_bridge_gap_bridge_tx1")
+        self.assertEqual(right["source_record"], "MinTx_cp30")
+        self.assertEqual(right["terminal_side"], "right")
+        self.assertEqual(right["partial_completion_action"], "extend_right")
+        self.assertEqual(right["bridge_source"], "bridge_right_residual_gap")
+        self.assertNotIn(mixed["partial_missing_side"], {"left", "right"})
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

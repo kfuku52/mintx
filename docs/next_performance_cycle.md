@@ -4,6 +4,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle734 tries the next narrow partial-to-full conversion step after Cycle733 by
+running an additional post-bridge read-overhang replay only for side-specific
+left/right rows from `direct_terminal_partial_post_bridge_near_full_worklist.tsv`.
+The new replay writes per-case
+`direct_terminal_partial_post_bridge_gap_bridge_plan.tsv` files, uses the
+post-bridge `best_kmer_record` as the source record, and evaluates the result
+against the second-pass bridge assembly before any promotion. The cycle found
+three side-specific rows: `AT2G43120.2` in `arabidopsis_seed2`,
+`AT2G43120.2` in `arabidopsis_seed3`, and `AT1G58983.1` in
+`arabidopsis_seed3`. Only the `arabidopsis_seed3` `AT1G58983.1` row was
+materialized, appending one 50 bp left-side read overhang to a
+`terminal_kmer_extend` source record. That replay did not improve full or
+partial/full recall and instead increased `arabidopsis_seed3` uncontained by
+`1` and chimeric rate by `0.00496474735605`, so the new post-bridge gate kept
+the replay as diagnostics and did not promote it. Aggregate Cycle734
+performance therefore stays at the Cycle733 level: full+contained recall
+`0.605`, partial/full recall `0.920`, mean transcript coverage `0.783158`,
+records `180.75`, uncontained `9.0`, and chimeric rate `0.049125`. The
+comparison table is
+`work/cycle734-post-bridge-side-gap-bridge/cycle734_performance_comparison.tsv`,
+and the failed diagnostic gate is
+`work/cycle734-post-bridge-side-gap-bridge/direct_terminal_partial_post_bridge_gap_bridge_gate.tsv`.
+This is useful negative evidence: the remaining side-specific post-bridge gaps
+cannot be safely accepted from single-read mate-supported overhangs alone, so
+the next conversion work should require stronger junction consistency or a
+mixed-gap stitch model before promotion.
+
 Cycle733 adds a post-bridge near-full residual worklist so the bridge machinery
 can keep advancing after a successful second-pass conversion. After
 `--run-direct-terminal-partial-gap-bridge-replay`, the runner now writes

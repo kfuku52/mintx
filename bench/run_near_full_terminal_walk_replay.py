@@ -387,6 +387,17 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_NEAR_FULL_FIELDS = [
     "hit_records",
     "next_stage_action",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcripts",
+    "source_record",
+    "terminal_side",
+    "interval_coverage",
+    "partial_completion_action",
+    "bridge_source",
+    "largest_gap_bases",
+]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
     "gate_status",
@@ -616,6 +627,23 @@ def main() -> int:
         type=float,
         default=0.6,
         help="minimum coverage for post-bridge near-full residual worklist rows",
+    )
+    parser.add_argument(
+        "--run-direct-terminal-partial-post-bridge-gap-bridge-replay",
+        action="store_true",
+        help=(
+            "run an additional read-overhang replay for left/right rows from "
+            "direct_terminal_partial_post_bridge_near_full_worklist.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-gap-bridge-require-as-assembly-gate",
+        action="store_true",
+        help=(
+            "fail before promoting the post-bridge gap-bridge replay when its "
+            "as-assembly gate fails; by default failed post-bridge replay is "
+            "kept as diagnostics and not promoted"
+        ),
     )
     parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
@@ -947,6 +975,50 @@ def main() -> int:
                 if args.direct_terminal_partial_read_overhang_as_assembly:
                     promote_direct_terminal_partial_gap_bridge_replay(cases, args.outdir)
                     write_case_summary(args.outdir, cases)
+                if args.run_direct_terminal_partial_post_bridge_gap_bridge_replay:
+                    write_direct_terminal_partial_post_bridge_gap_bridge_plans(
+                        cases,
+                        args.outdir,
+                    )
+                    run_direct_terminal_partial_post_bridge_gap_bridge_replay(
+                        cases,
+                        args.outdir,
+                        args.eval_k,
+                        args,
+                    )
+                    post_bridge_gate_rows = (
+                        write_direct_terminal_partial_post_bridge_gap_bridge_gate(
+                            args.outdir
+                            / "direct_terminal_partial_post_bridge_gap_bridge_gate.tsv",
+                            cases,
+                            args.outdir,
+                            args,
+                        )
+                    )
+                    post_bridge_gate_failed = direct_terminal_partial_read_overhang_gate_failed(
+                        post_bridge_gate_rows,
+                        args,
+                    )
+                    if (
+                        post_bridge_gate_failed
+                        and args.direct_terminal_partial_post_bridge_gap_bridge_require_as_assembly_gate
+                    ):
+                        raise SystemExit(
+                            "direct terminal-partial post-bridge gap-bridge gate failed: "
+                            + direct_terminal_partial_read_overhang_gate_failure_reasons(
+                                post_bridge_gate_rows,
+                                args,
+                            )
+                        )
+                    if (
+                        args.direct_terminal_partial_read_overhang_as_assembly
+                        and not post_bridge_gate_failed
+                    ):
+                        promote_direct_terminal_partial_post_bridge_gap_bridge_replay(
+                            cases,
+                            args.outdir,
+                        )
+                        write_case_summary(args.outdir, cases)
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -1047,6 +1119,22 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "direct_terminal_partial_gap_bridge_per_record.tsv",
         "direct_terminal_partial_gap_bridge_per_transcript": case_dir
         / "direct_terminal_partial_gap_bridge_per_transcript.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_plan": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_plan.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge": case_dir
+        / "mintx.direct_terminal_partial_post_bridge_gap_bridge.fa",
+        "direct_terminal_partial_post_bridge_gap_bridge_applied": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_applied.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_summary": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_summary.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_audit": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_audit.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_eval": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_eval.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_per_record": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_per_record.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_per_transcript": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_per_transcript.tsv",
     }
 
 
@@ -2865,6 +2953,86 @@ def build_direct_terminal_partial_read_overhang_command(
     )
 
 
+def build_read_overhang_command(
+    case: Case,
+    *,
+    plan: Path,
+    assembly: Path,
+    out: Path,
+    applied_out: Path,
+    summary_out: Path,
+    audit_out: Path,
+    replay_record_prefix: str,
+    args: argparse.Namespace,
+) -> list[str]:
+    return [
+        sys.executable,
+        str(READ_OVERHANG_SCRIPT),
+        "--plan",
+        str(plan),
+        "--assembly",
+        str(assembly),
+        "--left",
+        str(case.reads_dir / "reads_1.fq"),
+        "--right",
+        str(case.reads_dir / "reads_2.fq"),
+        "--out",
+        str(out),
+        "--applied-out",
+        str(applied_out),
+        "--summary-out",
+        str(summary_out),
+        "--overhang-audit-out",
+        str(audit_out),
+        "--replay-record-prefix",
+        replay_record_prefix,
+        "--min-anchor-bases",
+        str(args.candidate_residual_read_overhang_min_anchor_bases),
+        "--min-added-bases",
+        str(args.candidate_residual_read_overhang_min_added_bases),
+        "--min-support",
+        str(args.candidate_residual_read_overhang_min_support),
+        "--max-added-bases",
+        str(args.candidate_residual_read_overhang_max_added_bases),
+        "--mate-source-k",
+        str(args.candidate_residual_read_overhang_mate_source_k),
+        "--min-support-margin",
+        str(args.candidate_residual_read_overhang_min_support_margin),
+    ] + (
+        ["--require-mate-source-kmer-support"]
+        if args.candidate_residual_read_overhang_require_mate_source_kmer_support
+        else []
+    ) + (
+        ["--require-unique-overhang"]
+        if args.candidate_residual_read_overhang_require_unique_overhang
+        else []
+    ) + (
+        ["--allow-nested-overhang-family"]
+        if args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
+        else []
+    ) + (
+        [
+            "--min-nested-overhang-family-support",
+            str(
+                args.direct_terminal_partial_read_overhang_min_nested_overhang_family_support
+            ),
+            "--nested-overhang-family-max-mismatches",
+            str(
+                args.direct_terminal_partial_read_overhang_nested_overhang_family_max_mismatches
+            ),
+        ]
+        if args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
+        else []
+    ) + (
+        ["--nested-overhang-family-top-support-only"]
+        if (
+            args.direct_terminal_partial_read_overhang_allow_nested_overhang_family
+            and args.direct_terminal_partial_read_overhang_nested_overhang_family_top_support_only
+        )
+        else []
+    )
+
+
 def write_direct_terminal_partial_gap_bridge_plans(
     cases: list[Case],
     current_outdir: Path,
@@ -3013,6 +3181,116 @@ def promote_direct_terminal_partial_gap_bridge_replay(
         )
         shutil.copyfile(
             paths["direct_terminal_partial_gap_bridge_per_transcript"],
+            paths["per_transcript"],
+        )
+
+
+def write_direct_terminal_partial_post_bridge_gap_bridge_plans(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    worklist_rows = read_tsv(
+        current_outdir / "direct_terminal_partial_post_bridge_near_full_worklist.tsv"
+    )
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        rows = [
+            direct_terminal_partial_post_bridge_gap_bridge_plan_row(row)
+            for row in worklist_rows
+            if row.get("label", "") == case.label
+            and row.get("partial_missing_side", "") in {"left", "right"}
+        ]
+        write_tsv(
+            paths["direct_terminal_partial_post_bridge_gap_bridge_plan"],
+            rows,
+            DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS,
+        )
+
+
+def direct_terminal_partial_post_bridge_gap_bridge_plan_row(
+    row: dict[str, str],
+) -> dict[str, str]:
+    side = row.get("partial_missing_side", "")
+    return {
+        "label": row.get("label", ""),
+        "candidate_id": f"direct_post_bridge_gap_bridge_{row.get('transcript', '')}",
+        "transcripts": row.get("transcript", ""),
+        "source_record": row.get("best_kmer_record", ""),
+        "terminal_side": side if side in {"left", "right"} else "",
+        "interval_coverage": row.get("interval_coverage", ""),
+        "partial_completion_action": (
+            f"extend_{side}" if side in {"left", "right"} else "extend_residual_gap"
+        ),
+        "bridge_source": row.get("next_stage_action", ""),
+        "largest_gap_bases": row.get("largest_gap_bases", ""),
+    }
+
+
+def run_direct_terminal_partial_post_bridge_gap_bridge_replay(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    args: argparse.Namespace,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        command = build_direct_terminal_partial_post_bridge_gap_bridge_command(
+            case,
+            paths,
+            args,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+        command = build_eval_for_assembly_command(
+            case,
+            paths["direct_terminal_partial_post_bridge_gap_bridge"],
+            paths["direct_terminal_partial_post_bridge_gap_bridge_eval"],
+            paths["direct_terminal_partial_post_bridge_gap_bridge_per_record"],
+            paths["direct_terminal_partial_post_bridge_gap_bridge_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def build_direct_terminal_partial_post_bridge_gap_bridge_command(
+    case: Case,
+    paths: dict[str, Path],
+    args: argparse.Namespace,
+) -> list[str]:
+    return build_read_overhang_command(
+        case,
+        plan=paths["direct_terminal_partial_post_bridge_gap_bridge_plan"],
+        assembly=paths["direct_terminal_partial_gap_bridge"],
+        out=paths["direct_terminal_partial_post_bridge_gap_bridge"],
+        applied_out=paths["direct_terminal_partial_post_bridge_gap_bridge_applied"],
+        summary_out=paths["direct_terminal_partial_post_bridge_gap_bridge_summary"],
+        audit_out=paths["direct_terminal_partial_post_bridge_gap_bridge_audit"],
+        replay_record_prefix="direct_terminal_partial_post_bridge_gap_bridge",
+        args=args,
+    )
+
+
+def promote_direct_terminal_partial_post_bridge_gap_bridge_replay(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_gap_bridge"],
+            paths["materialized"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_gap_bridge_eval"],
+            paths["eval"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_gap_bridge_per_record"],
+            paths["per_record"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_gap_bridge_per_transcript"],
             paths["per_transcript"],
         )
 
@@ -3681,6 +3959,57 @@ def write_direct_terminal_partial_gap_bridge_gate(
         [
             read_metric_tsv(
                 case_paths(current_outdir, case)["direct_terminal_partial_gap_bridge_eval"]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
+def write_direct_terminal_partial_post_bridge_gap_bridge_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(
+                case_paths(current_outdir, case)["direct_terminal_partial_gap_bridge_eval"]
+            ),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_post_bridge_gap_bridge_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)["direct_terminal_partial_gap_bridge_eval"]
+            )
+            for case in cases
+        ]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_post_bridge_gap_bridge_eval"
+                ]
             )
             for case in cases
         ]
