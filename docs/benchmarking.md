@@ -11,6 +11,46 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 637 Repeated Boundary-Join Guard
+
+Cycle 637 targets the noisy-risky output inflation observed in Cycle636. The
+degraded full-chase noisy preset now sets
+`--component-prune-repeated-boundary-join-max-annotations 1`, which removes
+component-path records that reuse more than one `boundary_join:` patch
+annotation in the same output record. This is aimed at repeated boundary-join
+chains that are strongly truth-kmer-supported but not truth-contained.
+
+On the current Arabidopsis degraded benchmark, this guard pruned `9` repeated
+boundary-join records. Full+contained recall, partial/full recall, and mean
+transcript coverage stayed unchanged versus Cycle636, while uncontained contigs
+dropped from `23` to `14` and k-mer precision reached `1.0000`. The remaining
+uncontained records are no longer boundary-join-derived in the origin audit.
+
+Artifacts:
+
+- Comparison table: `work/cycle637-repeated-boundary-join-guard/comparison_table.tsv`
+- Final summary: `work/cycle637-repeated-boundary-join-guard/summary.tsv`
+- Compare run: `work/cycle637-repeated-boundary-join-guard/compare/summary.tsv`
+- Origin summary: `work/cycle637-repeated-boundary-join-guard/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle627-compact-lcs-automaton/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle636-source-sink-similar-promote-guard/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle627 | mintx_risky compact automaton | 1.125 | 32.0 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle636 | mintx_risky source-sink similar-promote guard | 1.077 | 33.0 | 0.540 | 0.860 | 0.739 | 0.9997 | 23 | 184 |
+| Cycle637 | mintx_risky repeated boundary-join guard | 1.011 | 38.0 | 0.540 | 0.860 | 0.739 | 1.0000 | 14 | 175 |
+
+Cycle637 keeps the Cycle636 recall gain over Cycle627
+(`0.52 -> 0.54` full+contained, `0.84 -> 0.86` partial/full, `0.660 -> 0.739`
+mean coverage) while cutting uncontained contigs from `23` to `14` versus the
+previous cycle. The next noise target is read-terminal-extension uncontained
+records (`11` of the remaining `14`), ideally with a guard that preserves the
+current full/partial recall.
+
 ## Cycle 636 Source-Sink Similar-Promote Short Guard
 
 Cycle 636 moves one source/sink cleanup back into the MinTx assembler body. The
