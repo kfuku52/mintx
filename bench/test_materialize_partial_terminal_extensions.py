@@ -5681,6 +5681,80 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["allow_walk_stop_reasons"], "max_extension")
             self.assertEqual(summary_row["min_candidate_path_edge_count"], "2")
 
+    def test_near_full_gap75_selected_preset_materializes_selected_walks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "walks.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_action\tterminal_side\tgap_bases\tterminal_record\t"
+                "record_orientation\twalk_k\textension_bases\tgap_remaining_bases\t"
+                "gap_closed_fraction\textension_sequence\tpath_min_edge_count\t"
+                "walk_stop_reason\tbranch_points\tbranch_min_count_ratio\t"
+                "branch_max_second_count\n"
+                "walk1\tseedA\tgene1\ttx1\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t8\trec1\t+\t21\t6\t2\t0.75\tGGGGTT\t1\t"
+                "dominant_branch_dead_end\t2\t2\t1\n"
+                "walk2\tseedA\tgene2\ttx2\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t8\trec1\t+\t21\t6\t2\t0.75\tTTTTGG\t1\t"
+                "dominant_branch_dead_end\t2\t1.5\t1\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--materialization-preset",
+                    "near-full-gap75-selected",
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            by_candidate = {row["candidate_id"]: row for row in rows}
+            self.assertEqual(by_candidate["walk1"]["status"], "applied")
+            self.assertEqual(by_candidate["walk1"]["source_status"], "walk_candidate")
+            self.assertEqual(
+                by_candidate["walk1"]["walk_stop_reason"], "dominant_branch_dead_end"
+            )
+            self.assertEqual(by_candidate["walk2"]["status"], "filtered_branch")
+            selected_rows = read_tsv(selected)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["candidate_id"], "walk1")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGGTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["materialization_preset"], "near-full-gap75-selected")
+            self.assertEqual(summary_row["require_safe"], "false")
+            self.assertEqual(summary_row["allow_walk_candidates"], "true")
+            self.assertEqual(
+                summary_row["allow_walk_stop_reasons"],
+                "dead_end;dominant_branch_dead_end",
+            )
+            self.assertEqual(summary_row["min_candidate_path_edge_count"], "1")
+            self.assertEqual(summary_row["max_candidate_branch_points"], "2")
+            self.assertEqual(summary_row["min_candidate_branch_count_ratio"], "2.0")
+            self.assertEqual(summary_row["max_candidate_branch_second_count"], "1")
+            self.assertEqual(summary_row["min_candidate_gap_closed_fraction"], "0.75")
+            self.assertEqual(summary_row["max_candidate_gap_overrun_bases"], "0")
+
     def test_branch_metadata_guard_filters_weak_dominant_walk(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

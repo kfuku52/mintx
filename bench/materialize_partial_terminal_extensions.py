@@ -177,6 +177,7 @@ SUMMARY_FIELDS = [
     "top_gap_remaining_bases",
     "top_read_support",
     "top_mate_containment_support",
+    "materialization_preset",
     "require_safe",
     "allow_walk_candidates",
     "allow_walk_stop_reasons",
@@ -399,6 +400,12 @@ class PreparedCandidate:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--materialization-preset",
+        choices=["manual", "near-full-gap75-selected"],
+        default="manual",
+        help="named materialization gate preset",
+    )
     parser.add_argument("--component-fasta", required=True, type=Path)
     parser.add_argument("--terminal-extensions", required=True, type=Path)
     parser.add_argument("--label")
@@ -1597,6 +1604,7 @@ def main() -> int:
     )
     parser.add_argument("--summary-out", required=True, type=Path)
     args = parser.parse_args()
+    apply_materialization_preset(args)
 
     if args.read_kmer_safety_k < 0:
         parser.error("--read-kmer-safety-k must be non-negative")
@@ -1966,6 +1974,22 @@ def main() -> int:
         SUMMARY_FIELDS,
     )
     return 0
+
+
+def apply_materialization_preset(args: argparse.Namespace) -> None:
+    if args.materialization_preset == "manual":
+        return
+    if args.materialization_preset == "near-full-gap75-selected":
+        args.require_safe = False
+        args.allow_walk_candidates = True
+        args.allow_walk_stop_reason = ["dead_end", "dominant_branch_dead_end"]
+        args.min_candidate_path_edge_count = 1
+        args.max_candidate_branch_points = 2
+        args.min_candidate_branch_count_ratio = 2.0
+        args.max_candidate_branch_second_count = 1
+        args.max_candidate_extension_bases = 300
+        args.min_candidate_gap_closed_fraction = 0.75
+        args.max_candidate_gap_overrun_bases = 0
 
 
 def applied_only_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -4277,6 +4301,7 @@ def summary_row(
         "top_gap_remaining_bases": top.get("gap_remaining_bases", ""),
         "top_read_support": top.get("read_support", ""),
         "top_mate_containment_support": top.get("mate_containment_support", ""),
+        "materialization_preset": args.materialization_preset,
         "require_safe": "true" if args.require_safe else "false",
         "allow_walk_candidates": "true" if args.allow_walk_candidates else "false",
         "allow_walk_stop_reasons": ";".join(args.allow_walk_stop_reason),

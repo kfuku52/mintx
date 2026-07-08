@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle683 moves the Cycle682 selected terminal-walk handoff into the
+materializer. `bench/materialize_partial_terminal_extensions.py` now accepts
+`--materialization-preset near-full-gap75-selected`, a replay preset for
+selected `probe_partial_terminal_walk_extensions.py --selected-out` rows. The
+preset enables walk candidates, allows `dead_end` and
+`dominant_branch_dead_end`, disables the generic safe-role requirement for this
+already-selected TSV path, and rechecks the Cycle681/Cycle682 operating point:
+path edge count at least `1`, branch points at most `2`, branch count ratio at
+least `2.0`, second-best branch count at most `1`, extension length at most
+`300`, gap-closed fraction at least `0.75`, and zero gap overrun. Replaying the
+Cycle682 selected TSVs through this materializer preset reproduces the Cycle682
+union FASTA sequence sets for all four tracked cases. Metrics are therefore
+unchanged from Cycle682: mean full+contained recall `0.580`, partial/full recall
+`0.920`, mean transcript coverage `0.780393`, records `179.0`, uncontained
+`9.0`, and chimeric rate `0.049768`. Compared with the 10-cycle reference
+Cycle673, Cycle683 improves full+contained recall `0.555 -> 0.580`, reduces
+uncontained `9.25 -> 9.0`, and lowers chimeric rate `0.051098 -> 0.049768`.
+The comparison table is
+`work/cycle683-materialize-selected-walk-preset/cycle683_performance_comparison.tsv`.
+
 Cycle682 adds a downstream handoff for the near-full terminal-walk gain.
 `bench/probe_partial_terminal_walk_extensions.py` now accepts `--selected-out`
 and writes only the ranked `walk_candidate` rows after the same renaming used
