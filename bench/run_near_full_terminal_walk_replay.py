@@ -705,6 +705,17 @@ FULL_KMER_INTERNAL_GAP_CLOSEST_SAFE_PROBE_FILTER_FIELDS = [
     "artifact_class",
     "recommended_action",
 ]
+FULL_KMER_INTERNAL_GAP_CLOSEST_SAFE_PROBE_SUMMARY_FIELDS = [
+    "label",
+    "raw_applied_records",
+    "artifact_records",
+    "blocked_records",
+    "kept_probe_records",
+    "blocked_actions",
+    "kept_actions",
+    "safe_gate_status",
+    "safe_gate_reasons",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1732,6 +1743,11 @@ def main() -> int:
             cases,
             args.outdir,
             args,
+        )
+        write_full_kmer_internal_interval_gap_closest_safe_probe_summary(
+            args.outdir / "full_kmer_internal_interval_gap_closest_safe_probe_summary.tsv",
+            cases,
+            args.outdir,
         )
         write_full_kmer_internal_repeat_copy_worklist(
             args.outdir / "full_kmer_internal_repeat_copy_worklist.tsv",
@@ -8215,6 +8231,91 @@ def write_full_kmer_internal_interval_gap_closest_safe_probe_gate(
     )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
     return rows
+
+
+def write_full_kmer_internal_interval_gap_closest_safe_probe_summary(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    artifacts = read_tsv(
+        current_outdir / "full_kmer_internal_interval_gap_closest_probe_artifacts.tsv"
+    )
+    filters = read_tsv(
+        current_outdir / "full_kmer_internal_interval_gap_closest_safe_probe_filter.tsv"
+    )
+    gate_rows = {
+        row.get("label", ""): row
+        for row in read_tsv(
+            current_outdir / "full_kmer_internal_interval_gap_closest_safe_probe_gate.tsv"
+        )
+    }
+    rows = [
+        full_kmer_internal_interval_gap_closest_safe_probe_summary_row(
+            case.label,
+            artifacts,
+            filters,
+            gate_rows.get(case.label, {}),
+        )
+        for case in cases
+    ]
+    rows.append(
+        full_kmer_internal_interval_gap_closest_safe_probe_summary_row(
+            "total",
+            artifacts,
+            filters,
+            gate_rows.get("total", {}),
+        )
+    )
+    write_tsv(path, rows, FULL_KMER_INTERNAL_GAP_CLOSEST_SAFE_PROBE_SUMMARY_FIELDS)
+    return rows
+
+
+def full_kmer_internal_interval_gap_closest_safe_probe_summary_row(
+    label: str,
+    artifacts: list[dict[str, str]],
+    filters: list[dict[str, str]],
+    gate: dict[str, str],
+) -> dict[str, str]:
+    selected_artifacts = [
+        row
+        for row in artifacts
+        if label == "total" or row.get("label", "") == label
+    ]
+    selected_filters = [
+        row
+        for row in filters
+        if label == "total" or row.get("label", "") == label
+    ]
+    blocked = [
+        row for row in selected_filters if row.get("filter_status", "") == "blocked"
+    ]
+    kept = [
+        row
+        for row in selected_filters
+        if row.get("filter_status", "") == "kept_for_safe_probe"
+    ]
+    return {
+        "label": label,
+        "raw_applied_records": str(len(selected_artifacts)),
+        "artifact_records": str(
+            sum(
+                1
+                for row in selected_artifacts
+                if row.get("artifact_class", "") != "no_record_artifact"
+            )
+        ),
+        "blocked_records": str(len(blocked)),
+        "kept_probe_records": str(len(kept)),
+        "blocked_actions": counter_text(
+            Counter(row.get("recommended_action", "") for row in blocked)
+        ),
+        "kept_actions": counter_text(
+            Counter(row.get("recommended_action", "") for row in kept)
+        ),
+        "safe_gate_status": gate.get("gate_status", ""),
+        "safe_gate_reasons": gate.get("reasons", ""),
+    }
 
 
 def write_full_kmer_internal_interval_gap_closest_probe_artifacts(

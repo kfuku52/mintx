@@ -4,6 +4,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle766 adds a case/total summary for the risky gap-closest safe-probe path.
+The summary makes the candidate search state explicit: how many raw risky
+records were applied, how many were artifacts, how many were blocked by the
+promotion guard, how many remained eligible for the safe probe, and whether the
+safe-probe aggregate gate passed.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle756 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle765 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle766 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle766-gap-closest-safe-probe-summary/cycle766_performance_comparison.tsv`.
+The new summary is
+`work/cycle766-gap-closest-safe-probe-summary/full_kmer_internal_interval_gap_closest_safe_probe_summary.tsv`.
+Across the four cases it reports one raw applied risky record, one artifact
+record, one blocked record, and zero kept safe-probe records. The only blocked
+action is `block_until_independent_near_gap_or_repeat_copy_evidence:1`. The
+raw probe gate still fails on yeast/total due to one uncontained/chimeric
+record, while the safe-probe gate passes with zero deltas after excluding that
+record. This clarifies the next mutating target: the current YER011W
+gap-closest candidate cannot be promoted as-is; progress now requires either
+independent near-gap/repeat-copy evidence for that candidate or generation of
+new risky candidates that survive the safe-probe filter.
+
 Cycle765 converts the Cycle764 candidate-level artifact audit into a safe
 promotion guard for risky/noisy gap-closest local-path bridges. The runner now
 builds the raw gap-closest probe, audits applied records, filters blocked

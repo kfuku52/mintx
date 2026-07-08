@@ -2273,6 +2273,68 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual([header for header, _ in kept], ["base_record", "probe_kept"])
         self.assertEqual([row["filter_status"] for row in rows], ["blocked", "kept_for_safe_probe"])
 
+    def test_gap_closest_safe_probe_summary_counts_blocked_and_kept(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        artifacts = [
+            {
+                "label": "seedA",
+                "replay_record": "probe_blocked",
+                "artifact_class": "uncontained",
+            },
+            {
+                "label": "seedA",
+                "replay_record": "probe_kept",
+                "artifact_class": "no_record_artifact",
+            },
+            {
+                "label": "seedB",
+                "replay_record": "probe_other",
+                "artifact_class": "chimeric",
+            },
+        ]
+        filters = [
+            {
+                "label": "seedA",
+                "filter_status": "blocked",
+                "recommended_action": "block_until_evidence",
+            },
+            {
+                "label": "seedA",
+                "filter_status": "kept_for_safe_probe",
+                "recommended_action": "eligible_for_broader_probe_gate",
+            },
+            {
+                "label": "seedB",
+                "filter_status": "blocked",
+                "recommended_action": "block_until_evidence",
+            },
+        ]
+
+        seed_a = module.full_kmer_internal_interval_gap_closest_safe_probe_summary_row(
+            "seedA",
+            artifacts,
+            filters,
+            {"gate_status": "pass", "reasons": ""},
+        )
+        total = module.full_kmer_internal_interval_gap_closest_safe_probe_summary_row(
+            "total",
+            artifacts,
+            filters,
+            {"gate_status": "fail", "reasons": "reason1"},
+        )
+
+        self.assertEqual(seed_a["raw_applied_records"], "2")
+        self.assertEqual(seed_a["artifact_records"], "1")
+        self.assertEqual(seed_a["blocked_records"], "1")
+        self.assertEqual(seed_a["kept_probe_records"], "1")
+        self.assertEqual(seed_a["safe_gate_status"], "pass")
+        self.assertEqual(total["raw_applied_records"], "3")
+        self.assertEqual(total["artifact_records"], "2")
+        self.assertEqual(total["blocked_records"], "2")
+        self.assertEqual(total["safe_gate_reasons"], "reason1")
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
