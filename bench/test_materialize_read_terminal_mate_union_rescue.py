@@ -977,6 +977,98 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">source_sink_keep ", fasta)
             self.assertIn(">source_sink_alt ", fasta)
 
+    def test_can_drop_tail_alternative_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            shared_source_sink = ",".join(f"MinTx_u{i}" for i in range(1, 11))
+            longer_source_sink = f"{shared_source_sink},MinTx_u11"
+            shorter_source_sink = f"{shared_source_sink},MinTx_u12"
+            low_tail = "MinTx_u21,MinTx_u22,MinTx_u23,MinTx_u24"
+            longer_low_tail = "MinTx_u21,MinTx_u22,MinTx_u23,MinTx_u25"
+            assembly.write_text(
+                "\n".join(
+                    [
+                        (
+                            ">source_sink_long_keep len=1326 unitigs=11 "
+                            "bridge_support_sum=547 mean_cov=39.10 "
+                            "path=source_sink_selected_tail_prefix:candidate=1,"
+                            f"bases=5|{longer_source_sink}|read_terminal_prefix=5"
+                        ),
+                        "A" * 1326,
+                        (
+                            ">source_sink_short_drop len=1233 unitigs=11 "
+                            "bridge_support_sum=681 mean_cov=41.70 "
+                            "path=source_sink_selected_tail_prefix:candidate=2,"
+                            f"bases=5|{shorter_source_sink}|read_terminal_prefix=5"
+                        ),
+                        "C" * 1233,
+                        (
+                            ">low_tail_drop len=1216 unitigs=4 "
+                            "bridge_support_sum=61 mean_cov=18.95 "
+                            f"path={low_tail}|read_terminal_prefix=1"
+                        ),
+                        "G" * 1216,
+                        (
+                            ">low_tail_long_keep len=1325 unitigs=4 "
+                            "bridge_support_sum=64 mean_cov=19.02 "
+                            f"path={longer_low_tail}|read_terminal_prefix=1"
+                        ),
+                        "T" * 1325,
+                        "",
+                    ]
+                )
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--drop-tail-alternative-output-records",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["tail_alternative_output_pruned_records"], "2"
+            )
+            self.assertEqual(
+                summary_row["tail_alternative_output_pruned_bases"],
+                str(1233 + 1216),
+            )
+            fasta = out.read_text()
+            self.assertIn(">source_sink_long_keep ", fasta)
+            self.assertNotIn(">source_sink_short_drop ", fasta)
+            self.assertNotIn(">low_tail_drop ", fasta)
+            self.assertIn(">low_tail_long_keep ", fasta)
+
     def test_terminal_kmer_extension_defaults_use_shorter_k_and_wider_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

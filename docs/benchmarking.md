@@ -11,6 +11,64 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 647 Tail-Alternative Prune
+
+Cycle 647 targets the residual read-terminal/source-sink-tail uncontained
+records left after Cycle646 removed all uncontained base component-path records.
+The new materializer option is:
+
+- `--drop-tail-alternative-output-records`
+
+It applies two narrow truth-free rules after the terminal-kmer-contained and
+path-overlap alternative pruners:
+
+- Source/sink selected-tail pairs: when two source/sink tail records share at
+  least `0.9` of each unitig path, drop the shorter record only if the longer
+  paired tail is at least `50` bp longer and the shorter record is clearly a
+  stronger short alternative (`>=1.15x` bridge-support sum and `>=1.02x`
+  mean path coverage).
+- Low-unitig read-terminal tails: for non-source/sink read-terminal records
+  with at most `4` unitigs, drop the shorter tail if a longer read-terminal
+  alternative shares at least `0.75` of both paths, is at least `80` bp longer,
+  and has comparable support (`>=0.9x` bridge-support sum and `>=0.95x`
+  mean path coverage).
+
+The guard deliberately preserves the remaining full-kmer-bearing source/sink
+tail record. A direct probe showed removing that record reduces
+full-transcript k-mer recall from `0.76` to `0.74`, so Cycle647 only prunes the
+two tail alternatives that do not affect transcript-level metrics.
+
+On the Arabidopsis degraded seed1 benchmark, Cycle647 prunes `2` tail
+alternatives (`2,449` bases). Full+contained recall remains `0.58`,
+partial/full remains `0.86`, mean transcript coverage remains `0.7426`,
+full-transcript k-mer recall remains `0.76`, and k-mer precision remains
+`1.0000`. Uncontained contigs improve from `3` to `1`, records drop from `164`
+to `162`, and bases drop from `101,981` to `99,532`.
+
+Artifacts:
+
+- Comparison table: `work/cycle647-tail-alternative-prune/comparison_table.tsv`
+- Compare run: `work/cycle647-tail-alternative-prune/compare/summary.tsv`
+- Origin summary: `work/cycle647-tail-alternative-prune/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle637-repeated-boundary-join-guard/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle646-path-overlap-alt-prune/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records | bases |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 | 58,284 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 | 80,049 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 | 70,040 |
+| Cycle637 | mintx_risky repeated boundary-join guard | 1.011 | 38.0 | 0.540 | 0.860 | 0.739 | n/a | 1.0000 | 14 | 175 | 111,433 |
+| Cycle646 | mintx_risky path-overlap alternative prune | 0.900 | 37.6 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 3 | 164 | 101,981 |
+| Cycle647 | mintx_risky tail-alternative prune | 0.964 | 35.3 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 1 | 162 | 99,532 |
+
+The remaining single uncontained record is truth-kmer-supported, has no novel
+k-mers, and is currently required to preserve full-transcript k-mer recall.
+The next cycle should either find a contained/trimmed companion that preserves
+those k-mers, or leave this record in the risky profile and shift attention to
+reducing the many truth-contained short records without losing full/partial
+recall.
+
 ## Cycle 646 Path-Overlap Alternative Prune
 
 Cycle 646 adds a truth-free cleanup for the additive risky replay output. After

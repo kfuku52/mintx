@@ -86,6 +86,8 @@ SUMMARY_FIELDS = [
     "terminal_kmer_contained_output_pruned_bases",
     "path_overlap_alternative_output_pruned_records",
     "path_overlap_alternative_output_pruned_bases",
+    "tail_alternative_output_pruned_records",
+    "tail_alternative_output_pruned_bases",
     "contained_output_pruned_records",
     "contained_output_pruned_bases",
     "near_duplicate_output_pruned_records",
@@ -482,6 +484,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-tail-alternative-output-records",
+        action="store_true",
+        help=(
+            "drop selected read-terminal/source-sink tail alternatives with "
+            "a supported longer or paired tail record"
+        ),
+    )
+    parser.add_argument(
         "--drop-near-duplicate-output-records-max-diffs",
         type=int,
         default=0,
@@ -648,6 +658,7 @@ def main() -> int:
     contained_output_pruned_records: list[tuple[str, str]] = []
     terminal_kmer_contained_output_pruned_records: list[tuple[str, str]] = []
     path_overlap_alternative_output_pruned_records: list[tuple[str, str]] = []
+    tail_alternative_output_pruned_records: list[tuple[str, str]] = []
     near_duplicate_output_pruned_records: list[tuple[str, str]] = []
     contained_rich_replay_pruned_records: list[tuple[str, str]] = []
     materialize_gate_rows = 0
@@ -843,6 +854,10 @@ def main() -> int:
         output_records, path_overlap_alternative_output_pruned_records = (
             drop_path_overlap_alternative_records(output_records)
         )
+    if args.drop_tail_alternative_output_records:
+        output_records, tail_alternative_output_pruned_records = (
+            drop_tail_alternative_records(output_records)
+        )
     if args.drop_contained_output_records:
         output_records, contained_output_pruned_records = drop_contained_records(
             output_records,
@@ -903,6 +918,7 @@ def main() -> int:
         terminal_kmer_restitched_duplicate_rows,
         terminal_kmer_contained_output_pruned_records,
         path_overlap_alternative_output_pruned_records,
+        tail_alternative_output_pruned_records,
         contained_output_pruned_records,
         near_duplicate_output_pruned_records,
         args.drop_near_duplicate_output_records_max_diffs,
@@ -1419,6 +1435,7 @@ class PathOverlapRecordInfo:
     bridge_support_sum: float
     mean_cov: float
     is_source_sink_tail: bool
+    is_read_terminal_tail: bool
 
 
 def drop_path_overlap_alternative_records(
@@ -1487,7 +1504,62 @@ def parse_path_overlap_record_info(
         bridge_support_sum=float(attrs.get("bridge_support_sum", "0")),
         mean_cov=float(attrs.get("mean_cov", "0")),
         is_source_sink_tail="source_sink_selected_tail" in name,
+        is_read_terminal_tail=(
+            "read_terminal_prefix" in name or "read_terminal_suffix" in name
+        ),
     )
+
+
+def drop_tail_alternative_records(
+    records: list[tuple[str, str]],
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    infos = [
+        parse_path_overlap_record_info(name, sequence)
+        for name, sequence in records
+    ]
+    drop_ids: set[str] = set()
+    for idx, info in enumerate(infos):
+        if not info.units:
+            continue
+        for other_idx, other in enumerate(infos):
+            if idx == other_idx or not other.units:
+                continue
+            shared = len(info.units & other.units)
+            self_fraction = shared / len(info.units)
+            other_fraction = shared / len(other.units)
+            source_sink_shorter_stronger = (
+                info.is_source_sink_tail
+                and other.is_source_sink_tail
+                and self_fraction >= 0.9
+                and other_fraction >= 0.9
+                and other.length >= info.length + 50
+                and info.bridge_support_sum >= 1.15 * other.bridge_support_sum
+                and info.mean_cov >= 1.02 * other.mean_cov
+            )
+            low_unitig_read_terminal_shorter = (
+                not info.is_source_sink_tail
+                and info.is_read_terminal_tail
+                and other.is_read_terminal_tail
+                and len(info.units) <= 4
+                and self_fraction >= 0.75
+                and other_fraction >= 0.75
+                and other.length >= info.length + 80
+                and other.bridge_support_sum >= 0.9 * info.bridge_support_sum
+                and other.mean_cov >= 0.95 * info.mean_cov
+            )
+            if source_sink_shorter_stronger or low_unitig_read_terminal_shorter:
+                drop_ids.add(info.record_id)
+                break
+    if not drop_ids:
+        return records, []
+    kept: list[tuple[str, str]] = []
+    dropped: list[tuple[str, str]] = []
+    for name, sequence in records:
+        if name.split()[0] in drop_ids:
+            dropped.append((name, sequence))
+        else:
+            kept.append((name, sequence))
+    return kept, dropped
 
 
 def drop_same_length_near_duplicate_records(
@@ -1812,6 +1884,7 @@ def write_summary(
     terminal_kmer_restitched_duplicate_rows: int,
     terminal_kmer_contained_output_pruned_records: list[tuple[str, str]],
     path_overlap_alternative_output_pruned_records: list[tuple[str, str]],
+    tail_alternative_output_pruned_records: list[tuple[str, str]],
     contained_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_max_diffs: int,
@@ -2038,6 +2111,15 @@ def write_summary(
             sum(
                 len(sequence)
                 for _, sequence in path_overlap_alternative_output_pruned_records
+            )
+        ),
+        "tail_alternative_output_pruned_records": str(
+            len(tail_alternative_output_pruned_records)
+        ),
+        "tail_alternative_output_pruned_bases": str(
+            sum(
+                len(sequence)
+                for _, sequence in tail_alternative_output_pruned_records
             )
         ),
         "contained_output_pruned_records": str(len(contained_output_pruned_records)),
