@@ -1773,6 +1773,99 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             float(unsupported["priority_score"]),
         )
 
+    def test_residual_partial_priority_ranks_full_kmer_small_gap(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        full_kmer = module.residual_partial_priority_row(
+            "seedA",
+            {
+                "transcript": "tx_full_kmer",
+                "gene_id": "gene1",
+                "status": "partial",
+                "partial_completion_class": "high_partial",
+                "partial_completion_action": "bridge_gap",
+                "partial_missing_side": "mixed",
+                "interval_coverage": "0.94",
+                "single_record_coverage": "0.80",
+                "kmer_coverage": "1.0",
+                "full_kmer": "1",
+                "truth_contained_in_assembly": "0",
+                "hit_contigs": "2",
+                "best_kmer_record": "contig1",
+                "best_kmer_record_transcript_fraction": "0.94",
+                "covered_bases": "940",
+                "uncovered_bases": "60",
+                "left_gap_bases": "0",
+                "right_gap_bases": "60",
+                "largest_gap_bases": "60",
+                "covered_intervals": "1-940",
+            },
+        )
+        terminal = module.residual_partial_priority_row(
+            "seedA",
+            {
+                "transcript": "tx_terminal",
+                "gene_id": "gene2",
+                "status": "partial",
+                "partial_completion_class": "mid_partial",
+                "partial_completion_action": "extend_right",
+                "partial_missing_side": "right",
+                "interval_coverage": "0.75",
+                "single_record_coverage": "0.75",
+                "kmer_coverage": "0.72",
+                "full_kmer": "0",
+                "truth_contained_in_assembly": "0",
+                "hit_contigs": "1",
+                "best_kmer_record": "contig2",
+                "best_kmer_record_transcript_fraction": "0.75",
+                "covered_bases": "300",
+                "uncovered_bases": "100",
+                "left_gap_bases": "0",
+                "right_gap_bases": "100",
+                "largest_gap_bases": "100",
+                "covered_intervals": "1-300",
+            },
+        )
+        contained = module.residual_partial_priority_row(
+            "seedA",
+            {
+                "transcript": "tx_contained",
+                "gene_id": "gene3",
+                "status": "partial",
+                "partial_completion_class": "high_partial",
+                "partial_completion_action": "inspect",
+                "partial_missing_side": "mixed",
+                "interval_coverage": "0.80",
+                "single_record_coverage": "0.80",
+                "kmer_coverage": "0.78",
+                "full_kmer": "0",
+                "truth_contained_in_assembly": "1",
+                "hit_contigs": "1",
+                "largest_gap_bases": "180",
+                "uncovered_bases": "180",
+            },
+        )
+
+        self.assertEqual(full_kmer["priority_class"], "full_kmer_small_gap")
+        self.assertEqual(
+            full_kmer["next_action_hint"],
+            "target_interval_stitch_or_boundary_fix",
+        )
+        self.assertEqual(
+            terminal["priority_class"],
+            "terminal_extension_candidate",
+        )
+        self.assertEqual(contained["priority_class"], "contained_partial")
+        self.assertGreater(
+            float(contained["priority_score"]),
+            float(full_kmer["priority_score"]),
+        )
+        self.assertGreater(
+            float(full_kmer["priority_score"]),
+            float(terminal["priority_score"]),
+        )
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

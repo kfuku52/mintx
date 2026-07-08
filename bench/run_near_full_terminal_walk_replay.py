@@ -387,6 +387,33 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_NEAR_FULL_FIELDS = [
     "hit_records",
     "next_stage_action",
 ]
+RESIDUAL_PARTIAL_PRIORITY_WORKLIST_FIELDS = [
+    "rank",
+    "label",
+    "transcript",
+    "gene_id",
+    "status",
+    "partial_completion_class",
+    "partial_completion_action",
+    "partial_missing_side",
+    "interval_coverage",
+    "single_record_coverage",
+    "kmer_coverage",
+    "full_kmer",
+    "truth_contained_in_assembly",
+    "hit_contigs",
+    "best_kmer_record",
+    "best_kmer_record_transcript_fraction",
+    "covered_bases",
+    "uncovered_bases",
+    "left_gap_bases",
+    "right_gap_bases",
+    "largest_gap_bases",
+    "covered_intervals",
+    "priority_class",
+    "next_action_hint",
+    "priority_score",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_CONTEXT_FIELDS = [
     "label",
     "transcript",
@@ -1354,6 +1381,11 @@ def main() -> int:
                             args.outdir,
                         )
                         write_case_summary(args.outdir, cases)
+    write_residual_partial_priority_worklist(
+        args.outdir / "residual_partial_priority_worklist.tsv",
+        cases,
+        args.outdir,
+    )
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -4203,6 +4235,143 @@ def write_direct_terminal_partial_post_bridge_near_full_worklist(
             )
         )
     write_tsv(path, rows, DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_NEAR_FULL_FIELDS)
+
+
+def write_residual_partial_priority_worklist(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    rows = []
+    for case in cases:
+        transcripts = read_transcripts(case_paths(current_outdir, case)["per_transcript"])
+        for row in transcripts.values():
+            if row.get("status", "") != "partial":
+                continue
+            rows.append(residual_partial_priority_row(case.label, row))
+    rows.sort(
+        key=lambda row: (
+            -float(row["priority_score"] or "0"),
+            row["label"],
+            row["transcript"],
+        )
+    )
+    for rank, row in enumerate(rows, start=1):
+        row["rank"] = str(rank)
+    write_tsv(path, rows, RESIDUAL_PARTIAL_PRIORITY_WORKLIST_FIELDS)
+    return rows
+
+
+def residual_partial_priority_row(label: str, row: dict[str, str]) -> dict[str, str]:
+    interval_coverage = float_or_zero(row.get("interval_coverage", ""))
+    kmer_coverage = float_or_zero(row.get("kmer_coverage", ""))
+    largest_gap = int_or_zero(row.get("largest_gap_bases", ""))
+    uncovered = int_or_zero(row.get("uncovered_bases", ""))
+    hit_contigs = int_or_zero(row.get("hit_contigs", ""))
+    full_kmer = row.get("full_kmer", "") == "1"
+    contained = row.get("truth_contained_in_assembly", "") == "1"
+    priority_class, next_action = residual_partial_priority_class(
+        interval_coverage,
+        kmer_coverage,
+        largest_gap,
+        hit_contigs,
+        full_kmer,
+        contained,
+        row.get("partial_completion_action", ""),
+    )
+    priority_score = residual_partial_priority_score(
+        priority_class,
+        interval_coverage,
+        kmer_coverage,
+        largest_gap,
+        uncovered,
+        hit_contigs,
+        full_kmer,
+        contained,
+    )
+    return {
+        "rank": "",
+        "label": label,
+        "transcript": row.get("transcript", ""),
+        "gene_id": row.get("gene_id", ""),
+        "status": row.get("status", ""),
+        "partial_completion_class": row.get("partial_completion_class", ""),
+        "partial_completion_action": row.get("partial_completion_action", ""),
+        "partial_missing_side": row.get("partial_missing_side", ""),
+        "interval_coverage": row.get("interval_coverage", ""),
+        "single_record_coverage": row.get("single_record_coverage", ""),
+        "kmer_coverage": row.get("kmer_coverage", ""),
+        "full_kmer": row.get("full_kmer", ""),
+        "truth_contained_in_assembly": row.get("truth_contained_in_assembly", ""),
+        "hit_contigs": row.get("hit_contigs", ""),
+        "best_kmer_record": row.get("best_kmer_record", ""),
+        "best_kmer_record_transcript_fraction": row.get(
+            "best_kmer_record_transcript_fraction", ""
+        ),
+        "covered_bases": row.get("covered_bases", ""),
+        "uncovered_bases": row.get("uncovered_bases", ""),
+        "left_gap_bases": row.get("left_gap_bases", ""),
+        "right_gap_bases": row.get("right_gap_bases", ""),
+        "largest_gap_bases": row.get("largest_gap_bases", ""),
+        "covered_intervals": row.get("covered_intervals", ""),
+        "priority_class": priority_class,
+        "next_action_hint": next_action,
+        "priority_score": format_float(priority_score),
+    }
+
+
+def residual_partial_priority_class(
+    interval_coverage: float,
+    kmer_coverage: float,
+    largest_gap: int,
+    hit_contigs: int,
+    full_kmer: bool,
+    contained: bool,
+    partial_action: str,
+) -> tuple[str, str]:
+    if contained:
+        return "contained_partial", "inspect_full_interval_split_or_eval_threshold"
+    if full_kmer and largest_gap <= 200:
+        return "full_kmer_small_gap", "target_interval_stitch_or_boundary_fix"
+    if interval_coverage >= 0.9 and largest_gap <= 200:
+        return "near_full_small_gap", "target_local_gap_bridge"
+    if hit_contigs >= 2 and largest_gap <= 300:
+        return "multi_contig_small_gap", "rank_pair_or_overlap_stitch"
+    if partial_action in {"extend_left", "extend_right"} and largest_gap <= 300:
+        return "terminal_extension_candidate", "probe_terminal_read_overhang"
+    return "lower_priority_partial", "defer_until_high_priority_exhausted"
+
+
+def residual_partial_priority_score(
+    priority_class: str,
+    interval_coverage: float,
+    kmer_coverage: float,
+    largest_gap: int,
+    uncovered: int,
+    hit_contigs: int,
+    full_kmer: bool,
+    contained: bool,
+) -> float:
+    class_weight = {
+        "contained_partial": 120.0,
+        "full_kmer_small_gap": 100.0,
+        "near_full_small_gap": 80.0,
+        "multi_contig_small_gap": 60.0,
+        "terminal_extension_candidate": 40.0,
+        "lower_priority_partial": 0.0,
+    }.get(priority_class, 0.0)
+    gap_penalty = min(largest_gap, 1000) / 25.0 if largest_gap > 0 else 0.0
+    uncovered_penalty = min(uncovered, 1000) / 100.0 if uncovered > 0 else 0.0
+    return (
+        class_weight
+        + interval_coverage * 20.0
+        + kmer_coverage * 10.0
+        + min(hit_contigs, 5) * 1.5
+        + (5.0 if full_kmer else 0.0)
+        + (5.0 if contained else 0.0)
+        - gap_penalty
+        - uncovered_penalty
+    )
 
 
 def direct_terminal_partial_post_bridge_near_full_rows(

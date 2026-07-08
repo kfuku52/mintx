@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle748 adds a broad residual partial priority worklist built from the final
+promoted per-transcript tables, instead of continuing to mine only the terminal
+mixed-gap bridge branch. The runner now writes
+`residual_partial_priority_worklist.tsv`, ranking every remaining partial by
+class and score. The classes currently prioritize `contained_partial`,
+`full_kmer_small_gap`, `near_full_small_gap`, `multi_contig_small_gap`,
+`terminal_extension_candidate`, then lower-priority partials. This makes the
+next full-conversion target selection explicit and branch-independent. On the
+four-case panel, the new worklist contains `61` residual partial rows:
+`2` `full_kmer_small_gap`, `20` `multi_contig_small_gap`, `16`
+`terminal_extension_candidate`, and `23` lower-priority partials.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle738 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle747 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle748 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+
+The comparison table is
+`work/cycle748-residual-partial-priority-worklist/cycle748_performance_comparison.tsv`.
+The new priority table is
+`work/cycle748-residual-partial-priority-worklist/residual_partial_priority_worklist.tsv`.
+Its top two rows are yeast `YER011W_mRNA` and `YCR031C_mRNA`, both
+`full_kmer_small_gap` with action `target_interval_stitch_or_boundary_fix`.
+`YER011W_mRNA` remains the top row because it is full-kmer, has two hit
+contigs, and only a 122 bp largest gap, but Cycle744-Cycle747 show the
+terminal mixed-gap bridge route is not the right mechanism for it. The next
+cycle should therefore implement a full-kmer partial boundary-fix/interval
+stitch diagnostic for these top-ranked rows, not another mixed-gap insert
+append.
+
 Cycle747 adds a ranked mixed-gap bridge priority worklist so the terminal
 mixed-gap path does not keep circling the same low-yield target. After the
 mixed-gap bridge replay, the runner now writes
