@@ -412,6 +412,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-contained-output-records-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "when dropping contained output records, only drop records at least "
+            "this long; zero keeps the legacy all-length behavior"
+        ),
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -445,6 +454,10 @@ def main() -> int:
     if args.terminal_kmer_restitch_extend_max_add_per_side < 1:
         raise SystemExit(
             "--terminal-kmer-restitch-extend-max-add-per-side must be positive"
+        )
+    if args.drop_contained_output_records_min_bases < 0:
+        raise SystemExit(
+            "--drop-contained-output-records-min-bases must be non-negative"
         )
     if args.terminal_kmer_restitch_extend_records and not (
         args.terminal_kmer_extend_left or args.terminal_kmer_extend_right
@@ -698,7 +711,8 @@ def main() -> int:
 
     if args.drop_contained_output_records:
         output_records, contained_output_pruned_records = drop_contained_records(
-            output_records
+            output_records,
+            min_bases=args.drop_contained_output_records_min_bases,
         )
 
     write_fasta(Path(args.out), output_records)
@@ -1181,12 +1195,14 @@ def terminal_kmer_extend_sequence(
 
 
 def drop_contained_records(
-    records: list[tuple[str, str]]
+    records: list[tuple[str, str]], *, min_bases: int = 0
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     kept: list[tuple[str, str]] = []
     dropped: list[tuple[str, str]] = []
     for idx, (name, sequence) in enumerate(records):
-        if contained_by_other_record(sequence, idx, records):
+        if len(sequence) >= min_bases and contained_by_other_record(
+            sequence, idx, records
+        ):
             dropped.append((name, sequence))
         else:
             kept.append((name, sequence))

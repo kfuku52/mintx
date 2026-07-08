@@ -11,6 +11,45 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 633 Length-Gated Contained Replay Drop
+
+Cycle 633 tightens the risky mate-union replay materialization path rather
+than changing the core graph solver. A plain final contained-output drop was
+too aggressive on the Arabidopsis degraded benchmark: it removed short
+truth-contained partials and reduced partial/full recall. The retained change
+adds `--drop-contained-output-records-min-bases` to
+`bench/materialize_read_terminal_mate_union_rescue.py`, forwards it through
+`bench/compare.py`, disables terminal-kmer restitch by default for the
+mate-union risky preset, and sets the non-additive risky replay contained-drop
+floor to `1200` bp. This only removes long replay outputs that are exactly
+contained in another output record, preserving short contained partials that
+still contribute transcript coverage.
+
+Artifacts:
+
+- Comparison table: `work/cycle633-contained-replay-drop/comparison_table.tsv`
+- Final summary: `work/cycle633-contained-replay-drop/final/summary.tsv`
+- Replay summary: `work/cycle633-contained-replay-drop/final/mintx.component_read_terminal_mate_union_rescue_replay.summary.tsv`
+- Origin summary: `work/cycle633-contained-replay-drop/final/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle623-diamond-positive-stress/diamond_positive_table.tsv`
+- 1-cycle reference source: `work/cycle632-source-sink-short-guard/comparison_table.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle623 | mintx_swissprot_sketch candidate stress | 11.171 | 55.7 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle632 | mintx_risky source-sink short low-bridge guard | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | 0.9974 | 24 | 93 |
+| Cycle633 | mintx_risky length-gated contained replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | 0.9974 | 22 | 91 |
+
+Cycle633 prunes `2` long contained replay records (`2586` bases) and reduces
+uncontained contigs from `24` to `22` without changing full+contained recall,
+partial/full recall, mean transcript coverage, or k-mer precision. The all-age
+contained-drop probe is explicitly rejected: it reduced partial/full recall to
+`0.70` and mean transcript coverage to `0.585`, showing that short contained
+partials are still necessary for this benchmark's coverage accounting.
+
 ## Cycle 632 Source-Sink Short Low-Bridge Guard
 
 Cycle 632 turns the Cycle 631 origin audit into a narrow production guard for

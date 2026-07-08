@@ -857,6 +857,58 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">long", fasta)
             self.assertNotIn(">mateunion_rescue_", fasta)
 
+    def test_can_limit_contained_output_drop_by_record_length(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "candidate_bases\n"
+                "short\tcomponent_all_scan\tanchor\tunion_candidate\t5\n"
+                "long\tcomponent_all_scan\tanchor\tunion_candidate\t12\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "short\tAACCC\tunion_candidate\n"
+                "long\tTTAAAACCCGGG\tunion_candidate\n"
+            )
+            assembly.write_text(">container\nGGTTAAAACCCGGGAA\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--drop-contained-output-records",
+                    "--drop-contained-output-records-min-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "2")
+            self.assertEqual(summary_row["contained_output_pruned_records"], "1")
+            self.assertEqual(summary_row["contained_output_pruned_bases"], "12")
+            fasta = out.read_text()
+            self.assertIn(">mateunion_rescue|short", fasta)
+            self.assertNotIn(">mateunion_rescue|long", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

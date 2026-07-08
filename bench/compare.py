@@ -2711,6 +2711,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records-min-bases",
+        type=int,
+        default=None,
+        help=(
+            "minimum replay output record length eligible for contained-output "
+            "dropping"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -3462,7 +3471,7 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_bool_arg(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
-        not additive,
+        False,
     )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap", 50)
     set_default_bool_arg(
@@ -3470,6 +3479,12 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records",
         not additive,
     )
+    if not additive:
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records_min_bases",
+            1200,
+        )
 
 
 def explicit_cli_dests(parser: argparse.ArgumentParser, argv: list[str]) -> set[str]:
@@ -6805,6 +6820,13 @@ def run_read_terminal_mate_union_rescue_replay(
         False,
     ):
         cmd.append("--drop-contained-output-records")
+        min_bases = getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records_min_bases",
+            None,
+        )
+        if min_bases is not None:
+            cmd.extend(["--drop-contained-output-records-min-bases", str(min_bases)])
 
     result["read_terminal_mate_union_rescue_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
