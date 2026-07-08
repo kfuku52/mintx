@@ -59,6 +59,7 @@ SUMMARY_FIELDS = [
     "dominant_branch_walk_candidate_rows",
     "single_edge_walk_candidate_rows",
     "gap_bounded_ambiguous_prefix_rows",
+    "gap_fraction_filtered_rows",
     "top_gene",
     "top_transcript",
     "top_terminal_side",
@@ -74,6 +75,7 @@ SUMMARY_FIELDS = [
     "min_edge_count",
     "min_extension_bases",
     "max_extension_bases",
+    "min_gap_closed_fraction",
     "allow_dominant_branch",
     "max_dominant_branch_points",
     "min_dominant_branch_edge_count",
@@ -127,6 +129,12 @@ def main() -> int:
     parser.add_argument("--min-extension-bases", type=int, default=1)
     parser.add_argument("--max-extension-bases", type=int, default=120)
     parser.add_argument(
+        "--min-gap-closed-fraction",
+        type=float,
+        default=0.0,
+        help="minimum fraction of the reported terminal gap that a walk extension must close",
+    )
+    parser.add_argument(
         "--allow-dominant-branch",
         action="store_true",
         help="continue through locally dominated branch points instead of marking them ambiguous",
@@ -179,6 +187,8 @@ def main() -> int:
         parser.error("--min-extension-bases must be positive")
     if args.max_extension_bases < args.min_extension_bases:
         parser.error("--max-extension-bases must be at least --min-extension-bases")
+    if not 0.0 <= args.min_gap_closed_fraction <= 1.0:
+        parser.error("--min-gap-closed-fraction must be between 0 and 1")
     if args.max_dominant_branch_points < 0:
         parser.error("--max-dominant-branch-points must be non-negative")
     if args.min_dominant_branch_edge_count <= 0:
@@ -263,6 +273,10 @@ def probe_row(
         if walk.status == "ambiguous"
         else "no_walk"
     )
+    if status == "walk_candidate" and (
+        gap_closed_fraction_value(row, emitted_extension) < args.min_gap_closed_fraction
+    ):
+        status = "gap_fraction_filtered"
     out = result_row(
         row,
         row_index,
@@ -517,6 +531,7 @@ def summary_row(
                 for row in selected
             )
         ),
+        "gap_fraction_filtered_rows": str(counts.get("gap_fraction_filtered", 0)),
         "top_gene": top.get("gene_id", ""),
         "top_transcript": top.get("transcript", ""),
         "top_terminal_side": top.get("terminal_side", ""),
@@ -532,6 +547,7 @@ def summary_row(
         "min_edge_count": str(args.min_edge_count),
         "min_extension_bases": str(args.min_extension_bases),
         "max_extension_bases": str(args.max_extension_bases),
+        "min_gap_closed_fraction": str(args.min_gap_closed_fraction),
         "allow_dominant_branch": "true" if args.allow_dominant_branch else "false",
         "max_dominant_branch_points": str(args.max_dominant_branch_points),
         "min_dominant_branch_edge_count": str(args.min_dominant_branch_edge_count),
@@ -630,6 +646,13 @@ def gap_closed_fraction(row: dict[str, str]) -> str:
         return "0"
     closed = min(gap, parse_int(row.get("extension_bases", "0")))
     return f"{closed / gap:.12g}"
+
+
+def gap_closed_fraction_value(row: dict[str, str], extension: str) -> float:
+    gap = parse_int(row.get("gap_bases", "0"))
+    if gap <= 0:
+        return 0.0
+    return min(gap, len(extension)) / gap
 
 
 def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:

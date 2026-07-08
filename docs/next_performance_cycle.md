@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle677 turns the near-full terminal backlog into a measured recall gain by
+adding a gap-closure floor to the local terminal walk probe.
+`bench/probe_partial_terminal_walk_extensions.py` now accepts
+`--min-gap-closed-fraction`, filtering otherwise valid walk candidates unless
+their extension closes at least the configured fraction of the target terminal
+gap. On the Cycle675 near-full terminal targets, the simple read-overlap probe
+from Cycle676 produced only short signals, but the de Bruijn walk probe with
+dominant-branch continuation can recover longer terminal sequence. An unfiltered
+walk union raised mean full+contained recall to `0.585` but also raised
+uncontained `9.0 -> 9.25`; the new `--min-gap-closed-fraction 0.75` setting
+keeps only five high-closure walks and preserves noise: mean full+contained
+recall improves `0.555 -> 0.580`, partial/full recall remains `0.920`, mean
+transcript coverage improves `0.777473 -> 0.780393`, records rise modestly
+`177.75 -> 179.0`, uncontained remains `9.0`, and chimeric rate remains near
+flat (`0.049913 -> 0.049768`). Compared with the 10-cycle reference Cycle667,
+Cycle677 improves full+contained recall while keeping the same uncontained
+count and fewer records. The comparison table is
+`work/cycle677-near-full-terminal-walk-gap75/cycle677_performance_comparison.tsv`.
+
 Cycle676 adds a probe handoff summary for the Cycle675 near-full terminal-gap
 targets. The new `bench/summarize_partial_terminal_extension_probe.py` joins
 `probe_partial_terminal_extensions.py` candidate rows back to the terminal
