@@ -24052,7 +24052,9 @@ fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
     } else {
         (right, left)
     };
-    if short.len().saturating_mul(long.len()) > 4096 {
+    if short.len().saturating_mul(long.len()) > 4096
+        && short.iter().chain(long.iter()).all(|&base| dna_base_index(base).is_some())
+    {
         return longest_shared_substring_bases_by_suffix_automaton(short, long);
     }
     let mut lengths = vec![0_usize; short.len() + 1];
@@ -24075,46 +24077,57 @@ fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
 
 #[derive(Clone, Default)]
 struct LongestSharedSubstringState {
-    next: HashMap<u8, usize>,
+    next: [Option<usize>; 4],
     link: Option<usize>,
     len: usize,
+}
+
+fn dna_base_index(base: u8) -> Option<usize> {
+    match base {
+        b'A' | b'a' => Some(0),
+        b'C' | b'c' => Some(1),
+        b'G' | b'g' => Some(2),
+        b'T' | b't' => Some(3),
+        _ => None,
+    }
 }
 
 fn longest_shared_substring_bases_by_suffix_automaton(short: &[u8], long: &[u8]) -> usize {
     let mut states = vec![LongestSharedSubstringState::default()];
     let mut last = 0_usize;
     for &base in short {
+        let base_idx = dna_base_index(base).expect("suffix automaton input is A/C/G/T");
         let cur = states.len();
         states.push(LongestSharedSubstringState {
-            next: HashMap::new(),
+            next: [None; 4],
             link: Some(0),
             len: states[last].len + 1,
         });
         let mut cursor = Some(last);
         while let Some(state_idx) = cursor {
-            if states[state_idx].next.contains_key(&base) {
+            if states[state_idx].next[base_idx].is_some() {
                 break;
             }
-            states[state_idx].next.insert(base, cur);
+            states[state_idx].next[base_idx] = Some(cur);
             cursor = states[state_idx].link;
         }
         if let Some(state_idx) = cursor {
-            let next_idx = states[state_idx].next[&base];
+            let next_idx = states[state_idx].next[base_idx].expect("transition exists");
             if states[state_idx].len + 1 == states[next_idx].len {
                 states[cur].link = Some(next_idx);
             } else {
                 let clone_idx = states.len();
                 states.push(LongestSharedSubstringState {
-                    next: states[next_idx].next.clone(),
+                    next: states[next_idx].next,
                     link: states[next_idx].link,
                     len: states[state_idx].len + 1,
                 });
                 let mut relink = Some(state_idx);
                 while let Some(relink_idx) = relink {
-                    if states[relink_idx].next.get(&base).copied() != Some(next_idx) {
+                    if states[relink_idx].next[base_idx] != Some(next_idx) {
                         break;
                     }
-                    states[relink_idx].next.insert(base, clone_idx);
+                    states[relink_idx].next[base_idx] = Some(clone_idx);
                     relink = states[relink_idx].link;
                 }
                 states[next_idx].link = Some(clone_idx);
@@ -24128,14 +24141,15 @@ fn longest_shared_substring_bases_by_suffix_automaton(short: &[u8], long: &[u8])
     let mut current_len = 0_usize;
     let mut best = 0_usize;
     for &base in long {
-        if let Some(&next_state) = states[state].next.get(&base) {
+        let base_idx = dna_base_index(base).expect("suffix automaton input is A/C/G/T");
+        if let Some(next_state) = states[state].next[base_idx] {
             state = next_state;
             current_len += 1;
         } else {
-            while state != 0 && !states[state].next.contains_key(&base) {
+            while state != 0 && states[state].next[base_idx].is_none() {
                 state = states[state].link.unwrap_or(0);
             }
-            if let Some(&next_state) = states[state].next.get(&base) {
+            if let Some(next_state) = states[state].next[base_idx] {
                 current_len = states[state].len + 1;
                 state = next_state;
             } else {
@@ -24171,6 +24185,16 @@ mod longest_shared_substring_tests {
     #[test]
     fn short_path_keeps_exact_shared_substring() {
         assert_eq!(longest_shared_substring_bases(b"AACCTT", b"GGACCTAA"), 4);
+    }
+
+    #[test]
+    fn non_acgt_long_input_falls_back_to_exact_dp() {
+        let mut left = b"AAAA".repeat(40);
+        left.extend_from_slice(b"NNNNCCCC");
+        let mut right = b"TTTT".repeat(40);
+        right.extend_from_slice(b"NNNNCCCC");
+        assert!(left.len() * right.len() > 4096);
+        assert_eq!(longest_shared_substring_bases(&left, &right), 8);
     }
 }
 

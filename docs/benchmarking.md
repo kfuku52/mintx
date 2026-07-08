@@ -11,6 +11,35 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 627 Compact Read-Terminal Shared-Substring Automaton
+
+Cycle 627 keeps the Cycle626 exact suffix-automaton optimization but replaces
+per-state `HashMap<u8, usize>` transitions with a compact four-slot DNA
+transition table. Non-ACGT long inputs fall back to the exact dynamic-programming
+path, so the scoring semantics remain unchanged.
+
+Artifacts:
+
+- Comparison table: `work/cycle627-compact-lcs-automaton/comparison_table.tsv`
+- Final MinTx run: `work/cycle627-compact-lcs-automaton/final/summary.tsv`
+- 10-cycle reference source: `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records | read-terminal ms | boundary-join ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle617 | mintx_swissprot_sketch_internal | 6.869 | 32.8 | 0.520 | 0.840 | 0.660 | 0.9967 | n/a | 96 | n/a | n/a |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 | n/a | n/a |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 | n/a | n/a |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 | n/a | n/a |
+| Cycle626 | mintx_risky suffix automaton | 1.895 | 35.1 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 1092 | 480 |
+| Cycle627 | mintx_risky compact automaton | 1.125 | 32.0 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 353 | 454 |
+
+Cycle627 preserves Cycle626 recall and precision exactly on this panel while
+cutting wall-clock time from `1.895s` to `1.125s` and RSS from `35.1` to
+`32.0 MiB`. Relative to the tracked Cycle617 reference, the same primary recall
+profile now runs about `6.1x` faster. The read-terminal extension phase drops
+from `1092ms` to `353ms`, leaving boundary join as the next visible in-process
+hot spot.
+
 ## Cycle 626 Risky Speedup Past rnaSPAdes
 
 Cycle 626 optimizes the exact longest-shared-substring calculation used by
