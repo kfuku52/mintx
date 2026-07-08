@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle708 extends the residual terminal k-mer support audit to accept repeated
+`--terminal-kmer-support-k` values, so a single replay can check whether a
+blocked terminal gap has lower-k evidence before moving to mate-pair or graph
+walk recovery. Running the Cycle707 operating point with k values `15`, `19`,
+`21`, and `25` keeps all four materialized FASTA files byte-identical and leaves
+metrics unchanged: full+contained recall `0.585`, partial/full recall `0.920`,
+mean transcript coverage `0.780850`, records `179.50`, uncontained `9.0`, and
+chimeric rate `0.049622`. The remaining seed3 `AT3G46440.1` residual still has
+truth-expected next base `A`, but all four possible next bases have read count
+`0` and assembly count `0` at every audited k. This rules out a simple lower-k
+one-step terminal extension for the 125 bp left-terminal gap and points the next
+cycle toward paired-end/mate-context recovery or a broader graph-walk source for
+the missing upstream sequence. Compared with the 10-cycle reference Cycle698 and
+previous Cycle707, Cycle708 is metric-neutral but narrows the remaining
+partial-to-full blocker. The comparison table is
+`work/cycle708-residual-terminal-multik-support/cycle708_performance_comparison.tsv`.
+
 Cycle707 adds `candidate_residual_terminal_kmer_support.tsv` to test whether a
 residual terminal source has any one-base next-k-mer support in the reads or the
 current assembly. The audit enumerates the four possible terminal k-mers at the

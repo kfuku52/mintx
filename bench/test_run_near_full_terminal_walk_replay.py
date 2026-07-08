@@ -457,7 +457,7 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 residual,
                 [module.Case("seedA", Path("component.fa"), reads, truth)],
                 current_outdir=root,
-                k=3,
+                ks=[3],
             )
 
             with (root / "candidate_residual_terminal_kmer_support.tsv").open() as handle:
@@ -472,6 +472,48 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 rows[0]["support_class"],
                 "truth_expected_kmer_read_supported",
             )
+
+    def test_candidate_residual_terminal_kmer_support_can_audit_multiple_k(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            case_dir = root / "seedA"
+            reads = root / "reads"
+            case_dir.mkdir()
+            reads.mkdir()
+            residual = root / "candidate_residual_summary.tsv"
+            residual.write_text(
+                "label\tcandidate_id\ttranscripts\tnext_stage_source_record\t"
+                "terminal_side\n"
+                "seedA\twalk1\ttx1\textended1\tleft\n"
+            )
+            (case_dir / "mintx.materialized_walk_gap75.fa").write_text(
+                ">extended1\nAACCC\n"
+            )
+            (case_dir / "per_transcript.tsv").write_text(
+                "transcript\thits\n"
+                "tx1\textended1:1-6:+\n"
+            )
+            truth = root / "truth.fa"
+            truth.write_text(">tx1\nTAACCCGG\n")
+            (reads / "reads_1.fq").write_text("@r1/1\nTAA\n+\n###\n")
+            (reads / "reads_2.fq").write_text("@r1/2\nGGG\n+\n###\n")
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_terminal_kmer_support_summary(
+                root / "candidate_residual_terminal_kmer_support.tsv",
+                residual,
+                [module.Case("seedA", Path("component.fa"), reads, truth)],
+                current_outdir=root,
+                ks=[2, 3],
+            )
+
+            with (root / "candidate_residual_terminal_kmer_support.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual([row["k"] for row in rows], ["2", "3"])
+            self.assertEqual(rows[0]["truth_expected_kmer"], "TA")
+            self.assertEqual(rows[1]["truth_expected_kmer"], "TAA")
 
     def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

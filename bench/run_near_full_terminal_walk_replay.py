@@ -285,6 +285,16 @@ def main() -> int:
     )
     parser.add_argument("--eval-k", type=int, default=25)
     parser.add_argument(
+        "--terminal-kmer-support-k",
+        action="append",
+        default=[],
+        type=int,
+        help=(
+            "k to use for candidate_residual_terminal_kmer_support.tsv; "
+            "repeat to audit multiple lower-k contexts, defaults to --eval-k"
+        ),
+    )
+    parser.add_argument(
         "--run-candidate-residual-next-stage-plan",
         action="store_true",
         help=(
@@ -412,7 +422,7 @@ def main() -> int:
             args.outdir / "candidate_residual_summary.tsv",
             cases,
             current_outdir=args.outdir,
-            k=args.eval_k,
+            ks=terminal_kmer_support_ks(args),
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -971,7 +981,7 @@ def write_candidate_residual_terminal_kmer_support_summary(
     cases: list[Case],
     *,
     current_outdir: Path,
-    k: int,
+    ks: list[int],
 ) -> None:
     case_by_label = {case.label: case for case in cases}
     rows = []
@@ -983,25 +993,31 @@ def write_candidate_residual_terminal_kmer_support_summary(
         assembly = read_fasta_by_name(paths["materialized"])
         truth = read_fasta_by_name(case.truth_fasta)
         transcripts = read_transcripts(paths["per_transcript"])
-        read_counts = read_kmer_counts(
-            [case.reads_dir / "reads_1.fq", case.reads_dir / "reads_2.fq"], k
-        )
-        assembly_counts = fasta_kmer_counts(assembly.values(), k)
         source_sequence = assembly.get(residual.get("next_stage_source_record", ""), "")
-        for transcript in split_multi(residual.get("transcripts", "")):
-            rows.append(
-                candidate_residual_terminal_kmer_support_row(
-                    residual,
-                    transcript,
-                    source_sequence,
-                    transcripts.get(transcript, {}),
-                    truth.get(transcript, ""),
-                    read_counts,
-                    assembly_counts,
-                    k,
-                )
+        for k in ks:
+            read_counts = read_kmer_counts(
+                [case.reads_dir / "reads_1.fq", case.reads_dir / "reads_2.fq"], k
             )
+            assembly_counts = fasta_kmer_counts(assembly.values(), k)
+            for transcript in split_multi(residual.get("transcripts", "")):
+                rows.append(
+                    candidate_residual_terminal_kmer_support_row(
+                        residual,
+                        transcript,
+                        source_sequence,
+                        transcripts.get(transcript, {}),
+                        truth.get(transcript, ""),
+                        read_counts,
+                        assembly_counts,
+                        k,
+                    )
+                )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_TERMINAL_KMER_SUPPORT_FIELDS)
+
+
+def terminal_kmer_support_ks(args: argparse.Namespace) -> list[int]:
+    ks = args.terminal_kmer_support_k or [args.eval_k]
+    return sorted(set(ks))
 
 
 def candidate_residual_terminal_kmer_support_row(
@@ -1126,7 +1142,9 @@ def terminal_kmer_support_class(
 
 
 def join_base_counts(counts: dict[str, int]) -> str:
-    return ";".join(f"{base}:{counts.get(base, 0)}" for base in "ACGT" if base in counts)
+    return ";".join(
+        f"{base}:{counts.get(base, 0)}" for base in "ACGT" if base in counts
+    )
 
 
 def candidate_residual_neighborhood_row(
