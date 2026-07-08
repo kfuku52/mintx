@@ -36,6 +36,8 @@ CANDIDATE_FIELDS = [
     "branch_points",
     "branch_min_count_ratio",
     "branch_max_second_count",
+    "branch_choice_counts",
+    "branch_choice_kmers",
     "states_visited",
     "record_len",
     "extended_len",
@@ -118,6 +120,8 @@ class TerminalWalk:
     branch_points: int
     branch_min_count_ratio: float
     branch_max_second_count: int
+    branch_choice_counts: str
+    branch_choice_kmers: str
     states_visited: int
 
 
@@ -375,6 +379,8 @@ def gap_bounded_ambiguous_prefix(
         walk.branch_points,
         walk.branch_min_count_ratio,
         walk.branch_max_second_count,
+        walk.branch_choice_counts,
+        walk.branch_choice_kmers,
         walk.states_visited,
     )
 
@@ -418,6 +424,8 @@ def terminal_walk(
                     branch_points,
                     min_branch_ratio if branch_points else 0.0,
                     max_second_count,
+                    branch_choice_counts(outs),
+                    branch_choice_kmers(outs),
                     states,
                 )
             branch_points += 1
@@ -438,6 +446,8 @@ def terminal_walk(
         branch_points,
         min_branch_ratio if branch_points else 0.0,
         max_second_count,
+        "",
+        "",
         states,
     )
 
@@ -511,6 +521,8 @@ def result_row(
         "branch_max_second_count": str(
             walk.branch_max_second_count if walk.branch_points else 0
         ),
+        "branch_choice_counts": walk.branch_choice_counts,
+        "branch_choice_kmers": walk.branch_choice_kmers,
         "states_visited": str(walk.states_visited),
         "record_len": str(record_len),
         "extended_len": str(extended_len),
@@ -541,6 +553,14 @@ def priority_score(
         - gap / 100.0
     )
     return f"{score:.6f}"
+
+
+def branch_choice_counts(outs: list[tuple[str, int]]) -> str:
+    return ";".join(str(count) for _, count in outs)
+
+
+def branch_choice_kmers(outs: list[tuple[str, int]]) -> str:
+    return ";".join(kmer for kmer, _ in outs)
 
 
 def summary_row(
@@ -683,7 +703,7 @@ def extended_header(
 
 
 def empty_walk() -> TerminalWalk:
-    return TerminalWalk("", 0, "no_walk", "", 0, 0.0, 0, 0)
+    return TerminalWalk("", 0, "no_walk", "", 0, 0.0, 0, "", "", 0)
 
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:

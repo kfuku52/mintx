@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle686 makes ambiguous terminal-walk branch points auditable. The probe now
+writes `branch_choice_counts` and `branch_choice_kmers` on every candidate row,
+recording the outgoing k-mer choices at the branch where a walk stops as
+`ambiguous_walk`. This does not change selection, but it exposes whether a
+rejected branch is a balanced fork or a strongly supported dominant path that
+missed a guard. Re-running the four-case near-full runner preserves the Cycle685
+sequence sets and metrics: mean full+contained recall `0.580`, partial/full
+recall `0.920`, mean transcript coverage `0.780393`, records `179.0`,
+uncontained `9.0`, and chimeric rate `0.049768`. The remaining ambiguous
+near-full row is Arabidopsis seed2 `AT3G48330.3`, now annotated with branch
+choice counts `6;1` and k-mers
+`AGTGGTGGATAAGAACTCAGA;AGTGGTGGATAAGAACTCAGC`, making it a concrete follow-up
+for a tightly guarded ambiguous-prefix/dominant-branch extension test. Compared
+with the 10-cycle reference Cycle676, Cycle686 improves full+contained recall
+`0.555 -> 0.580` and mean coverage `0.777473 -> 0.780393` while keeping
+uncontained at `9.0`. The comparison table is
+`work/cycle686-terminal-walk-branch-choice-audit/cycle686_performance_comparison.tsv`.
+
 Cycle685 removes an artificial orientation blind spot from the near-full
 terminal-walk probe. `bench/probe_partial_terminal_walk_extensions.py` now
 handles `record_orientation=-` by reverse-complementing the terminal record into

@@ -223,6 +223,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["status"], "ambiguous_walk")
             self.assertEqual(rows[0]["extension_sequence"], "")
             self.assertEqual(rows[0]["walk_stop_reason"], "branch")
+            self.assertEqual(rows[0]["branch_choice_counts"], "1;1")
+            self.assertEqual(rows[0]["branch_choice_kmers"], "CCCG;CCCT")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["walk_candidate_rows"], "0")
