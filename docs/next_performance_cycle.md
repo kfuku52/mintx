@@ -4,6 +4,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle763 implements the risky/noisy gap-closest local-path bridge as a separate
+probe FASTA/eval/gate, without promoting it to the default materialized
+assembly. The probe reuses the guarded full-kmer internal interval gap-bridge
+evidence, but forces the local-path candidate closest to the expected gap size
+so that a candidate can be measured even when the normal pair-span guard rejects
+it.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle753 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle762 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle763 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle763-gap-closest-probe/cycle763_performance_comparison.tsv`.
+The risky probe gate is
+`work/cycle763-gap-closest-probe/full_kmer_internal_interval_gap_closest_probe_gate.tsv`.
+The probe does not change the promoted Cycle763 assembly metrics, because it is
+intentionally kept out of the default assembly path. On yeast `YER011W_mRNA`,
+the probe selects the 122 bp gap-closest local path for a 121 bp gap
+(`selected_bridge_insert_gap_delta=1`) with in-library support 18, while the
+pair-span-best path remains 86 bp and the repeat-copy conflict class remains
+`pair_span_prefers_different_repeat_copy`. The probe gate fails on
+`yeast_seed1` and total because it adds one uncontained/chimeric record without
+improving recall. This makes the exact risky candidate measurable, but it is
+not ready for promotion; the next mutating cycle should either add stricter
+per-row artifact accounting around this candidate or look for independent
+evidence that resolves the repeat-copy conflict before defaulting to the
+gap-closest path.
+
 Cycle762 probes a narrow non-exact bridge-source hypothesis for the repeat-copy
 worklist row. The mixed gap bridge applied TSV now scans current records and
 oriented reads for bridge sources whose left and right terminal k-mers each

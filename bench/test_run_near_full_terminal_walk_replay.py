@@ -2145,6 +2145,56 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(rejected_summary["candidate_min_edge_supports"], [2, 1, 1])
         self.assertEqual(rejected_summary["candidate_length_step_gcd"], "8")
 
+    def test_gap_closest_probe_can_apply_guard_rejected_local_path(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        reads = [
+            ("shortcut", "AAAACCGGGG"),
+            ("long1", "AAAACCTTTA"),
+            ("long2", "CCTTTAAACC"),
+            ("long3", "TTTAAACCGGGG"),
+        ]
+        evidence = {
+            "label": "seedA",
+            "candidate_id": "candidate1",
+            "transcript": "tx1",
+            "gap_side": "internal_interval",
+            "left_record": "left",
+            "right_record": "right",
+            "gap_bases": "7",
+            "k": "4",
+            "terminal_left_kmer": "AACC",
+            "terminal_right_kmer": "GGGG",
+            "terminal_gap_bridge_evidence_class": "paired_reads_bridge_gap",
+        }
+
+        guarded = module.materialize_mixed_gap_bridge_evidence(
+            evidence,
+            {"left": "TTTTAACC", "right": "GGGGAAAA"},
+            [],
+            replay_index=1,
+            local_path_reads=reads,
+            min_insert_gap_fraction=0.75,
+            replay_prefix="full_kmer_internal_interval_gap_bridge",
+        )
+        probe = module.materialize_mixed_gap_bridge_evidence(
+            evidence,
+            {"left": "TTTTAACC", "right": "GGGGAAAA"},
+            [],
+            replay_index=1,
+            local_path_reads=reads,
+            min_insert_gap_fraction=0.75,
+            replay_prefix="full_kmer_internal_interval_gap_closest_probe",
+            force_gap_closest_local_path=True,
+        )
+
+        self.assertEqual(guarded["status"], "no_read_bridge_insert")
+        self.assertEqual(probe["status"], "applied")
+        self.assertEqual(probe["selected_bridge_source"], "gap_closest_local_path_probe")
+        self.assertEqual(probe["selected_bridge_insert_sequence"], "TTTAAACC")
+        self.assertEqual(probe["selected_bridge_insert_gap_delta"], "1")
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

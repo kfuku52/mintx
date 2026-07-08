@@ -1669,6 +1669,18 @@ def main() -> int:
         ):
             promote_full_kmer_internal_interval_gap_bridge_replay(cases, args.outdir)
             write_case_summary(args.outdir, cases)
+        run_full_kmer_internal_interval_gap_closest_probe(
+            cases,
+            args.outdir,
+            args.eval_k,
+            args.full_kmer_internal_interval_gap_bridge_min_insert_gap_fraction,
+        )
+        write_full_kmer_internal_interval_gap_closest_probe_gate(
+            args.outdir / "full_kmer_internal_interval_gap_closest_probe_gate.tsv",
+            cases,
+            args.outdir,
+            args,
+        )
         write_full_kmer_internal_repeat_copy_worklist(
             args.outdir / "full_kmer_internal_repeat_copy_worklist.tsv",
             cases,
@@ -1842,6 +1854,16 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "full_kmer_internal_interval_gap_bridge_per_record.tsv",
         "full_kmer_internal_interval_gap_bridge_per_transcript": case_dir
         / "full_kmer_internal_interval_gap_bridge_per_transcript.tsv",
+        "full_kmer_internal_interval_gap_closest_probe": case_dir
+        / "mintx.full_kmer_internal_interval_gap_closest_probe.fa",
+        "full_kmer_internal_interval_gap_closest_probe_applied": case_dir
+        / "full_kmer_internal_interval_gap_closest_probe_applied.tsv",
+        "full_kmer_internal_interval_gap_closest_probe_eval": case_dir
+        / "full_kmer_internal_interval_gap_closest_probe_eval.tsv",
+        "full_kmer_internal_interval_gap_closest_probe_per_record": case_dir
+        / "full_kmer_internal_interval_gap_closest_probe_per_record.tsv",
+        "full_kmer_internal_interval_gap_closest_probe_per_transcript": case_dir
+        / "full_kmer_internal_interval_gap_closest_probe_per_transcript.tsv",
     }
 
 
@@ -5182,6 +5204,49 @@ def run_full_kmer_internal_interval_gap_bridge_replay(
         subprocess.run(command, check=True)
 
 
+def run_full_kmer_internal_interval_gap_closest_probe(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    min_insert_gap_fraction: float,
+) -> None:
+    evidence_rows = read_tsv(
+        current_outdir / "full_kmer_internal_interval_gap_bridge_evidence.tsv"
+    )
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        read_pairs = list(
+            read_pair_sequences(
+                case.reads_dir / "reads_1.fq",
+                case.reads_dir / "reads_2.fq",
+            )
+        )
+        reads = list(oriented_named_reads_from_pairs(read_pairs))
+        materialize_full_kmer_internal_interval_gap_bridge_case(
+            case.label,
+            paths["materialized"],
+            paths["full_kmer_internal_interval_gap_closest_probe"],
+            paths["full_kmer_internal_interval_gap_closest_probe_applied"],
+            evidence_rows,
+            reads,
+            read_pairs=read_pairs,
+            min_insert_gap_fraction=min_insert_gap_fraction,
+            use_local_path=True,
+            force_gap_closest_local_path=True,
+            replay_prefix="full_kmer_internal_interval_gap_closest_probe",
+        )
+        command = build_eval_for_assembly_command(
+            case,
+            paths["full_kmer_internal_interval_gap_closest_probe"],
+            paths["full_kmer_internal_interval_gap_closest_probe_eval"],
+            paths["full_kmer_internal_interval_gap_closest_probe_per_record"],
+            paths["full_kmer_internal_interval_gap_closest_probe_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
 def materialize_full_kmer_internal_interval_gap_bridge_case(
     label: str,
     assembly: Path,
@@ -5192,6 +5257,8 @@ def materialize_full_kmer_internal_interval_gap_bridge_case(
     read_pairs: list[tuple[str, str]] | None = None,
     min_insert_gap_fraction: float = 0.75,
     use_local_path: bool = False,
+    force_gap_closest_local_path: bool = False,
+    replay_prefix: str = "full_kmer_internal_interval_gap_bridge",
 ) -> None:
     records = read_fasta_records(assembly)
     records_by_name = {fasta_record_name(header): seq for header, seq in records}
@@ -5208,8 +5275,9 @@ def materialize_full_kmer_internal_interval_gap_bridge_case(
             replay_index,
             read_pairs=read_pairs,
             min_insert_gap_fraction=min_insert_gap_fraction,
-            replay_prefix="full_kmer_internal_interval_gap_bridge",
+            replay_prefix=replay_prefix,
             local_path_reads=reads if use_local_path else None,
+            force_gap_closest_local_path=force_gap_closest_local_path,
         )
         applied_rows.append(result)
         if result["status"] == "applied":
@@ -5946,6 +6014,7 @@ def materialize_mixed_gap_bridge_evidence(
     min_insert_gap_fraction: float = 0.0,
     replay_prefix: str = "direct_terminal_partial_post_bridge_mixed_gap_bridge",
     local_path_reads: list[tuple[str, str]] | None = None,
+    force_gap_closest_local_path: bool = False,
 ) -> dict[str, str]:
     evidence_class = evidence.get("terminal_gap_bridge_evidence_class", "")
     if evidence_class != "single_read_spans_gap" and not (
@@ -6023,6 +6092,27 @@ def materialize_mixed_gap_bridge_evidence(
             records_by_name,
             gap_bases,
         )
+        if force_gap_closest_local_path:
+            gap_closest_insert = local_path_gap_closest_insert_sequence(
+                local_path_summary,
+                gap_bases,
+            )
+            if gap_closest_insert is not None:
+                replay_record = f"{replay_prefix}_{replay_index}"
+                seq = left_seq + gap_closest_insert + right_seq
+                return mixed_gap_bridge_applied_row(
+                    evidence,
+                    "applied",
+                    replay_record,
+                    gap_closest_insert,
+                    [],
+                    seq,
+                    bridge_source="gap_closest_local_path_probe",
+                    local_path_summary=local_path_summary,
+                    terminal_pair_geometry=terminal_pair_geometry,
+                    exact_source_summary=exact_source_summary,
+                    fuzzy_source_summary=fuzzy_source_summary,
+                )
     if not inserts:
         if local_path:
             selected = str(local_path["insert_sequence"])
@@ -6631,6 +6721,23 @@ def add_local_path_pair_span_summary(
                 gap_closest_index
             ]
     add_local_path_repeat_copy_conflict_summary(summary)
+
+
+def local_path_gap_closest_insert_sequence(
+    summary: dict[str, str | int | list[int] | list[str]] | None,
+    gap_bases: int,
+) -> str | None:
+    if not summary:
+        return None
+    insert_bases = summary.get("candidate_insert_bases", [])
+    insert_sequences = summary.get("candidate_insert_sequences", [])
+    if not isinstance(insert_bases, list) or not isinstance(insert_sequences, list):
+        return None
+    index = gap_closest_candidate_index(insert_bases, gap_bases)
+    if index is None or index >= len(insert_sequences):
+        return None
+    sequence = insert_sequences[index]
+    return sequence if isinstance(sequence, str) else None
 
 
 def add_local_path_repeat_copy_conflict_summary(
@@ -7870,6 +7977,50 @@ def write_full_kmer_internal_interval_gap_bridge_gate(
             read_metric_tsv(
                 case_paths(current_outdir, case)[
                     "full_kmer_internal_interval_gap_bridge_eval"
+                ]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
+def write_full_kmer_internal_interval_gap_closest_probe_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)["eval"]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "full_kmer_internal_interval_gap_closest_probe_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [read_metric_tsv(case_paths(current_outdir, case)["eval"]) for case in cases]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "full_kmer_internal_interval_gap_closest_probe_eval"
                 ]
             )
             for case in cases
