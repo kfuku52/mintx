@@ -273,6 +273,75 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">short\nACGT\n", fasta)
             self.assertNotIn(">short|terminal_kmer_extend", fasta)
 
+    def test_terminal_kmer_extension_can_fallback_after_new_contained_reject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+            )
+            assembly.write_text(">core\nCCGG\n>long\nAACCGGTT\n")
+            reads.write_text("@r1\nAACCGGTT\n+\n!!!!!!!!\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--terminal-kmer-extend-left",
+                    str(reads),
+                    "--terminal-kmer-extend-k",
+                    "4",
+                    "--terminal-kmer-extend-min-count",
+                    "1",
+                    "--terminal-kmer-extend-max-add-per-side",
+                    "2",
+                    "--terminal-kmer-extend-reject-new-contained-records",
+                    "--terminal-kmer-extend-reject-fallback-max-add-per-side",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["terminal_kmer_extend_records"], "1")
+            self.assertEqual(
+                summary_row["terminal_kmer_extend_rejected_new_contained_records"],
+                "0",
+            )
+            self.assertEqual(
+                summary_row["terminal_kmer_extend_reject_fallback_records"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["terminal_kmer_extend_reject_fallback_bases"],
+                "2",
+            )
+            fasta = out.read_text()
+            self.assertIn(
+                ">core|terminal_kmer_extend|k=4|min_count=1|prefix=1|suffix=1\nACCGGT\n",
+                fasta,
+            )
+            self.assertIn(">long\nAACCGGTT\n", fasta)
+
     def test_terminal_kmer_extension_can_skip_short_records(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

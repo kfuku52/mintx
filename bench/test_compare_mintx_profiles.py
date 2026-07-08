@@ -387,6 +387,14 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             100,
         )
         self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side,
+            90,
+        )
+        self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_max_add_per_side,
+            60,
+        )
+        self.assertEqual(
             args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss,
             0.0005,
         )

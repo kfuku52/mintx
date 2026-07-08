@@ -54,6 +54,8 @@ SUMMARY_FIELDS = [
     "terminal_kmer_extend_total_bases",
     "terminal_kmer_extend_rejected_new_contained_records",
     "terminal_kmer_extend_rejected_new_contained_bases",
+    "terminal_kmer_extend_reject_fallback_records",
+    "terminal_kmer_extend_reject_fallback_bases",
     "terminal_kmer_extend_total_add_filtered_records",
     "terminal_kmer_extend_total_add_filtered_bases",
     "terminal_kmer_extend_skipped_short_records",
@@ -61,6 +63,7 @@ SUMMARY_FIELDS = [
     "terminal_kmer_extend_k",
     "terminal_kmer_extend_min_count",
     "terminal_kmer_extend_max_add_per_side",
+    "terminal_kmer_extend_reject_fallback_max_add_per_side",
     "terminal_kmer_extend_min_record_bases",
     "terminal_kmer_extend_min_total_add_bases",
     "terminal_kmer_extend_read_records",
@@ -137,6 +140,8 @@ class TerminalKmerExtensionSummary:
     suffix_bases: int = 0
     rejected_new_contained_records: int = 0
     rejected_new_contained_bases: int = 0
+    reject_fallback_records: int = 0
+    reject_fallback_bases: int = 0
     total_add_filtered_records: int = 0
     total_add_filtered_bases: int = 0
     skipped_short_records: int = 0
@@ -145,6 +150,7 @@ class TerminalKmerExtensionSummary:
     k: int = 0
     min_count: int = 0
     max_add_per_side: int = 0
+    reject_fallback_max_add_per_side: int = 0
     min_record_bases: int = 0
     min_total_add_bases: int = 0
 
@@ -402,6 +408,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--terminal-kmer-extend-reject-fallback-max-add-per-side",
+        type=int,
+        default=0,
+        help=(
+            "when --terminal-kmer-extend-reject-new-contained-records rejects "
+            "an extension, retry once with this smaller max-add cap; zero disables"
+        ),
+    )
+    parser.add_argument(
         "--terminal-kmer-extend-append",
         action="store_true",
         help=(
@@ -558,6 +573,18 @@ def main() -> int:
         if args.terminal_kmer_extend_min_total_add_bases < 0:
             raise SystemExit(
                 "--terminal-kmer-extend-min-total-add-bases must be non-negative"
+            )
+        if args.terminal_kmer_extend_reject_fallback_max_add_per_side < 0:
+            raise SystemExit(
+                "--terminal-kmer-extend-reject-fallback-max-add-per-side must be non-negative"
+            )
+        if (
+            args.terminal_kmer_extend_reject_fallback_max_add_per_side
+            and args.terminal_kmer_extend_reject_fallback_max_add_per_side
+            >= args.terminal_kmer_extend_max_add_per_side
+        ):
+            raise SystemExit(
+                "--terminal-kmer-extend-reject-fallback-max-add-per-side must be smaller than --terminal-kmer-extend-max-add-per-side"
             )
     if args.terminal_kmer_restitch_min_overlap < 1:
         raise SystemExit("--terminal-kmer-restitch-min-overlap must be positive")
@@ -807,6 +834,9 @@ def main() -> int:
             reject_new_contained_records=(
                 args.terminal_kmer_extend_reject_new_contained_records
             ),
+            reject_fallback_max_add_per_side=(
+                args.terminal_kmer_extend_reject_fallback_max_add_per_side
+            ),
             append_extended_records=args.terminal_kmer_extend_append,
             require_both_sides=args.terminal_kmer_extend_require_both_sides,
         )
@@ -841,6 +871,7 @@ def main() -> int:
                 reject_new_contained_records=(
                     args.terminal_kmer_extend_reject_new_contained_records
                 ),
+                reject_fallback_max_add_per_side=0,
                 append_extended_records=False,
                 require_both_sides=False,
             )
@@ -1255,6 +1286,7 @@ def terminal_kmer_extend_records(
     min_record_bases: int = 0,
     min_total_add_bases: int = 0,
     reject_new_contained_records: bool = False,
+    reject_fallback_max_add_per_side: int = 0,
     append_extended_records: bool = False,
     require_both_sides: bool = False,
 ) -> tuple[list[tuple[str, str]], TerminalKmerExtensionSummary]:
@@ -1270,6 +1302,7 @@ def terminal_kmer_extend_records(
         k=k,
         min_count=min_count,
         max_add_per_side=max_add_per_side,
+        reject_fallback_max_add_per_side=reject_fallback_max_add_per_side,
         min_record_bases=min_record_bases,
         min_total_add_bases=min_total_add_bases,
     )
@@ -1305,10 +1338,46 @@ def terminal_kmer_extend_records(
             idx,
             records,
         ):
-            summary.rejected_new_contained_records += 1
-            summary.rejected_new_contained_bases += len(prefix) + len(suffix)
-            extended.append((name, sequence))
-            continue
+            if reject_fallback_max_add_per_side:
+                (
+                    fallback_sequence,
+                    fallback_prefix,
+                    fallback_suffix,
+                ) = terminal_kmer_extend_sequence(
+                    sequence,
+                    counts,
+                    k=k,
+                    min_count=min_count,
+                    max_add_per_side=reject_fallback_max_add_per_side,
+                )
+                fallback_total_add = len(fallback_prefix) + len(fallback_suffix)
+                if (
+                    fallback_sequence != sequence
+                    and (not require_both_sides or (fallback_prefix and fallback_suffix))
+                    and fallback_total_add >= min_total_add_bases
+                    and not newly_contains_other_record(
+                        sequence,
+                        fallback_sequence,
+                        idx,
+                        records,
+                    )
+                ):
+                    summary.reject_fallback_records += 1
+                    summary.reject_fallback_bases += fallback_total_add
+                    new_sequence = fallback_sequence
+                    prefix = fallback_prefix
+                    suffix = fallback_suffix
+                    total_add = fallback_total_add
+                else:
+                    summary.rejected_new_contained_records += 1
+                    summary.rejected_new_contained_bases += len(prefix) + len(suffix)
+                    extended.append((name, sequence))
+                    continue
+            else:
+                summary.rejected_new_contained_records += 1
+                summary.rejected_new_contained_bases += len(prefix) + len(suffix)
+                extended.append((name, sequence))
+                continue
         summary.records += 1
         summary.prefix_bases += len(prefix)
         summary.suffix_bases += len(suffix)
@@ -2026,6 +2095,12 @@ def write_summary(
         "terminal_kmer_extend_rejected_new_contained_bases": str(
             terminal_kmer_extend_summary.rejected_new_contained_bases
         ),
+        "terminal_kmer_extend_reject_fallback_records": str(
+            terminal_kmer_extend_summary.reject_fallback_records
+        ),
+        "terminal_kmer_extend_reject_fallback_bases": str(
+            terminal_kmer_extend_summary.reject_fallback_bases
+        ),
         "terminal_kmer_extend_total_add_filtered_records": str(
             terminal_kmer_extend_summary.total_add_filtered_records
         ),
@@ -2051,6 +2126,11 @@ def write_summary(
         "terminal_kmer_extend_max_add_per_side": (
             str(terminal_kmer_extend_summary.max_add_per_side)
             if terminal_kmer_extend_summary.max_add_per_side
+            else ""
+        ),
+        "terminal_kmer_extend_reject_fallback_max_add_per_side": (
+            str(terminal_kmer_extend_summary.reject_fallback_max_add_per_side)
+            if terminal_kmer_extend_summary.reject_fallback_max_add_per_side
             else ""
         ),
         "terminal_kmer_extend_min_record_bases": str(

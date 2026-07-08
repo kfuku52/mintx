@@ -11,6 +11,65 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 654 Terminal-Cap Reject Fallback
+
+Cycle 654 promotes the useful part of the Cycle653 cap probe. The additive
+read-terminal replay now tries a longer terminal k-mer extension cap
+(`max_add_per_side=90`) but, when the new sequence would newly contain another
+output record, retries the same record with the previous cap (`60`) before
+rejecting it. This keeps the seed3 long one-sided recovery while avoiding the
+seed1 regression caused by losing a safe shorter extension.
+
+Implementation:
+
+- `bench/materialize_read_terminal_mate_union_rescue.py` adds
+  `--terminal-kmer-extend-reject-fallback-max-add-per-side`.
+- `bench/compare.py` sets the additive preset to terminal cap `90` with
+  reject fallback cap `60`; non-additive profiles keep cap `60` and no fallback.
+- Summary TSVs now report reject-fallback record/base counts and the fallback
+  cap.
+
+Artifacts:
+
+- Current Cycle654 panel:
+  `work/cycle654-terminal-cap-fallback/<dataset>/summary.tsv`
+- 1-cycle reference:
+  `work/cycle653-replay-per-transcript/<dataset>/summary.tsv`
+- 10-cycle traceable same-benchmark reference:
+  `work/cycle644-read-terminal-kmer-preserving-prune/j084-compare/summary.tsv`
+  for `arabidopsis_seed1`; the other three panel datasets were not run in that
+  Cycle644 artifact.
+
+Cycle654 comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases | terminal extensions | reject fallbacks |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | 644 | 0.931 | 37.4 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 5 | 187 | 123,869 | 21 | n/a |
+| arabidopsis_seed1 | 653 | 0.994 | 42.2 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 1 | 162 | 99,532 | 21 | n/a |
+| arabidopsis_seed1 | 654 | 1.023 | 40.7 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 2 | 162 | 100,810 | 24 | 4 |
+| arabidopsis_seed2 | 644 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed2 | 653 | 12.249 | 47.7 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 | 24 | n/a |
+| arabidopsis_seed2 | 654 | 9.963 | 51.8 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 | 29 | 5 |
+| arabidopsis_seed3 | 644 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed3 | 653 | 0.977 | 40.7 | 0.46 | 0.92 | 0.7243 | 0.72 | 0.9991 | 15 | 180 | 109,794 | 31 | n/a |
+| arabidopsis_seed3 | 654 | 1.070 | 37.3 | 0.50 | 0.92 | 0.7293 | 0.72 | 0.9991 | 15 | 180 | 111,917 | 38 | 7 |
+| yeast_seed1 | 644 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| yeast_seed1 | 653 | 0.483 | 33.4 | 0.58 | 0.92 | 0.7791 | 0.62 | 0.9978 | 15 | 177 | 80,012 | 25 | n/a |
+| yeast_seed1 | 654 | 0.509 | 33.3 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,768 | 29 | 3 |
+
+Interpretation:
+
+- The fallback converts the Cycle653 cap90 probe into a default-safe gain on
+  this panel: Arabidopsis seed3 full+contained improves `0.46 -> 0.50`, while
+  Arabidopsis seed1, Arabidopsis seed2, and yeast seed1 headline recall remains
+  unchanged.
+- Arabidopsis seed1 uncontained rises from `1` to `2`, so the change is not a
+  pure cleanup win. It is still far below the Cycle644 same-benchmark baseline
+  (`5`) and preserves precision at `1.0000`.
+- Reject fallbacks are active in all four Cycle654 runs, confirming that the
+  previous cap remains useful as a containment-safe backup rather than a
+  replaced behavior.
+
 ## Cycle 653 Replay Per-Transcript Diagnostics
 
 Cycle 653 does not promote a new assembly behavior. It adds the missing

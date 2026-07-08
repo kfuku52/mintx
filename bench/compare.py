@@ -2658,6 +2658,15 @@ def main() -> int:
         default=DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-reject-fallback-max-add-per-side",
+        type=int,
+        default=0,
+        help=(
+            "retry rejected terminal-kmer extensions with this smaller max-add "
+            "cap before giving up"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-record-bases",
         type=int,
         default=None,
@@ -3566,7 +3575,16 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_total_add_bases = (
             100 if additive else 0
         )
-    set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
+        90 if additive else 60,
+    )
+    set_default_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_max_add_per_side",
+        60 if additive else 0,
+    )
     if (
         getattr(
             args,
@@ -6941,6 +6959,18 @@ def run_read_terminal_mate_union_rescue_replay(
             False,
         ):
             cmd.append("--terminal-kmer-extend-reject-new-contained-records")
+            fallback_max_add = getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_max_add_per_side",
+                0,
+            )
+            if fallback_max_add:
+                cmd.extend(
+                    [
+                        "--terminal-kmer-extend-reject-fallback-max-add-per-side",
+                        str(fallback_max_add),
+                    ]
+                )
         if getattr(
             args,
             "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_append",
@@ -12578,11 +12608,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_total_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_new_contained_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_rejected_new_contained_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_skipped_short_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_skipped_short_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_k",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_count",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_fallback_max_add_per_side",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_record_bases",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_read_records",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
