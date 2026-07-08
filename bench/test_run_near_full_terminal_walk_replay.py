@@ -374,6 +374,44 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertIn("--summary-out", rows[0]["command"])
             self.assertIn("--replay-out", rows[0]["command"])
 
+    def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "write_outputs.py"
+            selected = root / "selected.tsv"
+            replay = root / "replay.fa"
+            plan = root / "plan.tsv"
+            summary = root / "summary.tsv"
+            script.write_text(
+                "import sys\n"
+                "from pathlib import Path\n"
+                "Path(sys.argv[1]).write_text('id\\nrow1\\n')\n"
+                "Path(sys.argv[2]).write_text('>r1\\nAC\\n>r2\\nGT\\n')\n"
+                "Path(sys.argv[3]).write_text('candidate_rows\\tready_rows\\n3\\t2\\n')\n"
+            )
+            tool_summary = root / "tool.summary.tsv"
+            plan.write_text(
+                "label\tcandidate_id\ttool\tsource_record\tside\tout\tselected_out\t"
+                "summary_out\tfasta_out\treplay_out\tcommand\n"
+                f"seedA\twalk1\tmock.py\textended1\tleft\t{root / 'out.tsv'}\t"
+                f"{selected}\t{tool_summary}\t{root / 'out.fa'}\t"
+                f"{replay}\t{sys.executable} {script} {selected} {replay} {tool_summary}\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.run_candidate_residual_next_stage_plan(plan, summary)
+
+            with summary.open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["returncode"], "0")
+            self.assertEqual(rows[0]["candidate_rows"], "3")
+            self.assertEqual(rows[0]["ready_rows"], "2")
+            self.assertEqual(rows[0]["selected_rows"], "1")
+            self.assertEqual(rows[0]["replay_records"], "2")
+
     def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

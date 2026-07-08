@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -146,6 +147,23 @@ CANDIDATE_RESIDUAL_NEXT_STAGE_PLAN_FIELDS = [
     "replay_out",
     "command",
 ]
+CANDIDATE_RESIDUAL_NEXT_STAGE_RUN_FIELDS = [
+    "label",
+    "candidate_id",
+    "tool",
+    "source_record",
+    "side",
+    "returncode",
+    "candidate_rows",
+    "ready_rows",
+    "selected_rows",
+    "replay_records",
+    "out",
+    "selected_out",
+    "summary_out",
+    "fasta_out",
+    "replay_out",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -220,6 +238,14 @@ def main() -> int:
         ),
     )
     parser.add_argument("--eval-k", default="25")
+    parser.add_argument(
+        "--run-candidate-residual-next-stage-plan",
+        action="store_true",
+        help=(
+            "after writing candidate_residual_next_stage_plan.tsv, execute each "
+            "planned residual next-stage command and summarize its outputs"
+        ),
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -335,6 +361,11 @@ def main() -> int:
             cases,
             args.outdir,
         )
+        if args.run_candidate_residual_next_stage_plan:
+            run_candidate_residual_next_stage_plan(
+                args.outdir / "candidate_residual_next_stage_plan.tsv",
+                args.outdir / "candidate_residual_next_stage_run_summary.tsv",
+            )
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -851,6 +882,51 @@ def candidate_residual_next_stage_plan_row(
         "replay_out": str(replay_out),
         "command": " ".join(shell_quote(part) for part in command),
     }
+
+
+def run_candidate_residual_next_stage_plan(plan_path: Path, summary_path: Path) -> None:
+    rows = []
+    for row in read_tsv(plan_path):
+        command = shlex.split(row.get("command", ""))
+        result = subprocess.run(command, check=True)
+        rows.append(
+            {
+                "label": row.get("label", ""),
+                "candidate_id": row.get("candidate_id", ""),
+                "tool": row.get("tool", ""),
+                "source_record": row.get("source_record", ""),
+                "side": row.get("side", ""),
+                "returncode": str(result.returncode),
+                "candidate_rows": tool_summary_value(row, "candidate_rows"),
+                "ready_rows": tool_summary_value(row, "ready_rows"),
+                "selected_rows": str(
+                    count_tsv_data_rows(Path(row.get("selected_out", "")))
+                ),
+                "replay_records": str(
+                    count_fasta_records(Path(row.get("replay_out", "")))
+                ),
+                "out": row.get("out", ""),
+                "selected_out": row.get("selected_out", ""),
+                "summary_out": row.get("summary_out", ""),
+                "fasta_out": row.get("fasta_out", ""),
+                "replay_out": row.get("replay_out", ""),
+            }
+        )
+    write_tsv(summary_path, rows, CANDIDATE_RESIDUAL_NEXT_STAGE_RUN_FIELDS)
+
+
+def tool_summary_value(row: dict[str, str], field: str) -> str:
+    summary_path = Path(row.get("summary_out", ""))
+    if not summary_path.exists():
+        return ""
+    return read_single_tsv(summary_path).get(field, "")
+
+
+def count_tsv_data_rows(path: Path) -> int:
+    if not path.exists():
+        return 0
+    with path.open() as handle:
+        return max(sum(1 for _ in handle) - 1, 0)
 
 
 def candidate_has_residual_gap(row: dict[str, str]) -> bool:

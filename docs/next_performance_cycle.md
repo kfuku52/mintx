@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle704 makes the residual next-stage plan executable from the near-full
+terminal-walk replay runner. Passing
+`--run-candidate-residual-next-stage-plan` now runs each planned
+`materialize_terminal_read_overlap_extensions.py` command and writes
+`candidate_residual_next_stage_run_summary.tsv` with return code,
+tool-level `candidate_rows`/`ready_rows`, selected rows, and replay FASTA record
+count. Replaying the Cycle703 operating point keeps all four materialized FASTA
+files byte-identical and leaves metrics unchanged: full+contained recall
+`0.585`, partial/full recall `0.920`, mean transcript coverage `0.780850`,
+records `179.50`, uncontained `9.0`, and chimeric rate `0.049622`. The executed
+seed3 `AT3G46440.1` residual plan returned `0` but produced
+`candidate_rows=0`, `ready_rows=0`, and `selected_rows=0` with default
+read-overlap settings (`source_record=partial_terminal_extension_1`, `side=left`,
+`min_overlap_bases=40`, `max_extension_bases=125`), so the remaining 125 bp gap
+needs a relaxed overlap/tail-completion follow-up rather than the default
+read-overlap path. Compared with the 10-cycle reference Cycle694 and previous
+Cycle703, Cycle704 is metric-neutral and preserves the lower record count after
+removing the no-effect gap-bound row. The comparison table is
+`work/cycle704-run-residual-next-stage-plan/cycle704_performance_comparison.tsv`.
+
 Cycle703 adds a runnable residual next-stage plan beside the terminal-walk
 residual worklist. The runner now writes
 `candidate_residual_next_stage_plan.tsv`, converting each residual-gap row into
