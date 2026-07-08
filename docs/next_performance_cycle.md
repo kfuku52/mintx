@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle727 adds a stricter direct replay filter mode and uses it to probe a wider
+terminal-partial candidate set. The direct effect filter now supports
+`--direct-terminal-partial-read-overhang-filter-mode full-plus`, which keeps
+only replay rows that convert a target transcript to full/contained and drops
+coverage-only or unchanged effects after the post-replay evaluation. Running
+Cycle727 with the direct interval coverage floor relaxed from `0.8` to `0.6`,
+fuzzy top-support overhang families enabled, full-plus filtering, and all-case
+gates increases direct plan rows from `15` to `19`. Three extra risky rows are
+filtered (`AT1G30814.1`, `AT1G30814.2`, and yeast `YNL105W_mRNA`), while the two
+known strict partial->full gains remain. The four-case performance therefore
+matches Cycle726: full+contained recall `0.600`, partial/full recall `0.920`,
+mean transcript coverage `0.781398`, records `180.25`, uncontained `9.0`, and
+chimeric rate `0.049359`. The comparison table is
+`work/cycle727-wide-direct-fullplus-filter/cycle727_performance_comparison.tsv`,
+and the direct summary reports total `plan_rows=19`,
+`status_counts=applied:2;filtered_no_transcript_effect:3;low_support_margin:9;no_mate_source_kmer_support:1;no_overhang:4`.
+This cycle does not add recall, but it shows that the effect filter can safely
+support wider direct-overhang probing without repeating the Cycle725 regression.
+
 Cycle726 adds a direct terminal-partial replay effect filter and fixes replay
 record naming for the direct stage. The read-overhang materializer now accepts a
 `--replay-record-prefix`; the direct runner uses

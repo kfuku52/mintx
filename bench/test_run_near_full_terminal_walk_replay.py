@@ -1194,6 +1194,58 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 {"direct_terminal_partial_read_overhang_1"},
             )
 
+    def test_direct_terminal_partial_filter_mode_can_require_full_plus_gain(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            paths["dir"].mkdir(parents=True)
+            write_per_transcript(
+                paths["per_transcript"],
+                status="partial",
+                coverage="0.80",
+                covered="80",
+                gap="20",
+            )
+            write_per_transcript(
+                paths["direct_terminal_partial_read_overhang_per_transcript"],
+                status="partial",
+                coverage="0.90",
+                covered="90",
+                gap="10",
+            )
+            paths["direct_terminal_partial_read_overhang_applied"].write_text(
+                "label\tcandidate_id\ttranscripts\tstatus\treplay_record\n"
+                "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\t"
+                "direct_terminal_partial_read_overhang_1\n"
+            )
+
+            any_effect_rows = module.direct_terminal_partial_read_overhang_filtered_rows(
+                paths,
+                "any-effect",
+            )
+            full_plus_rows = module.direct_terminal_partial_read_overhang_filtered_rows(
+                paths,
+                "full-plus",
+            )
+
+            self.assertEqual(any_effect_rows[0]["status"], "applied")
+            self.assertEqual(
+                full_plus_rows[0]["status"],
+                "filtered_no_transcript_effect",
+            )
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

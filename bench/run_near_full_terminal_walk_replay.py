@@ -528,6 +528,12 @@ def main() -> int:
         help="drop direct overhang replay records whose target transcript does not improve",
     )
     parser.add_argument(
+        "--direct-terminal-partial-read-overhang-filter-mode",
+        choices=["any-effect", "full-plus"],
+        default="any-effect",
+        help="transcript-effect threshold for direct overhang replay filtering",
+    )
+    parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
         type=float,
         default=0.8,
@@ -782,6 +788,7 @@ def main() -> int:
                     cases,
                     args.outdir,
                     args.eval_k,
+                    args.direct_terminal_partial_read_overhang_filter_mode,
                 )
             write_direct_terminal_partial_read_overhang_summary(
                 args.outdir / "direct_terminal_partial_read_overhang_summary.tsv",
@@ -2736,10 +2743,14 @@ def filter_direct_terminal_partial_read_overhang_replay(
     cases: list[Case],
     current_outdir: Path,
     eval_k: int,
+    filter_mode: str,
 ) -> None:
     for case in cases:
         paths = case_paths(current_outdir, case)
-        filtered_rows = direct_terminal_partial_read_overhang_filtered_rows(paths)
+        filtered_rows = direct_terminal_partial_read_overhang_filtered_rows(
+            paths,
+            filter_mode,
+        )
         write_tsv(
             paths["direct_terminal_partial_read_overhang_applied"],
             filtered_rows,
@@ -2766,6 +2777,7 @@ def filter_direct_terminal_partial_read_overhang_replay(
 
 def direct_terminal_partial_read_overhang_filtered_rows(
     paths: dict[str, Path],
+    filter_mode: str = "any-effect",
 ) -> list[dict[str, str]]:
     base_transcripts = read_transcripts(paths["per_transcript"])
     post_transcripts = read_transcripts(
@@ -2779,6 +2791,7 @@ def direct_terminal_partial_read_overhang_filtered_rows(
             row,
             base_transcripts,
             post_transcripts,
+            filter_mode,
         ):
             out["status"] = "filtered_no_transcript_effect"
         filtered.append(out)
@@ -2789,6 +2802,7 @@ def direct_overhang_row_improves_transcript(
     row: dict[str, str],
     base_transcripts: dict[str, dict[str, str]],
     post_transcripts: dict[str, dict[str, str]],
+    filter_mode: str = "any-effect",
 ) -> bool:
     for transcript in split_multi(row.get("transcripts", "")):
         baseline = base_transcripts.get(transcript, {})
@@ -2799,6 +2813,8 @@ def direct_overhang_row_improves_transcript(
             post.get("status", "")
         ):
             return True
+        if filter_mode == "full-plus":
+            continue
         if not_partial_or_full(baseline.get("status", "")) and is_partial_or_full(
             post.get("status", "")
         ):
