@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle765 converts the Cycle764 candidate-level artifact audit into a safe
+promotion guard for risky/noisy gap-closest local-path bridges. The runner now
+builds the raw gap-closest probe, audits applied records, filters blocked
+records out into `mintx.full_kmer_internal_interval_gap_closest_safe_probe.fa`,
+and evaluates/gates that safe probe separately. This keeps the risky search
+measurable while preventing known artifact candidates from becoming default
+assembly records.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle755 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle764 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle765 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle765-gap-closest-safe-probe/cycle765_performance_comparison.tsv`.
+The raw gap-closest probe still fails on yeast and total because it adds one
+uncontained/chimeric record. The safe-probe gate at
+`work/cycle765-gap-closest-safe-probe/full_kmer_internal_interval_gap_closest_safe_probe_gate.tsv`
+passes all cases with zero deltas after filtering
+`full_kmer_internal_interval_gap_closest_probe_1`. The filter table
+`work/cycle765-gap-closest-safe-probe/full_kmer_internal_interval_gap_closest_safe_probe_filter.tsv`
+marks that replay record as `blocked` with artifact class
+`uncontained;uncontained_truth_kmer_supported` and action
+`block_until_independent_near_gap_or_repeat_copy_evidence`. In yeast, the raw
+probe FASTA has 187 records and includes the blocked replay record, while the
+safe-probe FASTA has 186 records and excludes it. This is not a recall gain yet,
+but it creates a reusable no-regression promotion path for future risky
+gap-closest candidates: candidates can be explored aggressively, then promoted
+only if the per-record audit does not classify them as blocked.
+
 Cycle764 adds a candidate-level artifact audit for the risky/noisy gap-closest
 local-path bridge probe. The promoted assembly path is unchanged, but the probe
 now writes `full_kmer_internal_interval_gap_closest_probe_artifacts.tsv`, which

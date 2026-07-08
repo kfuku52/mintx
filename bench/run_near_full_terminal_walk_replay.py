@@ -696,6 +696,15 @@ FULL_KMER_INTERNAL_GAP_CLOSEST_PROBE_ARTIFACT_FIELDS = [
     "selected_bridge_fuzzy_source_near_gap_count",
     "recommended_action",
 ]
+FULL_KMER_INTERNAL_GAP_CLOSEST_SAFE_PROBE_FILTER_FIELDS = [
+    "label",
+    "replay_record",
+    "candidate_id",
+    "transcript",
+    "filter_status",
+    "artifact_class",
+    "recommended_action",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1709,6 +1718,21 @@ def main() -> int:
             cases,
             args.outdir,
         )
+        run_full_kmer_internal_interval_gap_closest_safe_probe(
+            cases,
+            args.outdir,
+            args.eval_k,
+            args.outdir
+            / "full_kmer_internal_interval_gap_closest_probe_artifacts.tsv",
+            args.outdir
+            / "full_kmer_internal_interval_gap_closest_safe_probe_filter.tsv",
+        )
+        write_full_kmer_internal_interval_gap_closest_safe_probe_gate(
+            args.outdir / "full_kmer_internal_interval_gap_closest_safe_probe_gate.tsv",
+            cases,
+            args.outdir,
+            args,
+        )
         write_full_kmer_internal_repeat_copy_worklist(
             args.outdir / "full_kmer_internal_repeat_copy_worklist.tsv",
             cases,
@@ -1892,6 +1916,14 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "full_kmer_internal_interval_gap_closest_probe_per_record.tsv",
         "full_kmer_internal_interval_gap_closest_probe_per_transcript": case_dir
         / "full_kmer_internal_interval_gap_closest_probe_per_transcript.tsv",
+        "full_kmer_internal_interval_gap_closest_safe_probe": case_dir
+        / "mintx.full_kmer_internal_interval_gap_closest_safe_probe.fa",
+        "full_kmer_internal_interval_gap_closest_safe_probe_eval": case_dir
+        / "full_kmer_internal_interval_gap_closest_safe_probe_eval.tsv",
+        "full_kmer_internal_interval_gap_closest_safe_probe_per_record": case_dir
+        / "full_kmer_internal_interval_gap_closest_safe_probe_per_record.tsv",
+        "full_kmer_internal_interval_gap_closest_safe_probe_per_transcript": case_dir
+        / "full_kmer_internal_interval_gap_closest_safe_probe_per_transcript.tsv",
     }
 
 
@@ -5275,6 +5307,81 @@ def run_full_kmer_internal_interval_gap_closest_probe(
         subprocess.run(command, check=True)
 
 
+def run_full_kmer_internal_interval_gap_closest_safe_probe(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    artifacts_path: Path,
+    filter_out: Path,
+) -> None:
+    artifacts = read_tsv(artifacts_path)
+    filter_rows = []
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        records = read_fasta_records(paths["full_kmer_internal_interval_gap_closest_probe"])
+        filtered_records, rows = filter_gap_closest_probe_records(
+            case.label,
+            records,
+            artifacts,
+        )
+        filter_rows.extend(rows)
+        write_fasta_records(
+            paths["full_kmer_internal_interval_gap_closest_safe_probe"],
+            filtered_records,
+        )
+        command = build_eval_for_assembly_command(
+            case,
+            paths["full_kmer_internal_interval_gap_closest_safe_probe"],
+            paths["full_kmer_internal_interval_gap_closest_safe_probe_eval"],
+            paths["full_kmer_internal_interval_gap_closest_safe_probe_per_record"],
+            paths["full_kmer_internal_interval_gap_closest_safe_probe_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+    write_tsv(filter_out, filter_rows, FULL_KMER_INTERNAL_GAP_CLOSEST_SAFE_PROBE_FILTER_FIELDS)
+
+
+def filter_gap_closest_probe_records(
+    label: str,
+    records: list[tuple[str, str]],
+    artifacts: list[dict[str, str]],
+) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
+    artifact_by_record = {
+        row.get("replay_record", ""): row
+        for row in artifacts
+        if row.get("label", "") == label and row.get("replay_record", "")
+    }
+    rows = []
+    kept = []
+    for header, seq in records:
+        record_name = fasta_record_name(header)
+        artifact = artifact_by_record.get(record_name)
+        if not artifact:
+            kept.append((header, seq))
+            continue
+        action = artifact.get("recommended_action", "")
+        filter_status = (
+            "blocked"
+            if action.startswith("block_until_")
+            else "kept_for_safe_probe"
+        )
+        rows.append(
+            {
+                "label": label,
+                "replay_record": record_name,
+                "candidate_id": artifact.get("candidate_id", ""),
+                "transcript": artifact.get("transcript", ""),
+                "filter_status": filter_status,
+                "artifact_class": artifact.get("artifact_class", ""),
+                "recommended_action": action,
+            }
+        )
+        if filter_status != "blocked":
+            kept.append((header, seq))
+    return kept, rows
+
+
 def materialize_full_kmer_internal_interval_gap_bridge_case(
     label: str,
     assembly: Path,
@@ -8049,6 +8156,50 @@ def write_full_kmer_internal_interval_gap_closest_probe_gate(
             read_metric_tsv(
                 case_paths(current_outdir, case)[
                     "full_kmer_internal_interval_gap_closest_probe_eval"
+                ]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
+def write_full_kmer_internal_interval_gap_closest_safe_probe_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)["eval"]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "full_kmer_internal_interval_gap_closest_safe_probe_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [read_metric_tsv(case_paths(current_outdir, case)["eval"]) for case in cases]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "full_kmer_internal_interval_gap_closest_safe_probe_eval"
                 ]
             )
             for case in cases

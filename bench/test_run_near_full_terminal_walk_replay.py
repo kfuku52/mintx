@@ -2237,6 +2237,42 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             "block_until_independent_near_gap_or_repeat_copy_evidence",
         )
 
+    def test_filter_gap_closest_probe_records_removes_blocked_records(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        kept, rows = module.filter_gap_closest_probe_records(
+            "seedA",
+            [
+                ("base_record", "AAAA"),
+                ("probe_blocked detail", "CCCC"),
+                ("probe_kept", "GGGG"),
+            ],
+            [
+                {
+                    "label": "seedA",
+                    "replay_record": "probe_blocked",
+                    "candidate_id": "candidate1",
+                    "transcript": "tx1",
+                    "artifact_class": "uncontained",
+                    "recommended_action": (
+                        "block_until_independent_near_gap_or_repeat_copy_evidence"
+                    ),
+                },
+                {
+                    "label": "seedA",
+                    "replay_record": "probe_kept",
+                    "candidate_id": "candidate2",
+                    "transcript": "tx2",
+                    "artifact_class": "no_record_artifact",
+                    "recommended_action": "eligible_for_broader_probe_gate",
+                },
+            ],
+        )
+
+        self.assertEqual([header for header, _ in kept], ["base_record", "probe_kept"])
+        self.assertEqual([row["filter_status"] for row in rows], ["blocked", "kept_for_safe_probe"])
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
