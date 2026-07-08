@@ -245,6 +245,40 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 module.validate_expected_input_manifest(expected, actual_rows)
             self.assertIn("seedA.left_read_records", str(raised.exception))
 
+    def test_candidate_effect_summary_groups_effect_classes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate_delta = root / "candidate_delta.tsv"
+            candidate_delta.write_text(
+                "label\timpact_baseline\tcandidate_id\twalk_stop_reason\ttranscripts\t"
+                "transcript_count\tstatus_deltas\teffect_class\tfull_plus_gain\t"
+                "partial_or_full_gain\tmean_delta_interval_coverage\t"
+                "total_delta_covered_bases\ttotal_largest_gap_reduction_bases\n"
+                "seedA\tbase\twalk1\tdead_end\ttx1\t1\tpartial->full\t"
+                "full_plus_gain\t1\t0\t0.1\t20\t20\n"
+                "seedA\tbase\twalk2\tdead_end\ttx2\t1\tunchanged\t"
+                "coverage_gain\t0\t0\t0.05\t7\t7\n"
+                "seedA\tbase\twalk3\tdead_end\ttx3\t1\tunchanged\t"
+                "no_measured_effect\t0\t0\t0\t0\t0\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_effect_summary(
+                root / "candidate_effect_summary.tsv", candidate_delta
+            )
+
+            with (root / "candidate_effect_summary.tsv").open() as handle:
+                rows = {
+                    row["effect_class"]: row
+                    for row in csv.DictReader(handle, delimiter="\t")
+                }
+            self.assertEqual(rows["full_plus_gain"]["candidate_rows"], "1")
+            self.assertEqual(rows["full_plus_gain"]["full_plus_gain"], "1")
+            self.assertEqual(rows["coverage_gain"]["total_delta_covered_bases"], "7")
+            self.assertEqual(rows["no_measured_effect"]["candidate_rows"], "1")
+
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
     values = {

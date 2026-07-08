@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle695 adds an aggregate candidate-effect summary for the near-full
+terminal-walk runner. After writing `candidate_delta_summary.tsv`, the runner
+now also writes `candidate_effect_summary.tsv`, grouping applied candidates by
+`effect_class` and summing candidate rows, full+contained gains, partial/full
+gains, covered-base deltas, and largest-gap reductions. Re-running the Cycle694
+operating point with the expected input manifest exactly reproduces all four
+materialized sequence sets and keeps a header-only
+`transcript_delta_summary.tsv`. Metrics are unchanged from Cycle694: mean
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.75`, uncontained `9.0`, and chimeric rate
+`0.049511`. The new summary reports `full_plus_gain=6` candidates with `777`
+covered bases and `511` largest-gap bases recovered, one `coverage_gain`
+candidate with `+76` covered bases, and one `no_measured_effect` candidate with
+zero measured transcript benefit. Compared with the 10-cycle reference
+Cycle685, Cycle695 improves full+contained recall `0.580 -> 0.585` and mean
+coverage `0.780393 -> 0.780850` without raising uncontained. The comparison
+table is
+`work/cycle695-candidate-effect-summary/cycle695_performance_comparison.tsv`.
+
 Cycle694 makes applied terminal-walk effects directly classifiable. The
 near-full terminal-walk runner now adds `effect_class` to
 `candidate_delta_summary.tsv`, assigning each applied candidate to

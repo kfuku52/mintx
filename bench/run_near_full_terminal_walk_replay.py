@@ -79,6 +79,14 @@ CANDIDATE_DELTA_FIELDS = [
     "total_delta_covered_bases",
     "total_largest_gap_reduction_bases",
 ]
+CANDIDATE_EFFECT_SUMMARY_FIELDS = [
+    "effect_class",
+    "candidate_rows",
+    "full_plus_gain",
+    "partial_or_full_gain",
+    "total_delta_covered_bases",
+    "total_largest_gap_reduction_bases",
+]
 
 
 @dataclass(frozen=True)
@@ -179,6 +187,10 @@ def main() -> int:
             cases,
             baseline_outdir=candidate_impact_baseline,
             current_outdir=args.outdir,
+        )
+        write_candidate_effect_summary(
+            args.outdir / "candidate_effect_summary.tsv",
+            args.outdir / "candidate_delta_summary.tsv",
         )
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
@@ -508,6 +520,44 @@ def write_candidate_delta_summary(
                 )
             )
     write_tsv(path, rows, CANDIDATE_DELTA_FIELDS)
+
+
+def write_candidate_effect_summary(path: Path, candidate_delta_path: Path) -> None:
+    summary: dict[str, dict[str, int]] = {}
+    for row in read_tsv(candidate_delta_path):
+        effect_class = row.get("effect_class", "")
+        bucket = summary.setdefault(
+            effect_class,
+            {
+                "candidate_rows": 0,
+                "full_plus_gain": 0,
+                "partial_or_full_gain": 0,
+                "total_delta_covered_bases": 0,
+                "total_largest_gap_reduction_bases": 0,
+            },
+        )
+        bucket["candidate_rows"] += 1
+        bucket["full_plus_gain"] += int(row.get("full_plus_gain", "0") or "0")
+        bucket["partial_or_full_gain"] += int(
+            row.get("partial_or_full_gain", "0") or "0"
+        )
+        bucket["total_delta_covered_bases"] += int(
+            row.get("total_delta_covered_bases", "0") or "0"
+        )
+        bucket["total_largest_gap_reduction_bases"] += int(
+            row.get("total_largest_gap_reduction_bases", "0") or "0"
+        )
+    rows = []
+    for effect_class, values in sorted(summary.items()):
+        row = {"effect_class": effect_class}
+        row.update({key: str(value) for key, value in values.items()})
+        rows.append(row)
+    write_tsv(path, rows, CANDIDATE_EFFECT_SUMMARY_FIELDS)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open() as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
 
 
 def read_transcripts(path: Path) -> dict[str, dict[str, str]]:
