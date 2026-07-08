@@ -610,6 +610,17 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_exact_source_best_gap_delta",
     "selected_bridge_exact_source_near_gap_insert_bases",
     "selected_bridge_exact_source_near_gap_names",
+    "selected_bridge_fuzzy_source_max_flank_mismatches",
+    "selected_bridge_fuzzy_source_count",
+    "selected_bridge_fuzzy_source_near_gap_count",
+    "selected_bridge_fuzzy_source_best_type",
+    "selected_bridge_fuzzy_source_best_name",
+    "selected_bridge_fuzzy_source_best_insert_bases",
+    "selected_bridge_fuzzy_source_best_gap_delta",
+    "selected_bridge_fuzzy_source_best_flank_mismatches",
+    "selected_bridge_fuzzy_source_near_gap_insert_bases",
+    "selected_bridge_fuzzy_source_near_gap_names",
+    "selected_bridge_fuzzy_source_near_gap_flank_mismatches",
     "status",
     "replay_record",
     "stitched_bases",
@@ -5980,6 +5991,14 @@ def materialize_mixed_gap_bridge_evidence(
         evidence.get("terminal_right_kmer", ""),
         int_or_zero(evidence.get("gap_bases", "")),
     )
+    fuzzy_source_summary = bridge_fuzzy_source_summary(
+        records_by_name,
+        reads,
+        evidence.get("terminal_left_kmer", ""),
+        evidence.get("terminal_right_kmer", ""),
+        int_or_zero(evidence.get("gap_bases", "")),
+        max_flank_mismatches=1,
+    )
     if local_path_reads:
         min_local_insert_bases = 0
         max_local_insert_bases = 0
@@ -6029,6 +6048,7 @@ def materialize_mixed_gap_bridge_evidence(
                     local_path_summary=local_path_summary,
                     terminal_pair_geometry=terminal_pair_geometry,
                     exact_source_summary=exact_source_summary,
+                    fuzzy_source_summary=fuzzy_source_summary,
                 )
             replay_record = f"{replay_prefix}_{replay_index}"
             seq = left_seq + selected + right_seq
@@ -6045,6 +6065,7 @@ def materialize_mixed_gap_bridge_evidence(
                 local_path_summary=local_path_summary,
                 terminal_pair_geometry=terminal_pair_geometry,
                 exact_source_summary=exact_source_summary,
+                fuzzy_source_summary=fuzzy_source_summary,
             )
         return mixed_gap_bridge_applied_row(
             evidence,
@@ -6055,6 +6076,7 @@ def materialize_mixed_gap_bridge_evidence(
             "",
             local_path_summary=local_path_summary,
             exact_source_summary=exact_source_summary,
+            fuzzy_source_summary=fuzzy_source_summary,
         )
     selected, read_names = max(
         inserts.items(),
@@ -6092,6 +6114,7 @@ def materialize_mixed_gap_bridge_evidence(
             local_path_summary=local_path_summary,
             terminal_pair_geometry=terminal_pair_geometry,
             exact_source_summary=exact_source_summary,
+            fuzzy_source_summary=fuzzy_source_summary,
         )
     replay_record = f"{replay_prefix}_{replay_index}"
     seq = left_seq + selected + right_seq
@@ -6109,6 +6132,7 @@ def materialize_mixed_gap_bridge_evidence(
         local_path_summary=local_path_summary,
         terminal_pair_geometry=terminal_pair_geometry,
         exact_source_summary=exact_source_summary,
+        fuzzy_source_summary=fuzzy_source_summary,
     )
 
 
@@ -6177,6 +6201,122 @@ def bridge_exact_source_summary(
             summary["near_gap_insert_bases"].append(insert_bases)
             summary["near_gap_names"].append(f"{source_type}:{name}")
     return summary
+
+
+def bridge_fuzzy_source_summary(
+    records_by_name: dict[str, str],
+    reads: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+    gap_bases: int,
+    max_flank_mismatches: int,
+) -> dict[str, str | int | list[str] | list[int]]:
+    summary: dict[str, str | int | list[str] | list[int]] = {
+        "max_flank_mismatches": max_flank_mismatches,
+        "source_count": 0,
+        "near_gap_count": 0,
+        "best_type": "",
+        "best_name": "",
+        "best_insert_bases": "",
+        "best_gap_delta": "",
+        "best_flank_mismatches": "",
+        "near_gap_insert_bases": [],
+        "near_gap_names": [],
+        "near_gap_flank_mismatches": [],
+    }
+    if not left_kmer or not right_kmer:
+        return summary
+    sources: list[tuple[str, str, str]] = [
+        ("record", name, sequence) for name, sequence in records_by_name.items()
+    ]
+    sources.extend(("read", name, sequence) for name, sequence in reads)
+    near_window = max(5, int(gap_bases * 0.05)) if gap_bases > 0 else 0
+    best_key = None
+    for source_type, name, sequence in sources:
+        candidates = fuzzy_bridge_insert_candidates(
+            sequence,
+            left_kmer,
+            right_kmer,
+            max_flank_mismatches,
+        )
+        if not candidates:
+            continue
+        for insert_bases, flank_mismatches in candidates:
+            gap_delta = insert_bases - gap_bases if gap_bases > 0 else 0
+            summary["source_count"] = int(summary["source_count"]) + 1
+            key = (
+                abs(gap_delta),
+                flank_mismatches,
+                source_type != "record",
+                insert_bases,
+                name,
+            )
+            if best_key is None or key < best_key:
+                best_key = key
+                summary["best_type"] = source_type
+                summary["best_name"] = name
+                summary["best_insert_bases"] = insert_bases
+                summary["best_gap_delta"] = gap_delta if gap_bases > 0 else ""
+                summary["best_flank_mismatches"] = flank_mismatches
+            if gap_bases > 0 and abs(gap_delta) <= near_window:
+                summary["near_gap_count"] = int(summary["near_gap_count"]) + 1
+                assert isinstance(summary["near_gap_insert_bases"], list)
+                assert isinstance(summary["near_gap_names"], list)
+                assert isinstance(summary["near_gap_flank_mismatches"], list)
+                summary["near_gap_insert_bases"].append(insert_bases)
+                summary["near_gap_names"].append(f"{source_type}:{name}")
+                summary["near_gap_flank_mismatches"].append(flank_mismatches)
+    return summary
+
+
+def fuzzy_bridge_insert_candidates(
+    seq: str,
+    left_kmer: str,
+    right_kmer: str,
+    max_flank_mismatches: int,
+) -> list[tuple[int, int]]:
+    candidates: list[tuple[int, int]] = []
+    for oriented_seq in (seq, reverse_complement(seq)):
+        left_hits = fuzzy_kmer_hits(oriented_seq, left_kmer, max_flank_mismatches)
+        right_hits = fuzzy_kmer_hits(oriented_seq, right_kmer, max_flank_mismatches)
+        for left_start, left_mismatches in left_hits:
+            left_end = left_start + len(left_kmer)
+            for right_start, right_mismatches in right_hits:
+                if right_start < left_end:
+                    continue
+                candidates.append(
+                    (right_start - left_end, left_mismatches + right_mismatches)
+                )
+    return sorted(set(candidates))
+
+
+def fuzzy_kmer_hits(
+    seq: str,
+    kmer: str,
+    max_mismatches: int,
+) -> list[tuple[int, int]]:
+    if not seq or not kmer or len(seq) < len(kmer):
+        return []
+    hits = []
+    k = len(kmer)
+    for index in range(len(seq) - k + 1):
+        window = seq[index : index + k]
+        mismatches = hamming_mismatches_at_most(window, kmer, max_mismatches)
+        if mismatches is not None:
+            hits.append((index, mismatches))
+    return hits
+
+
+def hamming_mismatches_at_most(left: str, right: str, max_mismatches: int) -> int | None:
+    if len(left) != len(right):
+        return None
+    mismatches = 0
+    for left_base, right_base in zip(left, right):
+        if left_base != right_base:
+            mismatches += 1
+            if mismatches > max_mismatches:
+                return None
+    return mismatches
 
 
 def selected_bridge_mate_terminal_support(
@@ -6713,12 +6853,14 @@ def mixed_gap_bridge_applied_row(
     local_path_summary: dict[str, str | int | list[int] | list[str]] | None = None,
     terminal_pair_geometry: dict[str, str | int | list[int]] | None = None,
     exact_source_summary: dict[str, str | int | list[int] | list[str]] | None = None,
+    fuzzy_source_summary: dict[str, str | int | list[int] | list[str]] | None = None,
 ) -> dict[str, str]:
     mate_terminal_support = mate_terminal_support or {}
     local_path = local_path or {}
     local_path_summary = local_path_summary or {}
     terminal_pair_geometry = terminal_pair_geometry or {}
     exact_source_summary = exact_source_summary or {}
+    fuzzy_source_summary = fuzzy_source_summary or {}
     same_read_insert_bases = terminal_pair_geometry.get("same_read_insert_bases", [])
     if isinstance(same_read_insert_bases, list):
         same_read_insert_bases_text = ";".join(
@@ -6746,6 +6888,15 @@ def mixed_gap_bridge_applied_row(
     )
     near_gap_names_text = local_path_summary_list_text(
         exact_source_summary.get("near_gap_names", [])
+    )
+    fuzzy_near_gap_insert_bases_text = local_path_summary_list_text(
+        fuzzy_source_summary.get("near_gap_insert_bases", [])
+    )
+    fuzzy_near_gap_names_text = local_path_summary_list_text(
+        fuzzy_source_summary.get("near_gap_names", [])
+    )
+    fuzzy_near_gap_flank_mismatches_text = local_path_summary_list_text(
+        fuzzy_source_summary.get("near_gap_flank_mismatches", [])
     )
     return {
         "label": evidence.get("label", ""),
@@ -6922,6 +7073,37 @@ def mixed_gap_bridge_applied_row(
             near_gap_insert_bases_text
         ),
         "selected_bridge_exact_source_near_gap_names": near_gap_names_text,
+        "selected_bridge_fuzzy_source_max_flank_mismatches": str(
+            fuzzy_source_summary.get("max_flank_mismatches", "")
+        ),
+        "selected_bridge_fuzzy_source_count": str(
+            fuzzy_source_summary.get("source_count", "")
+        ),
+        "selected_bridge_fuzzy_source_near_gap_count": str(
+            fuzzy_source_summary.get("near_gap_count", "")
+        ),
+        "selected_bridge_fuzzy_source_best_type": str(
+            fuzzy_source_summary.get("best_type", "")
+        ),
+        "selected_bridge_fuzzy_source_best_name": str(
+            fuzzy_source_summary.get("best_name", "")
+        ),
+        "selected_bridge_fuzzy_source_best_insert_bases": str(
+            fuzzy_source_summary.get("best_insert_bases", "")
+        ),
+        "selected_bridge_fuzzy_source_best_gap_delta": str(
+            fuzzy_source_summary.get("best_gap_delta", "")
+        ),
+        "selected_bridge_fuzzy_source_best_flank_mismatches": str(
+            fuzzy_source_summary.get("best_flank_mismatches", "")
+        ),
+        "selected_bridge_fuzzy_source_near_gap_insert_bases": (
+            fuzzy_near_gap_insert_bases_text
+        ),
+        "selected_bridge_fuzzy_source_near_gap_names": fuzzy_near_gap_names_text,
+        "selected_bridge_fuzzy_source_near_gap_flank_mismatches": (
+            fuzzy_near_gap_flank_mismatches_text
+        ),
         "status": status,
         "replay_record": replay_record,
         "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",

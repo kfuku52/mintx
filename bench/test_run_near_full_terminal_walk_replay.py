@@ -2260,6 +2260,31 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             ["record:record1", "record:record2", "read:read1/1"],
         )
 
+    def test_bridge_fuzzy_source_summary_reports_near_gap_sources(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        summary = module.bridge_fuzzy_source_summary(
+            {"record1": "ACGACCCCTGAA"},
+            [("read1/1", "GGGGACGTCCCCCCCCCCCCTGCA")],
+            "ACGT",
+            "TGCA",
+            gap_bases=4,
+            max_flank_mismatches=1,
+        )
+
+        self.assertEqual(summary["max_flank_mismatches"], 1)
+        self.assertEqual(summary["source_count"], 2)
+        self.assertEqual(summary["near_gap_count"], 1)
+        self.assertEqual(summary["best_type"], "record")
+        self.assertEqual(summary["best_name"], "record1")
+        self.assertEqual(summary["best_insert_bases"], 4)
+        self.assertEqual(summary["best_gap_delta"], 0)
+        self.assertEqual(summary["best_flank_mismatches"], 2)
+        self.assertEqual(summary["near_gap_insert_bases"], [4])
+        self.assertEqual(summary["near_gap_names"], ["record:record1"])
+        self.assertEqual(summary["near_gap_flank_mismatches"], [2])
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

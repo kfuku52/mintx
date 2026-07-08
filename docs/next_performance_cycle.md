@@ -4,6 +4,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle762 probes a narrow non-exact bridge-source hypothesis for the repeat-copy
+worklist row. The mixed gap bridge applied TSV now scans current records and
+oriented reads for bridge sources whose left and right terminal k-mers each
+match with up to one flank mismatch, then reports near-gap counts and the best
+fuzzy source. This is diagnostic only; the promotion guard remains unchanged.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle752 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle761 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle762 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle762-fuzzy-bridge-source-diagnostic/cycle762_performance_comparison.tsv`.
+The key applied row is
+`work/cycle762-fuzzy-bridge-source-diagnostic/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, allowing up to one mismatch per terminal flank does not
+find independent near-gap evidence: `selected_bridge_fuzzy_source_count=10`,
+`selected_bridge_fuzzy_source_near_gap_count=0`, and the best fuzzy source is
+still exact read `read5240/2` with a 50 bp insert (`gap_delta=-71`,
+`best_flank_mismatches=0`). Together with Cycle758 exact-source near-gap `0`
+and Cycle760's `pair_span_prefers_different_repeat_copy` class, this argues
+against a simple fuzzy-flank rescue for the 121 bp interval. The next mutating
+cycle should either search for evidence outside single-source flank matching
+or explicitly implement a risky/noisy bridge probe with no near-gap source
+support and gate it by aggregate no-regression checks.
+
 Cycle761 turns the repeat-copy conflict diagnostics into an explicit
 full-kmer internal repeat-copy worklist. The runner now writes
 `full_kmer_internal_repeat_copy_worklist.tsv`, ranking rows with repeat-copy
