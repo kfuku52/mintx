@@ -4,6 +4,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle751 adds a guarded full-kmer internal-interval gap-bridge replay after the
+Cycle750 direct-overlap stitch replay. The new
+`--run-full-kmer-internal-interval-gap-bridge-replay` stage builds evidence for
+each `internal_interval_gap` candidate by orienting the two hit records,
+extracting the left suffix and right prefix flank k-mers, counting single-read
+and paired-read links, and then attempting the same read-insert materialization
+used by the terminal mixed-gap bridge path. Promotion is protected by a
+gap-fraction guard,
+`--full-kmer-internal-interval-gap-bridge-min-insert-gap-fraction`, so a short
+local read insert cannot be mistaken for the full missing interval.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle741 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle750 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle751 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle751-full-kmer-internal-gap-bridge-replay/cycle751_performance_comparison.tsv`.
+The new evidence table is
+`work/cycle751-full-kmer-internal-gap-bridge-replay/full_kmer_internal_interval_gap_bridge_evidence.tsv`,
+and the applied table is
+`work/cycle751-full-kmer-internal-gap-bridge-replay/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the 21-mer terminal flank evidence is real:
+`terminal_single_read_link_support=5` and
+`terminal_read_pair_link_support=35`. However, the selected single-read insert
+is only `50` bp for a `121` bp interval gap
+(`selected_bridge_insert_gap_fraction=0.413223`), so the replay correctly
+reports `bridge_insert_shorter_than_gap` and promotes nothing. This keeps
+Cycle751 performance unchanged from Cycle750, but narrows the next fullization
+target: the missing sequence is pair-bounded but not single-read-spanned. The
+next cycle should turn the 35 linked pairs into a local mini-assembly or
+paired-end path search between the two flank k-mers, rather than appending the
+observed 50 bp repeat-like insert.
+
 Cycle750 adds an opt-in full-kmer internal-interval stitch replay for the
 highest-priority `internal_interval_gap` class from Cycle749. The runner now
 accepts `--run-full-kmer-internal-interval-stitch-replay`,

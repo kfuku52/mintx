@@ -1976,6 +1976,69 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         )
         self.assertEqual(skipped[0]["replay_record"], "")
 
+    def test_full_kmer_internal_interval_gap_bridge_evidence_and_guard(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = {
+            "transcript": "tx_internal",
+            "gene_id": "gene1",
+            "status": "partial",
+            "full_kmer": "1",
+            "interval_coverage": "0.84",
+            "kmer_coverage": "1.0",
+            "hit_contigs": "2",
+            "best_kmer_record": "left",
+            "covered_bases": "640",
+            "uncovered_bases": "125",
+            "left_gap_bases": "2",
+            "right_gap_bases": "1",
+            "largest_gap_bases": "122",
+            "covered_intervals": "2-488;610-764",
+            "hits": "left:2-488:+;right:610-764:+",
+        }
+        records = {"left": "AAAACCCC", "right": "GGGGTTTT"}
+        candidates = module.full_kmer_internal_interval_gap_bridge_candidates(
+            "seedA",
+            row,
+            records,
+        )
+        evidence = module.full_kmer_internal_interval_gap_bridge_evidence_row(
+            candidates[0],
+            records,
+            [("AACCCCGGGGTT", "TTTTAAAA")],
+            4,
+        )
+        guarded = module.materialize_mixed_gap_bridge_evidence(
+            evidence,
+            records,
+            [("read1/1", "AACCCCGGGGTT")],
+            replay_index=1,
+            min_insert_gap_fraction=0.75,
+            replay_prefix="full_kmer_internal_interval_gap_bridge",
+        )
+        applied = module.materialize_mixed_gap_bridge_evidence(
+            evidence,
+            records,
+            [("read1/1", "AACCCCGGGGTT")],
+            replay_index=1,
+            min_insert_gap_fraction=0.0,
+            replay_prefix="full_kmer_internal_interval_gap_bridge",
+        )
+
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["gap_side"], "internal_interval")
+        self.assertEqual(evidence["terminal_left_kmer"], "CCCC")
+        self.assertEqual(evidence["terminal_right_kmer"], "GGGG")
+        self.assertEqual(evidence["terminal_single_read_link_support"], "1")
+        self.assertEqual(guarded["status"], "bridge_insert_shorter_than_gap")
+        self.assertEqual(guarded["selected_bridge_insert_bases"], "")
+        self.assertEqual(applied["status"], "applied")
+        self.assertEqual(
+            applied["replay_record"],
+            "full_kmer_internal_interval_gap_bridge_1",
+        )
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:
