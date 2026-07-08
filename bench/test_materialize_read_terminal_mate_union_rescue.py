@@ -677,6 +677,71 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">core|terminal_kmer_extend|k=4|min_count=2|", fasta)
             self.assertIn("TAAACCCG", fasta)
 
+    def test_terminal_kmer_extension_can_append_both_sided_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            assembly.write_text(">core\nAAACCC\n>suffix_only\nAAACCG\n")
+            reads.write_text(
+                "@r1\nTAAACCCG\n+\nIIIIIIII\n"
+                "@r2\nTAAACCCG\n+\nIIIIIIII\n"
+                "@r3\nAAACCGT\n+\nIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--terminal-kmer-extend-left",
+                    str(reads),
+                    "--terminal-kmer-extend-k",
+                    "4",
+                    "--terminal-kmer-extend-min-count",
+                    "2",
+                    "--terminal-kmer-extend-max-add-per-side",
+                    "1",
+                    "--terminal-kmer-extend-append",
+                    "--terminal-kmer-extend-require-both-sides",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["terminal_kmer_extend_records"], "1")
+            fasta = out.read_text()
+            self.assertIn(">core\nAAACCC\n", fasta)
+            self.assertIn(">core|terminal_kmer_extend|k=4|min_count=2|", fasta)
+            self.assertIn("TAAACCCG", fasta)
+            self.assertIn(">suffix_only\nAAACCG\n", fasta)
+            self.assertNotIn(">suffix_only|terminal_kmer_extend", fasta)
+
     def test_terminal_kmer_extension_defaults_use_shorter_k_and_wider_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

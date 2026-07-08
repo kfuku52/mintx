@@ -11,6 +11,58 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 641 Biside Terminal-Kmer Append
+
+Cycle 641 promotes a narrower additive high-recall lane for the read-terminal
+mate-union replay materializer. The additive preset now keeps the base assembly
+records and appends only terminal-kmer-extended records whose read-kmer walk
+adds bases on both the prefix and suffix sides:
+
+- `--terminal-kmer-extend-append`
+- `--terminal-kmer-extend-require-both-sides`
+
+The previous additive replay could raise full+contained recall in its replay
+FASTA, but it also lost partial/full recall because the replay replaced or
+over-stretched records. The new mode is intentionally monotonic: original
+records stay in the assembly, suffix-only/prefix-only terminal extensions are
+not emitted, and eval-safe promotion still requires no partial/full, precision,
+or uncontained regression.
+
+On the current Arabidopsis degraded benchmark, Cycle641 appended `28`
+biside terminal-kmer extension records and passed the eval-safe promotion gate.
+Full+contained recall improved from `0.54` to `0.58`, partial/full recall stayed
+at `0.86`, mean transcript coverage improved from `0.7390` to `0.7432`,
+full-transcript k-mer recall improved from `0.74` to `0.76`, k-mer precision
+stayed `1.0000`, and uncontained contigs stayed at `5`. Output size increases
+from `166` to `194` records, so this is a high-recall risky lane rather than a
+precision/compactness cleanup.
+
+Artifacts:
+
+- Comparison table: `work/cycle641-biside-terminal-kmer-append/comparison_table.tsv`
+- Final summary: `work/cycle641-biside-terminal-kmer-append/summary.tsv`
+- Compare run: `work/cycle641-biside-terminal-kmer-append/compare/summary.tsv`
+- Origin summary: `work/cycle641-biside-terminal-kmer-append/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle631-uncontained-origin-audit/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle640-multipart-highcov-guard/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 |
+| Cycle631 | mintx_risky uncontained origin audit | 1.010 | 32.7 | 0.520 | 0.840 | 0.660 | n/a | 0.9967 | 27 | 96 |
+| Cycle640 | mintx_risky multipart high-coverage guard | 0.915 | 34.7 | 0.540 | 0.860 | 0.739 | 0.740 | 1.0000 | 5 | 166 |
+| Cycle641 | mintx_risky biside terminal-kmer append | 0.947 | 32.9 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 194 |
+
+The origin audit shows all `28` terminal-kmer-extended records are
+truth-contained in this simulation; the remaining uncontained set is unchanged
+from Cycle640 (`3` read-terminal-extension records and `2` base component-path
+records, all truth-kmer-supported and no novel k-mers). The next cycle should
+try to reduce the `28` appended records to the subset that carries the `0.04`
+full+contained recall gain, or move the same biside terminal-kmer append rule
+closer to MinTx native output so it can be used without the replay materializer.
+
 ## Cycle 640 Multipart High-Coverage Guard
 
 Cycle 640 targets the residual uncontained records left after the

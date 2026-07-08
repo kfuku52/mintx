@@ -362,7 +362,16 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             args.mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records
         )
         self.assertFalse(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records
+        )
+        self.assertFalse(
             args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_append
+        )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_require_both_sides
         )
         self.assertEqual(
             args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss,

@@ -2673,6 +2673,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-append",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "append terminal-kmer-extended records while retaining their source "
+            "records"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-require-both-sides",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "emit terminal-kmer-extended records only when both prefix and "
+            "suffix bases are added"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -3456,7 +3474,7 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_bool_arg(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records",
-        True,
+        not additive,
     )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap", 80)
     set_default_bool_arg(
@@ -3485,6 +3503,16 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_new_contained_records",
         True,
+    )
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_append",
+        additive,
+    )
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_require_both_sides",
+        additive,
     )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
     if (
@@ -6828,6 +6856,18 @@ def run_read_terminal_mate_union_rescue_replay(
             False,
         ):
             cmd.append("--terminal-kmer-extend-reject-new-contained-records")
+        if getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_append",
+            False,
+        ):
+            cmd.append("--terminal-kmer-extend-append")
+        if getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_require_both_sides",
+            False,
+        ):
+            cmd.append("--terminal-kmer-extend-require-both-sides")
     if getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",

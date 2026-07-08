@@ -380,6 +380,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--terminal-kmer-extend-append",
+        action="store_true",
+        help=(
+            "append terminal k-mer extended records while retaining the source "
+            "records instead of replacing them"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kmer-extend-require-both-sides",
+        action="store_true",
+        help=(
+            "emit terminal k-mer extended records only when both prefix and "
+            "suffix bases are added"
+        ),
+    )
+    parser.add_argument(
         "--terminal-kmer-restitch-records",
         action="store_true",
         help=(
@@ -736,6 +752,8 @@ def main() -> int:
             reject_new_contained_records=(
                 args.terminal_kmer_extend_reject_new_contained_records
             ),
+            append_extended_records=args.terminal_kmer_extend_append,
+            require_both_sides=args.terminal_kmer_extend_require_both_sides,
         )
 
     if args.terminal_kmer_restitch_records:
@@ -767,6 +785,8 @@ def main() -> int:
                 reject_new_contained_records=(
                     args.terminal_kmer_extend_reject_new_contained_records
                 ),
+                append_extended_records=False,
+                require_both_sides=False,
             )
         output_records.extend(terminal_kmer_restitched_records)
 
@@ -1163,6 +1183,8 @@ def terminal_kmer_extend_records(
     max_add_per_side: int,
     min_record_bases: int = 0,
     reject_new_contained_records: bool = False,
+    append_extended_records: bool = False,
+    require_both_sides: bool = False,
 ) -> tuple[list[tuple[str, str]], TerminalKmerExtensionSummary]:
     counts: Counter[str] = Counter()
     read_records = 0
@@ -1195,6 +1217,9 @@ def terminal_kmer_extend_records(
         if new_sequence == sequence:
             extended.append((name, sequence))
             continue
+        if require_both_sides and (not prefix or not suffix):
+            extended.append((name, sequence))
+            continue
         if reject_new_contained_records and newly_contains_other_record(
             sequence,
             new_sequence,
@@ -1208,18 +1233,16 @@ def terminal_kmer_extend_records(
         summary.records += 1
         summary.prefix_bases += len(prefix)
         summary.suffix_bases += len(suffix)
-        extended.append(
-            (
-                terminal_kmer_extended_record_name(
-                    name,
-                    k=k,
-                    min_count=min_count,
-                    prefix_bases=len(prefix),
-                    suffix_bases=len(suffix),
-                ),
-                new_sequence,
-            )
+        extended_name = terminal_kmer_extended_record_name(
+            name,
+            k=k,
+            min_count=min_count,
+            prefix_bases=len(prefix),
+            suffix_bases=len(suffix),
         )
+        if append_extended_records:
+            extended.append((name, sequence))
+        extended.append((extended_name, new_sequence))
     return extended, summary
 
 
