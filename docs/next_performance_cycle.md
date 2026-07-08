@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle699 adds a candidate-delta reject filter to the near-full terminal-walk
+replay runner. When `--reject-candidate-delta-table` is supplied, rows whose
+`effect_class` matches `--reject-candidate-effect-class` are removed from each
+case's `walk_selected.tsv` before materialization, defaulting to
+`no_measured_effect`; the runner also writes `candidate_reject_summary.tsv` so
+the ablation is auditable. Replaying Cycle698 with the no-effect reject table
+removes only the seed3 `partial_terminal_walk_1` row (`2 -> 1` selected rows for
+`arabidopsis_seed3`) and eliminates the `no_measured_effect` bucket from
+`candidate_effect_summary.tsv`. Metrics keep full+contained recall `0.585`,
+partial/full recall `0.920`, and mean transcript coverage `0.780850`, while
+records drop from `179.75` to `179.50`; uncontained stays `9.0`, and chimeric
+rate moves from `0.049511` to `0.049622`. Compared with the 10-cycle reference
+Cycle689, Cycle699 keeps the same full+contained recall `0.585` while retaining
+the Cycle698 coverage gain (`0.780619 -> 0.780850`) and one fewer average record
+than Cycle698. The comparison table is
+`work/cycle699-noeffect-reject-ablation/cycle699_performance_comparison.tsv`.
+
 Cycle698 adds per-candidate efficiency metrics to the terminal-walk impact
 table. `candidate_delta_summary.tsv` now reports
 `covered_bases_per_extension_base` and `gap_reduction_per_extension_base`,

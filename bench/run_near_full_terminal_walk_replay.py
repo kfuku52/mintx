@@ -106,6 +106,15 @@ CANDIDATE_EFFECT_SUMMARY_FIELDS = [
     "total_delta_covered_bases",
     "total_largest_gap_reduction_bases",
 ]
+CANDIDATE_REJECT_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "destination",
+    "reject_candidate_ids",
+    "input_rows",
+    "output_rows",
+    "rejected_rows",
+]
 
 
 @dataclass(frozen=True)
@@ -152,6 +161,24 @@ def main() -> int:
         type=Path,
         help="optional input_manifest.tsv to require before running the replay",
     )
+    parser.add_argument(
+        "--reject-candidate-delta-table",
+        type=Path,
+        help=(
+            "optional candidate_delta_summary.tsv whose matching candidate_id "
+            "rows should be removed from each walk_selected.tsv before "
+            "materialization"
+        ),
+    )
+    parser.add_argument(
+        "--reject-candidate-effect-class",
+        action="append",
+        default=[],
+        help=(
+            "effect_class to reject from --reject-candidate-delta-table; "
+            "defaults to no_measured_effect when a reject table is provided"
+        ),
+    )
     parser.add_argument("--eval-k", default="25")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -168,15 +195,33 @@ def main() -> int:
         write_input_manifest(args.outdir / "input_manifest.tsv", input_rows)
         if args.expected_input_manifest:
             validate_expected_input_manifest(args.expected_input_manifest, input_rows)
+    reject_ids_by_label = candidate_reject_ids_by_label(
+        args.reject_candidate_delta_table,
+        args.reject_candidate_effect_class,
+    )
     commands = []
+    reject_summary_rows = []
     for case in cases:
         paths = case_paths(args.outdir, case)
+        materialize_paths = materialize_case_paths(paths, reject_ids_by_label, case.label)
+        commands.append(
+            build_probe_command(
+                args.terminal_targets, case, paths, args.probe_selection_preset
+            )
+        )
+        if reject_ids_by_label.get(case.label):
+            commands.append(
+                [
+                    "# filter-selected-candidates",
+                    str(paths["walk_selected"]),
+                    str(materialize_paths["walk_selected"]),
+                ]
+            )
         commands.extend(
             [
-                build_probe_command(
-                    args.terminal_targets, case, paths, args.probe_selection_preset
+                build_materialize_command(
+                    case, materialize_paths, args.materialization_preset
                 ),
-                build_materialize_command(case, paths, args.materialization_preset),
                 build_eval_command(case, paths, args.eval_k),
             ]
         )
@@ -185,10 +230,39 @@ def main() -> int:
         write_commands(args.outdir / "commands.sh", commands)
         return 0
 
-    for command in commands:
+    for case in cases:
+        paths = case_paths(args.outdir, case)
+        materialize_paths = materialize_case_paths(paths, reject_ids_by_label, case.label)
+        command = build_probe_command(
+            args.terminal_targets, case, paths, args.probe_selection_preset
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+        reject_ids = reject_ids_by_label.get(case.label, set())
+        if reject_ids:
+            reject_summary_rows.append(
+                filter_selected_candidates(
+                    case.label,
+                    paths["walk_selected"],
+                    materialize_paths["walk_selected"],
+                    reject_ids,
+                )
+            )
+        command = build_materialize_command(
+            case, materialize_paths, args.materialization_preset
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+        command = build_eval_command(case, paths, args.eval_k)
         print("RUN", " ".join(command), flush=True)
         subprocess.run(command, check=True)
 
+    if reject_summary_rows:
+        write_tsv(
+            args.outdir / "candidate_reject_summary.tsv",
+            reject_summary_rows,
+            CANDIDATE_REJECT_SUMMARY_FIELDS,
+        )
     write_case_summary(args.outdir, cases)
     if args.previous_outdir:
         write_transcript_delta_summary(
@@ -259,6 +333,7 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         "dir": case_dir,
         "walk_candidates": case_dir / "walk_candidates.tsv",
         "walk_selected": case_dir / "walk_selected.tsv",
+        "walk_selected_filtered": case_dir / "walk_selected.filtered.tsv",
         "walk_summary": case_dir / "walk_summary.tsv",
         "walk_extensions": case_dir / "walk_extensions.fa",
         "probe_union": case_dir / "mintx.probe_walk_gap75_union.fa",
@@ -270,6 +345,18 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         "per_record": case_dir / "per_record.tsv",
         "per_transcript": case_dir / "per_transcript.tsv",
     }
+
+
+def materialize_case_paths(
+    paths: dict[str, Path],
+    reject_ids_by_label: dict[str, set[str]],
+    label: str,
+) -> dict[str, Path]:
+    if not reject_ids_by_label.get(label):
+        return paths
+    out = dict(paths)
+    out["walk_selected"] = paths["walk_selected_filtered"]
+    return out
 
 
 def build_probe_command(
@@ -352,7 +439,10 @@ def write_commands(path: Path, commands: list[list[str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as handle:
         for command in commands:
-            handle.write(" ".join(shell_quote(part) for part in command) + "\n")
+            if command and command[0].startswith("#"):
+                handle.write(" ".join(command) + "\n")
+            else:
+                handle.write(" ".join(shell_quote(part) for part in command) + "\n")
 
 
 def shell_quote(value: str) -> str:
@@ -381,6 +471,49 @@ def input_manifest_rows(cases: list[Case]) -> list[dict[str, str]]:
             }
         )
     return rows
+
+
+def candidate_reject_ids_by_label(
+    path: Path | None,
+    effect_classes: list[str],
+) -> dict[str, set[str]]:
+    if path is None:
+        return {}
+    reject_effect_classes = set(effect_classes or ["no_measured_effect"])
+    out: dict[str, set[str]] = {}
+    for row in read_tsv(path):
+        if row.get("effect_class", "") not in reject_effect_classes:
+            continue
+        label = row.get("label", "")
+        candidate_id = row.get("candidate_id", "")
+        if label and candidate_id:
+            out.setdefault(label, set()).add(candidate_id)
+    return out
+
+
+def filter_selected_candidates(
+    label: str,
+    source: Path,
+    destination: Path,
+    reject_candidate_ids: set[str],
+) -> dict[str, str]:
+    with source.open() as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        fieldnames = list(reader.fieldnames or [])
+        rows = list(reader)
+    filtered = [
+        row for row in rows if row.get("candidate_id", "") not in reject_candidate_ids
+    ]
+    write_tsv(destination, filtered, fieldnames)
+    return {
+        "label": label,
+        "source": str(source),
+        "destination": str(destination),
+        "reject_candidate_ids": ";".join(sorted(reject_candidate_ids)),
+        "input_rows": str(len(rows)),
+        "output_rows": str(len(filtered)),
+        "rejected_rows": str(len(rows) - len(filtered)),
+    }
 
 
 def write_input_manifest(path: Path, rows: list[dict[str, str]]) -> None:

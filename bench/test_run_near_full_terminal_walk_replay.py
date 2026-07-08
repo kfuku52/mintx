@@ -291,6 +291,58 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows["coverage_gain"]["total_delta_covered_bases"], "7")
             self.assertEqual(rows["no_measured_effect"]["candidate_rows"], "1")
 
+    def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate_delta = root / "candidate_delta.tsv"
+            candidate_delta.write_text(
+                "label\tcandidate_id\teffect_class\n"
+                "seedA\twalk1\tno_measured_effect\n"
+                "seedA\twalk2\tcoverage_gain\n"
+                "seedB\twalk3\tno_measured_effect\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            reject_ids = module.candidate_reject_ids_by_label(candidate_delta, [])
+            self.assertEqual(reject_ids, {"seedA": {"walk1"}, "seedB": {"walk3"}})
+
+    def test_filter_selected_candidates_preserves_header(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "walk_selected.tsv"
+            destination = root / "walk_selected.filtered.tsv"
+            source.write_text(
+                "candidate_id\tstatus\ttranscripts\n"
+                "walk1\twalk_candidate\ttx1\n"
+                "walk2\twalk_candidate\ttx2\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            summary = module.filter_selected_candidates(
+                "seedA", source, destination, {"walk1"}
+            )
+
+            with destination.open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(summary["label"], "seedA")
+            self.assertEqual(summary["input_rows"], "2")
+            self.assertEqual(summary["output_rows"], "1")
+            self.assertEqual(summary["rejected_rows"], "1")
+            self.assertEqual(
+                rows,
+                [
+                    {
+                        "candidate_id": "walk2",
+                        "status": "walk_candidate",
+                        "transcripts": "tx2",
+                    }
+                ],
+            )
+
 
 def write_eval(path: Path, *, full: str, coverage: str) -> None:
     values = {
