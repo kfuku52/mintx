@@ -1694,6 +1694,85 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["selected_bridge_mate_both_terminal_support"], "1")
         self.assertEqual(row["stitched_sequence"], "")
 
+    def test_mixed_gap_bridge_priority_classifies_candidate_actions(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        near_complete = module.mixed_gap_bridge_priority_row(
+            {
+                "label": "seedA",
+                "candidate_id": "near1",
+                "transcript": "tx1",
+                "gap_side": "source_downstream",
+                "gap_bases": "100",
+                "selected_bridge_insert_bases": "95",
+                "selected_bridge_insert_gap_delta": "-5",
+                "selected_bridge_insert_gap_fraction": "0.95",
+                "selected_bridge_support": "3",
+                "distinct_bridge_inserts": "1",
+                "selected_bridge_mate_any_terminal_support": "0",
+                "selected_bridge_mate_left_terminal_support": "0",
+                "selected_bridge_mate_right_terminal_support": "0",
+                "selected_bridge_mate_both_terminal_support": "0",
+                "status": "applied",
+            }
+        )
+        mate_both = module.mixed_gap_bridge_priority_row(
+            {
+                "label": "seedA",
+                "candidate_id": "pair1",
+                "transcript": "tx2",
+                "gap_side": "source_downstream",
+                "gap_bases": "120",
+                "selected_bridge_insert_bases": "40",
+                "selected_bridge_insert_gap_delta": "-80",
+                "selected_bridge_insert_gap_fraction": "0.333333333333",
+                "selected_bridge_support": "2",
+                "distinct_bridge_inserts": "1",
+                "selected_bridge_mate_any_terminal_support": "2",
+                "selected_bridge_mate_left_terminal_support": "2",
+                "selected_bridge_mate_right_terminal_support": "1",
+                "selected_bridge_mate_both_terminal_support": "1",
+                "status": "bridge_insert_shorter_than_gap",
+            }
+        )
+        unsupported = module.mixed_gap_bridge_priority_row(
+            {
+                "label": "seedA",
+                "candidate_id": "none1",
+                "transcript": "tx3",
+                "gap_side": "source_downstream",
+                "selected_bridge_support": "0",
+                "status": "skipped_terminal_evidence",
+            }
+        )
+
+        self.assertEqual(near_complete["priority_class"], "near_complete_insert")
+        self.assertEqual(
+            near_complete["next_action_hint"],
+            "evaluate_strict_bridge_materialization",
+        )
+        self.assertEqual(
+            mate_both["priority_class"],
+            "mate_both_terminal_supported",
+        )
+        self.assertEqual(
+            mate_both["next_action_hint"],
+            "try_pair_consensus_gap_completion",
+        )
+        self.assertEqual(
+            unsupported["priority_class"],
+            "unsupported_terminal_bridge",
+        )
+        self.assertGreater(
+            float(near_complete["priority_score"]),
+            float(mate_both["priority_score"]),
+        )
+        self.assertGreater(
+            float(mate_both["priority_score"]),
+            float(unsupported["priority_score"]),
+        )
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

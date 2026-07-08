@@ -492,6 +492,29 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "replay_record",
     "stitched_bases",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_PRIORITY_FIELDS = [
+    "rank",
+    "label",
+    "candidate_id",
+    "transcript",
+    "gap_side",
+    "left_record",
+    "right_record",
+    "gap_bases",
+    "selected_bridge_insert_bases",
+    "selected_bridge_insert_gap_delta",
+    "selected_bridge_insert_gap_fraction",
+    "selected_bridge_support",
+    "distinct_bridge_inserts",
+    "selected_bridge_mate_any_terminal_support",
+    "selected_bridge_mate_left_terminal_support",
+    "selected_bridge_mate_right_terminal_support",
+    "selected_bridge_mate_both_terminal_support",
+    "status",
+    "priority_class",
+    "next_action_hint",
+    "priority_score",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1297,6 +1320,12 @@ def main() -> int:
                             args,
                             mixed_gap_bridge_input,
                         )
+                    )
+                    write_direct_terminal_partial_post_bridge_mixed_gap_bridge_priority(
+                        args.outdir
+                        / "direct_terminal_partial_post_bridge_mixed_gap_bridge_priority.tsv",
+                        cases,
+                        args.outdir,
                     )
                     mixed_gap_bridge_gate_failed = direct_terminal_partial_read_overhang_gate_failed(
                         mixed_gap_bridge_gate_rows,
@@ -5069,6 +5098,151 @@ def mixed_gap_bridge_header(row: dict[str, str]) -> str:
         f"gap_side={row['gap_side']} left={row['left_record']} "
         f"right={row['right_record']} support={row['selected_bridge_support']}"
     )
+
+
+def write_direct_terminal_partial_post_bridge_mixed_gap_bridge_priority(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    rows = []
+    for case in cases:
+        applied = read_tsv(
+            case_paths(current_outdir, case)[
+                "direct_terminal_partial_post_bridge_mixed_gap_bridge_applied"
+            ]
+        )
+        for row in applied:
+            rows.append(mixed_gap_bridge_priority_row(row))
+    rows.sort(
+        key=lambda row: (
+            -float(row["priority_score"] or "0"),
+            row["label"],
+            row["candidate_id"],
+        )
+    )
+    for rank, row in enumerate(rows, start=1):
+        row["rank"] = str(rank)
+    write_tsv(
+        path,
+        rows,
+        DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_PRIORITY_FIELDS,
+    )
+    return rows
+
+
+def mixed_gap_bridge_priority_row(row: dict[str, str]) -> dict[str, str]:
+    insert_fraction = float_or_zero(row.get("selected_bridge_insert_gap_fraction", ""))
+    mate_both = int_or_zero(row.get("selected_bridge_mate_both_terminal_support", ""))
+    mate_any = int_or_zero(row.get("selected_bridge_mate_any_terminal_support", ""))
+    support = int_or_zero(row.get("selected_bridge_support", ""))
+    distinct = int_or_zero(row.get("distinct_bridge_inserts", ""))
+    priority_class, next_action = mixed_gap_bridge_priority_class(
+        row.get("status", ""),
+        insert_fraction,
+        mate_both,
+        mate_any,
+        support,
+    )
+    priority_score = mixed_gap_bridge_priority_score(
+        priority_class,
+        insert_fraction,
+        mate_both,
+        mate_any,
+        support,
+        distinct,
+    )
+    return {
+        "rank": "",
+        "label": row.get("label", ""),
+        "candidate_id": row.get("candidate_id", ""),
+        "transcript": row.get("transcript", ""),
+        "gap_side": row.get("gap_side", ""),
+        "left_record": row.get("left_record", ""),
+        "right_record": row.get("right_record", ""),
+        "gap_bases": row.get("gap_bases", ""),
+        "selected_bridge_insert_bases": row.get("selected_bridge_insert_bases", ""),
+        "selected_bridge_insert_gap_delta": row.get(
+            "selected_bridge_insert_gap_delta", ""
+        ),
+        "selected_bridge_insert_gap_fraction": row.get(
+            "selected_bridge_insert_gap_fraction", ""
+        ),
+        "selected_bridge_support": row.get("selected_bridge_support", ""),
+        "distinct_bridge_inserts": row.get("distinct_bridge_inserts", ""),
+        "selected_bridge_mate_any_terminal_support": row.get(
+            "selected_bridge_mate_any_terminal_support", ""
+        ),
+        "selected_bridge_mate_left_terminal_support": row.get(
+            "selected_bridge_mate_left_terminal_support", ""
+        ),
+        "selected_bridge_mate_right_terminal_support": row.get(
+            "selected_bridge_mate_right_terminal_support", ""
+        ),
+        "selected_bridge_mate_both_terminal_support": row.get(
+            "selected_bridge_mate_both_terminal_support", ""
+        ),
+        "status": row.get("status", ""),
+        "priority_class": priority_class,
+        "next_action_hint": next_action,
+        "priority_score": format_float(priority_score),
+    }
+
+
+def mixed_gap_bridge_priority_class(
+    status: str,
+    insert_fraction: float,
+    mate_both: int,
+    mate_any: int,
+    support: int,
+) -> tuple[str, str]:
+    if status in {"skipped_terminal_evidence", "no_read_bridge_insert"}:
+        return "unsupported_terminal_bridge", "do_not_materialize_without_new_evidence"
+    if insert_fraction >= 0.9 and support > 0:
+        return "near_complete_insert", "evaluate_strict_bridge_materialization"
+    if mate_both > 0:
+        return "mate_both_terminal_supported", "try_pair_consensus_gap_completion"
+    if status == "bridge_insert_shorter_than_gap" and mate_any > 0:
+        return "short_insert_mate_one_side", "inspect_pair_context_but_do_not_append"
+    if status == "bridge_insert_shorter_than_gap":
+        return "short_insert_no_pair_completion", "deprioritize_for_full_conversion"
+    if status == "applied":
+        return "applied_low_priority", "keep_gate_required"
+    return "other", "inspect_manually"
+
+
+def mixed_gap_bridge_priority_score(
+    priority_class: str,
+    insert_fraction: float,
+    mate_both: int,
+    mate_any: int,
+    support: int,
+    distinct: int,
+) -> float:
+    class_weight = {
+        "near_complete_insert": 100.0,
+        "mate_both_terminal_supported": 80.0,
+        "short_insert_mate_one_side": 30.0,
+        "applied_low_priority": 20.0,
+        "short_insert_no_pair_completion": 10.0,
+        "unsupported_terminal_bridge": 0.0,
+        "other": 0.0,
+    }.get(priority_class, 0.0)
+    consistency_bonus = 2.0 if distinct == 1 and support > 1 else 0.0
+    return (
+        class_weight
+        + insert_fraction * 10.0
+        + min(support, 10) * 0.2
+        + min(mate_both, 10) * 2.0
+        + min(mate_any, 10) * 0.5
+        + consistency_bonus
+    )
+
+
+def float_or_zero(value: str) -> float:
+    if value == "":
+        return 0.0
+    return float(value)
 
 
 def oriented_named_reads(left_path: Path, right_path: Path):

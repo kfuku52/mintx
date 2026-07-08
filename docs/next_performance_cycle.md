@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle747 adds a ranked mixed-gap bridge priority worklist so the terminal
+mixed-gap path does not keep circling the same low-yield target. After the
+mixed-gap bridge replay, the runner now writes
+`direct_terminal_partial_post_bridge_mixed_gap_bridge_priority.tsv`, classifying
+each applied/blocked row as `near_complete_insert`,
+`mate_both_terminal_supported`, `short_insert_mate_one_side`,
+`short_insert_no_pair_completion`, or `unsupported_terminal_bridge`. The score
+prioritizes insert/gap fraction, mate-both terminal support, read support, and
+single-insert consistency. On the four-case panel the new worklist contains
+three rows and no high-priority full-conversion target:
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle737 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle746 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle747 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+
+The comparison table is
+`work/cycle747-mixed-gap-bridge-priority-worklist/cycle747_performance_comparison.tsv`.
+The priority table is
+`work/cycle747-mixed-gap-bridge-priority-worklist/direct_terminal_partial_post_bridge_mixed_gap_bridge_priority.tsv`.
+Its top row is still yeast `YER011W_mRNA`, but only as
+`short_insert_mate_one_side` (`insert_fraction=0.409836`, `mate_both=0`), with
+the action `inspect_pair_context_but_do_not_append`. The two Arabidopsis mixed
+gap rows are `unsupported_terminal_bridge`. This confirms that the current
+terminal mixed-gap bridge family has no near-complete insert or mate-both
+supported candidate to promote next. The next recall cycle should pivot to a
+broader residual partial worklist outside this mixed-gap branch, preferably
+ranking all remaining high-partial transcripts by current gap size, terminal
+evidence type, and full-conversion plausibility.
+
 Cycle746 adds mate-terminal diagnostics for terminal mixed-gap bridge rows. The
 mixed-gap bridge materializer now keeps the paired FASTQ context for selected
 bridge-supporting reads and reports whether their mates touch the left terminal
