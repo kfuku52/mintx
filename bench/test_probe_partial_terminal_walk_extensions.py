@@ -33,6 +33,7 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             empty_reads = root / "empty.fq"
             empty_reads.write_text("")
             out = root / "walks.tsv"
+            selected = root / "selected.tsv"
             summary = root / "summary.tsv"
             fasta = root / "walks.fa"
             union_fasta = root / "union.fa"
@@ -61,6 +62,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
                     "10",
                     "--out",
                     str(out),
+                    "--selected-out",
+                    str(selected),
                     "--summary-out",
                     str(summary),
                     "--fasta-out",
@@ -80,6 +83,10 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["gap_closed_fraction"], "1")
             self.assertEqual(rows[0]["path_min_edge_count"], "1")
             self.assertEqual(rows[0]["extended_len"], "14")
+            selected_rows = read_tsv(selected)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["candidate_id"], "partial_terminal_walk_1")
+            self.assertEqual(selected_rows[0]["status"], "walk_candidate")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["walk_candidate_rows"], "1")
@@ -179,6 +186,7 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             empty_reads = root / "empty.fq"
             empty_reads.write_text("")
             out = root / "walks.tsv"
+            selected = root / "selected.tsv"
             summary = root / "summary.tsv"
             fasta = root / "walks.fa"
 
@@ -208,6 +216,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
                     "0",
                     "--out",
                     str(out),
+                    "--selected-out",
+                    str(selected),
                     "--summary-out",
                     str(summary),
                     "--fasta-out",
@@ -472,6 +482,7 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             empty_reads = root / "empty.fq"
             empty_reads.write_text("")
             out = root / "walks.tsv"
+            selected = root / "selected.tsv"
             summary = root / "summary.tsv"
             fasta = root / "walks.fa"
 
@@ -499,6 +510,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
                     "0.75",
                     "--out",
                     str(out),
+                    "--selected-out",
+                    str(selected),
                     "--summary-out",
                     str(summary),
                     "--fasta-out",
@@ -515,6 +528,7 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["gap_closed_fraction"], "0.5")
             self.assertEqual(rows[0]["path_min_edge_count"], "1")
             self.assertEqual(rows[0]["extended_len"], "0")
+            self.assertEqual(read_tsv(selected), [])
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["walk_candidate_rows"], "0")

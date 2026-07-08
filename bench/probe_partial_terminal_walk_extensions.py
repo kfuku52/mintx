@@ -90,6 +90,7 @@ SUMMARY_FIELDS = [
     "left_reads",
     "right_reads",
     "out",
+    "selected_out",
     "fasta_out",
     "union_fasta_out",
 ]
@@ -179,6 +180,11 @@ def main() -> int:
         ),
     )
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--selected-out",
+        type=Path,
+        help="write only selected walk_candidate rows after ranking/renaming",
+    )
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument(
@@ -244,7 +250,10 @@ def main() -> int:
             if row.get("extended_record_name"):
                 row["extended_record_name"] = row["candidate_id"]
 
+    selected_rows = [row for row in rows if row.get("status") == "walk_candidate"]
     write_tsv(args.out, rows, CANDIDATE_FIELDS)
+    if args.selected_out:
+        write_tsv(args.selected_out, selected_rows, CANDIDATE_FIELDS)
     selected_records = refresh_record_names(extended_records, rows)
     if args.fasta_out:
         write_fasta(args.fasta_out, selected_records)
@@ -608,6 +617,7 @@ def summary_row(
         "left_reads": str(args.left),
         "right_reads": str(args.right),
         "out": str(args.out),
+        "selected_out": str(args.selected_out or ""),
         "fasta_out": str(args.fasta_out or ""),
         "union_fasta_out": str(args.union_fasta_out or ""),
     }

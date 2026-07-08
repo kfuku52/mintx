@@ -4,6 +4,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle682 adds a downstream handoff for the near-full terminal-walk gain.
+`bench/probe_partial_terminal_walk_extensions.py` now accepts `--selected-out`
+and writes only the ranked `walk_candidate` rows after the same renaming used
+for emitted FASTA records. This keeps filtered/audit rows in the full candidate
+TSV while giving materializers a clean selected-only TSV for replaying the
+Cycle677-Cycle681 partial-to-full terminal walks. On the four tracked cases the
+selected row counts are `1/4/0/0` for Arabidopsis seed1/2/3 and yeast seed1,
+and the union FASTA metrics remain unchanged from Cycle681: mean
+full+contained recall `0.580`, partial/full recall `0.920`, mean transcript
+coverage `0.780393`, records `179.0`, uncontained `9.0`, and chimeric rate
+`0.049768`. Compared with the 10-cycle reference Cycle672, Cycle682 keeps the
+same uncontained count while improving full+contained recall `0.555 -> 0.580`
+and mean transcript coverage `0.777473 -> 0.780393`. The comparison table is
+`work/cycle682-terminal-walk-selected-out/cycle682_performance_comparison.tsv`.
+
 Cycle681 turns the successful near-full terminal-walk settings into a named
 reproducibility preset. `bench/probe_partial_terminal_walk_extensions.py` now
 accepts `--selection-preset near-full-gap75`, which applies the Cycle677-Cycle680
