@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle709 adds `candidate_residual_terminal_mate_support.tsv` to check whether a
+residual terminal source has paired-end mate evidence pointing into the missing
+terminal sequence. The audit anchors read pairs on the residual source terminal
+sequence, counts mate reads and mate k-mers, and, for benchmark diagnosis,
+checks whether those mate k-mers hit the truth-side missing terminal window.
+Running the Cycle708 operating point keeps all four materialized FASTA files
+byte-identical and leaves metrics unchanged: full+contained recall `0.585`,
+partial/full recall `0.920`, mean transcript coverage `0.780850`, records
+`179.50`, uncontained `9.0`, and chimeric rate `0.049622`. For the remaining
+seed3 `AT3G46440.1` residual, only one pair anchors on the 50 bp left-terminal
+source sequence, producing one mate read and one unique mate sequence, but that
+mate has `truth_window_mate_pair_count=0` and
+`truth_window_mate_kmer_hits=0` against the 125 bp upstream truth window. The
+support class is `anchored_mates_without_truth_window_support`, so neither
+direct lower-k terminal extension nor simple paired-end mate context explains
+the missing upstream sequence. Compared with the 10-cycle reference Cycle699 and
+previous Cycle708, Cycle709 is metric-neutral but moves the next recovery target
+toward graph/other-contig search rather than read-pair extension. The comparison
+table is
+`work/cycle709-residual-terminal-mate-support/cycle709_performance_comparison.tsv`.
+
 Cycle708 extends the residual terminal k-mer support audit to accept repeated
 `--terminal-kmer-support-k` values, so a single replay can check whether a
 blocked terminal gap has lower-k evidence before moving to mate-pair or graph

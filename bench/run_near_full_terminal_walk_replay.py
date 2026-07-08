@@ -210,6 +210,26 @@ CANDIDATE_RESIDUAL_TERMINAL_KMER_SUPPORT_FIELDS = [
     "supported_option_bases",
     "support_class",
 ]
+CANDIDATE_RESIDUAL_TERMINAL_MATE_SUPPORT_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "source_record",
+    "terminal_side",
+    "anchor_bases",
+    "anchor_sequence",
+    "mate_k",
+    "truth_window_bases",
+    "truth_window_sequence",
+    "anchor_pair_count",
+    "mate_read_count",
+    "unique_mate_sequences",
+    "truth_window_mate_pair_count",
+    "truth_window_mate_kmer_hits",
+    "max_mate_kmer_count",
+    "top_mate_kmers",
+    "support_class",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -294,6 +314,9 @@ def main() -> int:
             "repeat to audit multiple lower-k contexts, defaults to --eval-k"
         ),
     )
+    parser.add_argument("--terminal-mate-support-k", type=int, default=15)
+    parser.add_argument("--terminal-mate-anchor-bases", type=int, default=50)
+    parser.add_argument("--terminal-mate-truth-window-bases", type=int, default=150)
     parser.add_argument(
         "--run-candidate-residual-next-stage-plan",
         action="store_true",
@@ -423,6 +446,15 @@ def main() -> int:
             cases,
             current_outdir=args.outdir,
             ks=terminal_kmer_support_ks(args),
+        )
+        write_candidate_residual_terminal_mate_support_summary(
+            args.outdir / "candidate_residual_terminal_mate_support.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            cases,
+            current_outdir=args.outdir,
+            mate_k=args.terminal_mate_support_k,
+            anchor_bases=args.terminal_mate_anchor_bases,
+            truth_window_bases=args.terminal_mate_truth_window_bases,
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -765,10 +797,18 @@ def add_sequence_kmers(counts: Counter[str], sequence: str, k: int) -> None:
     if k <= 0:
         return
     sequence = sequence.upper()
-    for offset in range(0, len(sequence) - k + 1):
-        kmer = sequence[offset : offset + k]
-        if set(kmer) <= {"A", "C", "G", "T"}:
-            counts[kmer] += 1
+    counts.update(sequence_kmers(sequence, k))
+
+
+def sequence_kmers(sequence: str, k: int) -> list[str]:
+    if k <= 0:
+        return []
+    sequence = sequence.upper()
+    return [
+        sequence[offset : offset + k]
+        for offset in range(0, len(sequence) - k + 1)
+        if set(sequence[offset : offset + k]) <= {"A", "C", "G", "T"}
+    ]
 
 
 def fastq_sequences(path: Path):
@@ -781,6 +821,11 @@ def fastq_sequences(path: Path):
             handle.readline()
             handle.readline()
             yield sequence
+
+
+def read_pair_sequences(left_path: Path, right_path: Path):
+    for left, right in zip(fastq_sequences(left_path), fastq_sequences(right_path)):
+        yield left, right
 
 
 def reverse_complement(sequence: str) -> str:
@@ -1015,9 +1060,199 @@ def write_candidate_residual_terminal_kmer_support_summary(
     write_tsv(path, rows, CANDIDATE_RESIDUAL_TERMINAL_KMER_SUPPORT_FIELDS)
 
 
+def write_candidate_residual_terminal_mate_support_summary(
+    path: Path,
+    residual_path: Path,
+    cases: list[Case],
+    *,
+    current_outdir: Path,
+    mate_k: int,
+    anchor_bases: int,
+    truth_window_bases: int,
+) -> None:
+    case_by_label = {case.label: case for case in cases}
+    rows = []
+    for residual in read_tsv(residual_path):
+        case = case_by_label.get(residual.get("label", ""))
+        if case is None:
+            continue
+        paths = case_paths(current_outdir, case)
+        assembly = read_fasta_by_name(paths["materialized"])
+        truth = read_fasta_by_name(case.truth_fasta)
+        transcripts = read_transcripts(paths["per_transcript"])
+        pairs = list(
+            read_pair_sequences(
+                case.reads_dir / "reads_1.fq", case.reads_dir / "reads_2.fq"
+            )
+        )
+        source_sequence = assembly.get(residual.get("next_stage_source_record", ""), "")
+        for transcript in split_multi(residual.get("transcripts", "")):
+            rows.append(
+                candidate_residual_terminal_mate_support_row(
+                    residual,
+                    transcript,
+                    source_sequence,
+                    transcripts.get(transcript, {}),
+                    truth.get(transcript, ""),
+                    pairs,
+                    mate_k,
+                    anchor_bases,
+                    truth_window_bases,
+                )
+            )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_TERMINAL_MATE_SUPPORT_FIELDS)
+
+
 def terminal_kmer_support_ks(args: argparse.Namespace) -> list[int]:
     ks = args.terminal_kmer_support_k or [args.eval_k]
     return sorted(set(ks))
+
+
+def candidate_residual_terminal_mate_support_row(
+    residual: dict[str, str],
+    transcript: str,
+    source_sequence: str,
+    transcript_row: dict[str, str],
+    truth_sequence: str,
+    pairs: list[tuple[str, str]],
+    mate_k: int,
+    anchor_bases: int,
+    truth_window_bases: int,
+) -> dict[str, str]:
+    side = residual.get("terminal_side", "")
+    anchor_sequence = terminal_anchor_sequence(source_sequence, side, anchor_bases)
+    truth_window = truth_terminal_missing_window(
+        transcript_row,
+        residual.get("next_stage_source_record", ""),
+        truth_sequence,
+        side,
+        truth_window_bases,
+    )
+    truth_kmers = set(sequence_kmers(truth_window, mate_k))
+    anchor_pair_count = 0
+    mate_read_count = 0
+    truth_window_mate_pair_count = 0
+    truth_window_mate_kmer_hits = 0
+    mate_sequences: set[str] = set()
+    mate_kmer_counts: Counter[str] = Counter()
+    for left, right in pairs:
+        anchored_mates = anchored_mate_sequences(left, right, anchor_sequence)
+        if not anchored_mates:
+            continue
+        anchor_pair_count += 1
+        pair_truth_hit = False
+        pair_truth_hits = 0
+        for mate in anchored_mates:
+            mate_read_count += 1
+            mate_sequences.add(mate)
+            for sequence in (mate, reverse_complement(mate)):
+                kmers = sequence_kmers(sequence, mate_k)
+                mate_kmer_counts.update(kmers)
+                hits = sum(1 for kmer in kmers if kmer in truth_kmers)
+                pair_truth_hits += hits
+                pair_truth_hit = pair_truth_hit or hits > 0
+        if pair_truth_hit:
+            truth_window_mate_pair_count += 1
+            truth_window_mate_kmer_hits += pair_truth_hits
+    max_mate_kmer_count = max(mate_kmer_counts.values(), default=0)
+    return {
+        "label": residual.get("label", ""),
+        "candidate_id": residual.get("candidate_id", ""),
+        "transcript": transcript,
+        "source_record": residual.get("next_stage_source_record", ""),
+        "terminal_side": side,
+        "anchor_bases": str(anchor_bases),
+        "anchor_sequence": anchor_sequence,
+        "mate_k": str(mate_k),
+        "truth_window_bases": str(len(truth_window)),
+        "truth_window_sequence": truth_window,
+        "anchor_pair_count": str(anchor_pair_count),
+        "mate_read_count": str(mate_read_count),
+        "unique_mate_sequences": str(len(mate_sequences)),
+        "truth_window_mate_pair_count": str(truth_window_mate_pair_count),
+        "truth_window_mate_kmer_hits": str(truth_window_mate_kmer_hits),
+        "max_mate_kmer_count": str(max_mate_kmer_count),
+        "top_mate_kmers": top_kmer_counts(mate_kmer_counts, 5),
+        "support_class": terminal_mate_support_class(
+            anchor_pair_count, truth_window_mate_pair_count, mate_kmer_counts
+        ),
+    }
+
+
+def terminal_anchor_sequence(source_sequence: str, side: str, anchor_bases: int) -> str:
+    if anchor_bases <= 0:
+        return ""
+    if side == "right":
+        return source_sequence[-anchor_bases:]
+    return source_sequence[:anchor_bases]
+
+
+def anchored_mate_sequences(left: str, right: str, anchor_sequence: str) -> list[str]:
+    if not anchor_sequence:
+        return []
+    mates = []
+    if sequence_contains_or_rc(left, anchor_sequence):
+        mates.append(right)
+    if sequence_contains_or_rc(right, anchor_sequence):
+        mates.append(left)
+    return mates
+
+
+def sequence_contains_or_rc(sequence: str, query: str) -> bool:
+    return query in sequence or query in reverse_complement(sequence)
+
+
+def truth_terminal_missing_window(
+    transcript_row: dict[str, str],
+    source_record: str,
+    truth_sequence: str,
+    side: str,
+    window_bases: int,
+) -> str:
+    if not truth_sequence or window_bases <= 0:
+        return ""
+    hits = parse_transcript_hits(transcript_row.get("hits", ""))
+    source_hits = [hit for hit in hits if hit["record"] == source_record]
+    if not source_hits:
+        return ""
+    hit = source_hits[0]
+    start = int(hit["start"])
+    end = int(hit["end"])
+    oriented_truth = truth_sequence
+    oriented_start = start
+    oriented_end = end
+    if hit.get("orientation") == "-":
+        oriented_truth = reverse_complement(truth_sequence)
+        oriented_start = len(truth_sequence) - end
+        oriented_end = len(truth_sequence) - start
+    if side == "left":
+        return oriented_truth[max(0, oriented_start - window_bases) : oriented_start]
+    if side == "right":
+        return oriented_truth[oriented_end : oriented_end + window_bases]
+    return ""
+
+
+def terminal_mate_support_class(
+    anchor_pair_count: int,
+    truth_window_mate_pair_count: int,
+    mate_kmer_counts: Counter[str],
+) -> str:
+    if anchor_pair_count == 0:
+        return "no_anchor_pairs"
+    if truth_window_mate_pair_count > 0:
+        return "truth_window_mate_supported"
+    if mate_kmer_counts:
+        return "anchored_mates_without_truth_window_support"
+    return "anchor_pairs_without_mate_sequence"
+
+
+def top_kmer_counts(counts: Counter[str], limit: int) -> str:
+    return ";".join(
+        f"{kmer}:{count}"
+        for kmer, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[
+            :limit
+        ]
+    )
 
 
 def candidate_residual_terminal_kmer_support_row(

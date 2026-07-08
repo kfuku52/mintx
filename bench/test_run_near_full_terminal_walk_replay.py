@@ -515,6 +515,53 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["truth_expected_kmer"], "TA")
             self.assertEqual(rows[1]["truth_expected_kmer"], "TAA")
 
+    def test_candidate_residual_terminal_mate_support_reports_truth_window_mate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            case_dir = root / "seedA"
+            reads = root / "reads"
+            case_dir.mkdir()
+            reads.mkdir()
+            residual = root / "candidate_residual_summary.tsv"
+            residual.write_text(
+                "label\tcandidate_id\ttranscripts\tnext_stage_source_record\t"
+                "terminal_side\n"
+                "seedA\twalk1\ttx1\textended1\tleft\n"
+            )
+            (case_dir / "mintx.materialized_walk_gap75.fa").write_text(
+                ">extended1\nAACCC\n"
+            )
+            (case_dir / "per_transcript.tsv").write_text(
+                "transcript\thits\n"
+                "tx1\textended1:3-8:+\n"
+            )
+            truth = root / "truth.fa"
+            truth.write_text(">tx1\nTTTAACCCGG\n")
+            (reads / "reads_1.fq").write_text("@r1/1\nAACCC\n+\n#####\n")
+            (reads / "reads_2.fq").write_text("@r1/2\nTTT\n+\n###\n")
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_terminal_mate_support_summary(
+                root / "candidate_residual_terminal_mate_support.tsv",
+                residual,
+                [module.Case("seedA", Path("component.fa"), reads, truth)],
+                current_outdir=root,
+                mate_k=3,
+                anchor_bases=5,
+                truth_window_bases=3,
+            )
+
+            with (root / "candidate_residual_terminal_mate_support.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["anchor_pair_count"], "1")
+            self.assertEqual(rows[0]["mate_read_count"], "1")
+            self.assertEqual(rows[0]["truth_window_sequence"], "TTT")
+            self.assertEqual(rows[0]["truth_window_mate_pair_count"], "1")
+            self.assertEqual(rows[0]["support_class"], "truth_window_mate_supported")
+
     def test_run_candidate_residual_next_stage_plan_summarizes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
