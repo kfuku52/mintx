@@ -11,6 +11,53 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 639 Read-Terminal Alternative-Support Guard
+
+Cycle 639 narrows the remaining read-terminal-derived uncontained records using
+truth-free alternative support. The degraded full-chase noisy preset now enables
+two final component-output guards:
+
+- `--component-prune-read-terminal-source-sink-tail-alt-min-unitig-jaccard 0.80`
+- `--component-prune-read-terminal-stronger-alt-min-unitig-jaccard 0.85`
+
+The first drops read-terminal source/sink-tail records when a near-identical
+unitig-neighborhood alternative is at least as long and has at least the same
+bridge-support sum. The second drops read-terminal records when a highly
+overlapping alternative has stronger minimum bridge support. Both are intended
+to suppress high-precision but non-contained isoform/allele-like variants
+without using the truth set.
+
+On the current Arabidopsis degraded benchmark, Cycle639 pruned `1`
+source/sink-tail alternative and `1` stronger-alt read-terminal record.
+Full+contained recall, partial/full recall, and mean transcript coverage stayed
+unchanged from Cycle638, while uncontained contigs dropped from `8` to `6` and
+records dropped from `169` to `167`.
+
+Artifacts:
+
+- Comparison table: `work/cycle639-read-terminal-alt-support-guard/comparison_table.tsv`
+- Final summary: `work/cycle639-read-terminal-alt-support-guard/summary.tsv`
+- Compare run: `work/cycle639-read-terminal-alt-support-guard/compare/summary.tsv`
+- Origin summary: `work/cycle639-read-terminal-alt-support-guard/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle629-boundary-cutpoint-cache/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle638-read-terminal-noise-guard/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle629 | mintx_risky post-overlap top-bound recheck | 1.068 | 31.1 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle638 | mintx_risky read-terminal noise guard | 0.890 | 36.6 | 0.540 | 0.860 | 0.739 | 1.0000 | 8 | 169 |
+| Cycle639 | mintx_risky read-terminal alt-support guard | 0.955 | 34.2 | 0.540 | 0.860 | 0.739 | 1.0000 | 6 | 167 |
+
+Cycle639 keeps the Cycle638 recall profile while reducing residual uncontained
+records. The remaining origin audit is `3` read-terminal-extension records and
+`3` base component-path records, all truth-kmer-supported and with no novel
+k-mers. Further reduction will likely need a more explicit model for
+isoform/allelic path choice, because these residuals are not low-precision
+noise.
+
 ## Cycle 638 Read-Terminal Noise Guard
 
 Cycle 638 targets the remaining read-terminal-derived noisy records after the

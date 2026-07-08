@@ -922,6 +922,14 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_prune_read_terminal_source_sink_tail_max_bases: usize,
 
+    /// Prune read-terminal source/sink-tail records when a same-neighborhood alternative has at least this unitig Jaccard and is no shorter/no weaker. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: f64,
+
+    /// Prune read-terminal records when a same-neighborhood alternative has at least this unitig Jaccard and stronger minimum bridge support. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_prune_read_terminal_stronger_alt_min_unitig_jaccard: f64,
+
     /// Prune single-part component records shorter than this fraction of the longest same-component record. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_weak_single_max_len_fraction: f64,
@@ -2092,6 +2100,10 @@ struct ComponentPathStats {
     read_terminal_boundary_join_prune_enabled: bool,
     read_terminal_source_sink_tail_short_filtered_paths: usize,
     read_terminal_source_sink_tail_short_max_bases: usize,
+    read_terminal_source_sink_tail_alt_filtered_paths: usize,
+    read_terminal_source_sink_tail_alt_min_unitig_jaccard: f64,
+    read_terminal_stronger_alt_filtered_paths: usize,
+    read_terminal_stronger_alt_min_unitig_jaccard: f64,
     weak_single_filtered_paths: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
@@ -2478,6 +2490,8 @@ struct ComponentPathWriteConfig<'a> {
     repeated_boundary_join_max_annotations: usize,
     read_terminal_boundary_join_prune: bool,
     read_terminal_source_sink_tail_short_max_bases: usize,
+    read_terminal_source_sink_tail_alt_min_unitig_jaccard: f64,
+    read_terminal_stronger_alt_min_unitig_jaccard: f64,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
     delete_patch_min_bridge_cov_ratio: f64,
@@ -3415,6 +3429,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_read_terminal_boundary_join,
                     read_terminal_source_sink_tail_short_max_bases: args
                         .component_prune_read_terminal_source_sink_tail_max_bases,
+                    read_terminal_source_sink_tail_alt_min_unitig_jaccard: args
+                        .component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard,
+                    read_terminal_stronger_alt_min_unitig_jaccard: args
+                        .component_prune_read_terminal_stronger_alt_min_unitig_jaccard,
                     weak_single_max_len_fraction: args.component_prune_weak_single_max_len_fraction,
                     weak_single_min_adj_pair_fraction: args
                         .component_prune_weak_single_min_adj_pair_fraction,
@@ -3788,6 +3806,8 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_prune_repeated_boundary_join_max_annotations = 1;
     args.component_prune_read_terminal_boundary_join = true;
     args.component_prune_read_terminal_source_sink_tail_max_bases = 500;
+    args.component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard = 0.80;
+    args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard = 0.85;
     if read_terminal_extend_preset_was_manual {
         args.component_read_terminal_extend_preset =
             ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
@@ -4435,6 +4455,22 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
         || args.component_prune_exact_delete_max_abundance_fraction_ratio < 0.0
     {
         bail!("--component-prune-exact-delete-max-abundance-fraction-ratio must be finite and non-negative");
+    }
+    if !args
+        .component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard
+        .is_finite()
+        || !(0.0..=1.0)
+            .contains(&args.component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard)
+    {
+        bail!("--component-prune-read-terminal-source-sink-tail-alt-min-unitig-jaccard must be a finite value in 0.0..=1.0");
+    }
+    if !args
+        .component_prune_read_terminal_stronger_alt_min_unitig_jaccard
+        .is_finite()
+        || !(0.0..=1.0)
+            .contains(&args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard)
+    {
+        bail!("--component-prune-read-terminal-stronger-alt-min-unitig-jaccard must be a finite value in 0.0..=1.0");
     }
     if !args
         .component_read_kmer_cover_replacement_weight
@@ -8094,6 +8130,26 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_source_sink_tail_short_max_bases\t{}",
             paths.read_terminal_source_sink_tail_short_max_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_source_sink_tail_alt_filtered_paths\t{}",
+            paths.read_terminal_source_sink_tail_alt_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_source_sink_tail_alt_min_unitig_jaccard\t{:.3}",
+            paths.read_terminal_source_sink_tail_alt_min_unitig_jaccard
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_stronger_alt_filtered_paths\t{}",
+            paths.read_terminal_stronger_alt_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_stronger_alt_min_unitig_jaccard\t{:.3}",
+            paths.read_terminal_stronger_alt_min_unitig_jaccard
         )?;
         writeln!(
             writer,
@@ -18472,6 +18528,76 @@ fn filter_read_terminal_source_sink_tail_short_path_sequence_records(
     (records, removed)
 }
 
+fn filter_read_terminal_alt_supported_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    source_sink_tail_min_unitig_jaccard: f64,
+    stronger_alt_min_unitig_jaccard: f64,
+) -> (Vec<PathSequenceRecord>, usize, usize) {
+    let filter_source_tail = source_sink_tail_min_unitig_jaccard > 0.0
+        && source_sink_tail_min_unitig_jaccard.is_finite();
+    let filter_stronger_alt =
+        stronger_alt_min_unitig_jaccard > 0.0 && stronger_alt_min_unitig_jaccard.is_finite();
+    if records.len() <= 1 || (!filter_source_tail && !filter_stronger_alt) {
+        return (records, 0, 0);
+    }
+
+    let mut keep = vec![true; records.len()];
+    let mut source_tail_removed = 0_usize;
+    let mut stronger_alt_removed = 0_usize;
+    let unitig_sets = records
+        .iter()
+        .map(|record| record.unitig_path.iter().copied().collect::<HashSet<_>>())
+        .collect::<Vec<_>>();
+
+    for (idx, record) in records.iter().enumerate() {
+        if !path_sequence_record_has_read_terminal_annotation(record) || unitig_sets[idx].is_empty()
+        {
+            continue;
+        }
+        let mut remove_source_tail = false;
+        let mut remove_stronger_alt = false;
+        for (other_idx, other) in records.iter().enumerate() {
+            if idx == other_idx || unitig_sets[other_idx].is_empty() {
+                continue;
+            }
+            let jaccard = unitig_set_jaccard(&unitig_sets[idx], &unitig_sets[other_idx]);
+            if filter_source_tail
+                && !remove_source_tail
+                && path_sequence_record_has_source_sink_selected_tail_annotation(record)
+                && jaccard >= source_sink_tail_min_unitig_jaccard
+                && other.seq.len() >= record.seq.len()
+                && other.bridge_support_sum >= record.bridge_support_sum
+            {
+                remove_source_tail = true;
+            }
+            if filter_stronger_alt
+                && !remove_stronger_alt
+                && jaccard >= stronger_alt_min_unitig_jaccard
+                && other.min_bridge_support > record.min_bridge_support
+            {
+                remove_stronger_alt = true;
+            }
+            if remove_source_tail || remove_stronger_alt {
+                break;
+            }
+        }
+        if remove_source_tail {
+            keep[idx] = false;
+            source_tail_removed += 1;
+        } else if remove_stronger_alt {
+            keep[idx] = false;
+            stronger_alt_removed += 1;
+        }
+    }
+
+    let records = records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep_record)| keep_record.then_some(record))
+        .collect();
+    (records, source_tail_removed, stronger_alt_removed)
+}
+
 fn path_sequence_record_has_source_sink_annotation(record: &PathSequenceRecord) -> bool {
     record.path.starts_with("source_sink")
         || record.path.contains("|source_sink")
@@ -18508,6 +18634,19 @@ fn path_sequence_record_has_source_sink_selected_tail_annotation(
     record.path.starts_with("source_sink_selected_tail")
         || record.path.contains("|source_sink_selected_tail")
         || record.path.contains(":source_sink_selected_tail")
+}
+
+fn unitig_set_jaccard(left: &HashSet<usize>, right: &HashSet<usize>) -> f64 {
+    if left.is_empty() && right.is_empty() {
+        return 0.0;
+    }
+    let intersection = left.intersection(right).count();
+    let union = left.len() + right.len() - intersection;
+    if union == 0 {
+        0.0
+    } else {
+        intersection as f64 / union as f64
+    }
 }
 
 fn filter_weak_single_path_sequence_records(
@@ -32311,6 +32450,21 @@ fn write_component_paths(
     if read_terminal_source_sink_tail_short_filtered_paths > 0 {
         fit_records = component_fit_records(&records, unitigs);
     }
+    let (
+        filtered,
+        read_terminal_source_sink_tail_alt_filtered_paths,
+        read_terminal_stronger_alt_filtered_paths,
+    ) = filter_read_terminal_alt_supported_path_sequence_records(
+        records,
+        config.read_terminal_source_sink_tail_alt_min_unitig_jaccard,
+        config.read_terminal_stronger_alt_min_unitig_jaccard,
+    );
+    records = filtered;
+    if read_terminal_source_sink_tail_alt_filtered_paths > 0
+        || read_terminal_stronger_alt_filtered_paths > 0
+    {
+        fit_records = component_fit_records(&records, unitigs);
+    }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
         write_path_sequence_records_fasta(writer, "MinTx_cp", &records)?;
@@ -32596,6 +32750,12 @@ fn write_component_paths(
         read_terminal_source_sink_tail_short_filtered_paths,
         read_terminal_source_sink_tail_short_max_bases: config
             .read_terminal_source_sink_tail_short_max_bases,
+        read_terminal_source_sink_tail_alt_filtered_paths,
+        read_terminal_source_sink_tail_alt_min_unitig_jaccard: config
+            .read_terminal_source_sink_tail_alt_min_unitig_jaccard,
+        read_terminal_stronger_alt_filtered_paths,
+        read_terminal_stronger_alt_min_unitig_jaccard: config
+            .read_terminal_stronger_alt_min_unitig_jaccard,
         weak_single_filtered_paths,
         weak_single_max_len_fraction: config.weak_single_max_len_fraction,
         weak_single_min_adj_pair_fraction: config.weak_single_min_adj_pair_fraction,
@@ -33373,6 +33533,23 @@ mod tests {
             junction_parts: 0,
             stitch_overlaps: Vec::new(),
         }
+    }
+
+    fn test_path_sequence_record_with_unitigs(
+        component_id: usize,
+        unitig_path: &[usize],
+        seq: &[u8],
+        path: &str,
+        min_bridge_support: u32,
+        bridge_support_sum: u32,
+    ) -> PathSequenceRecord {
+        let mut record = test_path_sequence_record(component_id, seq, path);
+        record.unitig_path = unitig_path.to_vec();
+        record.unitigs = unitig_path.len();
+        record.bridge_edges = unitig_path.len().saturating_sub(1);
+        record.min_bridge_support = min_bridge_support;
+        record.bridge_support_sum = bridge_support_sum;
+        record
     }
 
     fn test_source_sink_selected_tail_sequence(
@@ -42459,6 +42636,14 @@ mod tests {
             args.component_prune_read_terminal_source_sink_tail_max_bases,
             500
         );
+        assert_eq!(
+            args.component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard,
+            0.80
+        );
+        assert_eq!(
+            args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard,
+            0.85
+        );
     }
 
     #[test]
@@ -44972,6 +45157,75 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_alt_supported_filter_targets_tail_and_weaker_variants() {
+        let tail_weaker = test_path_sequence_record_with_unitigs(
+            0,
+            &[1, 2, 3, 4],
+            b"AAAACCCCGGGG",
+            "source_sink_selected_tail_prefix:candidate=1|MinTx_u1,MinTx_u2,MinTx_u3,MinTx_u4|read_terminal_prefix=1",
+            2,
+            20,
+        );
+        let tail_alternative = test_path_sequence_record_with_unitigs(
+            0,
+            &[1, 2, 3, 4, 5],
+            b"AAAACCCCGGGGTT",
+            "MinTx_u1,MinTx_u2,MinTx_u3,MinTx_u4,MinTx_u5",
+            2,
+            20,
+        );
+        let low_min_bridge = test_path_sequence_record_with_unitigs(
+            0,
+            &[10, 11, 12, 13],
+            b"CCCCGGGGAAAA",
+            "MinTx_u10,MinTx_u11,MinTx_u12,MinTx_u13|read_terminal_prefix=1",
+            3,
+            100,
+        );
+        let stronger_min_bridge = test_path_sequence_record_with_unitigs(
+            0,
+            &[10, 11, 12, 13],
+            b"CCCCGGGGAAAATT",
+            "MinTx_u10,MinTx_u11,MinTx_u12,MinTx_u13",
+            4,
+            90,
+        );
+        let unrelated_terminal = test_path_sequence_record_with_unitigs(
+            0,
+            &[20, 21, 22],
+            b"TTTTGGGGCCCC",
+            "MinTx_u20,MinTx_u21,MinTx_u22|read_terminal_prefix=1",
+            1,
+            10,
+        );
+
+        let (filtered, tail_removed, stronger_removed) =
+            filter_read_terminal_alt_supported_path_sequence_records(
+                vec![
+                    tail_weaker,
+                    tail_alternative,
+                    low_min_bridge,
+                    stronger_min_bridge,
+                    unrelated_terminal,
+                ],
+                0.80,
+                0.85,
+            );
+
+        assert_eq!(tail_removed, 1);
+        assert_eq!(stronger_removed, 1);
+        assert_eq!(filtered.len(), 3);
+        assert!(!filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=1")));
+        assert!(!filtered.iter().any(|record| record.path
+            == "MinTx_u10,MinTx_u11,MinTx_u12,MinTx_u13|read_terminal_prefix=1"));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "MinTx_u20,MinTx_u21,MinTx_u22|read_terminal_prefix=1"));
+    }
+
+    #[test]
     fn component_record_filter_can_exclude_underanchored_recycled_containers() {
         let mut raw = test_path_sequence_record(
             0,
@@ -47275,6 +47529,8 @@ mod tests {
             component_prune_repeated_boundary_join_max_annotations: 0,
             component_prune_read_terminal_boundary_join: false,
             component_prune_read_terminal_source_sink_tail_max_bases: 0,
+            component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: 0.0,
+            component_prune_read_terminal_stronger_alt_min_unitig_jaccard: 0.0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47604,6 +47860,8 @@ mod tests {
             component_prune_repeated_boundary_join_max_annotations: 0,
             component_prune_read_terminal_boundary_join: false,
             component_prune_read_terminal_source_sink_tail_max_bases: 0,
+            component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: 0.0,
+            component_prune_read_terminal_stronger_alt_min_unitig_jaccard: 0.0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47947,6 +48205,8 @@ mod tests {
             component_prune_repeated_boundary_join_max_annotations: 0,
             component_prune_read_terminal_boundary_join: false,
             component_prune_read_terminal_source_sink_tail_max_bases: 0,
+            component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: 0.0,
+            component_prune_read_terminal_stronger_alt_min_unitig_jaccard: 0.0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
