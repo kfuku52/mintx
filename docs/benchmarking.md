@@ -11,6 +11,48 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 631 Risky Uncontained Origin Audit
+
+Cycle 631 adds `bench/summarize_uncontained_origins.py`, an audit helper that
+joins `evaluate_sim.py --per-record-out` labels with FASTA headers and groups
+truth-uncontained output records by likely generating path. This cycle does not
+change assembly output; it makes the risky uncontained burden actionable before
+adding a selector guard.
+
+Artifacts:
+
+- Origin summary: `work/cycle631-uncontained-origin-audit/uncontained_origin_summary.tsv`
+- Per-record origin table: `work/cycle631-uncontained-origin-audit/uncontained_origin_records.tsv`
+- Comparison table: `work/cycle631-uncontained-origin-audit/comparison_table.tsv`
+- 10-cycle reference source: `work/cycle621-latest-tool-comparison/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle630-top-spec-buffer/final/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | mintx_risky | 2.728 | 32.3 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle630 | mintx_risky top-spec buffer | 1.010 | 32.7 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle631 | mintx_risky uncontained origin audit | 1.010 | 32.7 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+
+| origin | records | truth-contained | contains truth | uncontained | truth-kmer-supported uncontained | novel-kmer uncontained | mean uncontained coverage |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| terminal_kmer_extend | 34 | 22 | 0 | 12 | 8 | 4 | 0.769 |
+| mate_union_replay | 7 | 1 | 1 | 6 | 6 | 0 | 0.974 |
+| source_sink_rescue | 8 | 3 | 0 | 5 | 2 | 3 | 0.337 |
+| read_terminal_extend | 19 | 15 | 0 | 4 | 3 | 1 | 0.960 |
+| base_component_path | 28 | 28 | 0 | 0 | 0 | 0 | 0.000 |
+
+The first low-risk cleanup target is `source_sink_rescue`: it accounts for only
+`5` uncontained records, but `3` of them carry novel k-mers and have low mean
+best-truth coverage (`0.337`). The next guard should test truth-free proxies
+for that pattern, rejecting source-sink rescue outputs only when they are both
+novel-kmer positive and weakly supported. The terminal and
+mate-union groups contain many truth-kmer-supported records and one
+truth-containing record, so they need a more careful duplicate/copy-aware guard
+rather than a broad phase-level cutoff.
+
 ## Cycle 630 Boundary-Join Top-Spec Buffer
 
 Cycle 630 replaces repeated scans of the capped boundary-join candidate vector
