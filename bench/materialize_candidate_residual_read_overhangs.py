@@ -94,6 +94,7 @@ def main() -> int:
     parser.add_argument("--applied-out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--overhang-audit-out", type=Path)
+    parser.add_argument("--replay-record-prefix", default="residual_read_overhang")
     parser.add_argument("--min-anchor-bases", type=int, default=10)
     parser.add_argument("--min-added-bases", type=int, default=20)
     parser.add_argument("--min-support", type=int, default=1)
@@ -169,6 +170,7 @@ def main() -> int:
             args.min_support_margin,
             mate_by_read_id,
             len(appended) + 1,
+            args.replay_record_prefix,
         )
         applied.append(result)
         overhang_audit.extend(audit_rows)
@@ -264,6 +266,7 @@ def materialize_row(
     min_support_margin: int,
     mate_by_read_id: dict[str, str],
     replay_index: int,
+    replay_record_prefix: str,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
     source_name = row.get("source_record", "")
     source = record_by_name.get(source_name)
@@ -381,7 +384,7 @@ def materialize_row(
             ),
             audit_rows,
         )
-    replay_record = f"residual_read_overhang_{replay_index}"
+    replay_record = f"{replay_record_prefix}_{replay_index}"
     return (
         applied_row(
             row,

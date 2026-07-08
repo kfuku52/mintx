@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle726 adds a direct terminal-partial replay effect filter and fixes replay
+record naming for the direct stage. The read-overhang materializer now accepts a
+`--replay-record-prefix`; the direct runner uses
+`direct_terminal_partial_read_overhang_*` records so direct replay records no
+longer collide with residual-stage `residual_read_overhang_*` records. The new
+`--direct-terminal-partial-read-overhang-filter-non-improving-transcripts`
+option evaluates direct replay first, marks applied rows as
+`filtered_no_transcript_effect` when their target transcript does not gain
+full/contained status, partial/full status, covered bases, or gap reduction,
+removes those replay records from the direct FASTA, and re-runs evaluation
+before gate/promotion. Running Cycle726 with the Cycle725 fuzzy top-support
+family settings filters the harmful seed3 `AT1G30814.1` replay while keeping the
+two strict partial->full direct gains in seed2 and yeast. The four-case table
+recovers from Cycle725 to full+contained recall `0.600`, partial/full recall
+`0.920`, mean transcript coverage `0.781398`, records `180.25`, uncontained
+`9.0`, and chimeric rate `0.049359`. The comparison table is
+`work/cycle726-direct-overhang-effect-filter-v2/cycle726_performance_comparison.tsv`,
+and the direct summary shows
+`status_counts=applied:2;filtered_no_transcript_effect:1;low_support_margin:8;no_overhang:4`.
+
 Cycle725 broadens the direct nested-overhang-family probe to support
 top-support-only fuzzy suffix families, while adding a stricter safety gate.
 `--nested-overhang-family-max-mismatches` allows a bounded number of

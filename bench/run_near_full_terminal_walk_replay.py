@@ -523,6 +523,11 @@ def main() -> int:
         help="require every per-case direct terminal-partial gate row to pass",
     )
     parser.add_argument(
+        "--direct-terminal-partial-read-overhang-filter-non-improving-transcripts",
+        action="store_true",
+        help="drop direct overhang replay records whose target transcript does not improve",
+    )
+    parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
         type=float,
         default=0.8,
@@ -772,6 +777,12 @@ def main() -> int:
                 args.eval_k,
                 args,
             )
+            if args.direct_terminal_partial_read_overhang_filter_non_improving_transcripts:
+                filter_direct_terminal_partial_read_overhang_replay(
+                    cases,
+                    args.outdir,
+                    args.eval_k,
+                )
             write_direct_terminal_partial_read_overhang_summary(
                 args.outdir / "direct_terminal_partial_read_overhang_summary.tsv",
                 cases,
@@ -1200,6 +1211,35 @@ def read_fasta_by_name(path: Path) -> dict[str, str]:
     if name:
         records[name] = "".join(seq)
     return records
+
+
+def read_fasta_records(path: Path) -> list[tuple[str, str]]:
+    records = []
+    header = ""
+    seq: list[str] = []
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(seq).upper()))
+                header = line[1:]
+                seq = []
+            else:
+                seq.append(line)
+    if header:
+        records.append((header, "".join(seq).upper()))
+    return records
+
+
+def write_fasta_records(path: Path, records: list[tuple[str, str]]) -> None:
+    with path.open("w") as handle:
+        for header, seq in records:
+            handle.write(f">{header}\n")
+            for i in range(0, len(seq), 80):
+                handle.write(seq[i : i + 80] + "\n")
 
 
 def read_kmer_counts(paths: list[Path], k: int) -> Counter[str]:
@@ -2623,6 +2663,8 @@ def build_direct_terminal_partial_read_overhang_command(
         str(paths["direct_terminal_partial_read_overhang_summary"]),
         "--overhang-audit-out",
         str(paths["direct_terminal_partial_read_overhang_audit"]),
+        "--replay-record-prefix",
+        "direct_terminal_partial_read_overhang",
         "--min-anchor-bases",
         str(args.candidate_residual_read_overhang_min_anchor_bases),
         "--min-added-bases",
@@ -2690,6 +2732,109 @@ def promote_direct_terminal_partial_read_overhang_replay(
         )
 
 
+def filter_direct_terminal_partial_read_overhang_replay(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        filtered_rows = direct_terminal_partial_read_overhang_filtered_rows(paths)
+        write_tsv(
+            paths["direct_terminal_partial_read_overhang_applied"],
+            filtered_rows,
+            list(filtered_rows[0].keys()) if filtered_rows else [],
+        )
+        rejected_records = rejected_replay_records(filtered_rows)
+        records = [
+            record
+            for record in read_fasta_records(paths["direct_terminal_partial_read_overhang"])
+            if fasta_record_name(record[0]) not in rejected_records
+        ]
+        write_fasta_records(paths["direct_terminal_partial_read_overhang"], records)
+        command = build_eval_for_assembly_command(
+            case,
+            paths["direct_terminal_partial_read_overhang"],
+            paths["direct_terminal_partial_read_overhang_eval"],
+            paths["direct_terminal_partial_read_overhang_per_record"],
+            paths["direct_terminal_partial_read_overhang_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def direct_terminal_partial_read_overhang_filtered_rows(
+    paths: dict[str, Path],
+) -> list[dict[str, str]]:
+    base_transcripts = read_transcripts(paths["per_transcript"])
+    post_transcripts = read_transcripts(
+        paths["direct_terminal_partial_read_overhang_per_transcript"]
+    )
+    rows = read_tsv(paths["direct_terminal_partial_read_overhang_applied"])
+    filtered = []
+    for row in rows:
+        out = dict(row)
+        if row.get("status", "") == "applied" and not direct_overhang_row_improves_transcript(
+            row,
+            base_transcripts,
+            post_transcripts,
+        ):
+            out["status"] = "filtered_no_transcript_effect"
+        filtered.append(out)
+    return filtered
+
+
+def direct_overhang_row_improves_transcript(
+    row: dict[str, str],
+    base_transcripts: dict[str, dict[str, str]],
+    post_transcripts: dict[str, dict[str, str]],
+) -> bool:
+    for transcript in split_multi(row.get("transcripts", "")):
+        baseline = base_transcripts.get(transcript, {})
+        post = post_transcripts.get(transcript, {})
+        if not baseline or not post:
+            continue
+        if not_full_plus(baseline.get("status", "")) and is_full_plus(
+            post.get("status", "")
+        ):
+            return True
+        if not_partial_or_full(baseline.get("status", "")) and is_partial_or_full(
+            post.get("status", "")
+        ):
+            return True
+        covered_delta = int_or_zero(
+            delta_int(
+                baseline.get("covered_bases", ""),
+                post.get("covered_bases", ""),
+            )
+        )
+        if covered_delta > 0:
+            return True
+        gap_reduction = -int_or_zero(
+            delta_int(
+                baseline.get("largest_gap_bases", ""),
+                post.get("largest_gap_bases", ""),
+            )
+        )
+        if gap_reduction > 0:
+            return True
+    return False
+
+
+def rejected_replay_records(rows: list[dict[str, str]]) -> set[str]:
+    return {
+        row.get("replay_record", "")
+        for row in rows
+        if row.get("replay_record", "")
+        and row.get("status", "") == "filtered_no_transcript_effect"
+    }
+
+
+def fasta_record_name(header: str) -> str:
+    return header.split()[0] if header.split() else header
+
+
 def write_direct_terminal_partial_read_overhang_summary(
     path: Path,
     cases: list[Case],
@@ -2749,9 +2894,9 @@ def direct_terminal_partial_read_overhang_summary_row(
         "label": paths["dir"].name,
         "plan_rows": summary.get("plan_rows", "0"),
         "eligible_rows": summary.get("eligible_rows", "0"),
-        "applied_rows": summary.get("applied_rows", "0"),
-        "appended_records": summary.get("appended_records", "0"),
-        "appended_bases": summary.get("appended_bases", "0"),
+        "applied_rows": str(sum(1 for row in applied if row.get("status") == "applied")),
+        "appended_records": str(direct_applied_fasta_record_count(paths, applied)),
+        "appended_bases": str(direct_applied_fasta_bases(paths, applied)),
         "unique_overhang_rows": summary.get("unique_overhang_rows", "0"),
         "mate_source_supported_rows": summary.get("mate_source_supported_rows", "0"),
         "applied_transcripts": str(transcript_effect["applied_transcripts"]),
@@ -2771,6 +2916,38 @@ def direct_terminal_partial_read_overhang_summary_row(
             transcript_effect["status_delta_counts"]
         ),
     }
+
+
+def direct_applied_fasta_record_count(
+    paths: dict[str, Path],
+    applied_rows: list[dict[str, str]],
+) -> int:
+    applied_record_names = {
+        row.get("replay_record", "")
+        for row in applied_rows
+        if row.get("status", "") == "applied" and row.get("replay_record", "")
+    }
+    return sum(
+        1
+        for header, _seq in read_fasta_records(paths["direct_terminal_partial_read_overhang"])
+        if fasta_record_name(header) in applied_record_names
+    )
+
+
+def direct_applied_fasta_bases(
+    paths: dict[str, Path],
+    applied_rows: list[dict[str, str]],
+) -> int:
+    applied_record_names = {
+        row.get("replay_record", "")
+        for row in applied_rows
+        if row.get("status", "") == "applied" and row.get("replay_record", "")
+    }
+    return sum(
+        len(seq)
+        for header, seq in read_fasta_records(paths["direct_terminal_partial_read_overhang"])
+        if fasta_record_name(header) in applied_record_names
+    )
 
 
 def direct_terminal_partial_read_overhang_transcript_effect(

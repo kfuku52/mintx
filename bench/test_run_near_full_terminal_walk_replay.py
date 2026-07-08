@@ -1035,6 +1035,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 str(paths["direct_terminal_partial_read_overhang_audit"]),
                 command,
             )
+            self.assertEqual(
+                command[command.index("--replay-record-prefix") + 1],
+                "direct_terminal_partial_read_overhang",
+            )
             self.assertIn("--require-mate-source-kmer-support", command)
             self.assertIn("--require-unique-overhang", command)
             self.assertIn("--allow-nested-overhang-family", command)
@@ -1127,8 +1131,14 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "single_read_unique_overhang_with_mate_source_support:1\n"
             )
             paths["direct_terminal_partial_read_overhang_applied"].write_text(
-                "label\tcandidate_id\ttranscripts\tstatus\n"
-                "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\n"
+                "label\tcandidate_id\ttranscripts\tstatus\treplay_record\n"
+                "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\t"
+                "direct_terminal_partial_read_overhang_1\n"
+            )
+            paths["direct_terminal_partial_read_overhang"].write_text(
+                ">source1\nAACCGGTT\n"
+                ">direct_terminal_partial_read_overhang_1 source=source1\n"
+                "TTTTAACCGGTT\n"
             )
 
             row = module.direct_terminal_partial_read_overhang_summary_row(paths)
@@ -1139,6 +1149,50 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(row["total_delta_covered_bases"], "15")
             self.assertEqual(row["total_largest_gap_reduction_bases"], "20")
             self.assertEqual(row["transcript_status_deltas"], "partial->full:1")
+            self.assertEqual(row["appended_records"], "1")
+
+    def test_direct_terminal_partial_filter_marks_non_improving_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            paths["dir"].mkdir(parents=True)
+            write_per_transcript(
+                paths["per_transcript"],
+                status="partial",
+                coverage="0.80",
+                covered="80",
+                gap="20",
+            )
+            write_per_transcript(
+                paths["direct_terminal_partial_read_overhang_per_transcript"],
+                status="partial",
+                coverage="0.80",
+                covered="80",
+                gap="20",
+            )
+            paths["direct_terminal_partial_read_overhang_applied"].write_text(
+                "label\tcandidate_id\ttranscripts\tstatus\treplay_record\n"
+                "seedA\tdirect_terminal_overhang_tx1\ttx1\tapplied\t"
+                "direct_terminal_partial_read_overhang_1\n"
+            )
+
+            rows = module.direct_terminal_partial_read_overhang_filtered_rows(paths)
+
+            self.assertEqual(rows[0]["status"], "filtered_no_transcript_effect")
+            self.assertEqual(
+                module.rejected_replay_records(rows),
+                {"direct_terminal_partial_read_overhang_1"},
+            )
 
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
