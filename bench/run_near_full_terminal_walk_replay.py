@@ -398,6 +398,17 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "bridge_source",
     "largest_gap_bases",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_REJECT_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcripts",
+    "source_record",
+    "terminal_side",
+    "interval_coverage",
+    "bridge_source",
+    "largest_gap_bases",
+    "reject_reason",
+]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
     "gate_status",
@@ -643,6 +654,15 @@ def main() -> int:
             "fail before promoting the post-bridge gap-bridge replay when its "
             "as-assembly gate fails; by default failed post-bridge replay is "
             "kept as diagnostics and not promoted"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-gap-bridge-allow-terminal-kmer-extend-sources",
+        action="store_true",
+        help=(
+            "allow the post-bridge gap-bridge replay to use terminal_kmer_extend "
+            "records as source records; disabled by default because this stage "
+            "otherwise chains synthetic terminal extensions"
         ),
     )
     parser.add_argument(
@@ -979,6 +999,7 @@ def main() -> int:
                     write_direct_terminal_partial_post_bridge_gap_bridge_plans(
                         cases,
                         args.outdir,
+                        args,
                     )
                     run_direct_terminal_partial_post_bridge_gap_bridge_replay(
                         cases,
@@ -1121,6 +1142,8 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "direct_terminal_partial_gap_bridge_per_transcript.tsv",
         "direct_terminal_partial_post_bridge_gap_bridge_plan": case_dir
         / "direct_terminal_partial_post_bridge_gap_bridge_plan.tsv",
+        "direct_terminal_partial_post_bridge_gap_bridge_reject": case_dir
+        / "direct_terminal_partial_post_bridge_gap_bridge_reject.tsv",
         "direct_terminal_partial_post_bridge_gap_bridge": case_dir
         / "mintx.direct_terminal_partial_post_bridge_gap_bridge.fa",
         "direct_terminal_partial_post_bridge_gap_bridge_applied": case_dir
@@ -3188,22 +3211,41 @@ def promote_direct_terminal_partial_gap_bridge_replay(
 def write_direct_terminal_partial_post_bridge_gap_bridge_plans(
     cases: list[Case],
     current_outdir: Path,
+    args: argparse.Namespace,
 ) -> None:
     worklist_rows = read_tsv(
         current_outdir / "direct_terminal_partial_post_bridge_near_full_worklist.tsv"
     )
     for case in cases:
         paths = case_paths(current_outdir, case)
-        rows = [
-            direct_terminal_partial_post_bridge_gap_bridge_plan_row(row)
-            for row in worklist_rows
-            if row.get("label", "") == case.label
-            and row.get("partial_missing_side", "") in {"left", "right"}
-        ]
+        rows = []
+        rejects = []
+        for row in worklist_rows:
+            if row.get("label", "") != case.label:
+                continue
+            if row.get("partial_missing_side", "") not in {"left", "right"}:
+                continue
+            if (
+                not args.direct_terminal_partial_post_bridge_gap_bridge_allow_terminal_kmer_extend_sources
+                and terminal_kmer_extend_source(row.get("best_kmer_record", ""))
+            ):
+                rejects.append(
+                    direct_terminal_partial_post_bridge_gap_bridge_reject_row(
+                        row,
+                        "terminal_kmer_extend_source_disallowed",
+                    )
+                )
+                continue
+            rows.append(direct_terminal_partial_post_bridge_gap_bridge_plan_row(row))
         write_tsv(
             paths["direct_terminal_partial_post_bridge_gap_bridge_plan"],
             rows,
             DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS,
+        )
+        write_tsv(
+            paths["direct_terminal_partial_post_bridge_gap_bridge_reject"],
+            rejects,
+            DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_REJECT_FIELDS,
         )
 
 
@@ -3224,6 +3266,28 @@ def direct_terminal_partial_post_bridge_gap_bridge_plan_row(
         "bridge_source": row.get("next_stage_action", ""),
         "largest_gap_bases": row.get("largest_gap_bases", ""),
     }
+
+
+def direct_terminal_partial_post_bridge_gap_bridge_reject_row(
+    row: dict[str, str],
+    reason: str,
+) -> dict[str, str]:
+    side = row.get("partial_missing_side", "")
+    return {
+        "label": row.get("label", ""),
+        "candidate_id": f"direct_post_bridge_gap_bridge_{row.get('transcript', '')}",
+        "transcripts": row.get("transcript", ""),
+        "source_record": row.get("best_kmer_record", ""),
+        "terminal_side": side if side in {"left", "right"} else "",
+        "interval_coverage": row.get("interval_coverage", ""),
+        "bridge_source": row.get("next_stage_action", ""),
+        "largest_gap_bases": row.get("largest_gap_bases", ""),
+        "reject_reason": reason,
+    }
+
+
+def terminal_kmer_extend_source(record: str) -> bool:
+    return "|terminal_kmer_extend|" in record
 
 
 def run_direct_terminal_partial_post_bridge_gap_bridge_replay(

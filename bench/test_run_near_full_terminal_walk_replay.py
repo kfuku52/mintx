@@ -1455,6 +1455,50 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(right["bridge_source"], "bridge_right_residual_gap")
         self.assertNotIn(mixed["partial_missing_side"], {"left", "right"})
 
+    def test_post_bridge_gap_bridge_plan_rejects_terminal_kmer_extend_sources(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            outdir = root / "out"
+            outdir.mkdir()
+            case = module.Case("seedA", Path("component.fa"), Path("reads"), Path("truth.fa"))
+            module.case_paths(outdir, case)["dir"].mkdir(parents=True)
+            (outdir / "direct_terminal_partial_post_bridge_near_full_worklist.tsv").write_text(
+                "label\ttranscript\tpartial_missing_side\tbest_kmer_record\t"
+                "interval_coverage\tlargest_gap_bases\tnext_stage_action\n"
+                "seedA\ttx1\tleft\tMinTx_cp1|terminal_kmer_extend|k=17\t"
+                "0.88\t132\tbridge_left_residual_gap\n"
+                "seedA\ttx2\tright\tMinTx_cp2\t0.86\t141\t"
+                "bridge_right_residual_gap\n"
+            )
+            args = argparse.Namespace(
+                direct_terminal_partial_post_bridge_gap_bridge_allow_terminal_kmer_extend_sources=False
+            )
+
+            module.write_direct_terminal_partial_post_bridge_gap_bridge_plans(
+                [case],
+                outdir,
+                args,
+            )
+
+            paths = module.case_paths(outdir, case)
+            with paths["direct_terminal_partial_post_bridge_gap_bridge_plan"].open() as handle:
+                plan_rows = list(csv.DictReader(handle, delimiter="\t"))
+            with paths["direct_terminal_partial_post_bridge_gap_bridge_reject"].open() as handle:
+                reject_rows = list(csv.DictReader(handle, delimiter="\t"))
+
+            self.assertEqual([row["transcripts"] for row in plan_rows], ["tx2"])
+            self.assertEqual([row["transcripts"] for row in reject_rows], ["tx1"])
+            self.assertEqual(
+                reject_rows[0]["reject_reason"],
+                "terminal_kmer_extend_source_disallowed",
+            )
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

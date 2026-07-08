@@ -4,6 +4,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle735 adds a default source guard to the third-pass post-bridge side-gap
+replay. Cycle734 showed that chaining a `terminal_kmer_extend` source record
+with another single-read post-bridge overhang could increase uncontained contigs
+and chimeric rate without recall gain. The runner now writes
+`direct_terminal_partial_post_bridge_gap_bridge_reject.tsv` next to each
+post-bridge plan, rejects left/right post-bridge rows whose `best_kmer_record`
+contains `|terminal_kmer_extend|`, and only allows those rows when
+`--direct-terminal-partial-post-bridge-gap-bridge-allow-terminal-kmer-extend-sources`
+is explicitly set. On the four-case panel this removes the previously unsafe
+`arabidopsis_seed3` `AT1G58983.1` row
+(`terminal_kmer_extend_source_disallowed`) before replay, keeps the regular
+`AT2G43120.2` side-gap rows in the plan, and makes the post-bridge gate pass in
+every case with zero uncontained or chimeric-rate delta. Aggregate performance
+is intentionally unchanged from Cycle734: full+contained recall `0.605`,
+partial/full recall `0.920`, mean transcript coverage `0.783158`, records
+`180.75`, uncontained `9.0`, and chimeric rate `0.049125`. The comparison table
+is
+`work/cycle735-post-bridge-terminal-kmer-source-guard/cycle735_performance_comparison.tsv`.
+This cycle does not add a new full transcript, but it turns Cycle734's negative
+result into a safer default so the next partial-to-full work can focus on
+stronger support for regular source records and mixed-gap stitches rather than
+repeating a known noisy extension pattern.
+
 Cycle734 tries the next narrow partial-to-full conversion step after Cycle733 by
 running an additional post-bridge read-overhang replay only for side-specific
 left/right rows from `direct_terminal_partial_post_bridge_near_full_worklist.tsv`.
