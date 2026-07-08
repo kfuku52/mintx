@@ -4,6 +4,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle680 makes the terminal-walk recall gain easier to replay by adding
+`--union-fasta-out` to `bench/probe_partial_terminal_walk_extensions.py`. The
+probe can now write the input component FASTA plus selected walk records with
+exact sequence deduplication, removing the extra `merge_fasta_unique.py` step
+from the Cycle677-Cycle679 evaluation workflow. On the four tracked cases, the
+new union FASTA has the same sequence set as the previous external merge
+output, although headers differ because the external merge prepended workdir
+labels. Performance is unchanged from Cycle679: mean full+contained recall
+`0.580`, partial/full recall `0.920`, mean transcript coverage `0.780393`,
+records `179.0`, uncontained `9.0`, and chimeric rate `0.049768`. Compared
+with the 10-cycle reference Cycle670, Cycle680 keeps the same uncontained
+count while improving full+contained recall `0.555 -> 0.580` and mean
+transcript coverage `0.777473 -> 0.780393`. The comparison table is
+`work/cycle680-terminal-walk-union-output/cycle680_performance_comparison.tsv`.
+
 Cycle679 makes terminal-walk gap closure visible on every candidate row.
 `bench/probe_partial_terminal_walk_extensions.py` now writes
 `gap_remaining_bases` and `gap_closed_fraction` beside `extension_bases` for

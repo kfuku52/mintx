@@ -35,6 +35,7 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             out = root / "walks.tsv"
             summary = root / "summary.tsv"
             fasta = root / "walks.fa"
+            union_fasta = root / "union.fa"
 
             subprocess.run(
                 [
@@ -64,6 +65,8 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
                     str(summary),
                     "--fasta-out",
                     str(fasta),
+                    "--union-fasta-out",
+                    str(union_fasta),
                 ],
                 check=True,
             )
@@ -90,6 +93,9 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             fasta_rows = read_fasta(fasta)
             self.assertEqual(fasta_rows[0][0].split()[0], "partial_terminal_walk_1")
             self.assertEqual(fasta_rows[0][1], "AAAACCCCGGGGTT")
+            union_rows = read_fasta(union_fasta)
+            self.assertEqual([row[0].split()[0] for row in union_rows], ["rec1", "partial_terminal_walk_1"])
+            self.assertEqual([row[1] for row in union_rows], ["AAAACCCC", "AAAACCCCGGGGTT"])
 
     def test_marks_ambiguous_walk(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -90,6 +90,7 @@ SUMMARY_FIELDS = [
     "right_reads",
     "out",
     "fasta_out",
+    "union_fasta_out",
 ]
 
 
@@ -174,6 +175,11 @@ def main() -> int:
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument(
+        "--union-fasta-out",
+        type=Path,
+        help="write the input component FASTA plus selected walk records with exact sequence deduplication",
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -202,7 +208,8 @@ def main() -> int:
     if args.max_ambiguous_prefix_gap_overrun_bases < -1:
         parser.error("--max-ambiguous-prefix-gap-overrun-bases must be at least -1")
 
-    records = read_fasta_by_name(args.component_fasta)
+    component_records = read_fasta(args.component_fasta)
+    records = {record.name: record for record in component_records}
     targets = [
         row
         for row in read_tsv(args.terminal_targets)
@@ -230,8 +237,11 @@ def main() -> int:
                 row["extended_record_name"] = row["candidate_id"]
 
     write_tsv(args.out, rows, CANDIDATE_FIELDS)
+    selected_records = refresh_record_names(extended_records, rows)
     if args.fasta_out:
-        write_fasta(args.fasta_out, refresh_record_names(extended_records, rows))
+        write_fasta(args.fasta_out, selected_records)
+    if args.union_fasta_out:
+        write_fasta(args.union_fasta_out, dedupe_records(component_records + selected_records))
     write_tsv(args.summary_out, [summary_row(targets, rows, counts, args)], SUMMARY_FIELDS)
     return 0
 
@@ -573,6 +583,7 @@ def summary_row(
         "right_reads": str(args.right),
         "out": str(args.out),
         "fasta_out": str(args.fasta_out or ""),
+        "union_fasta_out": str(args.union_fasta_out or ""),
     }
 
 
@@ -599,6 +610,17 @@ def refresh_record_names(
             continue
         header = re.sub(r"^\S+", row.get("candidate_id", ""), record.header, count=1)
         out.append(FastaRecord(header, record.seq))
+    return out
+
+
+def dedupe_records(records: list[FastaRecord]) -> list[FastaRecord]:
+    out = []
+    seen = set()
+    for record in records:
+        if record.seq in seen:
+            continue
+        seen.add(record.seq)
+        out.append(record)
     return out
 
 
