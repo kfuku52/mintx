@@ -4,6 +4,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle745 adds a pre-evaluation insert-vs-gap guard for terminal mixed-gap
+bridge materialization. The new
+`--direct-terminal-partial-post-bridge-mixed-gap-bridge-min-insert-gap-fraction`
+option records the selected read insert's gap delta and fraction, then skips a
+read-spanning bridge when the insert is too short to plausibly fill the
+diagnostic residual gap. With the guard set to `0.9`, the Cycle744 yeast
+`YER011W_mRNA` bridge is no longer appended: it has a 50 bp selected insert
+against a 122 bp residual gap (`selected_bridge_insert_gap_delta=-72`,
+`selected_bridge_insert_gap_fraction=0.409836`), so its status becomes
+`bridge_insert_shorter_than_gap`. This prevents the Cycle744 unsafe near-full
+alternative record before evaluation. The mixed-gap bridge gate now passes with
+zero full/partial/coverage deltas and zero uncontained/chimeric/record deltas.
+Final promoted performance remains unchanged from Cycle744:
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle735 | 4 | 0.605 | 0.920 | 0.783158 | 180.75 | 9.00 | 0.049125 |
+| Cycle744 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle745 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+
+The comparison table is
+`work/cycle745-mixed-gap-bridge-insert-gap-guard/cycle745_performance_comparison.tsv`,
+the passing guard is
+`work/cycle745-mixed-gap-bridge-insert-gap-guard/direct_terminal_partial_post_bridge_mixed_gap_bridge_gate.tsv`,
+and the rejected yeast row is
+`work/cycle745-mixed-gap-bridge-insert-gap-guard/yeast_seed1/direct_terminal_partial_post_bridge_mixed_gap_bridge_applied.tsv`.
+This cycle does not improve recall, but it converts the Cycle744 failure into a
+cheap truth-diagnostic risk class: a single read can span both terminal k-mers
+without spanning enough of the residual gap. The next recall-seeking cycle
+should pursue full bridging from paired/consensus evidence across the remaining
+72 bp, or split the sibling boundary before stitching; simply appending the
+single-read insert is now correctly blocked.
+
 Cycle744 materializes the Cycle743 terminal-supported mixed gap as an evaluated
 replay. The new
 `--run-direct-terminal-partial-post-bridge-mixed-gap-bridge-replay` path reads

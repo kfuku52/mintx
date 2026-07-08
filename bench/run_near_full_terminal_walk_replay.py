@@ -482,6 +482,8 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_support",
     "selected_read_names",
     "distinct_bridge_inserts",
+    "selected_bridge_insert_gap_delta",
+    "selected_bridge_insert_gap_fraction",
     "status",
     "replay_record",
     "stitched_bases",
@@ -818,6 +820,16 @@ def main() -> int:
         help=(
             "fail before promoting the mixed-gap bridge replay when its gate "
             "fails; by default failed replay remains diagnostic-only"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-mixed-gap-bridge-min-insert-gap-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "skip a terminal read-spanning mixed-gap bridge when the selected "
+            "read insert is shorter than this fraction of the residual gap "
+            "reported by the diagnostic row; 0 disables the pre-eval guard"
         ),
     )
     parser.add_argument(
@@ -1270,6 +1282,7 @@ def main() -> int:
                         args.outdir,
                         args.eval_k,
                         mixed_gap_bridge_input,
+                        args.direct_terminal_partial_post_bridge_mixed_gap_bridge_min_insert_gap_fraction,
                     )
                     mixed_gap_bridge_gate_rows = (
                         write_direct_terminal_partial_post_bridge_mixed_gap_bridge_gate(
@@ -4710,6 +4723,7 @@ def run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
     current_outdir: Path,
     eval_k: int,
     input_stage: str,
+    min_insert_gap_fraction: float = 0.0,
 ) -> None:
     evidence_rows = read_tsv(
         current_outdir / "direct_terminal_partial_post_bridge_mixed_gap_evidence.tsv"
@@ -4729,6 +4743,7 @@ def run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
             paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_applied"],
             evidence_rows,
             reads,
+            min_insert_gap_fraction=min_insert_gap_fraction,
         )
         command = build_eval_for_assembly_command(
             case,
@@ -4751,6 +4766,7 @@ def materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
     applied_out: Path,
     evidence_rows: list[dict[str, str]],
     reads: list[tuple[str, str]],
+    min_insert_gap_fraction: float = 0.0,
 ) -> None:
     records = read_fasta_records(assembly)
     records_by_name = {fasta_record_name(header): seq for header, seq in records}
@@ -4765,6 +4781,7 @@ def materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
             records_by_name,
             reads,
             replay_index,
+            min_insert_gap_fraction=min_insert_gap_fraction,
         )
         applied_rows.append(result)
         if result["status"] == "applied":
@@ -4793,6 +4810,7 @@ def materialize_mixed_gap_bridge_evidence(
     records_by_name: dict[str, str],
     reads: list[tuple[str, str]],
     replay_index: int,
+    min_insert_gap_fraction: float = 0.0,
 ) -> dict[str, str]:
     if evidence.get("terminal_gap_bridge_evidence_class", "") != "single_read_spans_gap":
         return mixed_gap_bridge_applied_row(
@@ -4826,6 +4844,21 @@ def materialize_mixed_gap_bridge_evidence(
         inserts.items(),
         key=lambda item: (len(item[1]), -len(item[0]), item[0]),
     )
+    gap_bases = int_or_zero(evidence.get("gap_bases", ""))
+    if (
+        min_insert_gap_fraction > 0
+        and gap_bases > 0
+        and len(selected) < gap_bases * min_insert_gap_fraction
+    ):
+        return mixed_gap_bridge_applied_row(
+            evidence,
+            "bridge_insert_shorter_than_gap",
+            "",
+            selected,
+            read_names,
+            "",
+            distinct_bridge_inserts=len(inserts),
+        )
     replay_record = f"direct_terminal_partial_post_bridge_mixed_gap_bridge_{replay_index}"
     seq = left_seq + selected + right_seq
     return mixed_gap_bridge_applied_row(
@@ -4918,11 +4951,33 @@ def mixed_gap_bridge_applied_row(
         "distinct_bridge_inserts": str(distinct_bridge_inserts)
         if distinct_bridge_inserts
         else "",
+        "selected_bridge_insert_gap_delta": bridge_insert_gap_delta(
+            evidence.get("gap_bases", ""),
+            selected_insert,
+        ),
+        "selected_bridge_insert_gap_fraction": bridge_insert_gap_fraction(
+            evidence.get("gap_bases", ""),
+            selected_insert,
+        ),
         "status": status,
         "replay_record": replay_record,
         "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",
         "stitched_sequence": stitched_sequence,
     }
+
+
+def bridge_insert_gap_delta(gap_bases: str, selected_insert: str) -> str:
+    gap = int_or_zero(gap_bases)
+    if gap <= 0 or not selected_insert:
+        return ""
+    return str(len(selected_insert) - gap)
+
+
+def bridge_insert_gap_fraction(gap_bases: str, selected_insert: str) -> str:
+    gap = int_or_zero(gap_bases)
+    if gap <= 0 or not selected_insert:
+        return ""
+    return format_float(len(selected_insert) / gap)
 
 
 def mixed_gap_bridge_header(row: dict[str, str]) -> str:

@@ -1627,7 +1627,47 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["selected_bridge_insert_sequence"], "TTT")
         self.assertEqual(row["selected_bridge_support"], "2")
         self.assertEqual(row["distinct_bridge_inserts"], "2")
+        self.assertEqual(row["selected_bridge_insert_gap_delta"], "-9")
+        self.assertEqual(row["selected_bridge_insert_gap_fraction"], "0.25")
         self.assertEqual(row["stitched_sequence"], "GGGAAATTTCCCGGG")
+
+    def test_materialize_mixed_gap_bridge_skips_short_insert_for_gap(
+        self,
+    ) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.materialize_mixed_gap_bridge_evidence(
+            {
+                "label": "seedA",
+                "candidate_id": "cand1",
+                "transcript": "tx1",
+                "gap_side": "source_downstream",
+                "left_record": "leftA",
+                "right_record": "rightB",
+                "gap_bases": "12",
+                "terminal_left_kmer": "AAA",
+                "terminal_right_kmer": "CCC",
+                "terminal_gap_bridge_evidence_class": "single_read_spans_gap",
+            },
+            {
+                "leftA": "GGGAAA",
+                "rightB": "CCCGGG",
+            },
+            [
+                ("read1", "AAATTTCCC"),
+                ("read2", "AAATTTCCC"),
+            ],
+            1,
+            min_insert_gap_fraction=0.9,
+        )
+
+        self.assertEqual(row["status"], "bridge_insert_shorter_than_gap")
+        self.assertEqual(row["selected_bridge_insert_sequence"], "TTT")
+        self.assertEqual(row["selected_bridge_support"], "2")
+        self.assertEqual(row["selected_bridge_insert_gap_delta"], "-9")
+        self.assertEqual(row["selected_bridge_insert_gap_fraction"], "0.25")
+        self.assertEqual(row["stitched_sequence"], "")
 
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
