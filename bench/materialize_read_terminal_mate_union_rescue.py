@@ -1445,12 +1445,14 @@ def drop_path_overlap_alternative_records(
         parse_path_overlap_record_info(name, sequence)
         for name, sequence in records
     ]
+    unit_index = build_unit_index(infos) if len(infos) >= 256 else None
     drop_ids: set[str] = set()
     for idx, info in enumerate(infos):
         if len(info.units) < 4:
             continue
-        for other_idx, other in enumerate(infos):
-            if idx == other_idx or len(other.units) < 4:
+        for other_idx in path_overlap_candidate_indices(idx, infos, unit_index):
+            other = infos[other_idx]
+            if len(other.units) < 4:
                 continue
             shared = len(info.units & other.units)
             if (
@@ -1493,6 +1495,28 @@ def drop_path_overlap_alternative_records(
     return kept, dropped
 
 
+def path_overlap_candidate_indices(
+    idx: int,
+    infos: list[PathOverlapRecordInfo],
+    unit_index: dict[str, list[int]] | None,
+) -> list[int]:
+    if unit_index is None:
+        return [other_idx for other_idx in range(len(infos)) if other_idx != idx]
+    candidates: set[int] = set()
+    for unit in infos[idx].units:
+        candidates.update(unit_index[unit])
+    candidates.discard(idx)
+    return sorted(candidates)
+
+
+def build_unit_index(infos: list[PathOverlapRecordInfo]) -> dict[str, list[int]]:
+    unit_index: dict[str, list[int]] = {}
+    for idx, info in enumerate(infos):
+        for unit in info.units:
+            unit_index.setdefault(unit, []).append(idx)
+    return unit_index
+
+
 def parse_path_overlap_record_info(
     name: str, sequence: str
 ) -> PathOverlapRecordInfo:
@@ -1517,12 +1541,14 @@ def drop_tail_alternative_records(
         parse_path_overlap_record_info(name, sequence)
         for name, sequence in records
     ]
+    unit_index = build_unit_index(infos) if len(infos) >= 256 else None
     drop_ids: set[str] = set()
     for idx, info in enumerate(infos):
         if not info.units:
             continue
-        for other_idx, other in enumerate(infos):
-            if idx == other_idx or not other.units:
+        for other_idx in path_overlap_candidate_indices(idx, infos, unit_index):
+            other = infos[other_idx]
+            if not other.units:
                 continue
             shared = len(info.units & other.units)
             self_fraction = shared / len(info.units)

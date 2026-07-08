@@ -11,6 +11,53 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 648 Adaptive Indexed Tail-Prune Scan
+
+Cycle 648 keeps the Cycle647 output behavior but reduces the scaling risk of
+the new path/tail alternative pruners. The first indexed implementation was
+slower on the current small Arabidopsis output because building a unitig
+inverted index is pure overhead when there are only `~160` records. The final
+implementation is adaptive:
+
+- for fewer than `256` output records, keep the previous direct pair scan;
+- for larger outputs, build a unitig-to-record inverted index and compare only
+  records that share at least one unitig.
+
+This preserves the Cycle647 assembly exactly on the Arabidopsis degraded seed1
+benchmark: full+contained recall remains `0.58`, partial/full remains `0.86`,
+mean transcript coverage remains `0.7426`, full-transcript k-mer recall remains
+`0.76`, k-mer precision remains `1.0000`, uncontained contigs remain `1`,
+records remain `162`, and bases remain `99,532`.
+
+The single formal Cycle648 run measured `0.922s`, better than Cycle647's
+`0.964s`; peak RSS measured `37.6` MiB versus Cycle647's `35.3` MiB, so this is
+not a memory win on the small panel. The main value is avoiding quadratic pair
+work when the risky output is larger, while avoiding index overhead on the
+current compact output.
+
+Artifacts:
+
+- Comparison table: `work/cycle648-adaptive-index-tail-prune/comparison_table.tsv`
+- Compare run: `work/cycle648-adaptive-index-tail-prune/final/summary.tsv`
+- Origin summary: `work/cycle648-adaptive-index-tail-prune/final/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle638-read-terminal-noise-guard/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle647-tail-alternative-prune/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records | bases |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 | 58,284 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 | 80,049 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 | 70,040 |
+| Cycle638 | mintx_risky read-terminal noise guard | 0.890 | 36.6 | 0.540 | 0.860 | 0.739 | n/a | 1.0000 | 8 | 169 | 105,715 |
+| Cycle647 | mintx_risky tail-alternative prune | 0.964 | 35.3 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 1 | 162 | 99,532 |
+| Cycle648 | mintx_risky adaptive indexed tail prune | 0.922 | 37.6 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 1 | 162 | 99,532 |
+
+The remaining bottleneck is no longer uncontained noise on this panel. The
+next cycle should either attempt a safe contained/trimmed companion for the
+last full-kmer-bearing uncontained record, or start reducing the many
+truth-contained short records with a transcript-coverage-aware rule so that
+record count can move closer to external tools without losing recall.
+
 ## Cycle 647 Tail-Alternative Prune
 
 Cycle 647 targets the residual read-terminal/source-sink-tail uncontained
