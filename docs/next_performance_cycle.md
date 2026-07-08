@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle728 adds explicit transcript-effect diagnostics to the direct replay
+filter. Filtered/applied direct overhang rows now include
+`direct_filter_effect_class`, `direct_filter_status_delta`,
+`direct_filter_delta_covered_bases`, and
+`direct_filter_largest_gap_reduction_bases`, so rejected rows can be separated
+into true no-effect candidates versus coverage-only candidates. Re-running the
+Cycle727 wide direct probe with these diagnostics keeps performance unchanged:
+full+contained recall `0.600`, partial/full recall `0.920`, mean transcript
+coverage `0.781398`, records `180.25`, uncontained `9.0`, and chimeric rate
+`0.049359`. The comparison table is
+`work/cycle728-direct-filter-diagnostics/cycle728_performance_comparison.tsv`.
+The diagnostic rows show the kept direct gains as `full_plus_gain`
+(`AT5G35715.1` and `YBR293W_mRNA`) and the filtered risky rows as either
+`no_measured_effect` (`AT1G30814.1`) or `coverage_gain` without full conversion
+(`AT1G30814.2`, `YNL105W_mRNA`). This does not add recall yet, but it makes the
+next risky relaxation less blind by showing exactly why candidate rows are
+filtered.
+
 Cycle727 adds a stricter direct replay filter mode and uses it to probe a wider
 terminal-partial candidate set. The direct effect filter now supports
 `--direct-terminal-partial-read-overhang-filter-mode full-plus`, which keeps

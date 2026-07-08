@@ -1242,6 +1242,18 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
 
             self.assertEqual(any_effect_rows[0]["status"], "applied")
             self.assertEqual(
+                any_effect_rows[0]["direct_filter_effect_class"],
+                "coverage_gain",
+            )
+            self.assertEqual(
+                any_effect_rows[0]["direct_filter_delta_covered_bases"],
+                "10",
+            )
+            self.assertEqual(
+                any_effect_rows[0]["direct_filter_largest_gap_reduction_bases"],
+                "10",
+            )
+            self.assertEqual(
                 full_plus_rows[0]["status"],
                 "filtered_no_transcript_effect",
             )

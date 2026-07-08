@@ -2787,10 +2787,19 @@ def direct_terminal_partial_read_overhang_filtered_rows(
     filtered = []
     for row in rows:
         out = dict(row)
-        if row.get("status", "") == "applied" and not direct_overhang_row_improves_transcript(
+        effect = direct_overhang_row_transcript_effect(
             row,
             base_transcripts,
             post_transcripts,
+        )
+        out["direct_filter_effect_class"] = str(effect["effect_class"])
+        out["direct_filter_status_delta"] = str(effect["status_delta"])
+        out["direct_filter_delta_covered_bases"] = str(effect["delta_covered_bases"])
+        out["direct_filter_largest_gap_reduction_bases"] = str(
+            effect["largest_gap_reduction_bases"]
+        )
+        if row.get("status", "") == "applied" and not direct_overhang_effect_passes_filter(
+            effect,
             filter_mode,
         ):
             out["status"] = "filtered_no_transcript_effect"
@@ -2798,44 +2807,65 @@ def direct_terminal_partial_read_overhang_filtered_rows(
     return filtered
 
 
-def direct_overhang_row_improves_transcript(
+def direct_overhang_row_transcript_effect(
     row: dict[str, str],
     base_transcripts: dict[str, dict[str, str]],
     post_transcripts: dict[str, dict[str, str]],
-    filter_mode: str = "any-effect",
-) -> bool:
+):
+    status_delta_counts: Counter[str] = Counter()
+    full_plus_gain = 0
+    partial_or_full_gain = 0
+    total_delta_covered_bases = 0
+    total_largest_gap_reduction_bases = 0
     for transcript in split_multi(row.get("transcripts", "")):
         baseline = base_transcripts.get(transcript, {})
         post = post_transcripts.get(transcript, {})
         if not baseline or not post:
             continue
+        baseline_status = baseline.get("status", "")
+        post_status = post.get("status", "")
+        status_delta_counts[status_delta(baseline_status, post_status)] += 1
         if not_full_plus(baseline.get("status", "")) and is_full_plus(
             post.get("status", "")
         ):
-            return True
-        if filter_mode == "full-plus":
-            continue
+            full_plus_gain += 1
         if not_partial_or_full(baseline.get("status", "")) and is_partial_or_full(
             post.get("status", "")
         ):
-            return True
+            partial_or_full_gain += 1
         covered_delta = int_or_zero(
             delta_int(
                 baseline.get("covered_bases", ""),
                 post.get("covered_bases", ""),
             )
         )
-        if covered_delta > 0:
-            return True
+        total_delta_covered_bases += covered_delta
         gap_reduction = -int_or_zero(
             delta_int(
                 baseline.get("largest_gap_bases", ""),
                 post.get("largest_gap_bases", ""),
             )
         )
-        if gap_reduction > 0:
-            return True
-    return False
+        total_largest_gap_reduction_bases += gap_reduction
+    return {
+        "effect_class": candidate_effect_class(
+            full_plus_gain,
+            partial_or_full_gain,
+            total_delta_covered_bases,
+            total_largest_gap_reduction_bases,
+        ),
+        "status_delta": counter_text(status_delta_counts),
+        "full_plus_gain": full_plus_gain,
+        "partial_or_full_gain": partial_or_full_gain,
+        "delta_covered_bases": total_delta_covered_bases,
+        "largest_gap_reduction_bases": total_largest_gap_reduction_bases,
+    }
+
+
+def direct_overhang_effect_passes_filter(effect, filter_mode: str) -> bool:
+    if filter_mode == "full-plus":
+        return int(effect["full_plus_gain"]) > 0
+    return effect["effect_class"] != "no_measured_effect"
 
 
 def rejected_replay_records(rows: list[dict[str, str]]) -> set[str]:
