@@ -431,6 +431,22 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_CANDIDATE_FIELDS = [
     "stitch_action",
     "candidate_status",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_APPLIED_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "source_record",
+    "upstream_record",
+    "downstream_record",
+    "upstream_source_sequence_overlap_bases",
+    "source_downstream_sequence_overlap_bases",
+    "candidate_status",
+    "stitch_action",
+    "status",
+    "replay_record",
+    "stitched_records",
+    "stitched_bases",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -725,6 +741,22 @@ def main() -> int:
         help=(
             "minimum selected support for post-bridge nested-overhang-family "
             "relaxation; this stage remains protected by the post-bridge gate"
+        ),
+    )
+    parser.add_argument(
+        "--run-direct-terminal-partial-post-bridge-mixed-stitch-replay",
+        action="store_true",
+        help=(
+            "materialize sequence-overlap mixed sibling stitch candidates after "
+            "the post-bridge stage and evaluate them behind the as-assembly gate"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-mixed-stitch-require-as-assembly-gate",
+        action="store_true",
+        help=(
+            "fail before promoting the mixed-stitch replay when its gate fails; "
+            "by default failed mixed stitches remain diagnostic-only"
         ),
     )
     parser.add_argument(
@@ -1114,6 +1146,53 @@ def main() -> int:
                             args.outdir,
                         )
                         write_case_summary(args.outdir, cases)
+                if args.run_direct_terminal_partial_post_bridge_mixed_stitch_replay:
+                    mixed_stitch_input = direct_terminal_partial_mixed_stitch_input_stage(
+                        args
+                    )
+                    run_direct_terminal_partial_post_bridge_mixed_stitch_replay(
+                        cases,
+                        args.outdir,
+                        args.eval_k,
+                        mixed_stitch_input,
+                    )
+                    mixed_stitch_gate_rows = (
+                        write_direct_terminal_partial_post_bridge_mixed_stitch_gate(
+                            args.outdir
+                            / "direct_terminal_partial_post_bridge_mixed_stitch_gate.tsv",
+                            cases,
+                            args.outdir,
+                            args,
+                            mixed_stitch_input,
+                        )
+                    )
+                    mixed_stitch_gate_failed = direct_terminal_partial_read_overhang_gate_failed(
+                        mixed_stitch_gate_rows,
+                        args,
+                    )
+                    if (
+                        mixed_stitch_gate_failed
+                        and args.direct_terminal_partial_post_bridge_mixed_stitch_require_as_assembly_gate
+                    ):
+                        raise SystemExit(
+                            "direct terminal-partial post-bridge mixed-stitch gate failed: "
+                            + direct_terminal_partial_read_overhang_gate_failure_reasons(
+                                mixed_stitch_gate_rows,
+                                args,
+                            )
+                        )
+                    if (
+                        args.direct_terminal_partial_read_overhang_as_assembly
+                        and direct_terminal_partial_post_bridge_mixed_stitch_promotable(
+                            mixed_stitch_gate_rows,
+                            args,
+                        )
+                    ):
+                        promote_direct_terminal_partial_post_bridge_mixed_stitch_replay(
+                            cases,
+                            args.outdir,
+                        )
+                        write_case_summary(args.outdir, cases)
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -1232,6 +1311,16 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "direct_terminal_partial_post_bridge_gap_bridge_per_record.tsv",
         "direct_terminal_partial_post_bridge_gap_bridge_per_transcript": case_dir
         / "direct_terminal_partial_post_bridge_gap_bridge_per_transcript.tsv",
+        "direct_terminal_partial_post_bridge_mixed_stitch": case_dir
+        / "mintx.direct_terminal_partial_post_bridge_mixed_stitch.fa",
+        "direct_terminal_partial_post_bridge_mixed_stitch_applied": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_stitch_applied.tsv",
+        "direct_terminal_partial_post_bridge_mixed_stitch_eval": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_stitch_eval.tsv",
+        "direct_terminal_partial_post_bridge_mixed_stitch_per_record": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_stitch_per_record.tsv",
+        "direct_terminal_partial_post_bridge_mixed_stitch_per_transcript": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_stitch_per_transcript.tsv",
     }
 
 
@@ -3453,6 +3542,30 @@ def promote_direct_terminal_partial_post_bridge_gap_bridge_replay(
         )
 
 
+def promote_direct_terminal_partial_post_bridge_mixed_stitch_replay(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_stitch"],
+            paths["materialized"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_eval"],
+            paths["eval"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_per_record"],
+            paths["per_record"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_per_transcript"],
+            paths["per_transcript"],
+        )
+
+
 def promote_direct_terminal_partial_read_overhang_replay(
     cases: list[Case],
     current_outdir: Path,
@@ -4225,6 +4338,178 @@ def mixed_stitch_candidate_status_and_action(
     return "no_same_transcript_neighbor", "no_stitch_candidate"
 
 
+def direct_terminal_partial_mixed_stitch_input_stage(args: argparse.Namespace) -> str:
+    if args.run_direct_terminal_partial_post_bridge_gap_bridge_replay:
+        return "direct_terminal_partial_post_bridge_gap_bridge"
+    return "direct_terminal_partial_gap_bridge"
+
+
+def run_direct_terminal_partial_post_bridge_mixed_stitch_replay(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    input_stage: str,
+) -> None:
+    candidates = read_tsv(
+        current_outdir
+        / "direct_terminal_partial_post_bridge_mixed_stitch_candidates.tsv"
+    )
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        materialize_direct_terminal_partial_post_bridge_mixed_stitch_case(
+            case.label,
+            paths[input_stage],
+            paths["direct_terminal_partial_post_bridge_mixed_stitch"],
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_applied"],
+            candidates,
+        )
+        command = build_eval_for_assembly_command(
+            case,
+            paths["direct_terminal_partial_post_bridge_mixed_stitch"],
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_eval"],
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_per_record"],
+            paths["direct_terminal_partial_post_bridge_mixed_stitch_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def materialize_direct_terminal_partial_post_bridge_mixed_stitch_case(
+    label: str,
+    assembly: Path,
+    out: Path,
+    applied_out: Path,
+    candidates: list[dict[str, str]],
+) -> None:
+    records = read_fasta_records(assembly)
+    records_by_name = {fasta_record_name(header): seq for header, seq in records}
+    appended = []
+    applied_rows = []
+    replay_index = 1
+    for candidate in candidates:
+        if candidate.get("label", "") != label:
+            continue
+        result = materialize_mixed_stitch_candidate(
+            candidate,
+            records_by_name,
+            replay_index,
+        )
+        applied_rows.append(result)
+        if result["status"] == "applied":
+            appended.append((mixed_stitch_header(result), result["stitched_sequence"]))
+            replay_index += 1
+    write_fasta_records(out, records + appended)
+    write_tsv(
+        applied_out,
+        [
+            {
+                key: value
+                for key, value in row.items()
+                if key in DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_APPLIED_FIELDS
+            }
+            for row in applied_rows
+        ],
+        DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_STITCH_APPLIED_FIELDS,
+    )
+
+
+def materialize_mixed_stitch_candidate(
+    candidate: dict[str, str],
+    records_by_name: dict[str, str],
+    replay_index: int,
+) -> dict[str, str]:
+    status = candidate.get("candidate_status", "")
+    if status not in {"overlap_stitchable", "overlap_bound_with_residual_gap"}:
+        return mixed_stitch_applied_row(candidate, "skipped_candidate_status", "", "")
+    source_record = candidate.get("source_record", "")
+    source_seq = oriented_stitch_sequence(
+        records_by_name,
+        source_record,
+        candidate.get("source_orientation", ""),
+    )
+    if not source_seq:
+        return mixed_stitch_applied_row(candidate, "missing_source_record", "", "")
+    seq = source_seq
+    stitched_records = [source_record]
+    upstream_record = candidate.get("upstream_record", "")
+    upstream_overlap = int_or_zero(
+        candidate.get("upstream_source_sequence_overlap_bases", "")
+    )
+    if upstream_record and upstream_overlap > 0:
+        upstream_seq = oriented_stitch_sequence(
+            records_by_name,
+            upstream_record,
+            candidate.get("upstream_orientation", ""),
+        )
+        if not upstream_seq:
+            return mixed_stitch_applied_row(candidate, "missing_upstream_record", "", "")
+        seq = upstream_seq + seq[upstream_overlap:]
+        stitched_records.insert(0, upstream_record)
+    downstream_record = candidate.get("downstream_record", "")
+    downstream_overlap = int_or_zero(
+        candidate.get("source_downstream_sequence_overlap_bases", "")
+    )
+    if downstream_record and downstream_overlap > 0:
+        downstream_seq = oriented_stitch_sequence(
+            records_by_name,
+            downstream_record,
+            candidate.get("downstream_orientation", ""),
+        )
+        if not downstream_seq:
+            return mixed_stitch_applied_row(candidate, "missing_downstream_record", "", "")
+        seq = seq + downstream_seq[downstream_overlap:]
+        stitched_records.append(downstream_record)
+    if len(stitched_records) < 2:
+        return mixed_stitch_applied_row(candidate, "no_stitchable_neighbor", "", "")
+    replay_record = f"direct_terminal_partial_post_bridge_mixed_stitch_{replay_index}"
+    return mixed_stitch_applied_row(
+        candidate,
+        "applied",
+        replay_record,
+        ";".join(stitched_records),
+        stitched_sequence=seq,
+    )
+
+
+def mixed_stitch_applied_row(
+    candidate: dict[str, str],
+    status: str,
+    replay_record: str,
+    stitched_records: str,
+    stitched_sequence: str = "",
+) -> dict[str, str]:
+    return {
+        "label": candidate.get("label", ""),
+        "candidate_id": candidate.get("candidate_id", ""),
+        "transcript": candidate.get("transcript", ""),
+        "source_record": candidate.get("source_record", ""),
+        "upstream_record": candidate.get("upstream_record", ""),
+        "downstream_record": candidate.get("downstream_record", ""),
+        "upstream_source_sequence_overlap_bases": candidate.get(
+            "upstream_source_sequence_overlap_bases", ""
+        ),
+        "source_downstream_sequence_overlap_bases": candidate.get(
+            "source_downstream_sequence_overlap_bases", ""
+        ),
+        "candidate_status": candidate.get("candidate_status", ""),
+        "stitch_action": candidate.get("stitch_action", ""),
+        "status": status,
+        "replay_record": replay_record,
+        "stitched_records": stitched_records,
+        "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",
+        "stitched_sequence": stitched_sequence,
+    }
+
+
+def mixed_stitch_header(row: dict[str, str]) -> str:
+    return (
+        f"{row['replay_record']} candidate={row['candidate_id']} "
+        f"source={row['source_record']} stitch_action={row['stitch_action']} "
+        f"stitched_records={row['stitched_records']}"
+    )
+
+
 def direct_applied_fasta_record_count(
     paths: dict[str, Path],
     applied_rows: list[dict[str, str]],
@@ -4456,6 +4741,55 @@ def write_direct_terminal_partial_post_bridge_gap_bridge_gate(
     return rows
 
 
+def write_direct_terminal_partial_post_bridge_mixed_stitch_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+    input_stage: str,
+) -> list[dict[str, str]]:
+    input_eval_key = f"{input_stage}_eval"
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)[input_eval_key]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_post_bridge_mixed_stitch_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [
+            read_metric_tsv(case_paths(current_outdir, case)[input_eval_key])
+            for case in cases
+        ]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_post_bridge_mixed_stitch_eval"
+                ]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
 def direct_terminal_partial_read_overhang_gate_failed(
     gate_rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -4467,6 +4801,22 @@ def direct_terminal_partial_read_overhang_gate_failed(
     if args.direct_terminal_partial_read_overhang_require_all_case_gates:
         return any(row["gate_status"] != "pass" for row in gate_rows[:-1])
     return False
+
+
+def direct_terminal_partial_post_bridge_mixed_stitch_promotable(
+    gate_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> bool:
+    if direct_terminal_partial_read_overhang_gate_failed(gate_rows, args):
+        return False
+    if not gate_rows:
+        return False
+    total = gate_rows[-1]
+    return (
+        float(total.get("full_plus_delta", "0") or "0") > 0
+        or float(total.get("partial_or_full_delta", "0") or "0") > 0
+        or float(total.get("mean_coverage_delta", "0") or "0") > 0
+    )
 
 
 def direct_terminal_partial_read_overhang_gate_failure_reasons(

@@ -4,6 +4,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle741 turns the Cycle740 mixed-stitch candidates into an evaluated
+diagnostic replay. When
+`--run-direct-terminal-partial-post-bridge-mixed-stitch-replay` is enabled, the
+runner materializes overlap-supported mixed sibling stitches after the
+post-bridge stage, evaluates the stitched FASTA, writes per-case
+`direct_terminal_partial_post_bridge_mixed_stitch_applied.tsv`, and gates the
+result against the post-bridge assembly. The materializer orients source,
+upstream, and downstream records by their transcript hit orientation, joins
+upstream->source and source->downstream with the measured suffix-prefix
+overlap, and keeps non-overlap candidates as skipped diagnostics. On the
+four-case panel it applies ten stitched records and skips three unsupported
+candidate statuses. The replay is safe by the usual assembly gate:
+`uncontained_delta=0` and total chimeric-rate delta `-0.000595373010809`.
+However, it does not improve full+contained recall, partial/full recall, or
+mean transcript coverage, while it would add `2.5` records on average. The new
+mixed-stitch promotion rule therefore requires a positive total full,
+partial/full, or mean-coverage delta before copying the replay into the final
+assembly. Aggregate Cycle741 final performance stays at Cycle740:
+full+contained recall `0.615`, partial/full recall `0.920`, mean transcript
+coverage `0.783651`, records `181.25`, uncontained `9.0`, and chimeric rate
+`0.048983`. The comparison table is
+`work/cycle741-post-bridge-mixed-stitch-replay/cycle741_performance_comparison.tsv`.
+The negative result is useful: simple overlap collapsing mostly creates
+alternative composite records already represented by existing hits. The next
+conversion step should focus on the residual gap side of
+`overlap_bound_with_residual_gap` candidates, especially `arabidopsis_seed2`
+`AT4G29950.2`, instead of promoting overlap-only composites.
+
 Cycle740 adds a sequence-level mixed-stitch candidate table on top of the
 Cycle739 post-bridge mixed-context diagnostics. The runner now writes
 `direct_terminal_partial_post_bridge_mixed_stitch_candidates.tsv` after the

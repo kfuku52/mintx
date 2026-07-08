@@ -1525,6 +1525,39 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "stitch_overlap_then_bridge_gap",
             )
 
+    def test_materialize_mixed_stitch_candidate_orients_and_merges(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.materialize_mixed_stitch_candidate(
+            {
+                "label": "seedA",
+                "candidate_id": "cand1",
+                "transcript": "tx1",
+                "source_record": "source1",
+                "source_orientation": "+",
+                "upstream_record": "upA",
+                "upstream_orientation": "-",
+                "downstream_record": "downB",
+                "downstream_orientation": "+",
+                "upstream_source_sequence_overlap_bases": "8",
+                "source_downstream_sequence_overlap_bases": "4",
+                "candidate_status": "overlap_stitchable",
+                "stitch_action": "stitch_overlapping_siblings",
+            },
+            {
+                "upA": "GGGGTTTT",
+                "source1": "AAAACCCC",
+                "downB": "CCCCGGGG",
+            },
+            1,
+        )
+
+        self.assertEqual(row["status"], "applied")
+        self.assertEqual(row["replay_record"], "direct_terminal_partial_post_bridge_mixed_stitch_1")
+        self.assertEqual(row["stitched_records"], "upA;source1;downB")
+        self.assertEqual(row["stitched_sequence"], "AAAACCCCGGGG")
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:
