@@ -461,6 +461,11 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_EVIDENCE_FIELDS = [
     "single_read_link_support",
     "read_pair_link_support",
     "gap_bridge_evidence_class",
+    "terminal_left_kmer",
+    "terminal_right_kmer",
+    "terminal_single_read_link_support",
+    "terminal_read_pair_link_support",
+    "terminal_gap_bridge_evidence_class",
 ]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
@@ -4466,21 +4471,22 @@ def mixed_gap_evidence_row(
 ) -> dict[str, str]:
     left_kmers = sequence_kmers(left_seq, k)
     right_kmers = sequence_kmers(right_seq, k)
-    single_support = 0
-    pair_support = 0
-    for left_read, right_read in read_pairs:
-        left_read_has_left = read_sequence_has_kmer(left_read, left_kmers, k)
-        left_read_has_right = read_sequence_has_kmer(left_read, right_kmers, k)
-        right_read_has_left = read_sequence_has_kmer(right_read, left_kmers, k)
-        right_read_has_right = read_sequence_has_kmer(right_read, right_kmers, k)
-        if (left_read_has_left and left_read_has_right) or (
-            right_read_has_left and right_read_has_right
-        ):
-            single_support += 1
-        if (left_read_has_left or right_read_has_left) and (
-            left_read_has_right or right_read_has_right
-        ):
-            pair_support += 1
+    single_support, pair_support = read_pair_kmer_link_support(
+        read_pairs,
+        left_kmers,
+        right_kmers,
+        k,
+    )
+    terminal_left = terminal_gap_left_kmer(left_seq, k)
+    terminal_right = terminal_gap_right_kmer(right_seq, k)
+    terminal_left_kmers = {terminal_left} if terminal_left else set()
+    terminal_right_kmers = {terminal_right} if terminal_right else set()
+    terminal_single_support, terminal_pair_support = read_pair_kmer_link_support(
+        read_pairs,
+        terminal_left_kmers,
+        terminal_right_kmers,
+        k,
+    )
     return {
         "label": candidate.get("label", ""),
         "candidate_id": candidate.get("candidate_id", ""),
@@ -4498,7 +4504,53 @@ def mixed_gap_evidence_row(
             single_support,
             pair_support,
         ),
+        "terminal_left_kmer": terminal_left,
+        "terminal_right_kmer": terminal_right,
+        "terminal_single_read_link_support": str(terminal_single_support),
+        "terminal_read_pair_link_support": str(terminal_pair_support),
+        "terminal_gap_bridge_evidence_class": mixed_gap_evidence_class(
+            terminal_single_support,
+            terminal_pair_support,
+        ),
     }
+
+
+def read_pair_kmer_link_support(
+    read_pairs: list[tuple[str, str]],
+    left_kmers: set[str],
+    right_kmers: set[str],
+    k: int,
+) -> tuple[int, int]:
+    single_support = 0
+    pair_support = 0
+    for left_read, right_read in read_pairs:
+        left_read_has_left = read_sequence_has_kmer(left_read, left_kmers, k)
+        left_read_has_right = read_sequence_has_kmer(left_read, right_kmers, k)
+        right_read_has_left = read_sequence_has_kmer(right_read, left_kmers, k)
+        right_read_has_right = read_sequence_has_kmer(right_read, right_kmers, k)
+        if (left_read_has_left and left_read_has_right) or (
+            right_read_has_left and right_read_has_right
+        ):
+            single_support += 1
+        if (left_read_has_left or right_read_has_left) and (
+            left_read_has_right or right_read_has_right
+        ):
+            pair_support += 1
+    return single_support, pair_support
+
+
+def terminal_gap_left_kmer(sequence: str, k: int) -> str:
+    if k <= 0 or len(sequence) < k:
+        return ""
+    kmer = sequence[-k:]
+    return kmer if set(kmer) <= {"A", "C", "G", "T"} else ""
+
+
+def terminal_gap_right_kmer(sequence: str, k: int) -> str:
+    if k <= 0 or len(sequence) < k:
+        return ""
+    kmer = sequence[:k]
+    return kmer if set(kmer) <= {"A", "C", "G", "T"} else ""
 
 
 def sequence_kmers(sequence: str, k: int) -> set[str]:

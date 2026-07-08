@@ -1585,6 +1585,14 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["single_read_link_support"], "1")
         self.assertEqual(row["read_pair_link_support"], "2")
         self.assertEqual(row["gap_bridge_evidence_class"], "single_read_spans_gap")
+        self.assertEqual(row["terminal_left_kmer"], "CGGGG")
+        self.assertEqual(row["terminal_right_kmer"], "TTTTA")
+        self.assertEqual(row["terminal_single_read_link_support"], "0")
+        self.assertEqual(row["terminal_read_pair_link_support"], "0")
+        self.assertEqual(
+            row["terminal_gap_bridge_evidence_class"],
+            "no_read_pair_gap_bridge",
+        )
 
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,

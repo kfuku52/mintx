@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle743 tightens the Cycle742 mixed-gap read/pair evidence by separating
+whole-record k-mer support from terminal-flank support. The mixed gap evidence
+table now also reports the left gap-terminal suffix k-mer, the right
+gap-terminal prefix k-mer, and the single-read / paired-read support that links
+those exact terminal flanks. This prevents a candidate from looking supported
+just because reads hit somewhere inside both neighboring records. On the
+four-case panel, performance is unchanged because this is still diagnostic:
+full+contained recall `0.615`, partial/full recall `0.920`, mean transcript
+coverage `0.783651`, records `181.25`, uncontained `9.0`, and chimeric rate
+`0.048983`. The comparison table is
+`work/cycle743-terminal-mixed-gap-evidence/cycle743_performance_comparison.tsv`.
+The terminal evidence keeps the same qualitative split as Cycle742 but with
+stronger confidence: `arabidopsis_seed1` `AT4G25880.1` and `arabidopsis_seed2`
+`AT4G29950.2` have zero terminal single-read and paired-read support, while
+yeast `YER011W_mRNA` retains terminal support across its 122 bp
+source->downstream gap (`terminal_single_read_link_support=5`,
+`terminal_read_pair_link_support=35`). This makes `YER011W_mRNA` the next
+safe materialization target; unsupported Arabidopsis mixed gaps should remain
+blocked unless a different evidence source appears.
+
 Cycle742 adds read/pair evidence diagnostics for the residual-gap side of
 post-bridge mixed candidates. The runner now writes
 `direct_terminal_partial_post_bridge_mixed_gap_evidence.tsv` after the mixed
