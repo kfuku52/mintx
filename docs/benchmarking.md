@@ -11,6 +11,83 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 650 Default-Feature Generalization Audit
+
+Cycle 650 expands the Cycle 649 recent-prune audit into a default-feature
+generalization panel. The goal is to check whether features currently enabled
+by default are overfit to the Arabidopsis degraded seed1 development benchmark.
+The panel covers eight existing simulated read sets:
+
+- Arabidopsis degraded seed1, seed2, and seed3;
+- yeast degraded seed1;
+- human degraded seed1;
+- mouse degraded seed1;
+- Arabidopsis fresh seed1;
+- yeast fresh seed1.
+
+Each dataset was evaluated with the default risky profile and seven ablations:
+terminal-kmer-contained source drop disabled, path-overlap alternative prune
+disabled, tail-alternative prune disabled, the three pairwise combinations, and
+all three recent prunes disabled. This is `8` datasets times `8` variants, for
+`64` MinTx runs.
+
+Artifacts:
+
+- Full combined table:
+  `work/cycle650-default-feature-validation/combined_ablation_summary.tsv`
+- Per-run summaries:
+  `work/cycle650-default-feature-validation/<dataset>/<variant>/summary.tsv`
+- Reproducible runner:
+  `bench/run_default_feature_validation.py`
+
+Default performance and default feature activation:
+
+| dataset | condition | terminal/path/tail pruned | full+contained | partial/full | full-kmer | precision | uncontained | records | bases |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | degraded | 21/2/2 | 0.58 | 0.86 | 0.76 | 1.0000 | 1 | 162 | 99,532 |
+| arabidopsis_seed2 | degraded | 24/5/0 | 0.54 | 1.00 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed3 | degraded | 31/7/0 | 0.44 | 0.92 | 0.70 | 0.9991 | 17 | 183 | 109,564 |
+| yeast_seed1 | degraded | 25/0/0 | 0.58 | 0.92 | 0.62 | 0.9978 | 15 | 177 | 80,012 |
+| human_seed1 | degraded | 1/12/0 | 0.06 | 0.84 | 0.32 | 0.9700 | 31 | 63 | 67,042 |
+| mouse_seed1 | degraded | 14/7/0 | 0.04 | 0.82 | 0.86 | 0.9945 | 33 | 115 | 71,418 |
+| arabidopsis_fresh_seed1 | fresh | 32/1/0 | 0.72 | 0.76 | 0.98 | 0.9986 | 25 | 147 | 154,684 |
+| yeast_fresh_seed1 | fresh | 15/0/0 | 0.70 | 0.98 | 0.72 | 1.0000 | 7 | 136 | 85,315 |
+
+Only two ablated runs improved recall relative to the same dataset's default:
+
+| dataset | ablation | delta full+contained | delta full-kmer | delta records | interpretation |
+|---|---|---:|---:|---:|---|
+| arabidopsis_seed3 | no terminal + no path | +0.02 | +0.02 | +31 | terminal/path interaction suppresses one recoverable transcript |
+| arabidopsis_seed3 | no recent prunes | +0.02 | +0.02 | +31 | same signal; tail does not explain the gain |
+
+Interpretation:
+
+- Terminal-kmer-contained source dropping is the best-supported default-ON
+  feature in this panel. It activates across all tested species/conditions and
+  has no single-feature ablation case where disabling it improves recall. On
+  yeast degraded seed1, disabling it lowers full-kmer recall by `0.04` in this
+  pipeline. It still participates in the Arabidopsis seed3 terminal/path
+  interaction and should remain monitored.
+- Path-overlap alternative pruning is not merely seed1-specific: it activates
+  on Arabidopsis degraded seeds 1-3, human, mouse, and Arabidopsis fresh.
+  However, the only recall regression in the expanded panel is the
+  terminal-plus-path interaction on Arabidopsis seed3. This feature should get
+  a cross-seed promotion gate or a refined guard before being treated as fully
+  generalization-proven.
+- Tail-alternative pruning remains weakly generalized. It activates only on
+  Arabidopsis degraded seed1 in this eight-dataset panel. No recall damage was
+  observed, but the evidence for broad utility is limited.
+- Human and mouse degraded seed1 have low default full+contained recall
+  (`0.06` and `0.04`). The ablation matrix does not identify the recent default
+  pruning stack as the cause: none of the human or mouse ablations improves
+  full+contained or full-kmer recall. This is therefore a broader assembler
+  recall issue, not direct evidence that the recent pruning features overfit
+  the Arabidopsis target.
+- Overall, the current default stack does not show broad catastrophic overfit
+  across this panel, but it is not fully cleared: the Arabidopsis seed3
+  terminal/path interaction is a concrete recall-regression signal and should
+  be fixed or gated before making stronger SOTA generalization claims.
+
 ## Cycle 649 Recent-Prune Overfit Audit
 
 Cycle 649 audits whether the recent risky-profile cleanup rules generalize or
