@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle723 adds a per-overhang audit for direct terminal-partial read-overhang
+replay. `bench/materialize_candidate_residual_read_overhangs.py` now accepts
+`--overhang-audit-out` and writes one row for every observed terminal overhang,
+including support, read names, mate-source k-mer support, rank, and whether the
+overhang was selected. The direct terminal-partial runner wires this into each
+case as `direct_terminal_partial_read_overhang_audit.tsv`, so competing
+overhangs that were previously collapsed into a single low-support-margin or
+nonunique status can now be inspected directly. Running Cycle723 keeps the same
+strict unique+mate direct replay gates as Cycle722, so aggregate performance is
+unchanged: full+contained recall `0.600`, partial/full recall `0.920`, mean
+transcript coverage `0.781398`, records `180.25`, uncontained `9.0`, and
+chimeric rate `0.049359`. The comparison table is
+`work/cycle723-direct-overhang-audit/cycle723_performance_comparison.tsv`, and
+the direct summary is
+`work/cycle723-direct-overhang-audit/direct_terminal_partial_read_overhang_summary.tsv`.
+The new audit shows why the next relaxation should target nested/prefix-like
+overhang families rather than simply disabling uniqueness: seed3 alone has
+`128` audited overhang rows across `5` direct candidates, `119` mate-supported
+rows, and max support `4`, but the strict gate still rejects them because top
+and competing overhangs often tie in support.
+
 Cycle722 extends the direct terminal-partial read-overhang summary with
 transcript-level effect columns. The runner-level
 `direct_terminal_partial_read_overhang_summary.tsv` now mirrors the residual

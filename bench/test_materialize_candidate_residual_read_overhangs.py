@@ -94,6 +94,7 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
             out = root / "out.fa"
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
 
             plan.write_text(
                 "label\tcandidate_id\ttranscripts\tsource_record\tterminal_side\n"
@@ -127,6 +128,8 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
                     str(applied),
                     "--summary-out",
                     str(summary),
+                    "--overhang-audit-out",
+                    str(audit),
                     "--min-anchor-bases",
                     "4",
                     "--min-added-bases",
@@ -147,6 +150,16 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
             self.assertEqual(applied_row["distinct_overhangs"], "2")
             self.assertEqual(applied_row["support_margin"], "0")
             self.assertEqual(read_tsv(summary)[0]["appended_records"], "0")
+            audit_rows = read_tsv(audit)
+            self.assertEqual(len(audit_rows), 2)
+            self.assertEqual(
+                [row["selected_overhang"] for row in audit_rows],
+                ["true", "false"],
+            )
+            self.assertEqual(
+                [row["mate_source_kmer_hits"] for row in audit_rows],
+                ["1", "1"],
+            )
 
     def test_mate_source_support_gate_can_reject_single_read_overhang(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

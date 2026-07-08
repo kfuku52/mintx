@@ -1026,6 +1026,10 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 str(paths["direct_terminal_partial_read_overhang_plan"]),
                 command,
             )
+            self.assertIn(
+                str(paths["direct_terminal_partial_read_overhang_audit"]),
+                command,
+            )
             self.assertIn("--require-mate-source-kmer-support", command)
             self.assertIn("--require-unique-overhang", command)
 

@@ -32,6 +32,21 @@ APPLIED_FIELDS = [
     "replay_record",
 ]
 
+OVERHANG_AUDIT_FIELDS = [
+    "candidate_id",
+    "label",
+    "transcripts",
+    "source_record",
+    "terminal_side",
+    "overhang_rank",
+    "overhang_sequence",
+    "added_bases",
+    "support",
+    "read_names",
+    "mate_source_kmer_hits",
+    "selected_overhang",
+]
+
 SUMMARY_FIELDS = [
     "plan_rows",
     "eligible_rows",
@@ -72,6 +87,7 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--overhang-audit-out", type=Path)
     parser.add_argument("--min-anchor-bases", type=int, default=10)
     parser.add_argument("--min-added-bases", type=int, default=20)
     parser.add_argument("--min-support", type=int, default=1)
@@ -100,10 +116,11 @@ def main() -> int:
     mate_by_read_id = mate_lookup(reads)
     record_by_name = {record.name: record for record in records}
     applied = []
+    overhang_audit = []
     appended: list[FastaRecord] = []
 
     for row in read_tsv(args.plan):
-        result = materialize_row(
+        result, audit_rows = materialize_row(
             row,
             record_by_name,
             reads,
@@ -119,6 +136,7 @@ def main() -> int:
             len(appended) + 1,
         )
         applied.append(result)
+        overhang_audit.extend(audit_rows)
         if result["status"] == "applied":
             source = record_by_name[result["source_record"]]
             added = result["selected_overhang_sequence"]
@@ -133,6 +151,8 @@ def main() -> int:
 
     write_fasta(args.out, records + appended)
     write_tsv(args.applied_out, applied, APPLIED_FIELDS)
+    if args.overhang_audit_out:
+        write_tsv(args.overhang_audit_out, overhang_audit, OVERHANG_AUDIT_FIELDS)
     eligible_rows = sum(
         1 for row in applied if row["status"] != "missing_source_record"
     )
@@ -189,17 +209,20 @@ def materialize_row(
     min_support_margin: int,
     mate_by_read_id: dict[str, str],
     replay_index: int,
-) -> dict[str, str]:
+) -> tuple[dict[str, str], list[dict[str, str]]]:
     source_name = row.get("source_record", "")
     source = record_by_name.get(source_name)
     side = row.get("terminal_side", "")
     if source is None:
-        return applied_row(row, min_anchor, "", [], {}, 0, "missing_source_record", "")
+        return (
+            applied_row(row, min_anchor, "", [], {}, 0, "missing_source_record", ""),
+            [],
+        )
     if side not in {"left", "right"}:
-        return applied_row(row, min_anchor, "", [], {}, 0, "unsupported_side", "")
+        return applied_row(row, min_anchor, "", [], {}, 0, "unsupported_side", ""), []
     anchor = source.seq[:min_anchor] if side == "left" else source.seq[-min_anchor:]
     if len(anchor) < min_anchor:
-        return applied_row(row, min_anchor, "", [], {}, 0, "short_source_record", "")
+        return applied_row(row, min_anchor, "", [], {}, 0, "short_source_record", ""), []
 
     overhang_reads: dict[str, list[str]] = {}
     for read_name, read_seq in oriented_reads(reads):
@@ -207,11 +230,19 @@ def materialize_row(
         if len(overhang) >= min_added:
             overhang_reads.setdefault(overhang, []).append(read_name)
     if not overhang_reads:
-        return applied_row(row, min_anchor, "", [], {}, 0, "no_overhang", "")
+        return applied_row(row, min_anchor, "", [], {}, 0, "no_overhang", ""), []
 
     selected, names = max(
         overhang_reads.items(),
         key=lambda item: (len(item[1]), len(item[0]), item[0]),
+    )
+    audit_rows = overhang_audit_rows(
+        row,
+        overhang_reads,
+        selected,
+        mate_by_read_id,
+        source.seq,
+        mate_source_k,
     )
     mate_hits = selected_mate_source_kmer_hits(
         names,
@@ -220,61 +251,116 @@ def materialize_row(
         mate_source_k,
     )
     if len(names) < min_support:
-        return applied_row(
-            row,
-            min_anchor,
-            selected,
-            names,
-            overhang_reads,
-            mate_hits,
-            "low_support",
-            "",
+        return (
+            applied_row(
+                row,
+                min_anchor,
+                selected,
+                names,
+                overhang_reads,
+                mate_hits,
+                "low_support",
+                "",
+            ),
+            audit_rows,
         )
     support_margin = selected_support_margin(selected, names, overhang_reads)
     if support_margin < min_support_margin:
-        return applied_row(
-            row,
-            min_anchor,
-            selected,
-            names,
-            overhang_reads,
-            mate_hits,
-            "low_support_margin",
-            "",
+        return (
+            applied_row(
+                row,
+                min_anchor,
+                selected,
+                names,
+                overhang_reads,
+                mate_hits,
+                "low_support_margin",
+                "",
+            ),
+            audit_rows,
         )
     if require_unique_overhang and len(overhang_reads) != 1:
-        return applied_row(
-            row,
-            min_anchor,
-            selected,
-            names,
-            overhang_reads,
-            mate_hits,
-            "nonunique_overhang",
-            "",
+        return (
+            applied_row(
+                row,
+                min_anchor,
+                selected,
+                names,
+                overhang_reads,
+                mate_hits,
+                "nonunique_overhang",
+                "",
+            ),
+            audit_rows,
         )
     if require_mate_source_kmer_support and mate_hits == 0:
-        return applied_row(
+        return (
+            applied_row(
+                row,
+                min_anchor,
+                selected,
+                names,
+                overhang_reads,
+                mate_hits,
+                "no_mate_source_kmer_support",
+                "",
+            ),
+            audit_rows,
+        )
+    replay_record = f"residual_read_overhang_{replay_index}"
+    return (
+        applied_row(
             row,
             min_anchor,
             selected,
             names,
             overhang_reads,
             mate_hits,
-            "no_mate_source_kmer_support",
-            "",
-        )
-    replay_record = f"residual_read_overhang_{replay_index}"
-    return applied_row(
-        row,
-        min_anchor,
-        selected,
-        names,
-        overhang_reads,
-        mate_hits,
-        "applied",
-        replay_record,
+            "applied",
+            replay_record,
+        ),
+        audit_rows,
     )
+
+
+def overhang_audit_rows(
+    row: dict[str, str],
+    overhang_reads: dict[str, list[str]],
+    selected: str,
+    mate_by_read_id: dict[str, str],
+    source_seq: str,
+    mate_source_k: int,
+) -> list[dict[str, str]]:
+    rows = []
+    sorted_overhangs = sorted(
+        overhang_reads.items(),
+        key=lambda item: (item[0] != selected, -len(item[1]), -len(item[0]), item[0]),
+    )
+    for rank, (overhang, names) in enumerate(sorted_overhangs, start=1):
+        rows.append(
+            {
+                "candidate_id": row.get("candidate_id", ""),
+                "label": row.get("label", ""),
+                "transcripts": row.get("transcripts", ""),
+                "source_record": row.get("source_record", ""),
+                "terminal_side": row.get("terminal_side", ""),
+                "overhang_rank": str(rank),
+                "overhang_sequence": overhang,
+                "added_bases": str(len(overhang)),
+                "support": str(len(names)),
+                "read_names": ";".join(names),
+                "mate_source_kmer_hits": str(
+                    selected_mate_source_kmer_hits(
+                        names,
+                        mate_by_read_id,
+                        source_seq,
+                        mate_source_k,
+                    )
+                ),
+                "selected_overhang": str(overhang == selected).lower(),
+            }
+        )
+    return rows
 
 
 def terminal_overhang(read_seq: str, anchor: str, side: str, max_added: int) -> str:

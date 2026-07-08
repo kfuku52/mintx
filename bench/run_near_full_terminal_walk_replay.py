@@ -843,6 +843,8 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "direct_terminal_partial_read_overhang_applied.tsv",
         "direct_terminal_partial_read_overhang_summary": case_dir
         / "direct_terminal_partial_read_overhang_summary.tsv",
+        "direct_terminal_partial_read_overhang_audit": case_dir
+        / "direct_terminal_partial_read_overhang_audit.tsv",
         "direct_terminal_partial_read_overhang_eval": case_dir
         / "direct_terminal_partial_read_overhang_eval.tsv",
         "direct_terminal_partial_read_overhang_per_record": case_dir
@@ -2587,6 +2589,8 @@ def build_direct_terminal_partial_read_overhang_command(
         str(paths["direct_terminal_partial_read_overhang_applied"]),
         "--summary-out",
         str(paths["direct_terminal_partial_read_overhang_summary"]),
+        "--overhang-audit-out",
+        str(paths["direct_terminal_partial_read_overhang_audit"]),
         "--min-anchor-bases",
         str(args.candidate_residual_read_overhang_min_anchor_bases),
         "--min-added-bases",
