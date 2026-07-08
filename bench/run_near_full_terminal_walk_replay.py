@@ -72,6 +72,7 @@ CANDIDATE_DELTA_FIELDS = [
     "transcripts",
     "transcript_count",
     "status_deltas",
+    "effect_class",
     "full_plus_gain",
     "partial_or_full_gain",
     "mean_delta_interval_coverage",
@@ -591,6 +592,17 @@ def candidate_delta_row(
     coverage_deltas = numeric_values(row["delta_interval_coverage"] for row in deltas)
     covered_base_deltas = integer_values(row["delta_covered_bases"] for row in deltas)
     largest_gap_deltas = integer_values(row["delta_largest_gap_bases"] for row in deltas)
+    full_plus_gain = sum(
+        not_full_plus(row["previous_status"]) and is_full_plus(row["current_status"])
+        for row in deltas
+    )
+    partial_or_full_gain = sum(
+        not_partial_or_full(row["previous_status"])
+        and is_partial_or_full(row["current_status"])
+        for row in deltas
+    )
+    total_delta_covered_bases = sum(covered_base_deltas)
+    total_largest_gap_reduction_bases = -sum(largest_gap_deltas)
     return {
         "label": label,
         "impact_baseline": impact_baseline,
@@ -599,24 +611,33 @@ def candidate_delta_row(
         "transcripts": ";".join(transcripts),
         "transcript_count": str(len(transcripts)),
         "status_deltas": ";".join(row["status_delta"] for row in deltas),
-        "full_plus_gain": str(
-            sum(
-                not_full_plus(row["previous_status"])
-                and is_full_plus(row["current_status"])
-                for row in deltas
-            )
+        "effect_class": candidate_effect_class(
+            full_plus_gain,
+            partial_or_full_gain,
+            total_delta_covered_bases,
+            total_largest_gap_reduction_bases,
         ),
-        "partial_or_full_gain": str(
-            sum(
-                not_partial_or_full(row["previous_status"])
-                and is_partial_or_full(row["current_status"])
-                for row in deltas
-            )
-        ),
+        "full_plus_gain": str(full_plus_gain),
+        "partial_or_full_gain": str(partial_or_full_gain),
         "mean_delta_interval_coverage": mean_string(coverage_deltas),
-        "total_delta_covered_bases": str(sum(covered_base_deltas)),
-        "total_largest_gap_reduction_bases": str(-sum(largest_gap_deltas)),
+        "total_delta_covered_bases": str(total_delta_covered_bases),
+        "total_largest_gap_reduction_bases": str(total_largest_gap_reduction_bases),
     }
+
+
+def candidate_effect_class(
+    full_plus_gain: int,
+    partial_or_full_gain: int,
+    total_delta_covered_bases: int,
+    total_largest_gap_reduction_bases: int,
+) -> str:
+    if full_plus_gain:
+        return "full_plus_gain"
+    if partial_or_full_gain:
+        return "partial_or_full_gain"
+    if total_delta_covered_bases > 0 or total_largest_gap_reduction_bases > 0:
+        return "coverage_gain"
+    return "no_measured_effect"
 
 
 def split_multi(value: str) -> list[str]:

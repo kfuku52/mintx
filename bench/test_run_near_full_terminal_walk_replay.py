@@ -183,6 +183,7 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["impact_baseline"], "previous")
             self.assertEqual(rows[0]["candidate_id"], "walk1")
             self.assertEqual(rows[0]["status_deltas"], "partial->full")
+            self.assertEqual(rows[0]["effect_class"], "full_plus_gain")
             self.assertEqual(rows[0]["full_plus_gain"], "1")
             self.assertEqual(rows[0]["partial_or_full_gain"], "0")
             self.assertEqual(rows[0]["mean_delta_interval_coverage"], "0.15")

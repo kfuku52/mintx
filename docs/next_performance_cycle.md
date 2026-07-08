@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle694 makes applied terminal-walk effects directly classifiable. The
+near-full terminal-walk runner now adds `effect_class` to
+`candidate_delta_summary.tsv`, assigning each applied candidate to
+`full_plus_gain`, `partial_or_full_gain`, `coverage_gain`, or
+`no_measured_effect` from its transcript-level status and coverage deltas.
+Re-running the Cycle693 operating point with the expected input manifest exactly
+reproduces all four materialized sequence sets and keeps a header-only
+`transcript_delta_summary.tsv`. Metrics are unchanged from Cycle693: mean
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.75`, uncontained `9.0`, and chimeric rate
+`0.049511`. The new classification splits the eight applied candidates into
+six `full_plus_gain` rows, one Arabidopsis seed3 `coverage_gain` row
+(`AT3G46440.1`, `+76` covered bases), and one `no_measured_effect` row: the
+Cycle693 gap-bound `AT2G43120.2` candidate. Compared with the 10-cycle
+reference Cycle684, Cycle694 improves full+contained recall `0.580 -> 0.585`
+and mean coverage `0.780393 -> 0.780850` without raising uncontained. The
+comparison table is
+`work/cycle694-candidate-effect-class/cycle694_performance_comparison.tsv`.
+
 Cycle693 closes a probe/materializer handoff gap for gap-bound ambiguous-prefix
 terminal walks. The probe can emit `dominant_branch_ambiguous_prefix_gap_bound`
 rows when a bounded ambiguous prefix exactly closes the terminal gap, but the
