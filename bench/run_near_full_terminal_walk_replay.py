@@ -80,6 +80,14 @@ CANDIDATE_DELTA_FIELDS = [
     "branch_points",
     "branch_min_count_ratio",
     "branch_max_second_count",
+    "previous_statuses",
+    "current_statuses",
+    "previous_interval_coverages",
+    "current_interval_coverages",
+    "previous_covered_bases",
+    "current_covered_bases",
+    "previous_largest_gap_bases",
+    "current_largest_gap_bases",
     "status_deltas",
     "effect_class",
     "full_plus_gain",
@@ -678,6 +686,22 @@ def candidate_delta_row(
         "branch_points": applied.get("branch_points", ""),
         "branch_min_count_ratio": applied.get("branch_min_count_ratio", ""),
         "branch_max_second_count": applied.get("branch_max_second_count", ""),
+        "previous_statuses": join_delta_values(deltas, "previous_status"),
+        "current_statuses": join_delta_values(deltas, "current_status"),
+        "previous_interval_coverages": join_delta_values(
+            deltas, "previous_interval_coverage"
+        ),
+        "current_interval_coverages": join_delta_values(
+            deltas, "current_interval_coverage"
+        ),
+        "previous_covered_bases": join_delta_values(deltas, "previous_covered_bases"),
+        "current_covered_bases": join_delta_values(deltas, "current_covered_bases"),
+        "previous_largest_gap_bases": join_delta_values(
+            deltas, "previous_largest_gap_bases"
+        ),
+        "current_largest_gap_bases": join_delta_values(
+            deltas, "current_largest_gap_bases"
+        ),
         "status_deltas": ";".join(row["status_delta"] for row in deltas),
         "effect_class": candidate_effect_class(
             full_plus_gain,
@@ -691,6 +715,10 @@ def candidate_delta_row(
         "total_delta_covered_bases": str(total_delta_covered_bases),
         "total_largest_gap_reduction_bases": str(total_largest_gap_reduction_bases),
     }
+
+
+def join_delta_values(rows: list[dict[str, str]], field: str) -> str:
+    return ";".join(row.get(field, "") for row in rows)
 
 
 def candidate_effect_class(

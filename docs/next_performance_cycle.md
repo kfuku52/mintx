@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle697 adds transcript-state audit columns to the terminal-walk candidate
+impact table. `candidate_delta_summary.tsv` now includes previous/current
+status, interval coverage, covered bases, and largest gap beside each applied
+candidate, so no-effect rows can be distinguished from real coverage gains
+without opening per-transcript TSVs by hand. Re-running the Cycle696 operating
+point with the expected input manifest exactly reproduces all four materialized
+sequence sets and keeps a header-only `transcript_delta_summary.tsv`. Metrics
+are unchanged from Cycle696: mean full+contained recall `0.585`, partial/full
+recall `0.920`, mean transcript coverage `0.780850`, records `179.75`,
+uncontained `9.0`, and chimeric rate `0.049511`. The new audit columns show
+that the no-effect `AT2G43120.2` gap-bound candidate leaves transcript state
+identical (`partial -> partial`, interval coverage `0.860239 -> 0.860239`,
+covered bases `1151 -> 1151`, largest gap `142 -> 142`), whereas the seed3
+coverage-gain candidate `AT3G46440.1` remains partial but improves
+`0.852369 -> 0.898542`, covered bases `1403 -> 1479`, and largest gap
+`201 -> 125`. Compared with the 10-cycle reference Cycle687, Cycle697 keeps the
+same full+contained recall `0.585` while improving mean coverage
+`0.780619 -> 0.780850` without raising uncontained. The comparison table is
+`work/cycle697-candidate-transcript-state-audit/cycle697_performance_comparison.tsv`.
+
 Cycle696 adds truth-independent candidate metadata to the terminal-walk impact
 table. `candidate_delta_summary.tsv` now carries the applied candidate's
 terminal side, extension length, gap size, remaining gap, read support, support
