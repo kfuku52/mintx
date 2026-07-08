@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle668 adds a truth-free redundancy guard to the terminal zero-support trim
+probe. `--skip-other-contained-trims` suppresses an emitted trim when the
+trimmed sequence is already exact-contained in another input assembly record
+excluding the source record itself. This targets the Cycle667 suffix/right
+relaxation: the three extra Arabidopsis seed3 suffix trims were true-contained
+but transcript-level redundant, and all three were contained in other existing
+component records. With the Cycle667 short-trim relaxation plus this guard, the
+probe still selects those candidates for audit but skips all three redundant
+appends (`skipped_other_contained_records=3` in seed3). The four tracked
+degraded FASTAs are byte-identical to Cycle666, preserving mean
+full+contained recall `0.555`, partial/full recall `0.920`, and mean
+transcript coverage `0.777`, while reducing records from Cycle667 `178.5` to
+`177.8`; uncontained remains `9.0`. Compared with the 10-cycle reference
+Cycle658, full+contained and partial/full recall are unchanged, mean
+transcript coverage is slightly higher (`0.777219 -> 0.777473`), records are
+nearly unchanged (`177.5 -> 177.8`), and uncontained remains `9.0`. The
+comparison table is
+`work/cycle668-source-sink-offset-contained-skip/cycle668_performance_comparison.tsv`.
+
 Cycle667 tests a narrow suffix/right relaxation for the side-aware source-sink
 terminal trim probe. `bench/probe_terminal_zero_support_trims.py` now records
 `effective_trim_bases` and accepts the opt-in

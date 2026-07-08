@@ -36,6 +36,7 @@ SUMMARY_FIELDS = [
     "appended_records",
     "appended_bases",
     "duplicate_records",
+    "skipped_other_contained_records",
     "k",
     "max_terminal_count",
     "min_trim_bases",
@@ -50,6 +51,7 @@ SUMMARY_FIELDS = [
     "emit_source_sink_side_bases_offset",
     "require_source_sink_side_marker",
     "allow_source_sink_offset_short_trim",
+    "skip_other_contained_trims",
 ]
 
 
@@ -98,6 +100,11 @@ def main() -> int:
         help="allow short zero-run trims when side-marker center+bases reaches --min-trim-bases",
     )
     parser.add_argument(
+        "--skip-other-contained-trims",
+        action="store_true",
+        help="do not append a trimmed sequence already exact-contained in another input record",
+    )
+    parser.add_argument(
         "--require-record-token",
         default="",
         help="only select records whose FASTA header contains this token",
@@ -127,6 +134,7 @@ def main() -> int:
     seen_sequences = {sequence for _, sequence in records}
     appended: list[tuple[str, str]] = []
     duplicate_records = 0
+    skipped_other_contained_records = 0
     for name, sequence in records:
         best_other, best_jaccard = best_other_kmer_overlap(name.split()[0], record_kmers)
         for candidate in terminal_candidates(
@@ -144,6 +152,13 @@ def main() -> int:
                 trimmed = trim_sequence(sequence, candidate["side"], trim_bases)
                 if not trimmed or trimmed in seen_sequences:
                     duplicate_records += 1
+                    continue
+                if args.skip_other_contained_trims and contained_in_other_record(
+                    trimmed,
+                    name.split()[0],
+                    records,
+                ):
+                    skipped_other_contained_records += 1
                     continue
                 seen_sequences.add(trimmed)
                 out_name = (
@@ -165,6 +180,7 @@ def main() -> int:
             "appended_records": str(len(appended)),
             "appended_bases": str(sum(len(sequence) for _, sequence in appended)),
             "duplicate_records": str(duplicate_records),
+            "skipped_other_contained_records": str(skipped_other_contained_records),
             "k": str(args.k),
             "max_terminal_count": str(args.max_terminal_count),
             "min_trim_bases": str(args.min_trim_bases),
@@ -179,6 +195,7 @@ def main() -> int:
             "emit_source_sink_side_bases_offset": str(int(args.emit_source_sink_side_bases_offset)),
             "require_source_sink_side_marker": str(int(args.require_source_sink_side_marker)),
             "allow_source_sink_offset_short_trim": str(int(args.allow_source_sink_offset_short_trim)),
+            "skip_other_contained_trims": str(int(args.skip_other_contained_trims)),
         },
     )
     return 0
@@ -355,6 +372,20 @@ def trim_sequence(sequence: str, side: str, trim_bases: int) -> str:
     if side == "left":
         return sequence[trim_bases:]
     return sequence[: len(sequence) - trim_bases]
+
+
+def contained_in_other_record(
+    sequence: str,
+    source_id: str,
+    records: list[tuple[str, str]],
+) -> bool:
+    rc = reverse_complement(sequence)
+    for name, other in records:
+        if name.split()[0] == source_id:
+            continue
+        if sequence in other or rc in other:
+            return True
+    return False
 
 
 def terminal_low_run(counts: list[int], max_count: int) -> int:

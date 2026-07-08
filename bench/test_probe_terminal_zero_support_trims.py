@@ -304,6 +304,58 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(summary_row["require_source_sink_side_marker"], "1")
             self.assertEqual(summary_row["allow_source_sink_offset_short_trim"], "1")
 
+    def test_skip_other_contained_trims_suppresses_redundant_append(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">source path=source_sink_selected_tail_suffix:candidate=1,bases=1,min_bridge=4|u1,u2\n"
+                "CATGATGCCCC\n"
+                ">carrier\n"
+                "TTCATGATGCAA\n"
+            )
+            reads.write_text("@r1\nCATGATG\n+\nIIIIIII\n@r2\nCATGATG\n+\nIIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "3",
+                    "--min-best-other-jaccard",
+                    "0.1",
+                    "--emit-source-sink-side-bases-offset",
+                    "--require-source-sink-side-marker",
+                    "--allow-source-sink-offset-short-trim",
+                    "--skip-other-contained-trims",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(candidates) if row["selected"] == "1"]
+            self.assertEqual(len(selected), 1)
+            self.assertNotIn(">terminal_zero_support_trim|source=source|side=right|trim=3\n", out.read_text())
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "0")
+            self.assertEqual(summary_row["skipped_other_contained_records"], "1")
+            self.assertEqual(summary_row["skip_other_contained_trims"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open() as handle:
