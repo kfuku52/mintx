@@ -199,6 +199,8 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["mean_delta_interval_coverage"], "0.15")
             self.assertEqual(rows[0]["total_delta_covered_bases"], "15")
             self.assertEqual(rows[0]["total_largest_gap_reduction_bases"], "15")
+            self.assertEqual(rows[0]["covered_bases_per_extension_base"], "1")
+            self.assertEqual(rows[0]["gap_reduction_per_extension_base"], "1")
 
     def test_input_manifest_reports_read_and_truth_record_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

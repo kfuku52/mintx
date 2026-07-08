@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle698 adds per-candidate efficiency metrics to the terminal-walk impact
+table. `candidate_delta_summary.tsv` now reports
+`covered_bases_per_extension_base` and `gap_reduction_per_extension_base`,
+letting each applied extension be ranked by transcript benefit per added base.
+Re-running the Cycle697 operating point with the expected input manifest exactly
+reproduces all four materialized sequence sets and keeps a header-only
+`transcript_delta_summary.tsv`. Metrics are unchanged from Cycle697: mean
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.75`, uncontained `9.0`, and chimeric rate
+`0.049511`. The efficiency columns separate the seed3 no-effect gap-bound row
+from useful candidates: `AT2G43120.2` has `0` covered bases per extension base
+and `0` gap reduction per extension base despite `142` added bases, while the
+seed3 coverage-gain row `AT3G46440.1` has `1.0` for both metrics. Compared
+with the 10-cycle reference Cycle688, Cycle698 keeps the same full+contained
+recall `0.585` while improving mean coverage `0.780619 -> 0.780850` without
+raising uncontained. The comparison table is
+`work/cycle698-candidate-efficiency-audit/cycle698_performance_comparison.tsv`.
+
 Cycle697 adds transcript-state audit columns to the terminal-walk candidate
 impact table. `candidate_delta_summary.tsv` now includes previous/current
 status, interval coverage, covered bases, and largest gap beside each applied

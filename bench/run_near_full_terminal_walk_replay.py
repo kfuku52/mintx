@@ -95,6 +95,8 @@ CANDIDATE_DELTA_FIELDS = [
     "mean_delta_interval_coverage",
     "total_delta_covered_bases",
     "total_largest_gap_reduction_bases",
+    "covered_bases_per_extension_base",
+    "gap_reduction_per_extension_base",
 ]
 CANDIDATE_EFFECT_SUMMARY_FIELDS = [
     "effect_class",
@@ -670,6 +672,7 @@ def candidate_delta_row(
     )
     total_delta_covered_bases = sum(covered_base_deltas)
     total_largest_gap_reduction_bases = -sum(largest_gap_deltas)
+    extension_bases = int_or_zero(applied.get("extension_bases", ""))
     return {
         "label": label,
         "impact_baseline": impact_baseline,
@@ -714,11 +717,29 @@ def candidate_delta_row(
         "mean_delta_interval_coverage": mean_string(coverage_deltas),
         "total_delta_covered_bases": str(total_delta_covered_bases),
         "total_largest_gap_reduction_bases": str(total_largest_gap_reduction_bases),
+        "covered_bases_per_extension_base": ratio_string(
+            total_delta_covered_bases, extension_bases
+        ),
+        "gap_reduction_per_extension_base": ratio_string(
+            total_largest_gap_reduction_bases, extension_bases
+        ),
     }
 
 
 def join_delta_values(rows: list[dict[str, str]], field: str) -> str:
     return ";".join(row.get(field, "") for row in rows)
+
+
+def int_or_zero(value: str) -> int:
+    if value == "":
+        return 0
+    return int(value)
+
+
+def ratio_string(numerator: int, denominator: int) -> str:
+    if denominator <= 0:
+        return ""
+    return f"{numerator / denominator:.12g}"
 
 
 def candidate_effect_class(
