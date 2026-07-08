@@ -4,6 +4,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle732 turns the Cycle731 near-full gap worklist into a second-pass direct
+read-overhang bridge. When
+`--run-direct-terminal-partial-gap-bridge-replay` is enabled, the runner writes
+per-case `direct_terminal_partial_gap_bridge_plan.tsv` rows from
+`direct_terminal_partial_near_full_gap_worklist.tsv`, uses the post-direct
+`best_kmer_record` as the new source record, replays another read-overhang
+extension against the direct assembly, gates the bridge against the direct
+result, and promotes it only when the gate passes. On the four-case panel this
+converts yeast `YNL105W_mRNA` from partial to full: the bridge plan uses
+`direct_terminal_partial_read_overhang_2` as the source, appends a 61 bp
+right-side overhang with support `9`, and produces
+`direct_terminal_partial_gap_bridge_1` with interval coverage `0.958042` and
+largest remaining gap `16`. Aggregate full+contained recall improves from
+Cycle731 `0.600` to `0.605`, mean transcript coverage improves from `0.782447`
+to `0.783158`, uncontained remains `9.0`, and chimeric rate drops from
+`0.049241` to `0.049125`. The comparison table is
+`work/cycle732-direct-gap-bridge-replay/cycle732_performance_comparison.tsv`,
+and the bridge gate reports total `full_plus_delta=0.005`,
+`mean_coverage_delta=0.000710955710956`, `uncontained_delta=0`, and
+`records_delta=0.25` relative to the direct replay result.
+
 Cycle731 adds an explicit next-stage worklist for direct coverage-gain partials
 that remain near-full after replay. The direct runner now writes
 `direct_terminal_partial_near_full_gap_worklist.tsv` after filtering, reporting

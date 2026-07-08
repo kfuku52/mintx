@@ -1350,6 +1350,34 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "direct_terminal_partial_read_overhang_1",
             )
 
+    def test_direct_terminal_partial_gap_bridge_plan_uses_replay_record_source(
+        self,
+    ) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.direct_terminal_partial_gap_bridge_plan_row(
+            {
+                "label": "seedA",
+                "candidate_id": "direct_terminal_overhang_tx1",
+                "transcript": "tx1",
+                "partial_missing_side": "right",
+                "best_kmer_record": "direct_terminal_partial_read_overhang_1",
+                "replay_record": "direct_terminal_partial_read_overhang_1",
+                "interval_coverage": "0.82",
+                "largest_gap_bases": "77",
+            }
+        )
+
+        self.assertEqual(row["candidate_id"], "direct_gap_bridge_tx1")
+        self.assertEqual(
+            row["source_record"],
+            "direct_terminal_partial_read_overhang_1",
+        )
+        self.assertEqual(row["terminal_side"], "right")
+        self.assertEqual(row["partial_completion_action"], "extend_right")
+        self.assertEqual(row["bridge_source"], "direct_terminal_overhang_tx1")
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
