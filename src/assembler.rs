@@ -3815,7 +3815,7 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_prune_read_terminal_boundary_join = true;
     args.component_prune_read_terminal_source_sink_tail_max_bases = 500;
     args.component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard = 0.80;
-    args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard = 0.85;
+    args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard = 0.83;
     args.component_prune_multipart_high_mean_cov = 50.0;
     if read_terminal_extend_preset_was_manual {
         args.component_read_terminal_extend_preset =
@@ -18597,7 +18597,9 @@ fn filter_read_terminal_alt_supported_path_sequence_records(
             if filter_stronger_alt
                 && !remove_stronger_alt
                 && jaccard >= stronger_alt_min_unitig_jaccard
-                && other.min_bridge_support > record.min_bridge_support
+                && (other.min_bridge_support > record.min_bridge_support
+                    || (other.min_bridge_support == record.min_bridge_support
+                        && other.bridge_support_sum > record.bridge_support_sum))
             {
                 remove_stronger_alt = true;
             }
@@ -42693,7 +42695,7 @@ mod tests {
         );
         assert_eq!(
             args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard,
-            0.85
+            0.83
         );
         assert_eq!(args.component_prune_multipart_high_mean_cov, 50.0);
     }
@@ -45242,6 +45244,22 @@ mod tests {
             4,
             90,
         );
+        let low_bridge_sum = test_path_sequence_record_with_unitigs(
+            0,
+            &[30, 31, 32, 33],
+            b"GGGGAAAACCCC",
+            "MinTx_u30,MinTx_u31,MinTx_u32,MinTx_u33|read_terminal_prefix=1",
+            3,
+            80,
+        );
+        let stronger_bridge_sum = test_path_sequence_record_with_unitigs(
+            0,
+            &[30, 31, 32, 33],
+            b"GGGGAAAACCCCTT",
+            "MinTx_u30,MinTx_u31,MinTx_u32,MinTx_u33",
+            3,
+            100,
+        );
         let unrelated_terminal = test_path_sequence_record_with_unitigs(
             0,
             &[20, 21, 22],
@@ -45258,6 +45276,8 @@ mod tests {
                     tail_alternative,
                     low_min_bridge,
                     stronger_min_bridge,
+                    low_bridge_sum,
+                    stronger_bridge_sum,
                     unrelated_terminal,
                 ],
                 0.80,
@@ -45265,13 +45285,15 @@ mod tests {
             );
 
         assert_eq!(tail_removed, 1);
-        assert_eq!(stronger_removed, 1);
-        assert_eq!(filtered.len(), 3);
+        assert_eq!(stronger_removed, 2);
+        assert_eq!(filtered.len(), 4);
         assert!(!filtered
             .iter()
             .any(|record| record.path.contains("candidate=1")));
         assert!(!filtered.iter().any(|record| record.path
             == "MinTx_u10,MinTx_u11,MinTx_u12,MinTx_u13|read_terminal_prefix=1"));
+        assert!(!filtered.iter().any(|record| record.path
+            == "MinTx_u30,MinTx_u31,MinTx_u32,MinTx_u33|read_terminal_prefix=1"));
         assert!(filtered
             .iter()
             .any(|record| record.path == "MinTx_u20,MinTx_u21,MinTx_u22|read_terminal_prefix=1"));

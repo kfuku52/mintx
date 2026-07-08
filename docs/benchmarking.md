@@ -11,6 +11,55 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 643 Read-Terminal Stronger-Sum Prune
+
+Cycle 643 tightens the default noisy full-chase component preset's
+read-terminal alternative pruning. Read-terminal records were already pruned
+when a same-neighborhood alternative had higher minimum bridge support. The
+filter now also treats an alternative as stronger when minimum bridge support is
+equal but total bridge-support sum is higher, and the noisy preset uses a
+slightly lower same-neighborhood unitig-Jaccard threshold:
+
+- `--component-prune-read-terminal-stronger-alt-min-unitig-jaccard 0.83`
+
+This is a truth-free guard for one class of risky isoform-mix output: tiny
+read-terminal extensions that produce a near-duplicate path variant with weaker
+aggregate support. The change is intentionally conservative; it does not try to
+remove all residual uncontained records because several are truth-kmer-supported
+isoform-internal variants where aggressive removal also drops k-mer recall.
+
+On the Arabidopsis degraded seed1 benchmark, Cycle643 prunes `2`
+read-terminal stronger-alternative records instead of Cycle642's `1`.
+Full+contained recall remains `0.58`, partial/full remains `0.86`, mean
+transcript coverage remains `0.7426`, k-mer precision remains `1.0000`, and
+uncontained contigs improve from `5` to `4`. Output records drop from `187` to
+`186` and bases from `123,869` to `122,543`. Full-transcript k-mer recall drops
+from `0.76` to `0.74`, which is the expected tradeoff when pruning
+truth-kmer-supported but uncontained isoform-mix records.
+
+Artifacts:
+
+- Comparison table: `work/cycle643-read-terminal-stronger-sum-prune/comparison_table.tsv`
+- Compare run: `work/cycle643-read-terminal-stronger-sum-prune/j083-compare/summary.tsv`
+- Origin summary: `work/cycle643-read-terminal-stronger-sum-prune/j083-compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle633-contained-replay-drop/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle642-terminal-kmer-total-add-filter/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 |
+| Cycle633 | mintx_risky length-gated contained replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | n/a | 0.9974 | 22 | 91 |
+| Cycle642 | mintx_risky terminal-kmer total-add filter | 0.886 | 39.5 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 187 |
+| Cycle643 | mintx_risky read-terminal stronger-sum prune | 0.935 | 38.3 | 0.580 | 0.860 | 0.743 | 0.740 | 1.0000 | 4 | 186 |
+
+The origin audit shows the residual uncontained set is now `2` base
+component-path records and `2` read-terminal-extension records. All remaining
+uncontained records are still truth-kmer-supported and have no novel k-mers, so
+the next uncontained-reduction cycle should focus on isoform-internal path
+composition rather than new-kmer contamination.
+
 ## Cycle 642 Terminal-Kmer Total-Add Filter
 
 Cycle 642 tightens the Cycle641 biside terminal-kmer append lane. The additive
