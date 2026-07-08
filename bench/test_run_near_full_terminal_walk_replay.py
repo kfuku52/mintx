@@ -1927,6 +1927,55 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             float(terminal["diagnostic_score"]),
         )
 
+    def test_full_kmer_internal_interval_stitch_requires_sequence_overlap(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = {
+            "transcript": "tx_internal",
+            "gene_id": "gene1",
+            "status": "partial",
+            "full_kmer": "1",
+            "interval_coverage": "0.84",
+            "kmer_coverage": "1.0",
+            "hit_contigs": "2",
+            "best_kmer_record": "left",
+            "covered_bases": "640",
+            "uncovered_bases": "125",
+            "left_gap_bases": "2",
+            "right_gap_bases": "1",
+            "largest_gap_bases": "122",
+            "covered_intervals": "2-488;610-764",
+            "hits": "left:2-488:+;right:610-764:+",
+        }
+
+        applied = module.full_kmer_internal_interval_stitch_rows_for_transcript(
+            "seedA",
+            row,
+            {"left": "AAAACCCC", "right": "CCCCGGGG"},
+            min_overlap=4,
+            replay_index=1,
+        )
+        skipped = module.full_kmer_internal_interval_stitch_rows_for_transcript(
+            "seedA",
+            row,
+            {"left": "AAAACCCC", "right": "TTTTGGGG"},
+            min_overlap=4,
+            replay_index=1,
+        )
+
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(applied[0]["status"], "applied")
+        self.assertEqual(applied[0]["internal_gap_bases"], "121")
+        self.assertEqual(applied[0]["suffix_prefix_overlap_bases"], "4")
+        self.assertEqual(applied[0]["stitched_sequence"], "AAAACCCCGGGG")
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(
+            skipped[0]["status"],
+            "internal_gap_without_sequence_overlap",
+        )
+        self.assertEqual(skipped[0]["replay_record"], "")
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

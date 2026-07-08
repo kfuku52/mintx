@@ -438,6 +438,27 @@ FULL_KMER_PARTIAL_BOUNDARY_DIAGNOSTIC_FIELDS = [
     "next_action_hint",
     "diagnostic_score",
 ]
+FULL_KMER_INTERNAL_INTERVAL_STITCH_APPLIED_FIELDS = [
+    "label",
+    "transcript",
+    "left_record",
+    "left_start",
+    "left_end",
+    "left_orientation",
+    "right_record",
+    "right_start",
+    "right_end",
+    "right_orientation",
+    "internal_gap_bases",
+    "left_record_bases",
+    "right_record_bases",
+    "suffix_prefix_overlap_bases",
+    "min_overlap_bases",
+    "status",
+    "replay_record",
+    "stitched_bases",
+    "stitched_sequence",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_CONTEXT_FIELDS = [
     "label",
     "transcript",
@@ -908,6 +929,39 @@ def main() -> int:
             "skip a terminal read-spanning mixed-gap bridge when the selected "
             "read insert is shorter than this fraction of the residual gap "
             "reported by the diagnostic row; 0 disables the pre-eval guard"
+        ),
+    )
+    parser.add_argument(
+        "--run-full-kmer-internal-interval-stitch-replay",
+        action="store_true",
+        help=(
+            "materialize full-kmer partial internal-interval stitch candidates "
+            "when adjacent hit records have direct sequence overlap"
+        ),
+    )
+    parser.add_argument(
+        "--full-kmer-internal-interval-stitch-as-assembly",
+        action="store_true",
+        help=(
+            "promote the full-kmer internal-interval stitch replay when its "
+            "gate passes and improves recall or coverage"
+        ),
+    )
+    parser.add_argument(
+        "--full-kmer-internal-interval-stitch-require-as-assembly-gate",
+        action="store_true",
+        help=(
+            "fail before promoting the full-kmer internal-interval stitch replay "
+            "when its as-assembly gate fails"
+        ),
+    )
+    parser.add_argument(
+        "--full-kmer-internal-interval-stitch-min-overlap",
+        type=int,
+        default=8,
+        help=(
+            "minimum direct suffix-prefix overlap required to apply a full-kmer "
+            "internal-interval stitch"
         ),
     )
     parser.add_argument(
@@ -1405,6 +1459,43 @@ def main() -> int:
                             args.outdir,
                         )
                         write_case_summary(args.outdir, cases)
+    if args.run_full_kmer_internal_interval_stitch_replay:
+        run_full_kmer_internal_interval_stitch_replay(
+            cases,
+            args.outdir,
+            args.eval_k,
+            args.full_kmer_internal_interval_stitch_min_overlap,
+        )
+        full_kmer_stitch_gate_rows = write_full_kmer_internal_interval_stitch_gate(
+            args.outdir / "full_kmer_internal_interval_stitch_gate.tsv",
+            cases,
+            args.outdir,
+            args,
+        )
+        full_kmer_stitch_gate_failed = direct_terminal_partial_read_overhang_gate_failed(
+            full_kmer_stitch_gate_rows,
+            args,
+        )
+        if (
+            full_kmer_stitch_gate_failed
+            and args.full_kmer_internal_interval_stitch_require_as_assembly_gate
+        ):
+            raise SystemExit(
+                "full-kmer internal-interval stitch gate failed: "
+                + direct_terminal_partial_read_overhang_gate_failure_reasons(
+                    full_kmer_stitch_gate_rows,
+                    args,
+                )
+            )
+        if (
+            args.full_kmer_internal_interval_stitch_as_assembly
+            and direct_terminal_partial_post_bridge_mixed_stitch_promotable(
+                full_kmer_stitch_gate_rows,
+                args,
+            )
+        ):
+            promote_full_kmer_internal_interval_stitch_replay(cases, args.outdir)
+            write_case_summary(args.outdir, cases)
     write_residual_partial_priority_worklist(
         args.outdir / "residual_partial_priority_worklist.tsv",
         cases,
@@ -1553,6 +1644,16 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_record.tsv",
         "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_transcript": case_dir
         / "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_transcript.tsv",
+        "full_kmer_internal_interval_stitch": case_dir
+        / "mintx.full_kmer_internal_interval_stitch.fa",
+        "full_kmer_internal_interval_stitch_applied": case_dir
+        / "full_kmer_internal_interval_stitch_applied.tsv",
+        "full_kmer_internal_interval_stitch_eval": case_dir
+        / "full_kmer_internal_interval_stitch_eval.tsv",
+        "full_kmer_internal_interval_stitch_per_record": case_dir
+        / "full_kmer_internal_interval_stitch_per_record.tsv",
+        "full_kmer_internal_interval_stitch_per_transcript": case_dir
+        / "full_kmer_internal_interval_stitch_per_transcript.tsv",
     }
 
 
@@ -3822,6 +3923,30 @@ def promote_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
         )
 
 
+def promote_full_kmer_internal_interval_stitch_replay(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        shutil.copyfile(
+            paths["full_kmer_internal_interval_stitch"],
+            paths["materialized"],
+        )
+        shutil.copyfile(
+            paths["full_kmer_internal_interval_stitch_eval"],
+            paths["eval"],
+        )
+        shutil.copyfile(
+            paths["full_kmer_internal_interval_stitch_per_record"],
+            paths["per_record"],
+        )
+        shutil.copyfile(
+            paths["full_kmer_internal_interval_stitch_per_transcript"],
+            paths["per_transcript"],
+        )
+
+
 def promote_direct_terminal_partial_read_overhang_replay(
     cases: list[Case],
     current_outdir: Path,
@@ -4474,6 +4599,210 @@ def full_kmer_partial_boundary_row(label: str, row: dict[str, str]) -> dict[str,
         "next_action_hint": next_action,
         "diagnostic_score": format_float(diagnostic_score),
     }
+
+
+def run_full_kmer_internal_interval_stitch_replay(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    min_overlap: int,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        materialize_full_kmer_internal_interval_stitch_case(
+            case.label,
+            paths["materialized"],
+            paths["per_transcript"],
+            paths["full_kmer_internal_interval_stitch"],
+            paths["full_kmer_internal_interval_stitch_applied"],
+            min_overlap,
+        )
+        command = build_eval_for_assembly_command(
+            case,
+            paths["full_kmer_internal_interval_stitch"],
+            paths["full_kmer_internal_interval_stitch_eval"],
+            paths["full_kmer_internal_interval_stitch_per_record"],
+            paths["full_kmer_internal_interval_stitch_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def materialize_full_kmer_internal_interval_stitch_case(
+    label: str,
+    assembly: Path,
+    per_transcript: Path,
+    out: Path,
+    applied_out: Path,
+    min_overlap: int,
+) -> None:
+    records = read_fasta_records(assembly)
+    records_by_name = {fasta_record_name(header): seq for header, seq in records}
+    transcripts = read_transcripts(per_transcript)
+    appended = []
+    applied_rows = []
+    replay_index = 1
+    for row in transcripts.values():
+        applied = full_kmer_internal_interval_stitch_rows_for_transcript(
+            label,
+            row,
+            records_by_name,
+            min_overlap,
+            replay_index,
+        )
+        applied_rows.extend(applied)
+        for applied_row in applied:
+            if applied_row["status"] != "applied":
+                continue
+            appended.append(
+                (
+                    full_kmer_internal_interval_stitch_header(applied_row),
+                    applied_row["stitched_sequence"],
+                )
+            )
+            replay_index += 1
+    write_fasta_records(out, records + appended)
+    write_tsv(
+        applied_out,
+        [
+            {
+                key: value
+                for key, value in row.items()
+                if key in FULL_KMER_INTERNAL_INTERVAL_STITCH_APPLIED_FIELDS
+            }
+            for row in applied_rows
+        ],
+        FULL_KMER_INTERNAL_INTERVAL_STITCH_APPLIED_FIELDS,
+    )
+
+
+def full_kmer_internal_interval_stitch_rows_for_transcript(
+    label: str,
+    row: dict[str, str],
+    records_by_name: dict[str, str],
+    min_overlap: int,
+    replay_index: int,
+) -> list[dict[str, str]]:
+    if row.get("status", "") != "partial" or row.get("full_kmer", "") != "1":
+        return []
+    diagnostic = full_kmer_partial_boundary_row(label, row)
+    if diagnostic.get("diagnostic_class", "") != "internal_interval_gap":
+        return []
+    parsed_hits = [
+        hit
+        for token in split_multi(row.get("hits", ""))
+        if (hit := parse_transcript_hit(token))
+    ]
+    hits = sorted(
+        parsed_hits,
+        key=lambda hit: (hit["start"], hit["end"], hit["record"]),
+    )
+    rows = []
+    for left, right in zip(hits, hits[1:]):
+        internal_gap = max(right["start"] - left["end"] - 1, 0)
+        if internal_gap <= 0:
+            continue
+        rows.append(
+            full_kmer_internal_interval_stitch_row(
+                label,
+                row.get("transcript", ""),
+                left,
+                right,
+                internal_gap,
+                records_by_name,
+                min_overlap,
+                replay_index + len([item for item in rows if item["status"] == "applied"]),
+            )
+        )
+    return rows
+
+
+def parse_transcript_hit(token: str) -> dict[str, str | int] | None:
+    parts = token.rsplit(":", 2)
+    if len(parts) != 3:
+        return None
+    record, raw_interval, orientation = parts
+    if "-" not in raw_interval or orientation not in {"+", "-"}:
+        return None
+    raw_start, raw_end = raw_interval.split("-", 1)
+    if not raw_start.isdigit() or not raw_end.isdigit():
+        return None
+    start = int(raw_start)
+    end = int(raw_end)
+    if end < start:
+        start, end = end, start
+    return {
+        "record": record,
+        "start": start,
+        "end": end,
+        "orientation": orientation,
+    }
+
+
+def full_kmer_internal_interval_stitch_row(
+    label: str,
+    transcript: str,
+    left: dict[str, str | int],
+    right: dict[str, str | int],
+    internal_gap: int,
+    records_by_name: dict[str, str],
+    min_overlap: int,
+    replay_index: int,
+) -> dict[str, str]:
+    left_record = str(left["record"])
+    right_record = str(right["record"])
+    left_seq = oriented_stitch_sequence(
+        records_by_name,
+        left_record,
+        str(left["orientation"]),
+    )
+    right_seq = oriented_stitch_sequence(
+        records_by_name,
+        right_record,
+        str(right["orientation"]),
+    )
+    overlap = suffix_prefix_overlap(left_seq, right_seq)
+    status = "internal_gap_without_sequence_overlap"
+    replay_record = ""
+    stitched = ""
+    if not left_seq:
+        status = "missing_left_record"
+    elif not right_seq:
+        status = "missing_right_record"
+    elif overlap >= min_overlap:
+        status = "applied"
+        replay_record = f"full_kmer_internal_interval_stitch_{replay_index}"
+        stitched = left_seq + right_seq[overlap:]
+    return {
+        "label": label,
+        "transcript": transcript,
+        "left_record": left_record,
+        "left_start": str(left["start"]),
+        "left_end": str(left["end"]),
+        "left_orientation": str(left["orientation"]),
+        "right_record": right_record,
+        "right_start": str(right["start"]),
+        "right_end": str(right["end"]),
+        "right_orientation": str(right["orientation"]),
+        "internal_gap_bases": str(internal_gap),
+        "left_record_bases": str(len(left_seq)) if left_seq else "",
+        "right_record_bases": str(len(right_seq)) if right_seq else "",
+        "suffix_prefix_overlap_bases": str(overlap) if left_seq and right_seq else "",
+        "min_overlap_bases": str(min_overlap),
+        "status": status,
+        "replay_record": replay_record,
+        "stitched_bases": str(len(stitched)) if stitched else "",
+        "stitched_sequence": stitched,
+    }
+
+
+def full_kmer_internal_interval_stitch_header(row: dict[str, str]) -> str:
+    return (
+        f"{row['replay_record']} transcript={row['transcript']} "
+        f"left={row['left_record']} right={row['right_record']} "
+        f"overlap={row['suffix_prefix_overlap_bases']}"
+    )
 
 
 def parse_covered_intervals(value: str) -> list[tuple[int, int]]:
@@ -6081,6 +6410,50 @@ def write_direct_terminal_partial_post_bridge_mixed_gap_bridge_gate(
             read_metric_tsv(
                 case_paths(current_outdir, case)[
                     "direct_terminal_partial_post_bridge_mixed_gap_bridge_eval"
+                ]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
+def write_full_kmer_internal_interval_stitch_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)["eval"]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "full_kmer_internal_interval_stitch_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [read_metric_tsv(case_paths(current_outdir, case)["eval"]) for case in cases]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "full_kmer_internal_interval_stitch_eval"
                 ]
             )
             for case in cases

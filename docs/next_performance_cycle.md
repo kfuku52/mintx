@@ -4,6 +4,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle750 adds an opt-in full-kmer internal-interval stitch replay for the
+highest-priority `internal_interval_gap` class from Cycle749. The runner now
+accepts `--run-full-kmer-internal-interval-stitch-replay`,
+`--full-kmer-internal-interval-stitch-as-assembly`, and
+`--full-kmer-internal-interval-stitch-min-overlap`. For each final partial with
+`full_kmer=1` and an internal covered-interval gap, it parses adjacent
+per-transcript `hits`, orients the corresponding assembly records, measures
+direct suffix-prefix sequence overlap, and only appends a stitched record when
+that overlap is at least the configured minimum. This intentionally avoids
+using truth interval coordinates as contig coordinates.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle740 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle749 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle750 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle750-full-kmer-internal-interval-stitch-replay/cycle750_performance_comparison.tsv`.
+The full-kmer stitch gate is
+`work/cycle750-full-kmer-internal-interval-stitch-replay/full_kmer_internal_interval_stitch_gate.tsv`.
+It passes with zero delta in every case because no stitched record was promoted.
+The applied table for yeast reports the top Cycle749 target, `YER011W_mRNA`, as
+`internal_gap_without_sequence_overlap`: `MinTx_cp59` and reverse-complemented
+`MinTx_cp124` have a 121 bp transcript interval gap but `0` bp direct
+suffix-prefix overlap at the assembly sequence level. The aggregate Cycle750
+gain therefore should not be credited to the new full-kmer stitch itself; it
+comes from rerunning the full guarded replay chain with the direct-overhang
+safety settings restored. The important new evidence is that `YER011W_mRNA`
+cannot be solved by direct overlap stitching. The next mutating step needs a
+gap-sequence source for this internal interval, such as read-pair bounded
+internal gap fill, local mini-assembly around the two record termini, or a
+same-transcript path search through intermediate records/k-mers.
+
 Cycle749 adds a full-kmer partial boundary diagnostic for the highest-priority
 residual partial class from Cycle748. The runner now writes
 `full_kmer_partial_boundary_diagnostic.tsv`, parsing `covered_intervals` for
