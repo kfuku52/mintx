@@ -11,6 +11,33 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 625 Pareto Front Without Swiss-Prot
+
+Cycle 625 pauses Swiss-Prot support and replots the latest same-panel
+Arabidopsis degraded seed1 comparison as Pareto fronts. The objective is to
+maximize full+contained recall while minimizing either wall-clock seconds or
+peak RSS. The source data are the Cycle621 non-Swiss MinTx and external-tool
+rows; Swiss-Prot rows are intentionally held out.
+
+Artifacts:
+
+- Plot: `docs/assets/cycle625_pareto_front.png`
+- Work copy: `work/cycle625-pareto-front/pareto_front.png`
+- Front table: `work/cycle625-pareto-front/pareto_front.tsv`
+- Source table: `work/cycle621-latest-tool-comparison/comparison_table.tsv`
+
+![Cycle625 Pareto front](assets/cycle625_pareto_front.png)
+
+| axis | Pareto front |
+|---|---|
+| seconds vs full+contained | `mintx_precise` -> `rnaSPAdes` -> `mintx_risky` |
+| RSS MiB vs full+contained | `mintx_precise` -> `mintx_risky` |
+
+On the seconds front, `rnaSPAdes` remains non-dominated because it is faster
+than `mintx_risky` while recovering less full+contained recall. On the RSS
+front, `mintx_risky` dominates the external tools: it has higher full+contained
+recall than rnaSPAdes, RNA-Bloom, and Trinity while using less peak RSS.
+
 ## Cycle 624 DIAMOND Assembly-Positive Replay
 
 Cycle 624 reruns the older Swiss-Prot candidate-replay condition that previously
