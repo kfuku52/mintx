@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle665 removes the hand-chosen `+3` trim-boundary offset from Cycle664 by
+deriving the offset from the truth-free MinTx record header. The terminal
+zero-support probe now accepts `--emit-source-sink-bases-offset`, which parses
+the `source_sink_selected_tail_prefix:...bases=N` header field and emits
+`center+N` instead of a fixed `--emit-trim-offset`. On the four tracked
+degraded cases this produces byte-identical FASTA output to Cycle664 because
+the selected source-sink candidates all carry `bases=3`: mean full+contained
+recall remains `0.555`, partial/full recall remains `0.920`, mean transcript
+coverage remains `0.777`, records remain `177.8`, and uncontained records
+remain `9.0`. Compared with the 10-cycle reference Cycle655, full+contained
+recall is up (`0.540 -> 0.555`) and partial/full recall is up
+(`0.915 -> 0.920`) with the same mean uncontained count (`9.0`). The result is
+an implementation generalization rather than a new recall gain: the useful
+boundary offset is now tied to an assembly/read-derived signal instead of a
+manual constant. The comparison table is
+`work/cycle665-source-sink-bases-offset/cycle665_performance_comparison.tsv`.
+
 Cycle664 replaces Cycle663's bounded terminal-trim window emission with
 selected offset emission in `bench/probe_terminal_zero_support_trims.py`.
 `--emit-trim-offset` is repeatable and, when present, emits only

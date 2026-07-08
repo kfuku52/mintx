@@ -44,6 +44,7 @@ SUMMARY_FIELDS = [
     "emit_trim_window_before",
     "emit_trim_window_after",
     "emit_trim_offsets",
+    "emit_source_sink_bases_offset",
 ]
 
 
@@ -70,6 +71,11 @@ def main() -> int:
         action="append",
         default=[],
         help="emit center+OFFSET instead of the full window; repeatable",
+    )
+    parser.add_argument(
+        "--emit-source-sink-bases-offset",
+        action="store_true",
+        help="emit center plus the source_sink_selected_tail_prefix bases=N header value",
     )
     parser.add_argument(
         "--require-record-token",
@@ -149,6 +155,7 @@ def main() -> int:
             "emit_trim_window_before": str(args.emit_trim_window_before),
             "emit_trim_window_after": str(args.emit_trim_window_after),
             "emit_trim_offsets": ",".join(str(offset) for offset in trim_offsets),
+            "emit_source_sink_bases_offset": str(int(args.emit_source_sink_bases_offset)),
         },
     )
     return 0
@@ -160,6 +167,14 @@ def emitted_trim_bases(
     trim_offsets: list[int],
 ) -> list[int]:
     center = parse_int(candidate["trim_bases"])
+    if args.emit_source_sink_bases_offset:
+        offset = source_sink_bases_offset(candidate["record"])
+        if offset is None:
+            return []
+        trim_bases = center + offset
+        if args.min_trim_bases <= trim_bases <= args.max_trim_bases:
+            return [trim_bases]
+        return []
     if trim_offsets:
         values = []
         seen = set()
@@ -172,6 +187,19 @@ def emitted_trim_bases(
     start = max(args.min_trim_bases, center - args.emit_trim_window_before)
     end = min(args.max_trim_bases, center + args.emit_trim_window_after)
     return list(range(start, end + 1))
+
+
+def source_sink_bases_offset(record_name: str) -> int | None:
+    marker = "source_sink_selected_tail_prefix:"
+    marker_pos = record_name.find(marker)
+    if marker_pos < 0:
+        return None
+    fields = record_name[marker_pos + len(marker) :].split("|", 1)[0].split(",")
+    for field in fields:
+        key, sep, value = field.partition("=")
+        if sep and key == "bases":
+            return parse_int(value)
+    return None
 
 
 def terminal_candidates(

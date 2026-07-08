@@ -198,6 +198,54 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["emit_trim_offsets"], "1")
 
+    def test_source_sink_bases_offset_uses_header_bases_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">source path=source_sink_selected_tail_prefix:candidate=1,bases=1,min_bridge=4|u1,u2\n"
+                "CCCCATGATG\n"
+                ">near\n"
+                "CATGATG\n"
+            )
+            reads.write_text("@r1\nATGATG\n+\nIIIIII\n@r2\nATGATG\n+\nIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "1",
+                    "--min-best-other-jaccard",
+                    "0.1",
+                    "--emit-source-sink-bases-offset",
+                ],
+                check=True,
+            )
+
+            fasta = out.read_text()
+            self.assertNotIn(">terminal_zero_support_trim|source=source|side=left|trim=1\n", fasta)
+            self.assertIn(">terminal_zero_support_trim|source=source|side=left|trim=2\nCCATGATG\n", fasta)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "1")
+            self.assertEqual(summary_row["emit_source_sink_bases_offset"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open() as handle:
