@@ -8,6 +8,7 @@ import csv
 import shlex
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -191,6 +192,24 @@ CANDIDATE_RESIDUAL_NEIGHBORHOOD_FIELDS = [
     "nearest_downstream_overlap_bases",
     "next_action_hint",
 ]
+CANDIDATE_RESIDUAL_TERMINAL_KMER_SUPPORT_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "source_record",
+    "terminal_side",
+    "k",
+    "terminal_context",
+    "option_bases",
+    "read_kmer_counts",
+    "assembly_kmer_counts",
+    "truth_expected_base",
+    "truth_expected_kmer",
+    "truth_expected_read_count",
+    "max_option_read_count",
+    "supported_option_bases",
+    "support_class",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -264,7 +283,7 @@ def main() -> int:
             "defaults to no_measured_effect when a reject table is provided"
         ),
     )
-    parser.add_argument("--eval-k", default="25")
+    parser.add_argument("--eval-k", type=int, default=25)
     parser.add_argument(
         "--run-candidate-residual-next-stage-plan",
         action="store_true",
@@ -387,6 +406,13 @@ def main() -> int:
             args.outdir / "candidate_residual_summary.tsv",
             cases,
             current_outdir=args.outdir,
+        )
+        write_candidate_residual_terminal_kmer_support_summary(
+            args.outdir / "candidate_residual_terminal_kmer_support.tsv",
+            args.outdir / "candidate_residual_summary.tsv",
+            cases,
+            current_outdir=args.outdir,
+            k=args.eval_k,
         )
         write_candidate_residual_next_stage_plan(
             args.outdir / "candidate_residual_next_stage_plan.tsv",
@@ -530,7 +556,7 @@ def build_materialize_command(
     ]
 
 
-def build_eval_command(case: Case, paths: dict[str, Path], eval_k: str) -> list[str]:
+def build_eval_command(case: Case, paths: dict[str, Path], eval_k: int) -> list[str]:
     return [
         sys.executable,
         str(EVALUATE_SCRIPT),
@@ -686,6 +712,69 @@ def count_fasta_records(path: Path) -> int:
             if line.startswith(">"):
                 count += 1
     return count
+
+
+def read_fasta_by_name(path: Path) -> dict[str, str]:
+    records: dict[str, str] = {}
+    name = ""
+    seq: list[str] = []
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if name:
+                    records[name] = "".join(seq)
+                name = line[1:].split()[0]
+                seq = []
+            else:
+                seq.append(line.upper())
+    if name:
+        records[name] = "".join(seq)
+    return records
+
+
+def read_kmer_counts(paths: list[Path], k: int) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for path in paths:
+        for sequence in fastq_sequences(path):
+            add_sequence_kmers(counts, sequence, k)
+            add_sequence_kmers(counts, reverse_complement(sequence), k)
+    return counts
+
+
+def fasta_kmer_counts(sequences, k: int) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for sequence in sequences:
+        add_sequence_kmers(counts, sequence, k)
+    return counts
+
+
+def add_sequence_kmers(counts: Counter[str], sequence: str, k: int) -> None:
+    if k <= 0:
+        return
+    sequence = sequence.upper()
+    for offset in range(0, len(sequence) - k + 1):
+        kmer = sequence[offset : offset + k]
+        if set(kmer) <= {"A", "C", "G", "T"}:
+            counts[kmer] += 1
+
+
+def fastq_sequences(path: Path):
+    with path.open() as handle:
+        while True:
+            header = handle.readline()
+            if not header:
+                break
+            sequence = handle.readline().strip().upper()
+            handle.readline()
+            handle.readline()
+            yield sequence
+
+
+def reverse_complement(sequence: str) -> str:
+    return sequence.translate(str.maketrans("ACGTNacgtn", "TGCANtgcan"))[::-1].upper()
 
 
 def write_case_summary(outdir: Path, cases: list[Case]) -> None:
@@ -874,6 +963,170 @@ def write_candidate_residual_neighborhood_summary(
                 )
             )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_NEIGHBORHOOD_FIELDS)
+
+
+def write_candidate_residual_terminal_kmer_support_summary(
+    path: Path,
+    residual_path: Path,
+    cases: list[Case],
+    *,
+    current_outdir: Path,
+    k: int,
+) -> None:
+    case_by_label = {case.label: case for case in cases}
+    rows = []
+    for residual in read_tsv(residual_path):
+        case = case_by_label.get(residual.get("label", ""))
+        if case is None:
+            continue
+        paths = case_paths(current_outdir, case)
+        assembly = read_fasta_by_name(paths["materialized"])
+        truth = read_fasta_by_name(case.truth_fasta)
+        transcripts = read_transcripts(paths["per_transcript"])
+        read_counts = read_kmer_counts(
+            [case.reads_dir / "reads_1.fq", case.reads_dir / "reads_2.fq"], k
+        )
+        assembly_counts = fasta_kmer_counts(assembly.values(), k)
+        source_sequence = assembly.get(residual.get("next_stage_source_record", ""), "")
+        for transcript in split_multi(residual.get("transcripts", "")):
+            rows.append(
+                candidate_residual_terminal_kmer_support_row(
+                    residual,
+                    transcript,
+                    source_sequence,
+                    transcripts.get(transcript, {}),
+                    truth.get(transcript, ""),
+                    read_counts,
+                    assembly_counts,
+                    k,
+                )
+            )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_TERMINAL_KMER_SUPPORT_FIELDS)
+
+
+def candidate_residual_terminal_kmer_support_row(
+    residual: dict[str, str],
+    transcript: str,
+    source_sequence: str,
+    transcript_row: dict[str, str],
+    truth_sequence: str,
+    read_counts: Counter[str],
+    assembly_counts: Counter[str],
+    k: int,
+) -> dict[str, str]:
+    side = residual.get("terminal_side", "")
+    context = terminal_context(source_sequence, side, k)
+    option_kmers = terminal_option_kmers(context, side)
+    option_bases = list(option_kmers)
+    read_option_counts = {
+        base: read_counts.get(kmer, 0) for base, kmer in option_kmers.items()
+    }
+    assembly_option_counts = {
+        base: assembly_counts.get(kmer, 0) for base, kmer in option_kmers.items()
+    }
+    expected_kmer = truth_expected_terminal_kmer(
+        transcript_row,
+        residual.get("next_stage_source_record", ""),
+        truth_sequence,
+        side,
+        k,
+    )
+    expected_base = truth_expected_base(expected_kmer, side)
+    supported_bases = [base for base, count in read_option_counts.items() if count > 0]
+    max_read_count = max(read_option_counts.values(), default=0)
+    return {
+        "label": residual.get("label", ""),
+        "candidate_id": residual.get("candidate_id", ""),
+        "transcript": transcript,
+        "source_record": residual.get("next_stage_source_record", ""),
+        "terminal_side": side,
+        "k": str(k),
+        "terminal_context": context,
+        "option_bases": ";".join(option_bases),
+        "read_kmer_counts": join_base_counts(read_option_counts),
+        "assembly_kmer_counts": join_base_counts(assembly_option_counts),
+        "truth_expected_base": expected_base,
+        "truth_expected_kmer": expected_kmer,
+        "truth_expected_read_count": str(read_counts.get(expected_kmer, 0))
+        if expected_kmer
+        else "",
+        "max_option_read_count": str(max_read_count),
+        "supported_option_bases": ";".join(supported_bases),
+        "support_class": terminal_kmer_support_class(
+            expected_kmer, max_read_count, read_counts
+        ),
+    }
+
+
+def terminal_context(source_sequence: str, side: str, k: int) -> str:
+    if k <= 1 or len(source_sequence) < k - 1:
+        return ""
+    return source_sequence[-(k - 1) :] if side == "right" else source_sequence[: k - 1]
+
+
+def terminal_option_kmers(context: str, side: str) -> dict[str, str]:
+    if not context:
+        return {}
+    return {
+        base: context + base if side == "right" else base + context
+        for base in "ACGT"
+    }
+
+
+def truth_expected_terminal_kmer(
+    transcript_row: dict[str, str],
+    source_record: str,
+    truth_sequence: str,
+    side: str,
+    k: int,
+) -> str:
+    if not truth_sequence:
+        return ""
+    hits = parse_transcript_hits(transcript_row.get("hits", ""))
+    source_hits = [hit for hit in hits if hit["record"] == source_record]
+    if not source_hits:
+        return ""
+    hit = source_hits[0]
+    start = int(hit["start"])
+    end = int(hit["end"])
+    oriented_truth = truth_sequence
+    oriented_start = start
+    oriented_end = end
+    if hit.get("orientation") == "-":
+        oriented_truth = reverse_complement(truth_sequence)
+        oriented_start = len(truth_sequence) - end
+        oriented_end = len(truth_sequence) - start
+    if side == "left":
+        if oriented_start <= 0 or oriented_start + k - 1 > len(oriented_truth):
+            return ""
+        return oriented_truth[oriented_start - 1 : oriented_start + k - 1]
+    if side == "right":
+        if oriented_end - k + 1 < 0 or oriented_end >= len(oriented_truth):
+            return ""
+        return oriented_truth[oriented_end - k + 1 : oriented_end + 1]
+    return ""
+
+
+def truth_expected_base(expected_kmer: str, side: str) -> str:
+    if not expected_kmer:
+        return ""
+    return expected_kmer[-1] if side == "right" else expected_kmer[0]
+
+
+def terminal_kmer_support_class(
+    expected_kmer: str, max_read_count: int, read_counts: Counter[str]
+) -> str:
+    if not expected_kmer:
+        return "no_truth_boundary"
+    if read_counts.get(expected_kmer, 0) > 0:
+        return "truth_expected_kmer_read_supported"
+    if max_read_count > 0:
+        return "alternative_next_kmer_read_supported"
+    return "no_next_kmer_read_support"
+
+
+def join_base_counts(counts: dict[str, int]) -> str:
+    return ";".join(f"{base}:{counts.get(base, 0)}" for base in "ACGT" if base in counts)
 
 
 def candidate_residual_neighborhood_row(

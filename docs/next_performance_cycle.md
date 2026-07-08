@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle707 adds `candidate_residual_terminal_kmer_support.tsv` to test whether a
+residual terminal source has any one-base next-k-mer support in the reads or the
+current assembly. The audit enumerates the four possible terminal k-mers at the
+residual side, records read and assembly counts, and, for benchmark diagnosis,
+annotates the truth-expected base/k-mer and support class. Replaying the
+Cycle706 operating point keeps all four materialized FASTA files byte-identical
+and leaves metrics unchanged: full+contained recall `0.585`, partial/full
+recall `0.920`, mean transcript coverage `0.780850`, records `179.50`,
+uncontained `9.0`, and chimeric rate `0.049622`. The remaining seed3
+`AT3G46440.1` residual has left context `AACAAATTAAACAAACACACAAAA`; truth
+expects next base `A` and k-mer `AAACAAATTAAACAAACACACAAAA`, but all four
+candidate next k-mers have read count `0` and assembly count `0`, producing
+`support_class=no_next_kmer_read_support`. Compared with the 10-cycle reference
+Cycle697 and previous Cycle706, Cycle707 is metric-neutral but confirms that the
+blocking left-terminal full-recall gap cannot be solved by a simple read-k-mer
+tail step at `k=25`; the next recovery attempt needs lower-k evidence,
+paired-end/mate context, or a broader graph walk rather than another direct
+terminal next-k-mer extension. The comparison table is
+`work/cycle707-residual-terminal-kmer-support/cycle707_performance_comparison.tsv`.
+
 Cycle706 adds `candidate_residual_neighborhood_summary.tsv` to classify the
 truth-evaluated neighborhood around each residual terminal-walk candidate before
 trying more risky stitching. The table reports the residual source hit interval,
