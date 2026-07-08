@@ -232,6 +232,74 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["nested_overhang_family_rows"], "1")
 
+    def test_right_nested_overhang_family_uses_prefix_alignment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            assembly = root / "assembly.fa"
+            left = root / "reads_1.fq"
+            right = root / "reads_2.fq"
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            plan.write_text(
+                "label\tcandidate_id\ttranscripts\tsource_record\tterminal_side\n"
+                "seedA\tres1\ttx1\tsource1\tright\n"
+            )
+            assembly.write_text(">source1\nAACCGGTT\n")
+            left.write_text(
+                "@r1/1\nAACCAAAA\n+\n########\n"
+                "@r2/1\nAACCAAAA\n+\n########\n"
+            )
+            right.write_text(
+                "@r1/2\nAACCGGTTTTTTAA\n+\n##############\n"
+                "@r2/2\nAACCGGTTTT\n+\n##########\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    str(plan),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                    "--min-anchor-bases",
+                    "4",
+                    "--min-added-bases",
+                    "2",
+                    "--mate-source-k",
+                    "4",
+                    "--require-mate-source-kmer-support",
+                    "--require-unique-overhang",
+                    "--min-support-margin",
+                    "1",
+                    "--allow-nested-overhang-family",
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual(len(records), 2)
+            self.assertEqual(records[1][1], "AACCGGTTTTTTAA")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["support_margin"], "0")
+            self.assertEqual(applied_row["distinct_overhangs"], "2")
+            self.assertEqual(applied_row["selected_nested_overhang_family"], "true")
+            self.assertEqual(read_tsv(summary)[0]["nested_overhang_family_rows"], "1")
+
     def test_top_support_fuzzy_nested_family_ignores_lower_support_noise(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

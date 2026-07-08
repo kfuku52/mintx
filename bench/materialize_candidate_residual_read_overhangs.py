@@ -311,6 +311,7 @@ def materialize_row(
     nested_overhang_family = is_nested_overhang_family(
         selected,
         overhang_reads,
+        side,
         max_mismatches=nested_overhang_family_max_mismatches,
         top_support_only=nested_overhang_family_top_support_only,
     )
@@ -444,6 +445,7 @@ def overhang_audit_rows(
 def is_nested_overhang_family(
     selected: str,
     overhang_reads: dict[str, list[str]],
+    side: str,
     max_mismatches: int = 0,
     top_support_only: bool = False,
 ) -> bool:
@@ -452,10 +454,23 @@ def is_nested_overhang_family(
     selected_support = len(overhang_reads.get(selected, []))
     return all(
         overhang == selected
-        or suffix_aligned_mismatches(selected, overhang) <= max_mismatches
+        or nested_overhang_mismatches(selected, overhang, side) <= max_mismatches
         for overhang, names in overhang_reads.items()
         if not top_support_only or len(names) >= selected_support
     )
+
+
+def nested_overhang_mismatches(selected: str, overhang: str, side: str) -> int:
+    if side == "right":
+        return prefix_aligned_mismatches(selected, overhang)
+    return suffix_aligned_mismatches(selected, overhang)
+
+
+def prefix_aligned_mismatches(selected: str, overhang: str) -> int:
+    if len(overhang) > len(selected):
+        return max(len(selected), len(overhang))
+    selected_prefix = selected[: len(overhang)]
+    return sum(left != right for left, right in zip(selected_prefix, overhang))
 
 
 def suffix_aligned_mismatches(selected: str, overhang: str) -> int:

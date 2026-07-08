@@ -4,6 +4,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle736 fixes the orientation used by nested overhang-family relaxation in the
+read-overhang materializer. Previous cycles treated every competing overhang as
+a suffix of the selected overhang, which is correct for left-side extension but
+wrong for right-side extension: right-side read overhangs are truncated from the
+far end, so shorter compatible reads should be prefix-aligned to the selected
+overhang. The materializer now uses suffix alignment for `terminal_side=left`
+and prefix alignment for `terminal_side=right`, while preserving the existing
+support, fuzzy mismatch, top-support-only, uniqueness, and mate-source gates.
+This converts `arabidopsis_seed3` `AT2G43120.2` from partial to full during the
+direct terminal-partial replay. The applied row
+`direct_terminal_overhang_AT2G43120.2` appends an 81 bp right overhang with
+support `3`, `selected_nested_overhang_family=true`, mate-source support `3`,
+and status delta `partial->full`; the remaining largest gap drops to `61` bp.
+The direct as-assembly gate passes with total `full_plus_delta=0.015`,
+`mean_coverage_delta=0.00162639092301`, `uncontained_delta=0`, and lower
+chimeric rate. Aggregate four-case performance improves from Cycle735 to
+Cycle736: full+contained recall `0.605` to `0.610`, mean transcript coverage
+`0.783158` to `0.783461`, records `180.75` to `181.0`, uncontained remains
+`9.0`, and chimeric rate drops from `0.049125` to `0.049015`. The comparison
+table is
+`work/cycle736-right-prefix-nested-overhang-family/cycle736_performance_comparison.tsv`.
+
 Cycle735 adds a default source guard to the third-pass post-bridge side-gap
 replay. Cycle734 showed that chaining a `terminal_kmer_extend` source record
 with another single-read post-bridge overhang could increase uncontained contigs
