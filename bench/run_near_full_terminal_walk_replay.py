@@ -561,6 +561,12 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_mate_left_terminal_support",
     "selected_bridge_mate_right_terminal_support",
     "selected_bridge_mate_both_terminal_support",
+    "terminal_pair_any_support",
+    "terminal_pair_same_read_support",
+    "terminal_pair_split_mate_support",
+    "terminal_pair_left_read1_right_read2_support",
+    "terminal_pair_left_read2_right_read1_support",
+    "terminal_pair_same_read_insert_bases",
     "selected_bridge_source",
     "selected_bridge_local_path_steps",
     "selected_bridge_local_path_min_edge_support",
@@ -5892,6 +5898,11 @@ def materialize_mixed_gap_bridge_evidence(
     )
     bridge_source = "single_read_insert"
     local_path = None
+    terminal_pair_geometry = terminal_pair_bridge_geometry(
+        read_pairs or [],
+        evidence.get("terminal_left_kmer", ""),
+        evidence.get("terminal_right_kmer", ""),
+    )
     if local_path_reads:
         local_path = local_path_bridge_between_kmers(
             local_path_reads,
@@ -5922,6 +5933,7 @@ def materialize_mixed_gap_bridge_evidence(
                     mate_terminal_support=mate_terminal_support,
                     bridge_source=bridge_source,
                     local_path=local_path,
+                    terminal_pair_geometry=terminal_pair_geometry,
                 )
             replay_record = f"{replay_prefix}_{replay_index}"
             seq = left_seq + selected + right_seq
@@ -5935,6 +5947,7 @@ def materialize_mixed_gap_bridge_evidence(
                 mate_terminal_support=mate_terminal_support,
                 bridge_source=bridge_source,
                 local_path=local_path,
+                terminal_pair_geometry=terminal_pair_geometry,
             )
         return mixed_gap_bridge_applied_row(evidence, "no_read_bridge_insert", "", "", [], "")
     selected, read_names = max(
@@ -5970,6 +5983,7 @@ def materialize_mixed_gap_bridge_evidence(
             mate_terminal_support=mate_terminal_support,
             bridge_source=bridge_source,
             local_path=local_path,
+            terminal_pair_geometry=terminal_pair_geometry,
         )
     replay_record = f"{replay_prefix}_{replay_index}"
     seq = left_seq + selected + right_seq
@@ -5984,6 +5998,7 @@ def materialize_mixed_gap_bridge_evidence(
         mate_terminal_support=mate_terminal_support,
         bridge_source=bridge_source,
         local_path=local_path,
+        terminal_pair_geometry=terminal_pair_geometry,
     )
 
 
@@ -6035,6 +6050,53 @@ def selected_bridge_mate_terminal_support(
             support["both"] += 1
         if has_left or has_right:
             support["any"] += 1
+    return support
+
+
+def terminal_pair_bridge_geometry(
+    read_pairs: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+) -> dict[str, str | int | list[int]]:
+    support = {
+        "any": 0,
+        "same_read": 0,
+        "split_mate": 0,
+        "left_read1_right_read2": 0,
+        "left_read2_right_read1": 0,
+        "same_read_insert_bases": [],
+    }
+    if not read_pairs or not left_kmer or not right_kmer:
+        return support
+    for read1, read2 in read_pairs:
+        read1_left = sequence_contains_oriented_kmer(read1, left_kmer)
+        read1_right = sequence_contains_oriented_kmer(read1, right_kmer)
+        read2_left = sequence_contains_oriented_kmer(read2, left_kmer)
+        read2_right = sequence_contains_oriented_kmer(read2, right_kmer)
+        has_left = read1_left or read2_left
+        has_right = read1_right or read2_right
+        if not (has_left and has_right):
+            continue
+        support["any"] += 1
+        read1_insert = mixed_gap_bridge_insert_from_read_orientation(
+            read1, left_kmer, right_kmer
+        )
+        read2_insert = mixed_gap_bridge_insert_from_read_orientation(
+            read2, left_kmer, right_kmer
+        )
+        if read1_insert is not None or read2_insert is not None:
+            support["same_read"] += 1
+            support["same_read_insert_bases"].extend(
+                len(insert)
+                for insert in (read1_insert, read2_insert)
+                if insert is not None
+            )
+        if read1_left and read2_right and read1_insert is None:
+            support["split_mate"] += 1
+            support["left_read1_right_read2"] += 1
+        if read2_left and read1_right and read2_insert is None:
+            support["split_mate"] += 1
+            support["left_read2_right_read1"] += 1
     return support
 
 
@@ -6141,6 +6203,22 @@ def mixed_gap_bridge_insert_from_read(
     return seq[left_index + len(left_kmer) : right_index]
 
 
+def mixed_gap_bridge_insert_from_read_orientation(
+    seq: str,
+    left_kmer: str,
+    right_kmer: str,
+) -> str | None:
+    return mixed_gap_bridge_insert_from_read(
+        seq,
+        left_kmer,
+        right_kmer,
+    ) or mixed_gap_bridge_insert_from_read(
+        reverse_complement(seq),
+        left_kmer,
+        right_kmer,
+    )
+
+
 def mixed_gap_bridge_applied_row(
     evidence: dict[str, str],
     status: str,
@@ -6152,9 +6230,18 @@ def mixed_gap_bridge_applied_row(
     mate_terminal_support: dict[str, int] | None = None,
     bridge_source: str = "single_read_insert",
     local_path: dict[str, str | int] | None = None,
+    terminal_pair_geometry: dict[str, str | int | list[int]] | None = None,
 ) -> dict[str, str]:
     mate_terminal_support = mate_terminal_support or {}
     local_path = local_path or {}
+    terminal_pair_geometry = terminal_pair_geometry or {}
+    same_read_insert_bases = terminal_pair_geometry.get("same_read_insert_bases", [])
+    if isinstance(same_read_insert_bases, list):
+        same_read_insert_bases_text = ";".join(
+            str(value) for value in sorted(same_read_insert_bases)
+        )
+    else:
+        same_read_insert_bases_text = str(same_read_insert_bases)
     return {
         "label": evidence.get("label", ""),
         "candidate_id": evidence.get("candidate_id", ""),
@@ -6194,6 +6281,20 @@ def mixed_gap_bridge_applied_row(
         "selected_bridge_mate_both_terminal_support": str(
             mate_terminal_support.get("both", 0)
         ),
+        "terminal_pair_any_support": str(terminal_pair_geometry.get("any", "")),
+        "terminal_pair_same_read_support": str(
+            terminal_pair_geometry.get("same_read", "")
+        ),
+        "terminal_pair_split_mate_support": str(
+            terminal_pair_geometry.get("split_mate", "")
+        ),
+        "terminal_pair_left_read1_right_read2_support": str(
+            terminal_pair_geometry.get("left_read1_right_read2", "")
+        ),
+        "terminal_pair_left_read2_right_read1_support": str(
+            terminal_pair_geometry.get("left_read2_right_read1", "")
+        ),
+        "terminal_pair_same_read_insert_bases": same_read_insert_bases_text,
         "selected_bridge_source": bridge_source,
         "selected_bridge_local_path_steps": str(local_path.get("steps", ""))
         if local_path

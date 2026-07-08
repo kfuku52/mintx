@@ -4,6 +4,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle753 adds mate-geometry diagnostics to the guarded full-kmer internal
+gap-bridge replay. The materializer now reports, for each terminal-flank
+candidate, whether the two terminal k-mers are supported by the same read or
+only by split mates, plus the read1/read2 direction counts and same-read insert
+lengths. This does not promote new sequence yet; it turns the Cycle752
+`paired_reads_bridge_gap` evidence into a concrete input for mate-distance or
+insert-consensus scaffolding.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle743 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle752 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle753 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle753-internal-gap-mate-geometry/cycle753_performance_comparison.tsv`.
+The full-kmer internal gate remains neutral:
+`work/cycle753-internal-gap-mate-geometry/full_kmer_internal_interval_gap_bridge_gate.tsv`
+passes with zero delta for every case. The key applied row is
+`work/cycle753-internal-gap-mate-geometry/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the 121 bp interval gap is bounded by
+`terminal_pair_any_support=35` read pairs. Only `5` are same-read supports, all
+with a 50 bp insert, while `terminal_pair_split_mate_support=31` reports
+mate-separated support for the two terminal k-mers. The selected bridge is
+therefore still the 50 bp `single_read_insert`, blocked by
+`bridge_insert_shorter_than_gap`, but the remaining signal is now clearly a
+paired-end geometry problem: the next mutating cycle should estimate the
+missing interval from split-mate orientation and insert-size consensus before
+choosing any local path through the repeat-like shortcut.
+
 Cycle752 extends the guarded full-kmer internal gap bridge with an opt-in local
 path rescue. With
 `--full-kmer-internal-interval-gap-bridge-use-local-path`, the materializer can

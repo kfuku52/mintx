@@ -2083,6 +2083,27 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["selected_bridge_insert_sequence"], "TTTT")
         self.assertEqual(row["selected_bridge_local_path_steps"], "8")
 
+    def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        geometry = module.terminal_pair_bridge_geometry(
+            [
+                ("TTAACGGGGGCTTACC", "GGGGAACC"),
+                ("TTAACGTT", "GGCTTAGG"),
+                ("GGCTTAGG", "TTAACGTT"),
+            ],
+            "AACG",
+            "CTTA",
+        )
+
+        self.assertEqual(geometry["any"], 3)
+        self.assertEqual(geometry["same_read"], 1)
+        self.assertEqual(geometry["split_mate"], 2)
+        self.assertEqual(geometry["left_read1_right_read2"], 1)
+        self.assertEqual(geometry["left_read2_right_read1"], 1)
+        self.assertEqual(geometry["same_read_insert_bases"], [4])
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:
