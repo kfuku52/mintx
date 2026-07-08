@@ -6614,6 +6614,9 @@ def run_read_terminal_mate_union_rescue_replay(
     per_record_path = (
         run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.per_record.tsv"
     )
+    per_transcript_path = (
+        run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.per_transcript.tsv"
+    )
     eval_log_path = (
         run_dir / f"{stem}.component_read_terminal_mate_union_rescue_replay.evaluate_sim.log"
     )
@@ -6650,6 +6653,9 @@ def run_read_terminal_mate_union_rescue_replay(
         "read_terminal_mate_union_rescue_replay_eval_status": "",
         "read_terminal_mate_union_rescue_replay_eval": str(eval_path),
         "read_terminal_mate_union_rescue_replay_per_record": str(per_record_path),
+        "read_terminal_mate_union_rescue_replay_per_transcript": str(
+            per_transcript_path
+        ),
         "read_terminal_mate_union_rescue_replay_eval_log": str(eval_log_path),
         "read_terminal_mate_union_rescue_replay_eval_command": "",
         "read_terminal_mate_union_rescue_replay_log": str(log_path),
@@ -7092,6 +7098,8 @@ def run_read_terminal_mate_union_rescue_replay(
             str(eval_path),
             "--per-record-out",
             str(per_record_path),
+            "--per-transcript-out",
+            str(per_transcript_path),
             "-k",
             str(args.eval_k or args.k),
         ]
@@ -12534,6 +12542,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_eval_status",
             "read_terminal_mate_union_rescue_replay_eval",
             "read_terminal_mate_union_rescue_replay_per_record",
+            "read_terminal_mate_union_rescue_replay_per_transcript",
             "read_terminal_mate_union_rescue_replay_selected_record_rows",
             "read_terminal_mate_union_rescue_replay_selected_candidate_rows",
             "read_terminal_mate_union_rescue_replay_selected_unique_candidate_sequences",

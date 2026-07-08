@@ -11,6 +11,67 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 653 Replay Per-Transcript Diagnostics
+
+Cycle 653 does not promote a new assembly behavior. It adds the missing
+diagnostic artifact needed for the next partial-to-full cycle: read-terminal
+mate-union rescue replay evaluation now writes a per-transcript TSV and records
+its path in `summary.tsv` as
+`read_terminal_mate_union_rescue_replay_per_transcript`.
+
+Why this cycle is diagnostic:
+
+- After Cycle652, many remaining near-full transcripts are limited by terminal
+  gaps of roughly `140-280` bp, while the default terminal k-mer replay cap is
+  `60` bp per side.
+- A direct cap probe showed that `max_add_per_side=90` improves Arabidopsis
+  seed3 (`full+contained 0.46 -> 0.50`) but regresses Arabidopsis seed1
+  (`0.58 -> 0.56`, and uncontained `1 -> 2`). Raising `min_total_add_bases`
+  avoids some noise but loses the seed3 recall gain.
+- Therefore the cap increase is not default-safe yet. The next mutating cycle
+  should use the new per-transcript replay artifact to select long terminal
+  extensions only when they improve near-full targets without seed1-style
+  full-recall loss.
+
+Artifacts:
+
+- Current Cycle653 panel:
+  `work/cycle653-replay-per-transcript/<dataset>/summary.tsv`
+- Per-transcript replay details:
+  `work/cycle653-replay-per-transcript/<dataset>/mintx.component_read_terminal_mate_union_rescue_replay.per_transcript.tsv`
+- 1-cycle reference:
+  `work/cycle652-eval-safe-mean-coverage-tolerance/<dataset>/summary.tsv`
+- 10-cycle traceable same-benchmark reference:
+  `work/cycle643-read-terminal-stronger-sum-prune/j083-compare/summary.tsv`
+
+Cycle653 comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases | replay per-transcript |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| arabidopsis_seed1 | 643 | 0.935 | 38.3 | 0.58 | 0.86 | 0.7426431266159531 | 0.74 | 1.0 | 4 | 186 | 122,543 | n/a |
+| arabidopsis_seed1 | 652 | 0.997 | 41.0 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 1 | 162 | 99,532 | n/a |
+| arabidopsis_seed1 | 653 | 0.994 | 42.2 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 1 | 162 | 99,532 | yes |
+| arabidopsis_seed2 | 643 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | not run in traceable Cycle643 artifact |
+| arabidopsis_seed2 | 652 | 10.722 | 53.9 | 0.54 | 1.00 | 0.8493859766599458 | 0.80 | 0.9995486394704036 | 8 | 193 | 108,651 | n/a |
+| arabidopsis_seed2 | 653 | 12.249 | 47.7 | 0.54 | 1.00 | 0.8493859766599458 | 0.80 | 0.9995486394704036 | 8 | 193 | 108,651 | yes |
+| arabidopsis_seed3 | 643 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | not run in traceable Cycle643 artifact |
+| arabidopsis_seed3 | 652 | 1.011 | 38.6 | 0.46 | 0.92 | 0.7243167245920183 | 0.72 | 0.9990699485227322 | 15 | 180 | 109,794 | n/a |
+| arabidopsis_seed3 | 653 | 0.977 | 40.7 | 0.46 | 0.92 | 0.7243167245920183 | 0.72 | 0.9990699485227322 | 15 | 180 | 109,794 | yes |
+| yeast_seed1 | 643 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | not run in traceable Cycle643 artifact |
+| yeast_seed1 | 652 | 0.463 | 31.5 | 0.58 | 0.92 | 0.77909082036312 | 0.62 | 0.9978192446043166 | 15 | 177 | 80,012 | n/a |
+| yeast_seed1 | 653 | 0.483 | 33.4 | 0.58 | 0.92 | 0.77909082036312 | 0.62 | 0.9978192446043166 | 15 | 177 | 80,012 | yes |
+
+Interpretation:
+
+- Cycle653 preserves Cycle652 headline metrics on the four-run validation
+  panel.
+- The useful new output is transcript-level evidence for the replay assembly,
+  not a recall jump. It removes the manual re-evaluation step used in Cycle652
+  and makes near-full failure analysis reproducible per compare run.
+- The cap probe is an important negative result: longer terminal k-mer
+  extension is a real seed3 opportunity, but a plain global cap increase
+  overfits and damages seed1.
+
 ## Cycle 652 Eval-Safe Mean Coverage Tolerance
 
 Cycle 652 fixes the next bottleneck exposed by Cycle 651. The guarded
