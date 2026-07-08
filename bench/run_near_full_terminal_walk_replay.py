@@ -106,6 +106,22 @@ CANDIDATE_EFFECT_SUMMARY_FIELDS = [
     "total_delta_covered_bases",
     "total_largest_gap_reduction_bases",
 ]
+CANDIDATE_RESIDUAL_SUMMARY_FIELDS = [
+    "label",
+    "candidate_id",
+    "effect_class",
+    "transcripts",
+    "current_statuses",
+    "terminal_side",
+    "extension_bases",
+    "gap_remaining_bases",
+    "max_current_largest_gap_bases",
+    "total_delta_covered_bases",
+    "total_largest_gap_reduction_bases",
+    "covered_bases_per_extension_base",
+    "gap_reduction_per_extension_base",
+    "next_stage_hint",
+]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
     "source",
@@ -283,6 +299,10 @@ def main() -> int:
         )
         write_candidate_effect_summary(
             args.outdir / "candidate_effect_summary.tsv",
+            args.outdir / "candidate_delta_summary.tsv",
+        )
+        write_candidate_residual_summary(
+            args.outdir / "candidate_residual_summary.tsv",
             args.outdir / "candidate_delta_summary.tsv",
         )
     write_performance_comparison(
@@ -705,6 +725,55 @@ def write_candidate_effect_summary(path: Path, candidate_delta_path: Path) -> No
         row.update({key: str(value) for key, value in values.items()})
         rows.append(row)
     write_tsv(path, rows, CANDIDATE_EFFECT_SUMMARY_FIELDS)
+
+
+def write_candidate_residual_summary(path: Path, candidate_delta_path: Path) -> None:
+    rows = [
+        candidate_residual_summary_row(row)
+        for row in read_tsv(candidate_delta_path)
+        if candidate_has_residual_gap(row)
+    ]
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_SUMMARY_FIELDS)
+
+
+def candidate_has_residual_gap(row: dict[str, str]) -> bool:
+    if "partial" not in split_multi(row.get("current_statuses", "")):
+        return False
+    if max_int(split_multi(row.get("current_largest_gap_bases", ""))) <= 0:
+        return False
+    return int(row.get("total_delta_covered_bases", "0") or "0") > 0
+
+
+def candidate_residual_summary_row(row: dict[str, str]) -> dict[str, str]:
+    return {
+        "label": row.get("label", ""),
+        "candidate_id": row.get("candidate_id", ""),
+        "effect_class": row.get("effect_class", ""),
+        "transcripts": row.get("transcripts", ""),
+        "current_statuses": row.get("current_statuses", ""),
+        "terminal_side": row.get("terminal_side", ""),
+        "extension_bases": row.get("extension_bases", ""),
+        "gap_remaining_bases": row.get("gap_remaining_bases", ""),
+        "max_current_largest_gap_bases": str(
+            max_int(split_multi(row.get("current_largest_gap_bases", "")))
+        ),
+        "total_delta_covered_bases": row.get("total_delta_covered_bases", ""),
+        "total_largest_gap_reduction_bases": row.get(
+            "total_largest_gap_reduction_bases", ""
+        ),
+        "covered_bases_per_extension_base": row.get(
+            "covered_bases_per_extension_base", ""
+        ),
+        "gap_reduction_per_extension_base": row.get(
+            "gap_reduction_per_extension_base", ""
+        ),
+        "next_stage_hint": "residual_gap_bridge_or_extend",
+    }
+
+
+def max_int(values: list[str]) -> int:
+    ints = [int(value) for value in values if value != ""]
+    return max(ints, default=0)
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

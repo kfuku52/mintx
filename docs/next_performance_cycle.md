@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle701 adds `candidate_residual_summary.tsv` to the near-full terminal-walk
+replay runner. The new table filters `candidate_delta_summary.tsv` to applied
+candidates that improved covered bases but still leave a partial transcript with
+a positive current largest gap, then annotates the row with a `next_stage_hint`
+for bridge/extend follow-up. Replaying the Cycle700 operating point keeps all
+four materialized FASTA files byte-identical and leaves metrics unchanged:
+full+contained recall `0.585`, partial/full recall `0.920`, mean transcript
+coverage `0.780850`, records `179.50`, uncontained `9.0`, and chimeric rate
+`0.049622`. The residual table contains one row:
+`arabidopsis_seed3` `partial_terminal_walk_2` for `AT3G46440.1`, a left-terminal
+coverage-gain candidate with `76` covered bases added, `76` largest-gap
+reduction bases, and `125` bp still remaining in both `gap_remaining_bases` and
+`max_current_largest_gap_bases`. Compared with the 10-cycle reference Cycle691
+and previous Cycle700, Cycle701 is metric-neutral but provides the machine-readable
+worklist for the next residual-gap bridge/extend cycle. The comparison table is
+`work/cycle701-candidate-residual-summary/cycle701_performance_comparison.tsv`.
+
 Cycle700 turns the Cycle699 no-effect ablation into a truth-independent
 materialization guard. The `near-full-gap75-branch-prefix35-selected` preset no
 longer accepts `dominant_branch_ambiguous_prefix_gap_bound`, so the seed3

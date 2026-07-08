@@ -291,6 +291,38 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows["coverage_gain"]["total_delta_covered_bases"], "7")
             self.assertEqual(rows["no_measured_effect"]["candidate_rows"], "1")
 
+    def test_candidate_residual_summary_reports_partial_coverage_gaps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate_delta = root / "candidate_delta.tsv"
+            candidate_delta.write_text(
+                "label\tcandidate_id\teffect_class\ttranscripts\tcurrent_statuses\t"
+                "terminal_side\textension_bases\tgap_remaining_bases\t"
+                "current_largest_gap_bases\ttotal_delta_covered_bases\t"
+                "total_largest_gap_reduction_bases\t"
+                "covered_bases_per_extension_base\tgap_reduction_per_extension_base\n"
+                "seedA\twalk1\tcoverage_gain\ttx1\tpartial\tleft\t76\t125\t"
+                "125\t76\t76\t1\t1\n"
+                "seedA\twalk2\tfull_plus_gain\ttx2\tfull\tright\t140\t0\t"
+                "0\t140\t140\t1\t1\n"
+                "seedA\twalk3\tno_measured_effect\ttx3\tpartial\tright\t90\t90\t"
+                "90\t0\t0\t0\t0\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            module.write_candidate_residual_summary(
+                root / "candidate_residual_summary.tsv", candidate_delta
+            )
+
+            with (root / "candidate_residual_summary.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["candidate_id"], "walk1")
+            self.assertEqual(rows[0]["max_current_largest_gap_bases"], "125")
+            self.assertEqual(rows[0]["next_stage_hint"], "residual_gap_bridge_or_extend")
+
     def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
