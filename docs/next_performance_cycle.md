@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle716 integrates the strict residual read-overhang replay into
+`run_near_full_terminal_walk_replay.py` as an opt-in runner stage. The runner can
+now write label-filtered `residual_read_overhang_plan.tsv` files, execute
+`materialize_candidate_residual_read_overhangs.py`, evaluate the replay FASTA,
+and, with `--candidate-residual-read-overhang-as-assembly`, promote that replay
+to the current assembly/eval outputs used by the cycle comparison table. Running
+with the Cycle715 strict gates (`--require-mate-source-kmer-support`,
+`--require-unique-overhang`, and `--min-support-margin 1`) reproduces the
+Cycle715 recovery from the runner alone: seed3 `AT3G46440.1` remains full, the
+only applied overhang has `distinct_overhangs=1`, `support_margin=1`, and
+`selected_mate_source_kmer_hits=1`, while the other three cases have empty
+overhang plans. Across the four-case panel, Cycle716 matches Cycle715 and keeps
+the gain over Cycle706: full+contained recall `0.590` versus `0.585`,
+partial/full recall `0.920`, mean transcript coverage `0.781123` versus
+`0.780850`, records `179.75`, uncontained `9.0`, and chimeric rate `0.049511`.
+The comparison table is
+`work/cycle716-runner-read-overhang-integration/cycle716_performance_comparison.tsv`.
+
 Cycle715 adds ambiguity controls to the residual read-overhang replay:
 `--require-unique-overhang` and `--min-support-margin`. These gates make the
 Cycle714 mate-source support rule reject candidates when multiple incompatible

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import shutil
 import shlex
 import subprocess
 import sys
@@ -17,6 +18,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROBE_SCRIPT = SCRIPT_DIR / "probe_partial_terminal_walk_extensions.py"
 MATERIALIZE_SCRIPT = SCRIPT_DIR / "materialize_partial_terminal_extensions.py"
 EVALUATE_SCRIPT = SCRIPT_DIR / "evaluate_sim.py"
+READ_OVERHANG_SCRIPT = SCRIPT_DIR / "materialize_candidate_residual_read_overhangs.py"
 
 METRICS = {
     "full+contained_recall": "full_interval_or_truth_contained_recall",
@@ -371,6 +373,34 @@ def main() -> int:
             "planned residual next-stage command and summarize its outputs"
         ),
     )
+    parser.add_argument(
+        "--run-candidate-residual-read-overhang-replay",
+        action="store_true",
+        help="run gated residual read-overhang replay from component recovery plan rows",
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-as-assembly",
+        action="store_true",
+        help="use the read-overhang replay FASTA/eval as the current assembly result",
+    )
+    parser.add_argument("--candidate-residual-read-overhang-min-anchor-bases", type=int, default=10)
+    parser.add_argument("--candidate-residual-read-overhang-min-added-bases", type=int, default=20)
+    parser.add_argument("--candidate-residual-read-overhang-min-support", type=int, default=1)
+    parser.add_argument("--candidate-residual-read-overhang-max-added-bases", type=int, default=120)
+    parser.add_argument("--candidate-residual-read-overhang-mate-source-k", type=int, default=21)
+    parser.add_argument(
+        "--candidate-residual-read-overhang-require-mate-source-kmer-support",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-require-unique-overhang",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-min-support-margin",
+        type=int,
+        default=1,
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -532,6 +562,17 @@ def main() -> int:
                 args.outdir / "candidate_residual_next_stage_plan.tsv",
                 args.outdir / "candidate_residual_next_stage_run_summary.tsv",
             )
+        if args.run_candidate_residual_read_overhang_replay:
+            run_candidate_residual_read_overhang_replay(
+                args.outdir / "candidate_residual_component_recovery_plan.tsv",
+                cases,
+                args.outdir,
+                args.eval_k,
+                args,
+            )
+            if args.candidate_residual_read_overhang_as_assembly:
+                promote_candidate_residual_read_overhang_replay(cases, args.outdir)
+                write_case_summary(args.outdir, cases)
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -591,6 +632,15 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         "eval": case_dir / "eval.tsv",
         "per_record": case_dir / "per_record.tsv",
         "per_transcript": case_dir / "per_transcript.tsv",
+        "residual_read_overhang_plan": case_dir / "residual_read_overhang_plan.tsv",
+        "residual_read_overhang": case_dir / "mintx.residual_read_overhang.fa",
+        "residual_read_overhang_applied": case_dir / "residual_read_overhang_applied.tsv",
+        "residual_read_overhang_summary": case_dir / "residual_read_overhang_summary.tsv",
+        "residual_read_overhang_eval": case_dir / "residual_read_overhang_eval.tsv",
+        "residual_read_overhang_per_record": case_dir
+        / "residual_read_overhang_per_record.tsv",
+        "residual_read_overhang_per_transcript": case_dir
+        / "residual_read_overhang_per_transcript.tsv",
     }
 
 
@@ -680,6 +730,74 @@ def build_eval_command(case: Case, paths: dict[str, Path], eval_k: int) -> list[
         "-k",
         str(eval_k),
     ]
+
+
+def build_eval_for_assembly_command(
+    case: Case,
+    assembly: Path,
+    eval_out: Path,
+    per_record_out: Path,
+    per_transcript_out: Path,
+    eval_k: int,
+) -> list[str]:
+    return [
+        sys.executable,
+        str(EVALUATE_SCRIPT),
+        "--truth",
+        str(case.truth_fasta),
+        "--assembly",
+        str(assembly),
+        "--out",
+        str(eval_out),
+        "--per-record-out",
+        str(per_record_out),
+        "--per-transcript-out",
+        str(per_transcript_out),
+        "-k",
+        str(eval_k),
+    ]
+
+
+def build_residual_read_overhang_command(
+    case: Case,
+    paths: dict[str, Path],
+    args: argparse.Namespace,
+) -> list[str]:
+    command = [
+        sys.executable,
+        str(READ_OVERHANG_SCRIPT),
+        "--plan",
+        str(paths["residual_read_overhang_plan"]),
+        "--assembly",
+        str(paths["materialized"]),
+        "--left",
+        str(case.reads_dir / "reads_1.fq"),
+        "--right",
+        str(case.reads_dir / "reads_2.fq"),
+        "--out",
+        str(paths["residual_read_overhang"]),
+        "--applied-out",
+        str(paths["residual_read_overhang_applied"]),
+        "--summary-out",
+        str(paths["residual_read_overhang_summary"]),
+        "--min-anchor-bases",
+        str(args.candidate_residual_read_overhang_min_anchor_bases),
+        "--min-added-bases",
+        str(args.candidate_residual_read_overhang_min_added_bases),
+        "--min-support",
+        str(args.candidate_residual_read_overhang_min_support),
+        "--max-added-bases",
+        str(args.candidate_residual_read_overhang_max_added_bases),
+        "--mate-source-k",
+        str(args.candidate_residual_read_overhang_mate_source_k),
+        "--min-support-margin",
+        str(args.candidate_residual_read_overhang_min_support_margin),
+    ]
+    if args.candidate_residual_read_overhang_require_mate_source_kmer_support:
+        command.append("--require-mate-source-kmer-support")
+    if args.candidate_residual_read_overhang_require_unique_overhang:
+        command.append("--require-unique-overhang")
+    return command
 
 
 def write_commands(path: Path, commands: list[list[str]]) -> None:
@@ -2093,6 +2211,53 @@ def run_candidate_residual_next_stage_plan(plan_path: Path, summary_path: Path) 
             }
         )
     write_tsv(summary_path, rows, CANDIDATE_RESIDUAL_NEXT_STAGE_RUN_FIELDS)
+
+
+def run_candidate_residual_read_overhang_replay(
+    plan_path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    args: argparse.Namespace,
+) -> None:
+    plan_rows = read_tsv(plan_path)
+    plan_fields = (
+        list(plan_rows[0])
+        if plan_rows
+        else CANDIDATE_RESIDUAL_COMPONENT_RECOVERY_PLAN_FIELDS
+    )
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        case_rows = [row for row in plan_rows if row.get("label", "") == case.label]
+        write_tsv(paths["residual_read_overhang_plan"], case_rows, plan_fields)
+        command = build_residual_read_overhang_command(case, paths, args)
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+        command = build_eval_for_assembly_command(
+            case,
+            paths["residual_read_overhang"],
+            paths["residual_read_overhang_eval"],
+            paths["residual_read_overhang_per_record"],
+            paths["residual_read_overhang_per_transcript"],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def promote_candidate_residual_read_overhang_replay(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        shutil.copyfile(paths["residual_read_overhang"], paths["materialized"])
+        shutil.copyfile(paths["residual_read_overhang_eval"], paths["eval"])
+        shutil.copyfile(paths["residual_read_overhang_per_record"], paths["per_record"])
+        shutil.copyfile(
+            paths["residual_read_overhang_per_transcript"],
+            paths["per_transcript"],
+        )
 
 
 def tool_summary_value(row: dict[str, str], field: str) -> str:

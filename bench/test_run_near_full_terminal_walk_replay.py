@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import subprocess
 import sys
@@ -745,6 +746,41 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             self.assertEqual(rows[0]["selected_terminal_target_tail_completion_bases"], "125")
             self.assertEqual(rows[0]["selected_rows"], "1")
             self.assertEqual(rows[0]["replay_records"], "2")
+
+    def test_build_residual_read_overhang_command_uses_strict_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            case = module.Case(
+                "seedA",
+                root / "component.fa",
+                root / "reads",
+                root / "truth.fa",
+            )
+            paths = module.case_paths(root / "out", case)
+            args = argparse.Namespace(
+                candidate_residual_read_overhang_min_anchor_bases=10,
+                candidate_residual_read_overhang_min_added_bases=20,
+                candidate_residual_read_overhang_min_support=1,
+                candidate_residual_read_overhang_max_added_bases=120,
+                candidate_residual_read_overhang_mate_source_k=21,
+                candidate_residual_read_overhang_min_support_margin=1,
+                candidate_residual_read_overhang_require_mate_source_kmer_support=True,
+                candidate_residual_read_overhang_require_unique_overhang=True,
+            )
+
+            command = module.build_residual_read_overhang_command(case, paths, args)
+
+            self.assertIn("materialize_candidate_residual_read_overhangs.py", command[1])
+            self.assertIn("--require-mate-source-kmer-support", command)
+            self.assertIn("--require-unique-overhang", command)
+            self.assertEqual(
+                command[command.index("--min-support-margin") + 1],
+                "1",
+            )
 
     def test_candidate_reject_ids_default_to_no_measured_effect(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
