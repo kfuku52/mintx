@@ -2166,6 +2166,31 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(geometry["left_read2_right_read1"], 1)
         self.assertEqual(geometry["same_read_insert_bases"], [4])
 
+    def test_local_path_pair_span_summary_scores_candidate_insert_lengths(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        read_pair = ("AACCGTTA", module.reverse_complement("TTGGCCTA"))
+        summary = {
+            "candidate_insert_bases": [2, 4],
+            "candidate_insert_sequences": ["TT", "TTTT"],
+        }
+
+        module.add_local_path_pair_span_summary(
+            summary,
+            "AACCGTTA",
+            "TTGGCCTA",
+            [read_pair],
+            {"reference": "AACCGTTATTTTGGCCTA"},
+        )
+
+        self.assertEqual(summary["pair_span_library_median"], 18)
+        self.assertEqual(summary["candidate_pair_span_supports"], [1, 1])
+        self.assertEqual(summary["candidate_pair_span_medians"], [18, 20])
+        self.assertEqual(summary["candidate_pair_span_in_library_supports"], [1, 0])
+        self.assertEqual(summary["best_pair_span_insert_bases"], 2)
+        self.assertEqual(summary["best_pair_span_support"], 1)
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

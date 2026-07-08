@@ -583,6 +583,14 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_local_path_candidate_insert_bases",
     "selected_bridge_local_path_candidate_min_edge_supports",
     "selected_bridge_local_path_candidate_length_step_gcd",
+    "selected_bridge_pair_span_library_median",
+    "selected_bridge_pair_span_library_p10",
+    "selected_bridge_pair_span_library_p90",
+    "selected_bridge_local_path_candidate_pair_span_supports",
+    "selected_bridge_local_path_candidate_pair_span_medians",
+    "selected_bridge_local_path_candidate_pair_span_in_library_supports",
+    "selected_bridge_local_path_best_pair_span_insert_bases",
+    "selected_bridge_local_path_best_pair_span_support",
     "status",
     "replay_record",
     "stitched_bases",
@@ -5932,6 +5940,13 @@ def materialize_mixed_gap_bridge_evidence(
             min_insert_bases=min_local_insert_bases,
             max_insert_bases=max_local_insert_bases,
         )
+        add_local_path_pair_span_summary(
+            local_path_summary,
+            left_seq,
+            right_seq,
+            read_pairs or [],
+            records_by_name,
+        )
     if not inserts:
         if local_path:
             selected = str(local_path["insert_sequence"])
@@ -6162,7 +6177,7 @@ def local_path_bridge_search_between_kmers(
     max_steps: int,
     min_insert_bases: int = 0,
     max_insert_bases: int = 0,
-) -> tuple[dict[str, str | int] | None, dict[str, str | int | list[int]]]:
+) -> tuple[dict[str, str | int] | None, dict[str, str | int | list[int] | list[str]]]:
     summary = {
         "candidate_count": 0,
         "accepted_count": 0,
@@ -6174,6 +6189,7 @@ def local_path_bridge_search_between_kmers(
         "best_overrun_min_edge_support": "",
         "candidate_insert_bases": [],
         "candidate_min_edge_supports": [],
+        "candidate_insert_sequences": [],
         "candidate_length_step_gcd": "",
     }
     if not left_kmer or not right_kmer or k <= 0 or len(left_kmer) != k:
@@ -6199,6 +6215,7 @@ def local_path_bridge_search_between_kmers(
             summary["candidate_count"] += 1
             summary["candidate_insert_bases"].append(len(insert))
             summary["candidate_min_edge_supports"].append(min_edge_support)
+            summary["candidate_insert_sequences"].append(insert)
             summary["candidate_length_step_gcd"] = local_path_length_step_gcd(
                 summary["candidate_insert_bases"]
             )
@@ -6282,6 +6299,150 @@ def local_path_length_step_gcd(lengths: list[int]) -> str:
     return str(step) if step > 0 else ""
 
 
+def add_local_path_pair_span_summary(
+    summary: dict[str, str | int | list[int] | list[str]] | None,
+    left_seq: str,
+    right_seq: str,
+    read_pairs: list[tuple[str, str]],
+    records_by_name: dict[str, str],
+) -> None:
+    if not summary:
+        return
+    insert_sequences = summary.get("candidate_insert_sequences", [])
+    insert_bases = summary.get("candidate_insert_bases", [])
+    if not isinstance(insert_sequences, list) or not isinstance(insert_bases, list):
+        return
+    library_spans = paired_read_span_distribution(records_by_name, read_pairs)
+    p10 = percentile_nearest(library_spans, 0.10)
+    median = percentile_nearest(library_spans, 0.50)
+    p90 = percentile_nearest(library_spans, 0.90)
+    summary["pair_span_library_p10"] = p10
+    summary["pair_span_library_median"] = median
+    summary["pair_span_library_p90"] = p90
+    support_counts = []
+    span_medians = []
+    in_library_counts = []
+    for insert in insert_sequences:
+        if not isinstance(insert, str):
+            support_counts.append(0)
+            span_medians.append("")
+            in_library_counts.append(0)
+            continue
+        stitched = left_seq + insert + right_seq
+        spans = gap_crossing_pair_spans(stitched, len(left_seq), read_pairs)
+        support_counts.append(len(spans))
+        span_medians.append(percentile_nearest(spans, 0.50))
+        if p10 == "" or p90 == "":
+            in_library_counts.append(0)
+        else:
+            in_library_counts.append(sum(1 for span in spans if int(p10) <= span <= int(p90)))
+    summary["candidate_pair_span_supports"] = support_counts
+    summary["candidate_pair_span_medians"] = span_medians
+    summary["candidate_pair_span_in_library_supports"] = in_library_counts
+    best_index = best_pair_span_candidate_index(
+        insert_bases,
+        in_library_counts,
+        span_medians,
+        median,
+    )
+    if best_index is not None:
+        summary["best_pair_span_insert_bases"] = insert_bases[best_index]
+        summary["best_pair_span_support"] = in_library_counts[best_index]
+
+
+def paired_read_span_distribution(
+    records_by_name: dict[str, str],
+    read_pairs: list[tuple[str, str]],
+) -> list[int]:
+    spans = []
+    if not records_by_name or not read_pairs:
+        return spans
+    for read1, read2 in read_pairs:
+        for sequence in records_by_name.values():
+            read1_hit = exact_read_hit(sequence, read1)
+            if read1_hit is None:
+                continue
+            read2_hit = exact_read_hit(sequence, read2)
+            if read2_hit is None:
+                continue
+            if read1_hit[2] == "+" and read2_hit[2] == "-":
+                spans.append(
+                    max(read1_hit[1], read2_hit[1])
+                    - min(read1_hit[0], read2_hit[0])
+                )
+                break
+    return spans
+
+
+def gap_crossing_pair_spans(
+    sequence: str,
+    left_bases: int,
+    read_pairs: list[tuple[str, str]],
+) -> list[int]:
+    spans = []
+    if not sequence or left_bases <= 0 or not read_pairs:
+        return spans
+    for read1, read2 in read_pairs:
+        read1_hit = exact_read_hit(sequence, read1)
+        if read1_hit is None:
+            continue
+        read2_hit = exact_read_hit(sequence, read2)
+        if read2_hit is None:
+            continue
+        if (read1_hit[2], read2_hit[2]) != ("+", "-"):
+            continue
+        if not (
+            min(read1_hit[0], read2_hit[0]) < left_bases
+            and max(read1_hit[1], read2_hit[1]) > left_bases
+        ):
+            continue
+        spans.append(max(read1_hit[1], read2_hit[1]) - min(read1_hit[0], read2_hit[0]))
+    return spans
+
+
+def exact_read_hit(sequence: str, read: str) -> tuple[int, int, str] | None:
+    if not sequence or not read:
+        return None
+    start = sequence.find(read)
+    if start >= 0:
+        return start, start + len(read), "+"
+    rc = reverse_complement(read)
+    start = sequence.find(rc)
+    if start >= 0:
+        return start, start + len(read), "-"
+    return None
+
+
+def percentile_nearest(values: list[int], fraction: float) -> int | str:
+    if not values:
+        return ""
+    ordered = sorted(values)
+    index = round((len(ordered) - 1) * fraction)
+    return ordered[index]
+
+
+def best_pair_span_candidate_index(
+    insert_bases: list[int],
+    in_library_counts: list[int],
+    span_medians: list[int | str],
+    library_median: int | str,
+) -> int | None:
+    if not insert_bases or not in_library_counts:
+        return None
+    best_index = None
+    best_key = None
+    for index, support in enumerate(in_library_counts):
+        median = span_medians[index] if index < len(span_medians) else ""
+        median_distance = 10**9
+        if median != "" and library_median != "":
+            median_distance = abs(int(median) - int(library_median))
+        key = (support, -median_distance, -abs(insert_bases[index]))
+        if best_key is None or key > best_key:
+            best_key = key
+            best_index = index
+    return best_index
+
+
 def parse_synthetic_read_name(read_name: str) -> tuple[int, int] | None:
     parts = read_name.split("/")
     if len(parts) < 2 or not parts[0].startswith("read"):
@@ -6361,7 +6522,7 @@ def mixed_gap_bridge_applied_row(
     mate_terminal_support: dict[str, int] | None = None,
     bridge_source: str = "single_read_insert",
     local_path: dict[str, str | int] | None = None,
-    local_path_summary: dict[str, str | int | list[int]] | None = None,
+    local_path_summary: dict[str, str | int | list[int] | list[str]] | None = None,
     terminal_pair_geometry: dict[str, str | int | list[int]] | None = None,
 ) -> dict[str, str]:
     mate_terminal_support = mate_terminal_support or {}
@@ -6380,6 +6541,15 @@ def mixed_gap_bridge_applied_row(
     )
     candidate_min_edge_supports_text = local_path_summary_list_text(
         local_path_summary.get("candidate_min_edge_supports", [])
+    )
+    candidate_pair_span_supports_text = local_path_summary_list_text(
+        local_path_summary.get("candidate_pair_span_supports", [])
+    )
+    candidate_pair_span_medians_text = local_path_summary_list_text(
+        local_path_summary.get("candidate_pair_span_medians", [])
+    )
+    candidate_pair_span_in_library_supports_text = local_path_summary_list_text(
+        local_path_summary.get("candidate_pair_span_in_library_supports", [])
     )
     return {
         "label": evidence.get("label", ""),
@@ -6476,6 +6646,30 @@ def mixed_gap_bridge_applied_row(
         ),
         "selected_bridge_local_path_candidate_length_step_gcd": str(
             local_path_summary.get("candidate_length_step_gcd", "")
+        ),
+        "selected_bridge_pair_span_library_median": str(
+            local_path_summary.get("pair_span_library_median", "")
+        ),
+        "selected_bridge_pair_span_library_p10": str(
+            local_path_summary.get("pair_span_library_p10", "")
+        ),
+        "selected_bridge_pair_span_library_p90": str(
+            local_path_summary.get("pair_span_library_p90", "")
+        ),
+        "selected_bridge_local_path_candidate_pair_span_supports": (
+            candidate_pair_span_supports_text
+        ),
+        "selected_bridge_local_path_candidate_pair_span_medians": (
+            candidate_pair_span_medians_text
+        ),
+        "selected_bridge_local_path_candidate_pair_span_in_library_supports": (
+            candidate_pair_span_in_library_supports_text
+        ),
+        "selected_bridge_local_path_best_pair_span_insert_bases": str(
+            local_path_summary.get("best_pair_span_insert_bases", "")
+        ),
+        "selected_bridge_local_path_best_pair_span_support": str(
+            local_path_summary.get("best_pair_span_support", "")
         ),
         "status": status,
         "replay_record": replay_record,

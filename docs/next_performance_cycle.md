@@ -4,6 +4,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle757 adds paired-end span-consistency diagnostics for the guarded
+full-kmer internal local-path repeat ladder. For each candidate insert length,
+the materializer now maps read pairs exactly onto the stitched candidate,
+counts gap-crossing pairs, estimates the library span distribution from
+already assembled records, and reports how many candidate-spanning pairs fall
+inside the library p10-p90 interval. This is still diagnostic only; the
+promotion guard remains unchanged.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle747 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle756 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle757 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle757-local-path-pair-span/cycle757_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle757-local-path-pair-span/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row is
+`work/cycle757-local-path-pair-span/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the estimated library span is median 310 bp with p10-p90
+269-349 bp. The candidate repeat ladder remains
+`14;50;86;122;158;194`; gap-crossing pair counts are
+`10;40;25;25;25;25`, candidate median spans are `237;260;294;330;366;402`,
+and in-library support counts are `0;15;21;18;5;1`. The best pair-span
+candidate is therefore 86 bp, not the 122 bp overrun. Aggregate recall remains
+unchanged, but this argues against simply relaxing the upper length guard; the
+next mutating step should either require stronger evidence for the 122 bp state
+or search for a different exact bridge source for the 121 bp truth interval.
+
 Cycle756 adds local-path repeat-spectrum diagnostics for guarded full-kmer
 internal gap bridging. The applied TSV now records all terminal-k-mer path
 insert lengths seen before acceptance/rejection, their minimum edge supports,
