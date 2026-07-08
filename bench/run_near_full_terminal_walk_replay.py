@@ -467,6 +467,25 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_EVIDENCE_FIELDS = [
     "terminal_read_pair_link_support",
     "terminal_gap_bridge_evidence_class",
 ]
+DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "gap_side",
+    "left_record",
+    "right_record",
+    "gap_bases",
+    "terminal_left_kmer",
+    "terminal_right_kmer",
+    "selected_bridge_insert_bases",
+    "selected_bridge_insert_sequence",
+    "selected_bridge_support",
+    "selected_read_names",
+    "distinct_bridge_inserts",
+    "status",
+    "replay_record",
+    "stitched_bases",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -784,6 +803,22 @@ def main() -> int:
         type=int,
         default=21,
         help="k-mer size for read/pair support around mixed residual gap candidates",
+    )
+    parser.add_argument(
+        "--run-direct-terminal-partial-post-bridge-mixed-gap-bridge-replay",
+        action="store_true",
+        help=(
+            "materialize terminal-supported mixed residual gaps using bridge "
+            "insert sequence observed on single reads"
+        ),
+    )
+    parser.add_argument(
+        "--direct-terminal-partial-post-bridge-mixed-gap-bridge-require-as-assembly-gate",
+        action="store_true",
+        help=(
+            "fail before promoting the mixed-gap bridge replay when its gate "
+            "fails; by default failed replay remains diagnostic-only"
+        ),
     )
     parser.add_argument(
         "--direct-terminal-partial-read-overhang-min-interval-coverage",
@@ -1226,6 +1261,53 @@ def main() -> int:
                             args.outdir,
                         )
                         write_case_summary(args.outdir, cases)
+                if args.run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay:
+                    mixed_gap_bridge_input = direct_terminal_partial_mixed_gap_bridge_input_stage(
+                        args
+                    )
+                    run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
+                        cases,
+                        args.outdir,
+                        args.eval_k,
+                        mixed_gap_bridge_input,
+                    )
+                    mixed_gap_bridge_gate_rows = (
+                        write_direct_terminal_partial_post_bridge_mixed_gap_bridge_gate(
+                            args.outdir
+                            / "direct_terminal_partial_post_bridge_mixed_gap_bridge_gate.tsv",
+                            cases,
+                            args.outdir,
+                            args,
+                            mixed_gap_bridge_input,
+                        )
+                    )
+                    mixed_gap_bridge_gate_failed = direct_terminal_partial_read_overhang_gate_failed(
+                        mixed_gap_bridge_gate_rows,
+                        args,
+                    )
+                    if (
+                        mixed_gap_bridge_gate_failed
+                        and args.direct_terminal_partial_post_bridge_mixed_gap_bridge_require_as_assembly_gate
+                    ):
+                        raise SystemExit(
+                            "direct terminal-partial post-bridge mixed-gap bridge gate failed: "
+                            + direct_terminal_partial_read_overhang_gate_failure_reasons(
+                                mixed_gap_bridge_gate_rows,
+                                args,
+                            )
+                        )
+                    if (
+                        args.direct_terminal_partial_read_overhang_as_assembly
+                        and direct_terminal_partial_post_bridge_mixed_stitch_promotable(
+                            mixed_gap_bridge_gate_rows,
+                            args,
+                        )
+                    ):
+                        promote_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
+                            cases,
+                            args.outdir,
+                        )
+                        write_case_summary(args.outdir, cases)
     write_performance_comparison(
         args.outdir / "cycle_performance_comparison.tsv",
         args.cycle_label,
@@ -1354,6 +1436,16 @@ def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
         / "direct_terminal_partial_post_bridge_mixed_stitch_per_record.tsv",
         "direct_terminal_partial_post_bridge_mixed_stitch_per_transcript": case_dir
         / "direct_terminal_partial_post_bridge_mixed_stitch_per_transcript.tsv",
+        "direct_terminal_partial_post_bridge_mixed_gap_bridge": case_dir
+        / "mintx.direct_terminal_partial_post_bridge_mixed_gap_bridge.fa",
+        "direct_terminal_partial_post_bridge_mixed_gap_bridge_applied": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_gap_bridge_applied.tsv",
+        "direct_terminal_partial_post_bridge_mixed_gap_bridge_eval": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_gap_bridge_eval.tsv",
+        "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_record": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_record.tsv",
+        "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_transcript": case_dir
+        / "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_transcript.tsv",
     }
 
 
@@ -3599,6 +3691,30 @@ def promote_direct_terminal_partial_post_bridge_mixed_stitch_replay(
         )
 
 
+def promote_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
+    cases: list[Case],
+    current_outdir: Path,
+) -> None:
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge"],
+            paths["materialized"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_eval"],
+            paths["eval"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_per_record"],
+            paths["per_record"],
+        )
+        shutil.copyfile(
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_per_transcript"],
+            paths["per_transcript"],
+        )
+
+
 def promote_direct_terminal_partial_read_overhang_replay(
     cases: list[Case],
     current_outdir: Path,
@@ -4581,6 +4697,250 @@ def mixed_gap_evidence_class(single_support: int, pair_support: int) -> str:
     return "no_read_pair_gap_bridge"
 
 
+def direct_terminal_partial_mixed_gap_bridge_input_stage(
+    args: argparse.Namespace,
+) -> str:
+    if args.run_direct_terminal_partial_post_bridge_gap_bridge_replay:
+        return "direct_terminal_partial_post_bridge_gap_bridge"
+    return "direct_terminal_partial_gap_bridge"
+
+
+def run_direct_terminal_partial_post_bridge_mixed_gap_bridge_replay(
+    cases: list[Case],
+    current_outdir: Path,
+    eval_k: int,
+    input_stage: str,
+) -> None:
+    evidence_rows = read_tsv(
+        current_outdir / "direct_terminal_partial_post_bridge_mixed_gap_evidence.tsv"
+    )
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        reads = list(
+            oriented_named_reads(
+                case.reads_dir / "reads_1.fq",
+                case.reads_dir / "reads_2.fq",
+            )
+        )
+        materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
+            case.label,
+            paths[input_stage],
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge"],
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_applied"],
+            evidence_rows,
+            reads,
+        )
+        command = build_eval_for_assembly_command(
+            case,
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge"],
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_eval"],
+            paths["direct_terminal_partial_post_bridge_mixed_gap_bridge_per_record"],
+            paths[
+                "direct_terminal_partial_post_bridge_mixed_gap_bridge_per_transcript"
+            ],
+            eval_k,
+        )
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+
+def materialize_direct_terminal_partial_post_bridge_mixed_gap_bridge_case(
+    label: str,
+    assembly: Path,
+    out: Path,
+    applied_out: Path,
+    evidence_rows: list[dict[str, str]],
+    reads: list[tuple[str, str]],
+) -> None:
+    records = read_fasta_records(assembly)
+    records_by_name = {fasta_record_name(header): seq for header, seq in records}
+    appended = []
+    applied_rows = []
+    replay_index = 1
+    for evidence in evidence_rows:
+        if evidence.get("label", "") != label:
+            continue
+        result = materialize_mixed_gap_bridge_evidence(
+            evidence,
+            records_by_name,
+            reads,
+            replay_index,
+        )
+        applied_rows.append(result)
+        if result["status"] == "applied":
+            appended.append(
+                (mixed_gap_bridge_header(result), result["stitched_sequence"])
+            )
+            replay_index += 1
+    write_fasta_records(out, records + appended)
+    write_tsv(
+        applied_out,
+        [
+            {
+                key: value
+                for key, value in row.items()
+                if key
+                in DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS
+            }
+            for row in applied_rows
+        ],
+        DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS,
+    )
+
+
+def materialize_mixed_gap_bridge_evidence(
+    evidence: dict[str, str],
+    records_by_name: dict[str, str],
+    reads: list[tuple[str, str]],
+    replay_index: int,
+) -> dict[str, str]:
+    if evidence.get("terminal_gap_bridge_evidence_class", "") != "single_read_spans_gap":
+        return mixed_gap_bridge_applied_row(
+            evidence,
+            "skipped_terminal_evidence",
+            "",
+            "",
+            [],
+            "",
+        )
+    left_seq = oriented_gap_left_sequence(
+        records_by_name.get(evidence.get("left_record", ""), ""),
+        evidence.get("terminal_left_kmer", ""),
+    )
+    right_seq = oriented_gap_right_sequence(
+        records_by_name.get(evidence.get("right_record", ""), ""),
+        evidence.get("terminal_right_kmer", ""),
+    )
+    if not left_seq:
+        return mixed_gap_bridge_applied_row(evidence, "missing_left_record", "", "", [], "")
+    if not right_seq:
+        return mixed_gap_bridge_applied_row(evidence, "missing_right_record", "", "", [], "")
+    inserts = mixed_gap_bridge_inserts_from_reads(
+        reads,
+        evidence.get("terminal_left_kmer", ""),
+        evidence.get("terminal_right_kmer", ""),
+    )
+    if not inserts:
+        return mixed_gap_bridge_applied_row(evidence, "no_read_bridge_insert", "", "", [], "")
+    selected, read_names = max(
+        inserts.items(),
+        key=lambda item: (len(item[1]), -len(item[0]), item[0]),
+    )
+    replay_record = f"direct_terminal_partial_post_bridge_mixed_gap_bridge_{replay_index}"
+    seq = left_seq + selected + right_seq
+    return mixed_gap_bridge_applied_row(
+        evidence,
+        "applied",
+        replay_record,
+        selected,
+        read_names,
+        seq,
+        distinct_bridge_inserts=len(inserts),
+    )
+
+
+def mixed_gap_bridge_inserts_from_reads(
+    reads: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+) -> dict[str, list[str]]:
+    if not left_kmer or not right_kmer:
+        return {}
+    inserts: dict[str, list[str]] = {}
+    for name, seq in reads:
+        insert = mixed_gap_bridge_insert_from_read(seq, left_kmer, right_kmer)
+        if insert is not None:
+            inserts.setdefault(insert, []).append(name)
+    return inserts
+
+
+def oriented_gap_left_sequence(sequence: str, terminal_left_kmer: str) -> str:
+    if not sequence or not terminal_left_kmer:
+        return sequence
+    if sequence.endswith(terminal_left_kmer):
+        return sequence
+    rc = reverse_complement(sequence)
+    if rc.endswith(terminal_left_kmer):
+        return rc
+    return sequence
+
+
+def oriented_gap_right_sequence(sequence: str, terminal_right_kmer: str) -> str:
+    if not sequence or not terminal_right_kmer:
+        return sequence
+    if sequence.startswith(terminal_right_kmer):
+        return sequence
+    rc = reverse_complement(sequence)
+    if rc.startswith(terminal_right_kmer):
+        return rc
+    return sequence
+
+
+def mixed_gap_bridge_insert_from_read(
+    seq: str,
+    left_kmer: str,
+    right_kmer: str,
+) -> str | None:
+    left_index = seq.find(left_kmer)
+    if left_index < 0:
+        return None
+    right_index = seq.find(right_kmer, left_index + len(left_kmer))
+    if right_index < 0:
+        return None
+    return seq[left_index + len(left_kmer) : right_index]
+
+
+def mixed_gap_bridge_applied_row(
+    evidence: dict[str, str],
+    status: str,
+    replay_record: str,
+    selected_insert: str,
+    read_names: list[str],
+    stitched_sequence: str,
+    distinct_bridge_inserts: int = 0,
+) -> dict[str, str]:
+    return {
+        "label": evidence.get("label", ""),
+        "candidate_id": evidence.get("candidate_id", ""),
+        "transcript": evidence.get("transcript", ""),
+        "gap_side": evidence.get("gap_side", ""),
+        "left_record": evidence.get("left_record", ""),
+        "right_record": evidence.get("right_record", ""),
+        "gap_bases": evidence.get("gap_bases", ""),
+        "terminal_left_kmer": evidence.get("terminal_left_kmer", ""),
+        "terminal_right_kmer": evidence.get("terminal_right_kmer", ""),
+        "selected_bridge_insert_bases": str(len(selected_insert))
+        if selected_insert
+        else "",
+        "selected_bridge_insert_sequence": selected_insert,
+        "selected_bridge_support": str(len(read_names)),
+        "selected_read_names": ";".join(read_names),
+        "distinct_bridge_inserts": str(distinct_bridge_inserts)
+        if distinct_bridge_inserts
+        else "",
+        "status": status,
+        "replay_record": replay_record,
+        "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",
+        "stitched_sequence": stitched_sequence,
+    }
+
+
+def mixed_gap_bridge_header(row: dict[str, str]) -> str:
+    return (
+        f"{row['replay_record']} candidate={row['candidate_id']} "
+        f"gap_side={row['gap_side']} left={row['left_record']} "
+        f"right={row['right_record']} support={row['selected_bridge_support']}"
+    )
+
+
+def oriented_named_reads(left_path: Path, right_path: Path):
+    for side, path in (("1", left_path), ("2", right_path)):
+        for index, sequence in enumerate(fastq_sequences(path), start=1):
+            name = f"read{index}/{side}"
+            yield name, sequence
+            yield name + "/rc", reverse_complement(sequence)
+
+
 def direct_terminal_partial_mixed_stitch_input_stage(args: argparse.Namespace) -> str:
     if args.run_direct_terminal_partial_post_bridge_gap_bridge_replay:
         return "direct_terminal_partial_post_bridge_gap_bridge"
@@ -5016,6 +5376,55 @@ def write_direct_terminal_partial_post_bridge_mixed_stitch_gate(
             read_metric_tsv(
                 case_paths(current_outdir, case)[
                     "direct_terminal_partial_post_bridge_mixed_stitch_eval"
+                ]
+            )
+            for case in cases
+        ]
+    )
+    rows.append(
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            "total",
+            base_avg,
+            replay_avg,
+            args,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
+    return rows
+
+
+def write_direct_terminal_partial_post_bridge_mixed_gap_bridge_gate(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+    args: argparse.Namespace,
+    input_stage: str,
+) -> list[dict[str, str]]:
+    input_eval_key = f"{input_stage}_eval"
+    rows = [
+        candidate_residual_read_overhang_as_assembly_gate_row(
+            case.label,
+            read_metric_tsv(case_paths(current_outdir, case)[input_eval_key]),
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_post_bridge_mixed_gap_bridge_eval"
+                ]
+            ),
+            args,
+        )
+        for case in cases
+    ]
+    base_avg = averaged_metrics(
+        [
+            read_metric_tsv(case_paths(current_outdir, case)[input_eval_key])
+            for case in cases
+        ]
+    )
+    replay_avg = averaged_metrics(
+        [
+            read_metric_tsv(
+                case_paths(current_outdir, case)[
+                    "direct_terminal_partial_post_bridge_mixed_gap_bridge_eval"
                 ]
             )
             for case in cases

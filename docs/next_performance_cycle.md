@@ -4,6 +4,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle744 materializes the Cycle743 terminal-supported mixed gap as an evaluated
+replay. The new
+`--run-direct-terminal-partial-post-bridge-mixed-gap-bridge-replay` path reads
+the mixed-gap terminal evidence, extracts the insert sequence between the two
+terminal flank k-mers from oriented reads, appends only
+`single_read_spans_gap` candidates, evaluates the appended assembly, and
+promotes it only when the assembly gate passes and full/partial/coverage
+improves. On the four-case panel, the replay successfully builds the yeast
+`YER011W_mRNA` bridge from five read observations with one distinct 50 bp
+insert, raising that transcript's best-hit coverage from `0.920611` to
+`0.995420`. It still remains partial, and the appended record increases
+uncontained records by `1` and chimeric rate by `0.005064` in `yeast_seed1`.
+The total mixed-gap bridge gate therefore fails and the replay stays
+diagnostic-only. Final promoted performance is unchanged from Cycle743:
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle734 | 4 | 0.605 | 0.920 | 0.783158 | 180.75 | 9.00 | 0.049125 |
+| Cycle743 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle744 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+
+The comparison table is
+`work/cycle744-terminal-mixed-gap-bridge-replay/cycle744_performance_comparison.tsv`,
+the precision gate is
+`work/cycle744-terminal-mixed-gap-bridge-replay/direct_terminal_partial_post_bridge_mixed_gap_bridge_gate.tsv`,
+and the materialized rows are in each case's
+`direct_terminal_partial_post_bridge_mixed_gap_bridge_applied.tsv`. The next
+conversion step should not simply promote terminal read-spanning inserts:
+`YER011W_mRNA` shows that even a read-supported insert can create a near-full
+alternative record without becoming full. The next probe should either split
+the residual boundary more precisely before stitching or add a stricter
+containment/chimera predictor before evaluating appended bridge records.
+
 Cycle743 tightens the Cycle742 mixed-gap read/pair evidence by separating
 whole-record k-mer support from terminal-flank support. The mixed gap evidence
 table now also reports the left gap-terminal suffix k-mer, the right

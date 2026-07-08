@@ -1594,6 +1594,41 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             "no_read_pair_gap_bridge",
         )
 
+    def test_materialize_mixed_gap_bridge_uses_terminal_read_insert(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.materialize_mixed_gap_bridge_evidence(
+            {
+                "label": "seedA",
+                "candidate_id": "cand1",
+                "transcript": "tx1",
+                "gap_side": "source_downstream",
+                "left_record": "leftA",
+                "right_record": "rightB",
+                "gap_bases": "12",
+                "terminal_left_kmer": "AAA",
+                "terminal_right_kmer": "CCC",
+                "terminal_gap_bridge_evidence_class": "single_read_spans_gap",
+            },
+            {
+                "leftA": "GGGAAA",
+                "rightB": "CCCGGG",
+            },
+            [
+                ("read1", "AAATTTCCC"),
+                ("read2", "AAATTTCCC"),
+                ("read3", "AAAGGGCCC"),
+            ],
+            1,
+        )
+
+        self.assertEqual(row["status"], "applied")
+        self.assertEqual(row["selected_bridge_insert_sequence"], "TTT")
+        self.assertEqual(row["selected_bridge_support"], "2")
+        self.assertEqual(row["distinct_bridge_inserts"], "2")
+        self.assertEqual(row["stitched_sequence"], "GGGAAATTTCCCGGG")
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:
