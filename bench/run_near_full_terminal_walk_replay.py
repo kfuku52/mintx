@@ -738,6 +738,28 @@ FULL_KMER_INTERNAL_GAP_CLOSEST_BLOCKED_EVIDENCE_FIELDS = [
     "recommended_evidence",
     "priority_score",
 ]
+FULL_KMER_INTERNAL_GAP_CLOSEST_PAIR_SPAN_OVERRIDE_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "replay_record",
+    "gap_bases",
+    "candidate_insert_bases",
+    "candidate_pair_span_in_library_supports",
+    "candidate_pair_span_medians",
+    "library_median",
+    "gap_closest_insert_bases",
+    "gap_closest_support",
+    "gap_closest_median",
+    "gap_closest_median_distance",
+    "best_pair_span_insert_bases",
+    "best_pair_span_support",
+    "best_pair_span_median",
+    "best_pair_span_median_distance",
+    "support_deficit_to_tie",
+    "support_deficit_to_win",
+    "override_status",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1774,6 +1796,12 @@ def main() -> int:
         write_full_kmer_internal_interval_gap_closest_blocked_evidence_worklist(
             args.outdir
             / "full_kmer_internal_interval_gap_closest_blocked_evidence_worklist.tsv",
+            args.outdir,
+        )
+        write_full_kmer_internal_interval_gap_closest_pair_span_override_audit(
+            args.outdir
+            / "full_kmer_internal_interval_gap_closest_pair_span_override_audit.tsv",
+            cases,
             args.outdir,
         )
         write_full_kmer_internal_repeat_copy_worklist(
@@ -8324,6 +8352,145 @@ def write_full_kmer_internal_interval_gap_closest_blocked_evidence_worklist(
         row["rank"] = str(index)
     write_tsv(path, rows, FULL_KMER_INTERNAL_GAP_CLOSEST_BLOCKED_EVIDENCE_FIELDS)
     return rows
+
+
+def write_full_kmer_internal_interval_gap_closest_pair_span_override_audit(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    blocked = {
+        (row.get("label", ""), row.get("replay_record", ""))
+        for row in read_tsv(
+            current_outdir
+            / "full_kmer_internal_interval_gap_closest_safe_probe_filter.tsv"
+        )
+        if row.get("filter_status", "") == "blocked"
+    }
+    rows = []
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        for applied in read_tsv(
+            paths["full_kmer_internal_interval_gap_closest_probe_applied"]
+        ):
+            key = (case.label, applied.get("replay_record", ""))
+            if key not in blocked:
+                continue
+            rows.append(
+                gap_closest_pair_span_override_audit_row(case.label, applied)
+            )
+    write_tsv(path, rows, FULL_KMER_INTERNAL_GAP_CLOSEST_PAIR_SPAN_OVERRIDE_FIELDS)
+    return rows
+
+
+def gap_closest_pair_span_override_audit_row(
+    label: str,
+    applied: dict[str, str],
+) -> dict[str, str]:
+    insert_bases = parse_int_list(
+        applied.get("selected_bridge_local_path_candidate_insert_bases", "")
+    )
+    supports = parse_int_list(
+        applied.get(
+            "selected_bridge_local_path_candidate_pair_span_in_library_supports", ""
+        )
+    )
+    medians = parse_int_list(
+        applied.get("selected_bridge_local_path_candidate_pair_span_medians", "")
+    )
+    library_median = int_or_none(applied.get("selected_bridge_pair_span_library_median", ""))
+    gap_bases = int_or_zero(applied.get("gap_bases", ""))
+    gap_index = gap_closest_candidate_index(insert_bases, gap_bases)
+    best_index = best_pair_span_candidate_index(
+        insert_bases,
+        supports,
+        medians,
+        library_median if library_median is not None else "",
+    )
+    gap_support = list_int_get(supports, gap_index)
+    best_support = list_int_get(supports, best_index)
+    gap_median = list_int_get(medians, gap_index)
+    best_median = list_int_get(medians, best_index)
+    support_deficit_to_tie = max(0, best_support - gap_support)
+    support_deficit_to_win = max(0, best_support - gap_support + 1)
+    return {
+        "label": label,
+        "candidate_id": applied.get("candidate_id", ""),
+        "transcript": applied.get("transcript", ""),
+        "replay_record": applied.get("replay_record", ""),
+        "gap_bases": applied.get("gap_bases", ""),
+        "candidate_insert_bases": ";".join(str(value) for value in insert_bases),
+        "candidate_pair_span_in_library_supports": ";".join(
+            str(value) for value in supports
+        ),
+        "candidate_pair_span_medians": ";".join(str(value) for value in medians),
+        "library_median": "" if library_median is None else str(library_median),
+        "gap_closest_insert_bases": list_int_value(insert_bases, gap_index),
+        "gap_closest_support": str(gap_support),
+        "gap_closest_median": str(gap_median) if gap_median >= 0 else "",
+        "gap_closest_median_distance": median_distance_text(gap_median, library_median),
+        "best_pair_span_insert_bases": list_int_value(insert_bases, best_index),
+        "best_pair_span_support": str(best_support),
+        "best_pair_span_median": str(best_median) if best_median >= 0 else "",
+        "best_pair_span_median_distance": median_distance_text(best_median, library_median),
+        "support_deficit_to_tie": str(support_deficit_to_tie),
+        "support_deficit_to_win": str(support_deficit_to_win),
+        "override_status": gap_closest_pair_span_override_status(
+            gap_support,
+            best_support,
+            gap_median,
+            best_median,
+            library_median,
+        ),
+    }
+
+
+def parse_int_list(value: str) -> list[int]:
+    out = []
+    for item in split_multi(value):
+        parsed = int_or_none(item)
+        if parsed is not None:
+            out.append(parsed)
+    return out
+
+
+def list_int_get(values: list[int], index: int | None) -> int:
+    if index is None or index < 0 or index >= len(values):
+        return -1
+    return values[index]
+
+
+def list_int_value(values: list[int], index: int | None) -> str:
+    value = list_int_get(values, index)
+    return "" if value < 0 else str(value)
+
+
+def median_distance_text(median: int, library_median: int | None) -> str:
+    if median < 0 or library_median is None:
+        return ""
+    return str(abs(median - library_median))
+
+
+def gap_closest_pair_span_override_status(
+    gap_support: int,
+    best_support: int,
+    gap_median: int,
+    best_median: int,
+    library_median: int | None,
+) -> str:
+    if gap_support < 0 or best_support < 0:
+        return "missing_pair_span_candidates"
+    if gap_support > best_support:
+        return "gap_closest_support_wins"
+    if gap_support == best_support:
+        gap_distance = abs(gap_median - library_median) if gap_median >= 0 and library_median is not None else 10**9
+        best_distance = abs(best_median - library_median) if best_median >= 0 and library_median is not None else 10**9
+        return (
+            "gap_closest_tie_breaks_by_median"
+            if gap_distance < best_distance
+            else "gap_closest_support_tied_not_better"
+        )
+    return "gap_closest_support_deficit"
 
 
 def gap_closest_blocked_evidence_worklist_row(

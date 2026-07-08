@@ -4,6 +4,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle768 adds a pair-span override audit for blocked risky gap-closest probes.
+The audit quantifies how far the gap-closest candidate is from overriding the
+pair-span-best repeat copy, including support deficits to tie/win and median
+distance from the library insert-size median.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle758 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle767 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle768 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle768-gap-closest-pair-span-override/cycle768_performance_comparison.tsv`.
+The new pair-span override audit is
+`work/cycle768-gap-closest-pair-span-override/full_kmer_internal_interval_gap_closest_pair_span_override_audit.tsv`.
+For yeast `YER011W_mRNA`, candidate inserts remain
+`14;50;86;122;158;194` with in-library supports `0;15;21;18;5;1` and medians
+`237;260;294;330;366;402` against library median `310`. The 122 bp
+gap-closest candidate has support 18 and median distance 20, while the 86 bp
+pair-span-best candidate has support 21 and median distance 16. The audit
+therefore marks `gap_closest_support_deficit`: the 122 bp candidate needs
+three additional in-library pair-span supports to tie and four to win, and it
+does not currently win the median tie-breaker either. The safe-probe gate still
+passes after blocking the record, so promoted metrics remain unchanged. The
+next evidence search should focus on finding genuinely independent near-gap
+sources or additional pair-spanning read pairs that specifically support the
+122 bp repeat copy.
+
 Cycle767 turns the blocked risky gap-closest probe state into an evidence
 worklist. The runner now writes
 `full_kmer_internal_interval_gap_closest_blocked_evidence_worklist.tsv`, ranking

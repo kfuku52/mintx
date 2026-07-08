@@ -2365,6 +2365,32 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["priority_score"], "191")
         self.assertEqual(row["repeat_copy_step_delta"], "1")
 
+    def test_gap_closest_pair_span_override_audit_reports_support_deficit(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.gap_closest_pair_span_override_audit_row(
+            "yeast_seed1",
+            {
+                "candidate_id": "candidate1",
+                "transcript": "YER011W_mRNA",
+                "replay_record": "probe1",
+                "gap_bases": "121",
+                "selected_bridge_pair_span_library_median": "310",
+                "selected_bridge_local_path_candidate_insert_bases": "14;50;86;122;158;194",
+                "selected_bridge_local_path_candidate_pair_span_in_library_supports": "0;15;21;18;5;1",
+                "selected_bridge_local_path_candidate_pair_span_medians": "237;260;294;330;366;402",
+            },
+        )
+
+        self.assertEqual(row["gap_closest_insert_bases"], "122")
+        self.assertEqual(row["gap_closest_support"], "18")
+        self.assertEqual(row["best_pair_span_insert_bases"], "86")
+        self.assertEqual(row["best_pair_span_support"], "21")
+        self.assertEqual(row["support_deficit_to_tie"], "3")
+        self.assertEqual(row["support_deficit_to_win"], "4")
+        self.assertEqual(row["override_status"], "gap_closest_support_deficit")
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
