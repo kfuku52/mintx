@@ -391,6 +391,10 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             0.0005,
         )
         self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_mean_coverage_delta,
+            -0.001,
+        )
+        self.assertEqual(
             args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase,
             6.0,
         )

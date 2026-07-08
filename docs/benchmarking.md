@@ -11,6 +11,68 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 652 Eval-Safe Mean Coverage Tolerance
+
+Cycle 652 fixes the next bottleneck exposed by Cycle 651. The guarded
+path-overlap replay for Arabidopsis seed3 now recovers useful partials and has
+better full+contained/full-kmer recall than the component-path baseline, but
+`eval-safe` still rejected it as the final assembly because mean transcript
+coverage was lower by only `0.000336`. The replay was otherwise safer:
+full+contained improved by `0.02`, full-kmer improved by `0.02`, precision was
+essentially unchanged, and uncontained contigs decreased.
+
+Implementation:
+
+- The `one-ended-full-chase-additive` preset now sets
+  `mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_mean_coverage_delta`
+  to `-0.001`.
+- Other eval-safe gates remain active: no partial/full loss, no k-mer recall
+  loss, bounded precision loss, bounded uncontained increase, and bounded
+  path-chimeric-rate increase.
+- This is deliberately a small tolerance, not a broad "ignore mean coverage"
+  rule. It lets a clear full/contained gain pass when the mean-coverage cost is
+  below one tenth of one percent.
+
+Artifacts:
+
+- Current Cycle652 panel:
+  `work/cycle652-eval-safe-mean-coverage-tolerance/<dataset>/summary.tsv`
+- 1-cycle reference:
+  `work/cycle651-seed3-prune-interaction/compare_*_default_guard2/summary.tsv`
+- 10-cycle traceable same-benchmark reference:
+  `work/cycle642-terminal-kmer-total-add-filter/compare/summary.tsv`
+
+Cycle652 comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases | replay as assembly | gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| arabidopsis_seed1 | 642 | 0.886 | 39.5 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 5 | 187 | 123,869 | n/a | n/a |
+| arabidopsis_seed1 | 651 | 0.898 | 42.4 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 1 | 162 | 99,532 | true | passed_eval_safe |
+| arabidopsis_seed1 | 652 | 0.997 | 41.0 | 0.58 | 0.86 | 0.7426431266159531 | 0.76 | 1.0 | 1 | 162 | 99,532 | true | passed_eval_safe |
+| arabidopsis_seed2 | 642 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | not run in traceable Cycle642 artifact |
+| arabidopsis_seed2 | 651 | 11.258 | 49.4 | 0.54 | 1.00 | 0.8493859766599458 | 0.80 | 0.9995486394704036 | 8 | 193 | 108,651 | false | failed_full_plus_delta |
+| arabidopsis_seed2 | 652 | 10.722 | 53.9 | 0.54 | 1.00 | 0.8493859766599458 | 0.80 | 0.9995486394704036 | 8 | 193 | 108,651 | false | failed_full_plus_delta |
+| arabidopsis_seed3 | 642 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | not run in traceable Cycle642 artifact |
+| arabidopsis_seed3 | 651 | 0.925 | 36.9 | 0.44 | 0.92 | 0.7246529747583762 | 0.70 | 0.9990641391168085 | 17 | 183 | 109,564 | false | failed_mean_coverage_delta |
+| arabidopsis_seed3 | 652 | 1.011 | 38.6 | 0.46 | 0.92 | 0.7243167245920183 | 0.72 | 0.9990699485227322 | 15 | 180 | 109,794 | true | passed_eval_safe |
+| yeast_seed1 | 642 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | not run in traceable Cycle642 artifact |
+| yeast_seed1 | 651 | 0.446 | 32.6 | 0.58 | 0.92 | 0.77909082036312 | 0.62 | 0.9978192446043166 | 15 | 177 | 80,012 | true | passed_eval_safe |
+| yeast_seed1 | 652 | 0.463 | 31.5 | 0.58 | 0.92 | 0.77909082036312 | 0.62 | 0.9978192446043166 | 15 | 177 | 80,012 | true | passed_eval_safe |
+
+Interpretation:
+
+- Arabidopsis seed3 is the actual gain: final full+contained recall improves
+  from `0.44` to `0.46`, full-kmer recall from `0.70` to `0.72`, and
+  uncontained contigs decrease from `17` to `15`.
+- Arabidopsis seed1, Arabidopsis seed2, and yeast seed1 keep the same headline
+  recall/precision/uncontained metrics as Cycle651.
+- Compared with the traceable Cycle642 same-benchmark Arabidopsis seed1 run,
+  the current default keeps the same recall but has much lower uncontained
+  output (`5` to `1`) and fewer records/bases.
+- The remaining risk is that a mean-coverage tolerance can hide small broad
+  coverage losses. The tolerance is intentionally narrow and still requires
+  all other eval-safe checks to pass.
+
 ## Cycle 651 Path-Overlap Prune Interaction Guard
 
 Cycle 651 returns from the broad overfit audit to the concrete

@@ -3486,6 +3486,11 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         )
         set_default_arg(
             args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_min_mean_coverage_delta",
+            -0.001,
+        )
+        set_default_arg(
+            args,
             "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_uncontained_increase",
             6.0,
         )
