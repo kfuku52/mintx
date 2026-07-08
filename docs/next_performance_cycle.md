@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle684 turns the Cycle681-Cycle683 near-full terminal-walk replay into a
+single runner. `bench/run_near_full_terminal_walk_replay.py` accepts repeated
+`--case LABEL=COMPONENT_FASTA:READ_DIR:TRUTH_FASTA` entries, runs
+`probe_partial_terminal_walk_extensions.py --selection-preset near-full-gap75`,
+feeds the resulting `walk_selected.tsv` into
+`materialize_partial_terminal_extensions.py --materialization-preset
+near-full-gap75-selected`, evaluates the materialized FASTA, and writes both
+`case_summary.tsv` and a cycle comparison table. The runner also supports
+`--dry-run` for command auditing and can include explicit 10-cycle and previous
+cycle rows via `--baseline-table/--baseline-cycle` and
+`--previous-table/--previous-cycle`. Running the four tracked cases through the
+runner reproduces the Cycle683 materialized sequence sets exactly and keeps the
+same metrics: mean full+contained recall `0.580`, partial/full recall `0.920`,
+mean transcript coverage `0.780393`, records `179.0`, uncontained `9.0`, and
+chimeric rate `0.049768`. Compared with the 10-cycle reference Cycle674,
+Cycle684 improves full+contained recall `0.555 -> 0.580` and mean transcript
+coverage `0.777473 -> 0.780393` while keeping uncontained at `9.0`. The
+comparison table is
+`work/cycle684-near-full-terminal-walk-runner/cycle684_performance_comparison.tsv`.
+
 Cycle683 moves the Cycle682 selected terminal-walk handoff into the
 materializer. `bench/materialize_partial_terminal_extensions.py` now accepts
 `--materialization-preset near-full-gap75-selected`, a replay preset for

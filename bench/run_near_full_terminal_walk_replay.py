@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Run the near-full terminal-walk probe/materializer replay panel."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PROBE_SCRIPT = SCRIPT_DIR / "probe_partial_terminal_walk_extensions.py"
+MATERIALIZE_SCRIPT = SCRIPT_DIR / "materialize_partial_terminal_extensions.py"
+EVALUATE_SCRIPT = SCRIPT_DIR / "evaluate_sim.py"
+
+METRICS = {
+    "full+contained_recall": "full_interval_or_truth_contained_recall",
+    "partial/full_recall": "partial_or_full_transcript_recall",
+    "mean_transcript_coverage": "mean_transcript_coverage",
+    "records": "assembly_records",
+    "uncontained": "uncontained_contigs",
+    "chimeric_rate": "path_chimeric_rate",
+}
+COMPARISON_FIELDS = [
+    "cycle",
+    "cases",
+    "full+contained_recall",
+    "partial/full_recall",
+    "mean_transcript_coverage",
+    "records",
+    "uncontained",
+    "chimeric_rate",
+]
+
+
+@dataclass(frozen=True)
+class Case:
+    label: str
+    component_fasta: Path
+    reads_dir: Path
+    truth_fasta: Path
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--case",
+        action="append",
+        default=[],
+        metavar="LABEL=COMPONENT_FASTA:READ_DIR:TRUTH_FASTA",
+        help="panel case; repeat for multiple cases",
+    )
+    parser.add_argument("--terminal-targets", required=True, type=Path)
+    parser.add_argument("--outdir", required=True, type=Path)
+    parser.add_argument("--cycle-label", default="Cycle684")
+    parser.add_argument("--baseline-table", type=Path)
+    parser.add_argument("--baseline-cycle")
+    parser.add_argument("--previous-table", type=Path)
+    parser.add_argument("--previous-cycle")
+    parser.add_argument("--eval-k", default="25")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    cases = [parse_case(spec) for spec in args.case]
+    if not cases:
+        raise SystemExit("at least one --case is required")
+    if not args.dry_run:
+        validate_inputs(args.terminal_targets, cases)
+
+    args.outdir.mkdir(parents=True, exist_ok=True)
+    commands = []
+    for case in cases:
+        paths = case_paths(args.outdir, case)
+        commands.extend(
+            [
+                build_probe_command(args.terminal_targets, case, paths),
+                build_materialize_command(case, paths),
+                build_eval_command(case, paths, args.eval_k),
+            ]
+        )
+
+    if args.dry_run:
+        write_commands(args.outdir / "commands.sh", commands)
+        return 0
+
+    for command in commands:
+        print("RUN", " ".join(command), flush=True)
+        subprocess.run(command, check=True)
+
+    write_case_summary(args.outdir, cases)
+    write_performance_comparison(
+        args.outdir / "cycle_performance_comparison.tsv",
+        args.cycle_label,
+        cases,
+        baseline_table=args.baseline_table,
+        baseline_cycle=args.baseline_cycle,
+        previous_table=args.previous_table,
+        previous_cycle=args.previous_cycle,
+    )
+    cycle_path = args.outdir / f"{args.cycle_label.lower()}_performance_comparison.tsv"
+    if cycle_path != args.outdir / "cycle_performance_comparison.tsv":
+        cycle_path.write_text((args.outdir / "cycle_performance_comparison.tsv").read_text())
+    return 0
+
+
+def parse_case(spec: str) -> Case:
+    if "=" not in spec:
+        raise SystemExit(f"--case must be LABEL=COMPONENT_FASTA:READ_DIR:TRUTH_FASTA, got {spec!r}")
+    label, rest = spec.split("=", 1)
+    parts = rest.split(":")
+    if not label or len(parts) != 3 or any(not part for part in parts):
+        raise SystemExit(f"--case must be LABEL=COMPONENT_FASTA:READ_DIR:TRUTH_FASTA, got {spec!r}")
+    return Case(label, Path(parts[0]), Path(parts[1]), Path(parts[2]))
+
+
+def validate_inputs(terminal_targets: Path, cases: list[Case]) -> None:
+    missing = [terminal_targets] if not terminal_targets.exists() else []
+    for case in cases:
+        missing.extend(
+            path
+            for path in [
+                case.component_fasta,
+                case.reads_dir / "reads_1.fq",
+                case.reads_dir / "reads_2.fq",
+                case.truth_fasta,
+            ]
+            if not path.exists()
+        )
+    if missing:
+        raise SystemExit("missing required inputs: " + ", ".join(str(path) for path in missing))
+
+
+def case_paths(outdir: Path, case: Case) -> dict[str, Path]:
+    case_dir = outdir / case.label
+    return {
+        "dir": case_dir,
+        "walk_candidates": case_dir / "walk_candidates.tsv",
+        "walk_selected": case_dir / "walk_selected.tsv",
+        "walk_summary": case_dir / "walk_summary.tsv",
+        "walk_extensions": case_dir / "walk_extensions.fa",
+        "probe_union": case_dir / "mintx.probe_walk_gap75_union.fa",
+        "materialized": case_dir / "mintx.materialized_walk_gap75.fa",
+        "applied": case_dir / "applied.tsv",
+        "applied_selected": case_dir / "applied_selected.tsv",
+        "materialize_summary": case_dir / "materialize_summary.tsv",
+        "eval": case_dir / "eval.tsv",
+        "per_record": case_dir / "per_record.tsv",
+        "per_transcript": case_dir / "per_transcript.tsv",
+    }
+
+
+def build_probe_command(terminal_targets: Path, case: Case, paths: dict[str, Path]) -> list[str]:
+    return [
+        sys.executable,
+        str(PROBE_SCRIPT),
+        "--selection-preset",
+        "near-full-gap75",
+        "--terminal-targets",
+        str(terminal_targets),
+        "--component-fasta",
+        str(case.component_fasta),
+        "--label",
+        case.label,
+        "--left",
+        str(case.reads_dir / "reads_1.fq"),
+        "--right",
+        str(case.reads_dir / "reads_2.fq"),
+        "--out",
+        str(paths["walk_candidates"]),
+        "--selected-out",
+        str(paths["walk_selected"]),
+        "--summary-out",
+        str(paths["walk_summary"]),
+        "--fasta-out",
+        str(paths["walk_extensions"]),
+        "--union-fasta-out",
+        str(paths["probe_union"]),
+    ]
+
+
+def build_materialize_command(case: Case, paths: dict[str, Path]) -> list[str]:
+    return [
+        sys.executable,
+        str(MATERIALIZE_SCRIPT),
+        "--materialization-preset",
+        "near-full-gap75-selected",
+        "--component-fasta",
+        str(case.component_fasta),
+        "--terminal-extensions",
+        str(paths["walk_selected"]),
+        "--out",
+        str(paths["materialized"]),
+        "--applied-out",
+        str(paths["applied"]),
+        "--selected-out",
+        str(paths["applied_selected"]),
+        "--summary-out",
+        str(paths["materialize_summary"]),
+    ]
+
+
+def build_eval_command(case: Case, paths: dict[str, Path], eval_k: str) -> list[str]:
+    return [
+        sys.executable,
+        str(EVALUATE_SCRIPT),
+        "--truth",
+        str(case.truth_fasta),
+        "--assembly",
+        str(paths["materialized"]),
+        "--out",
+        str(paths["eval"]),
+        "--per-record-out",
+        str(paths["per_record"]),
+        "--per-transcript-out",
+        str(paths["per_transcript"]),
+        "-k",
+        str(eval_k),
+    ]
+
+
+def write_commands(path: Path, commands: list[list[str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for command in commands:
+            handle.write(" ".join(shell_quote(part) for part in command) + "\n")
+
+
+def shell_quote(value: str) -> str:
+    if not value:
+        return "''"
+    if all(ch.isalnum() or ch in "./_-=:" for ch in value):
+        return value
+    return "'" + value.replace("'", "'\"'\"'") + "'"
+
+
+def write_case_summary(outdir: Path, cases: list[Case]) -> None:
+    rows = []
+    for case in cases:
+        paths = case_paths(outdir, case)
+        materialize = read_single_tsv(paths["materialize_summary"])
+        eval_metrics = read_metric_tsv(paths["eval"])
+        rows.append(
+            {
+                "label": case.label,
+                "selected_walk_rows": materialize.get("candidate_rows", "0"),
+                "applied_walk_rows": materialize.get("applied_walk_rows", "0"),
+                "records": eval_metrics.get("assembly_records", ""),
+                "full+contained_recall": eval_metrics.get(
+                    "full_interval_or_truth_contained_recall", ""
+                ),
+                "partial/full_recall": eval_metrics.get(
+                    "partial_or_full_transcript_recall", ""
+                ),
+                "mean_transcript_coverage": eval_metrics.get(
+                    "mean_transcript_coverage", ""
+                ),
+                "uncontained": eval_metrics.get("uncontained_contigs", ""),
+                "chimeric_rate": eval_metrics.get("path_chimeric_rate", ""),
+            }
+        )
+    write_tsv(outdir / "case_summary.tsv", rows, list(rows[0]))
+
+
+def write_performance_comparison(
+    path: Path,
+    cycle_label: str,
+    cases: list[Case],
+    *,
+    baseline_table: Path | None,
+    baseline_cycle: str | None,
+    previous_table: Path | None,
+    previous_cycle: str | None,
+) -> None:
+    outdir = path.parent
+    rows = []
+    if baseline_table and baseline_cycle:
+        rows.append(read_comparison_row(baseline_table, baseline_cycle))
+    if previous_table and previous_cycle:
+        rows.append(read_comparison_row(previous_table, previous_cycle))
+    rows.append(current_comparison_row(outdir, cycle_label, cases))
+    write_tsv(path, rows, COMPARISON_FIELDS)
+
+
+def read_comparison_row(path: Path, cycle: str) -> dict[str, str]:
+    with path.open() as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            if row.get("cycle") == cycle:
+                return normalize_comparison_row(row)
+    raise SystemExit(f"{path}: cycle {cycle!r} not found")
+
+
+def normalize_comparison_row(row: dict[str, str]) -> dict[str, str]:
+    return {
+        "cycle": row["cycle"],
+        "cases": row.get("cases", "4"),
+        "full+contained_recall": row.get(
+            "full+contained_recall", row.get("full_contained_recall", "")
+        ),
+        "partial/full_recall": row.get(
+            "partial/full_recall", row.get("partial_full_recall", "")
+        ),
+        "mean_transcript_coverage": row["mean_transcript_coverage"],
+        "records": row["records"],
+        "uncontained": row["uncontained"],
+        "chimeric_rate": row["chimeric_rate"],
+    }
+
+
+def current_comparison_row(outdir: Path, cycle_label: str, cases: list[Case]) -> dict[str, str]:
+    values = {out_name: [] for out_name in METRICS}
+    for case in cases:
+        eval_metrics = read_metric_tsv(case_paths(outdir, case)["eval"])
+        for out_name, metric_name in METRICS.items():
+            values[out_name].append(float(eval_metrics[metric_name]))
+    row = {"cycle": cycle_label, "cases": str(len(cases))}
+    for out_name, numbers in values.items():
+        row[out_name] = f"{sum(numbers) / len(numbers):.12g}"
+    return row
+
+
+def read_metric_tsv(path: Path) -> dict[str, str]:
+    metrics = {}
+    with path.open() as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            metrics[row["metric"]] = row["value"]
+    return metrics
+
+
+def read_single_tsv(path: Path) -> dict[str, str]:
+    with path.open() as handle:
+        return next(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
