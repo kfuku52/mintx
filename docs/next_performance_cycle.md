@@ -4,6 +4,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle720 adds provenance and an empty-plan guard for the residual read-overhang
+replay input. `bench/run_near_full_terminal_walk_replay.py` now writes
+`candidate_residual_read_overhang_plan_input_summary.tsv` before executing the
+read-overhang stage, summarizing per label and in total: candidate-delta row
+counts, candidate impact baseline names, candidate effect-class counts,
+residual rows, residual effect-class counts, component recovery plan rows, and
+recovery-route counts. The new
+`--candidate-residual-read-overhang-require-nonempty-plan` option fails before
+replay when the component recovery plan is empty, making the Cycle719
+baseline-drift failure mode visible instead of silently dropping the
+partial-to-full overhang opportunity. Running Cycle720 with the nonempty-plan
+guard and as-assembly gate keeps the same accepted seed3 recovery. The plan
+input total row reports `candidate_delta_rows=7`,
+`candidate_delta_impact_baselines=cycle674-source-sink-contained-reject:7`,
+`candidate_delta_effect_class_counts=coverage_gain:1;full_plus_gain:6`,
+`residual_rows=1`, `residual_effect_class_counts=coverage_gain:1`,
+`component_recovery_plan_rows=1`, and
+`component_recovery_route_counts=raw_graph_or_component_recovery_required:1`.
+The as-assembly gate still passes with aggregate `full_plus_delta=0.005`,
+`mean_coverage_delta=0.000273390036452`, `uncontained_delta=0`, and
+`records_delta=0.25`. Across the four-case panel, Cycle720 matches Cycle719
+and keeps the gain over Cycle710: full+contained recall `0.590` versus `0.585`,
+partial/full recall `0.920`, mean transcript coverage `0.781123` versus
+`0.780850`, records `179.75`, uncontained `9.0`, and chimeric rate
+`0.049511`. The comparison table is
+`work/cycle720-read-overhang-plan-input-summary/cycle720_performance_comparison.tsv`,
+and the plan input summary is
+`work/cycle720-read-overhang-plan-input-summary/candidate_residual_read_overhang_plan_input_summary.tsv`.
+
 Cycle719 adds an explicit as-assembly gate for the residual read-overhang replay.
 `bench/run_near_full_terminal_walk_replay.py` now writes
 `candidate_residual_read_overhang_as_assembly_gate.tsv` before optional replay

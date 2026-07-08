@@ -296,6 +296,16 @@ CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS = [
     "status_counts",
     "transcript_status_deltas",
 ]
+CANDIDATE_RESIDUAL_READ_OVERHANG_PLAN_INPUT_FIELDS = [
+    "label",
+    "candidate_delta_rows",
+    "candidate_delta_impact_baselines",
+    "candidate_delta_effect_class_counts",
+    "residual_rows",
+    "residual_effect_class_counts",
+    "component_recovery_plan_rows",
+    "component_recovery_route_counts",
+]
 CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS = [
     "label",
     "gate_status",
@@ -416,6 +426,11 @@ def main() -> int:
         "--candidate-residual-read-overhang-require-as-assembly-gate",
         action="store_true",
         help="fail before promotion when the read-overhang as-assembly gate fails",
+    )
+    parser.add_argument(
+        "--candidate-residual-read-overhang-require-nonempty-plan",
+        action="store_true",
+        help="fail before read-overhang replay when the recovery plan has no rows",
     )
     parser.add_argument(
         "--candidate-residual-read-overhang-as-assembly-min-full-plus-delta",
@@ -622,6 +637,21 @@ def main() -> int:
                 args.outdir / "candidate_residual_next_stage_run_summary.tsv",
             )
         if args.run_candidate_residual_read_overhang_replay:
+            plan_input_rows = write_candidate_residual_read_overhang_plan_input_summary(
+                args.outdir / "candidate_residual_read_overhang_plan_input_summary.tsv",
+                args.outdir / "candidate_delta_summary.tsv",
+                args.outdir / "candidate_residual_summary.tsv",
+                args.outdir / "candidate_residual_component_recovery_plan.tsv",
+                cases,
+            )
+            if (
+                args.candidate_residual_read_overhang_require_nonempty_plan
+                and int(plan_input_rows[-1]["component_recovery_plan_rows"]) == 0
+            ):
+                raise SystemExit(
+                    "candidate residual read-overhang plan is empty; check "
+                    "candidate-impact baseline and residual filters"
+                )
             run_candidate_residual_read_overhang_replay(
                 args.outdir / "candidate_residual_component_recovery_plan.tsv",
                 cases,
@@ -2337,6 +2367,68 @@ def promote_candidate_residual_read_overhang_replay(
             paths["residual_read_overhang_per_transcript"],
             paths["per_transcript"],
         )
+
+
+def write_candidate_residual_read_overhang_plan_input_summary(
+    path: Path,
+    candidate_delta_path: Path,
+    residual_path: Path,
+    component_recovery_plan_path: Path,
+    cases: list[Case],
+) -> list[dict[str, str]]:
+    candidate_rows = read_tsv(candidate_delta_path)
+    residual_rows = read_tsv(residual_path)
+    plan_rows = read_tsv(component_recovery_plan_path)
+    labels = [case.label for case in cases]
+    rows = [
+        candidate_residual_read_overhang_plan_input_row(
+            label,
+            [row for row in candidate_rows if row.get("label", "") == label],
+            [row for row in residual_rows if row.get("label", "") == label],
+            [row for row in plan_rows if row.get("label", "") == label],
+        )
+        for label in labels
+    ]
+    rows.append(
+        candidate_residual_read_overhang_plan_input_row(
+            "total",
+            candidate_rows,
+            residual_rows,
+            plan_rows,
+        )
+    )
+    write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_PLAN_INPUT_FIELDS)
+    return rows
+
+
+def candidate_residual_read_overhang_plan_input_row(
+    label: str,
+    candidate_rows: list[dict[str, str]],
+    residual_rows: list[dict[str, str]],
+    plan_rows: list[dict[str, str]],
+) -> dict[str, str]:
+    return {
+        "label": label,
+        "candidate_delta_rows": str(len(candidate_rows)),
+        "candidate_delta_impact_baselines": counter_text(
+            Counter(
+                row.get("impact_baseline", "")
+                for row in candidate_rows
+                if row.get("impact_baseline", "")
+            )
+        ),
+        "candidate_delta_effect_class_counts": counter_text(
+            Counter(row.get("effect_class", "") for row in candidate_rows)
+        ),
+        "residual_rows": str(len(residual_rows)),
+        "residual_effect_class_counts": counter_text(
+            Counter(row.get("effect_class", "") for row in residual_rows)
+        ),
+        "component_recovery_plan_rows": str(len(plan_rows)),
+        "component_recovery_route_counts": counter_text(
+            Counter(row.get("next_recovery_route", "") for row in plan_rows)
+        ),
+    }
 
 
 def write_candidate_residual_read_overhang_summary(

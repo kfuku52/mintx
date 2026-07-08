@@ -881,6 +881,61 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "single_read_unique_overhang_with_mate_source_support:1",
             )
 
+    def test_read_overhang_plan_input_summary_reports_baseline_and_empty_plan(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate_delta = root / "candidate_delta.tsv"
+            candidate_delta.write_text(
+                "label\timpact_baseline\teffect_class\n"
+                "seedA\tcycle674\tcoverage_gain\n"
+                "seedA\tcycle674\tno_measured_effect\n"
+                "seedB\tcycle718\tno_measured_effect\n"
+            )
+            residual = root / "candidate_residual.tsv"
+            residual.write_text(
+                "label\teffect_class\n"
+                "seedA\tcoverage_gain\n"
+            )
+            plan = root / "component_recovery_plan.tsv"
+            plan.write_text(
+                "label\tnext_recovery_route\n"
+                "seedA\traw_graph_or_component_recovery_required\n"
+            )
+
+            sys.path.insert(0, str(Path(__file__).parent))
+            import run_near_full_terminal_walk_replay as module
+
+            out = root / "plan_input_summary.tsv"
+            rows = module.write_candidate_residual_read_overhang_plan_input_summary(
+                out,
+                candidate_delta,
+                residual,
+                plan,
+                [
+                    module.Case(
+                        "seedA", Path("component.fa"), Path("readsA"), Path("truth.fa")
+                    ),
+                    module.Case(
+                        "seedB", Path("component.fa"), Path("readsB"), Path("truth.fa")
+                    ),
+                ],
+            )
+
+            self.assertEqual([row["label"] for row in rows], ["seedA", "seedB", "total"])
+            self.assertEqual(rows[0]["candidate_delta_rows"], "2")
+            self.assertEqual(rows[0]["candidate_delta_impact_baselines"], "cycle674:2")
+            self.assertEqual(
+                rows[0]["candidate_delta_effect_class_counts"],
+                "coverage_gain:1;no_measured_effect:1",
+            )
+            self.assertEqual(rows[0]["residual_rows"], "1")
+            self.assertEqual(rows[0]["component_recovery_plan_rows"], "1")
+            self.assertEqual(rows[1]["component_recovery_plan_rows"], "0")
+            self.assertEqual(rows[2]["candidate_delta_impact_baselines"], "cycle674:2;cycle718:1")
+            self.assertEqual(rows[2]["component_recovery_plan_rows"], "1")
+
     def test_read_overhang_as_assembly_gate_accepts_safe_gain(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
