@@ -287,8 +287,14 @@ CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS = [
     "appended_bases",
     "unique_overhang_rows",
     "mate_source_supported_rows",
+    "applied_transcripts",
+    "full_plus_gain",
+    "partial_or_full_gain",
+    "total_delta_covered_bases",
+    "total_largest_gap_reduction_bases",
     "risk_class_counts",
     "status_counts",
+    "transcript_status_deltas",
 ]
 CANDIDATE_REJECT_SUMMARY_FIELDS = [
     "label",
@@ -2283,6 +2289,9 @@ def write_candidate_residual_read_overhang_summary(
     current_outdir: Path,
 ) -> None:
     rows = []
+    baseline_by_key = read_candidate_delta_transcript_baseline(
+        current_outdir / "candidate_delta_summary.tsv"
+    )
     totals = {
         "label": "total",
         "plan_rows": 0,
@@ -2292,12 +2301,19 @@ def write_candidate_residual_read_overhang_summary(
         "appended_bases": 0,
         "unique_overhang_rows": 0,
         "mate_source_supported_rows": 0,
+        "applied_transcripts": 0,
+        "full_plus_gain": 0,
+        "partial_or_full_gain": 0,
+        "total_delta_covered_bases": 0,
+        "total_largest_gap_reduction_bases": 0,
     }
     risk_counts: Counter[str] = Counter()
     status_counts: Counter[str] = Counter()
+    status_delta_counts: Counter[str] = Counter()
     for case in cases:
         row = candidate_residual_read_overhang_summary_row(
-            case_paths(current_outdir, case)
+            case_paths(current_outdir, case),
+            baseline_by_key,
         )
         rows.append(row)
         for field in totals:
@@ -2306,19 +2322,29 @@ def write_candidate_residual_read_overhang_summary(
             totals[field] += int(row.get(field, "0") or "0")
         risk_counts.update(parse_counter_text(row.get("risk_class_counts", "")))
         status_counts.update(parse_counter_text(row.get("status_counts", "")))
+        status_delta_counts.update(
+            parse_counter_text(row.get("transcript_status_deltas", ""))
+        )
     total_row = {field: str(value) for field, value in totals.items()}
     total_row["risk_class_counts"] = counter_text(risk_counts)
     total_row["status_counts"] = counter_text(status_counts)
+    total_row["transcript_status_deltas"] = counter_text(status_delta_counts)
     rows.append(total_row)
     write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_SUMMARY_FIELDS)
 
 
 def candidate_residual_read_overhang_summary_row(
     paths: dict[str, Path],
+    baseline_by_key: dict[tuple[str, str, str], dict[str, str]],
 ) -> dict[str, str]:
     summary = read_single_tsv(paths["residual_read_overhang_summary"])
     applied_rows = read_tsv(paths["residual_read_overhang_applied"])
     status_counts = Counter(row.get("status", "") for row in applied_rows)
+    transcript_effect = residual_read_overhang_transcript_effect(
+        paths,
+        applied_rows,
+        baseline_by_key,
+    )
     return {
         "label": paths["dir"].name,
         "plan_rows": summary.get("plan_rows", "0"),
@@ -2328,9 +2354,98 @@ def candidate_residual_read_overhang_summary_row(
         "appended_bases": summary.get("appended_bases", "0"),
         "unique_overhang_rows": summary.get("unique_overhang_rows", "0"),
         "mate_source_supported_rows": summary.get("mate_source_supported_rows", "0"),
+        "applied_transcripts": str(transcript_effect["applied_transcripts"]),
+        "full_plus_gain": str(transcript_effect["full_plus_gain"]),
+        "partial_or_full_gain": str(transcript_effect["partial_or_full_gain"]),
+        "total_delta_covered_bases": str(
+            transcript_effect["total_delta_covered_bases"]
+        ),
+        "total_largest_gap_reduction_bases": str(
+            transcript_effect["total_largest_gap_reduction_bases"]
+        ),
         "risk_class_counts": summary.get("risk_class_counts", ""),
         "status_counts": counter_text(status_counts),
+        "transcript_status_deltas": counter_text(
+            transcript_effect["status_delta_counts"]
+        ),
     }
+
+
+def read_candidate_delta_transcript_baseline(
+    path: Path,
+) -> dict[tuple[str, str, str], dict[str, str]]:
+    if not path.exists():
+        return {}
+    out = {}
+    for row in read_tsv(path):
+        transcripts = split_multi(row.get("transcripts", ""))
+        statuses = split_multi(row.get("current_statuses", ""))
+        covered = split_multi(row.get("current_covered_bases", ""))
+        gaps = split_multi(row.get("current_largest_gap_bases", ""))
+        for index, transcript in enumerate(transcripts):
+            out[(row.get("label", ""), row.get("candidate_id", ""), transcript)] = {
+                "status": list_get(statuses, index),
+                "covered_bases": list_get(covered, index),
+                "largest_gap_bases": list_get(gaps, index),
+            }
+    return out
+
+
+def residual_read_overhang_transcript_effect(
+    paths: dict[str, Path],
+    applied_rows: list[dict[str, str]],
+    baseline_by_key: dict[tuple[str, str, str], dict[str, str]],
+) -> dict[str, object]:
+    post_transcripts = read_transcripts(paths["residual_read_overhang_per_transcript"])
+    status_delta_counts: Counter[str] = Counter()
+    applied_transcripts = 0
+    full_plus_gain = 0
+    partial_or_full_gain = 0
+    total_delta_covered_bases = 0
+    total_largest_gap_reduction_bases = 0
+    for applied in applied_rows:
+        if applied.get("status", "") != "applied":
+            continue
+        label = applied.get("label", "")
+        candidate_id = applied.get("candidate_id", "")
+        for transcript in split_multi(applied.get("transcripts", "")):
+            baseline = baseline_by_key.get((label, candidate_id, transcript), {})
+            post = post_transcripts.get(transcript, {})
+            if not post:
+                continue
+            applied_transcripts += 1
+            baseline_status = baseline.get("status", "")
+            post_status = post.get("status", "")
+            delta = status_delta(baseline_status, post_status)
+            status_delta_counts[delta] += 1
+            if not_full_plus(baseline_status) and is_full_plus(post_status):
+                full_plus_gain += 1
+            if not_partial_or_full(baseline_status) and is_partial_or_full(post_status):
+                partial_or_full_gain += 1
+            total_delta_covered_bases += int_or_zero(
+                delta_int(
+                    baseline.get("covered_bases", ""),
+                    post.get("covered_bases", ""),
+                )
+            )
+            total_largest_gap_reduction_bases -= int_or_zero(
+                delta_int(
+                    baseline.get("largest_gap_bases", ""),
+                    post.get("largest_gap_bases", ""),
+                )
+            )
+    return {
+        "applied_transcripts": applied_transcripts,
+        "full_plus_gain": full_plus_gain,
+        "partial_or_full_gain": partial_or_full_gain,
+        "total_delta_covered_bases": total_delta_covered_bases,
+        "total_largest_gap_reduction_bases": total_largest_gap_reduction_bases,
+        "status_delta_counts": status_delta_counts,
+    }
+
+
+def list_get(values: list[str], index: int) -> str:
+    return values[index] if index < len(values) else ""
 
 
 def parse_counter_text(value: str) -> Counter[str]:

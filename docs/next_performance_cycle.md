@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle718 extends `candidate_residual_read_overhang_summary.tsv` with transcript
+effect columns, so the runner-level overhang summary reports not only which
+risky candidates were applied but also what they changed. The summary now
+compares applied overhang transcripts against the pre-overhang
+`candidate_delta_summary.tsv` state and records applied transcript count,
+full+contained gains, partial/full gains, covered-base deltas, largest-gap
+reductions, and transcript status-delta counts. Running the Cycle717 integrated
+replay shows the single seed3 overhang converts `AT3G46440.1` from partial to
+full: total `applied_transcripts=1`, `full_plus_gain=1`,
+`partial_or_full_gain=0`, `total_delta_covered_bases=90`,
+`total_largest_gap_reduction_bases=83`, and
+`transcript_status_deltas=partial->full:1`. Across the four-case panel, Cycle718
+matches Cycle717 and keeps the gain over Cycle708: full+contained recall `0.590`
+versus `0.585`, partial/full recall `0.920`, mean transcript coverage
+`0.781123` versus `0.780850`, records `179.75`, uncontained `9.0`, and chimeric
+rate `0.049511`. The comparison table is
+`work/cycle718-read-overhang-effect-summary/cycle718_performance_comparison.tsv`.
+
 Cycle717 adds runner-level aggregation for residual read-overhang replay outputs.
 `run_near_full_terminal_walk_replay.py` now writes
 `candidate_residual_read_overhang_summary.tsv`, collecting each case's

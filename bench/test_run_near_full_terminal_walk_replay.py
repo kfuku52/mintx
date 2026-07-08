@@ -806,6 +806,11 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             for case in cases:
                 paths = module.case_paths(root / "out", case)
                 paths["dir"].mkdir(parents=True)
+            (root / "out" / "candidate_delta_summary.tsv").write_text(
+                "label\tcandidate_id\ttranscripts\tcurrent_statuses\t"
+                "current_covered_bases\tcurrent_largest_gap_bases\n"
+                "seedA\twalk1\ttx1\tpartial\t100\t80\n"
+            )
             summary_a = module.case_paths(root / "out", cases[0])[
                 "residual_read_overhang_summary"
             ]
@@ -819,7 +824,17 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             applied_a = module.case_paths(root / "out", cases[0])[
                 "residual_read_overhang_applied"
             ]
-            applied_a.write_text("candidate_id\tstatus\nwalk1\tapplied\n")
+            applied_a.write_text(
+                "label\tcandidate_id\ttranscripts\tstatus\n"
+                "seedA\twalk1\ttx1\tapplied\n"
+            )
+            per_tx_a = module.case_paths(root / "out", cases[0])[
+                "residual_read_overhang_per_transcript"
+            ]
+            per_tx_a.write_text(
+                "transcript\tstatus\tcovered_bases\tlargest_gap_bases\n"
+                "tx1\tfull\t150\t20\n"
+            )
             summary_b = module.case_paths(root / "out", cases[1])[
                 "residual_read_overhang_summary"
             ]
@@ -832,7 +847,13 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             applied_b = module.case_paths(root / "out", cases[1])[
                 "residual_read_overhang_applied"
             ]
-            applied_b.write_text("candidate_id\tstatus\n")
+            applied_b.write_text("label\tcandidate_id\ttranscripts\tstatus\n")
+            per_tx_b = module.case_paths(root / "out", cases[1])[
+                "residual_read_overhang_per_transcript"
+            ]
+            per_tx_b.write_text(
+                "transcript\tstatus\tcovered_bases\tlargest_gap_bases\n"
+            )
 
             out = root / "out" / "candidate_residual_read_overhang_summary.tsv"
             module.write_candidate_residual_read_overhang_summary(
@@ -848,8 +869,13 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 ["seedA", "seedB", "total"],
             )
             self.assertEqual(rows[2]["applied_rows"], "1")
+            self.assertEqual(rows[2]["applied_transcripts"], "1")
+            self.assertEqual(rows[2]["full_plus_gain"], "1")
+            self.assertEqual(rows[2]["total_delta_covered_bases"], "50")
+            self.assertEqual(rows[2]["total_largest_gap_reduction_bases"], "60")
             self.assertEqual(rows[2]["appended_bases"], "259")
             self.assertEqual(rows[2]["status_counts"], "applied:1")
+            self.assertEqual(rows[2]["transcript_status_deltas"], "partial->full:1")
             self.assertEqual(
                 rows[2]["risk_class_counts"],
                 "single_read_unique_overhang_with_mate_source_support:1",
