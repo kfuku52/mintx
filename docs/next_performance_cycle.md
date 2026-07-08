@@ -4,6 +4,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle669 turns the current safe terminal zero-support trim probe settings into
+a named reproducibility preset. `bench/probe_terminal_zero_support_trims.py`
+now accepts `--selection-preset source-sink-contained-skip`, which enables the
+Cycle668 operating point in one flag: side-aware source-sink `bases=N`
+emission, matching side-marker requirement, offset-rescued short trims, and
+other-record containment suppression. The preset is intentionally a
+reproducibility/operability step rather than a new recall sweep. On the four
+tracked degraded cases, preset output is byte-identical to Cycle668: mean
+full+contained recall is `0.555`, partial/full recall is `0.920`, mean
+transcript coverage is `0.777473`, records are `177.75`, and uncontained
+records remain `9.0`. Compared with the 10-cycle reference Cycle659, recall is
+unchanged, mean transcript coverage is slightly higher
+(`0.777218661 -> 0.777473`), records rise slightly (`177.5 -> 177.75`), and
+uncontained remains `9.0`. The comparison table is
+`work/cycle669-source-sink-contained-skip-preset/cycle669_performance_comparison.tsv`.
+
 Cycle668 adds a truth-free redundancy guard to the terminal zero-support trim
 probe. `--skip-other-contained-trims` suppresses an emitted trim when the
 trimmed sequence is already exact-contained in another input assembly record

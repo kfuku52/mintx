@@ -52,6 +52,7 @@ SUMMARY_FIELDS = [
     "require_source_sink_side_marker",
     "allow_source_sink_offset_short_trim",
     "skip_other_contained_trims",
+    "selection_preset",
 ]
 
 
@@ -63,6 +64,12 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--candidates-out", required=True)
     parser.add_argument("--summary-out", required=True)
+    parser.add_argument(
+        "--selection-preset",
+        choices=["manual", "source-sink-contained-skip"],
+        default="manual",
+        help="named selection/emission preset for reproducible terminal trim probes",
+    )
     parser.add_argument("--k", type=int, default=25)
     parser.add_argument("--max-terminal-count", type=int, default=0)
     parser.add_argument("--min-trim-bases", type=int, default=5)
@@ -117,6 +124,7 @@ def main() -> int:
     )
     parser.add_argument("--record-prefix", default="terminal_zero_support_trim")
     args = parser.parse_args()
+    apply_selection_preset(args)
 
     if args.k <= 0:
         raise SystemExit("--k must be positive")
@@ -196,9 +204,20 @@ def main() -> int:
             "require_source_sink_side_marker": str(int(args.require_source_sink_side_marker)),
             "allow_source_sink_offset_short_trim": str(int(args.allow_source_sink_offset_short_trim)),
             "skip_other_contained_trims": str(int(args.skip_other_contained_trims)),
+            "selection_preset": args.selection_preset,
         },
     )
     return 0
+
+
+def apply_selection_preset(args: argparse.Namespace) -> None:
+    if args.selection_preset == "manual":
+        return
+    if args.selection_preset == "source-sink-contained-skip":
+        args.emit_source_sink_side_bases_offset = True
+        args.require_source_sink_side_marker = True
+        args.allow_source_sink_offset_short_trim = True
+        args.skip_other_contained_trims = True
 
 
 def emitted_trim_bases(
