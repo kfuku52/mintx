@@ -66,7 +66,11 @@ def main() -> int:
     parser.add_argument("--summary-out", required=True)
     parser.add_argument(
         "--selection-preset",
-        choices=["manual", "source-sink-contained-skip"],
+        choices=[
+            "manual",
+            "source-sink-contained-skip",
+            "source-sink-contained-skip-jaccard90",
+        ],
         default="manual",
         help="named selection/emission preset for reproducible terminal trim probes",
     )
@@ -213,11 +217,16 @@ def main() -> int:
 def apply_selection_preset(args: argparse.Namespace) -> None:
     if args.selection_preset == "manual":
         return
-    if args.selection_preset == "source-sink-contained-skip":
+    if args.selection_preset in {
+        "source-sink-contained-skip",
+        "source-sink-contained-skip-jaccard90",
+    }:
         args.emit_source_sink_side_bases_offset = True
         args.require_source_sink_side_marker = True
         args.allow_source_sink_offset_short_trim = True
         args.skip_other_contained_trims = True
+    if args.selection_preset == "source-sink-contained-skip-jaccard90":
+        args.min_best_other_jaccard = 0.90
 
 
 def emitted_trim_bases(

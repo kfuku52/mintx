@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle670 adds and tests a relaxed source-sink terminal trim preset,
+`--selection-preset source-sink-contained-skip-jaccard90`. It keeps the Cycle669
+safe contained-skip operating point but lowers `min_best_other_jaccard` from
+`0.95` to `0.90` inside that preset only. The preflight target set was narrow:
+only two Arabidopsis seed2 prefix/left records (`MinTx_cp17` and `MinTx_cp19`)
+were newly admitted by the relaxed threshold. Both appended trims are
+truth-contained, have `truth_kmer_precision=1.0`, and introduce no novel
+k-mers, but they are transcript-level redundant in the current tracked panel:
+mean full+contained recall stays `0.555`, partial/full recall stays `0.920`,
+and mean transcript coverage stays `0.777473`; records increase from Cycle669
+`177.75` to `178.25`, while uncontained remains `9.0`. Compared with the
+10-cycle reference Cycle660, recall is unchanged, mean transcript coverage is
+slightly higher (`0.777219 -> 0.777473`), records are higher
+(`177.5 -> 178.25`), and uncontained remains unchanged. The relaxed preset is
+therefore a useful audit setting but not promoted as the preferred operating
+point. The comparison table is
+`work/cycle670-source-sink-contained-skip-jaccard90/cycle670_performance_comparison.tsv`.
+
 Cycle669 turns the current safe terminal zero-support trim probe settings into
 a named reproducibility preset. `bench/probe_terminal_zero_support_trims.py`
 now accepts `--selection-preset source-sink-contained-skip`, which enables the

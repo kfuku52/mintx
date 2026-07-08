@@ -407,6 +407,54 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             self.assertEqual(summary_row["skip_other_contained_trims"], "1")
             self.assertEqual(summary_row["skipped_other_contained_records"], "1")
 
+    def test_jaccard90_preset_relaxes_best_other_threshold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">source path=source_sink_selected_tail_prefix:candidate=1,bases=1,min_bridge=4|u1,u2\n"
+                "CCCCATGATG\n"
+                ">near\n"
+                "CATGATG\n"
+            )
+            reads.write_text("@r1\nATGATG\n+\nIIIIII\n@r2\nATGATG\n+\nIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "1",
+                    "--selection-preset",
+                    "source-sink-contained-skip-jaccard90",
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selection_preset"], "source-sink-contained-skip-jaccard90")
+            self.assertEqual(summary_row["emit_source_sink_side_bases_offset"], "1")
+            self.assertEqual(summary_row["require_source_sink_side_marker"], "1")
+            self.assertEqual(summary_row["allow_source_sink_offset_short_trim"], "1")
+            self.assertEqual(summary_row["skip_other_contained_trims"], "1")
+            self.assertEqual(summary_row["min_best_other_jaccard"], "0.9")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open() as handle:
