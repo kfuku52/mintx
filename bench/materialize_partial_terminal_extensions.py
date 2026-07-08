@@ -2002,6 +2002,7 @@ def apply_materialization_preset(args: argparse.Namespace) -> None:
             "dead_end",
             "dominant_branch_dead_end",
             "dominant_branch_ambiguous_prefix",
+            "dominant_branch_ambiguous_prefix_gap_bound",
         ]
         args.min_candidate_branch_count_ratio = 2.0
         args.min_candidate_gap_closed_fraction = 0.35

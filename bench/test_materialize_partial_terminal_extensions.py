@@ -5813,10 +5813,64 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(
                 summary_row["allow_walk_stop_reasons"],
-                "dead_end;dominant_branch_dead_end;dominant_branch_ambiguous_prefix",
+                "dead_end;dominant_branch_dead_end;dominant_branch_ambiguous_prefix;"
+                "dominant_branch_ambiguous_prefix_gap_bound",
             )
             self.assertEqual(summary_row["min_candidate_branch_count_ratio"], "2.0")
             self.assertEqual(summary_row["min_candidate_gap_closed_fraction"], "0.35")
+
+    def test_branch_prefix35_preset_accepts_gap_bound_ambiguous_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "walks.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_action\tterminal_side\tgap_bases\tterminal_record\t"
+                "record_orientation\twalk_k\textension_bases\tgap_remaining_bases\t"
+                "gap_closed_fraction\textension_sequence\tpath_min_edge_count\t"
+                "walk_stop_reason\tbranch_points\tbranch_min_count_ratio\t"
+                "branch_max_second_count\n"
+                "walk1\tseedA\tgene1\ttx1\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t8\trec1\t+\t21\t8\t0\t1.0\tGGGGGGGG\t7\t"
+                "dominant_branch_ambiguous_prefix_gap_bound\t2\t17\t1\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--materialization-preset",
+                    "near-full-gap75-branch-prefix35-selected",
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["walk_stop_reason"],
+                "dominant_branch_ambiguous_prefix_gap_bound",
+            )
+            self.assertEqual(read_tsv(selected)[0]["candidate_id"], "walk1")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGGGGGG")
 
     def test_branch_metadata_guard_filters_weak_dominant_walk(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

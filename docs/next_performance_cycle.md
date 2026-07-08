@@ -4,6 +4,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle693 closes a probe/materializer handoff gap for gap-bound ambiguous-prefix
+terminal walks. The probe can emit `dominant_branch_ambiguous_prefix_gap_bound`
+rows when a bounded ambiguous prefix exactly closes the terminal gap, but the
+`near-full-gap75-branch-prefix35-selected` materializer preset only allowed
+`dominant_branch_ambiguous_prefix`, so these stronger gap-bound rows were
+silently filtered. The preset now accepts
+`dominant_branch_ambiguous_prefix_gap_bound` under the same branch metadata
+guards. Re-running the four-case branch-prefix35 operating point with the
+Cycle692 expected-input manifest applies the Arabidopsis seed3
+`AT2G43120.2` gap-bound candidate (`142/142` bases closed, branch counts
+`17;1`) plus the existing `AT3G46440.1` dead-end candidate. This adds one seed3
+record without increasing uncontained, while full+contained recall, partial/full
+recall, and mean transcript coverage remain unchanged from Cycle692:
+`0.585`, `0.920`, and `0.780850`. Records rise `179.5 -> 179.75`, uncontained
+stays `9.0`, and chimeric rate improves `0.049622 -> 0.049511`. Compared with
+the 10-cycle reference Cycle683, Cycle693 improves full+contained recall
+`0.580 -> 0.585` and mean coverage `0.780393 -> 0.780850` without raising
+uncontained. The comparison table is
+`work/cycle693-gap-bound-ambiguous-prefix-materialized/cycle693_performance_comparison.tsv`.
+
 Cycle692 turns the Cycle691 input manifest into an enforceable benchmark gate.
 `bench/run_near_full_terminal_walk_replay.py` now accepts
 `--expected-input-manifest`; non-dry-run replays write the current
