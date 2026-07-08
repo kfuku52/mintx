@@ -4,6 +4,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle713 adds `materialize_candidate_residual_read_overhangs.py`, a replay-only
+bench tool that converts a residual component-recovery plan row into a short
+terminal-anchor read-overhang candidate. This catches cases where k-mer support
+at k `15+` is absent because the bridging read only contributes a short anchor
+inside the source record. On the Cycle712 residual, a 10 bp left terminal anchor
+on `partial_terminal_extension_1` finds read `read9080/1`, appends a 90 bp
+overhang, and creates `residual_read_overhang_1` covering `AT3G46440.1:35-294`.
+That changes seed3 `AT3G46440.1` from partial to full interval coverage while
+leaving partial/full recall unchanged. Across the four-case panel, full+contained
+recall improves from `0.585` to `0.590`, mean transcript coverage improves from
+`0.780850` to `0.781123`, records increase from `179.50` to `179.75`,
+uncontained stays `9.0`, and chimeric rate is essentially unchanged
+(`0.049622` to `0.049511`). The candidate has only one supporting read, so this
+is a successful risky replay prototype rather than a default-safe gate. The
+comparison table is
+`work/cycle713-residual-read-overhang-replay/cycle713_performance_comparison.tsv`.
+
 Cycle712 adds `candidate_residual_component_recovery_plan.tsv`, which converts
 the Cycle711 `raw_graph_or_component_recovery_required` decision into a concrete
 component-path seed for the next recovery attempt. The plan looks up the
