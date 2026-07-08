@@ -4,6 +4,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle672 adds an opt-in effective-trim-length gate for relaxed source-sink
+terminal trim probes. `--min-effective-trim-length` rejects candidates after
+the source-sink offset has been applied when the retained sequence is shorter
+than the configured length, and
+`--selection-preset source-sink-contained-skip-jaccard90-long1800` combines
+the Cycle670 jaccard90 relaxation with a `1800` bp effective-length floor. On
+the tracked panel this gate rejects the two Arabidopsis seed2 jaccard90-only
+prefix trims (`effective_trim_length=1625` and `1542`) as
+`short_effective_trim`, while keeping the longer currently useful prefix trims
+and the audited suffix candidates that are then removed by the other-record
+containment guard. The four FASTAs are byte-identical to Cycle671: mean
+full+contained recall `0.555`, partial/full recall `0.920`, mean transcript
+coverage `0.777473`, records `177.75`, and uncontained `9.0`. Compared with
+the 10-cycle reference Cycle662, Cycle672 preserves full/partial recall while
+dropping records `267.25 -> 177.75`, uncontained `22.5 -> 9.0`, and chimeric
+rate `0.086059 -> 0.049913`. The comparison table is
+`work/cycle672-source-sink-jaccard90-long1800/cycle672_performance_comparison.tsv`.
+
 Cycle671 adds truth-free redundancy audit columns to the terminal zero-support
 trim probe candidate TSV. For each candidate's effective trim sequence,
 `effective_trim_best_other_kmer_fraction` reports the maximum fraction of its

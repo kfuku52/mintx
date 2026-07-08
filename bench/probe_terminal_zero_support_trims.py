@@ -26,6 +26,7 @@ CANDIDATE_FIELDS = [
     "allowed_side",
     "source_sink_side_bases_offset",
     "effective_trim_bases",
+    "effective_trim_length",
     "effective_trim_best_other_kmer_fraction",
     "effective_trim_contained_in_other_record",
 ]
@@ -43,6 +44,7 @@ SUMMARY_FIELDS = [
     "max_terminal_count",
     "min_trim_bases",
     "max_trim_bases",
+    "min_effective_trim_length",
     "min_adjacent_read_kmer_mean",
     "min_body_read_kmer_mean",
     "min_best_other_jaccard",
@@ -72,6 +74,7 @@ def main() -> int:
             "manual",
             "source-sink-contained-skip",
             "source-sink-contained-skip-jaccard90",
+            "source-sink-contained-skip-jaccard90-long1800",
         ],
         default="manual",
         help="named selection/emission preset for reproducible terminal trim probes",
@@ -80,6 +83,7 @@ def main() -> int:
     parser.add_argument("--max-terminal-count", type=int, default=0)
     parser.add_argument("--min-trim-bases", type=int, default=5)
     parser.add_argument("--max-trim-bases", type=int, default=200)
+    parser.add_argument("--min-effective-trim-length", type=int, default=0)
     parser.add_argument("--window-bases", type=int, default=100)
     parser.add_argument("--min-adjacent-read-kmer-mean", type=float, default=0.25)
     parser.add_argument("--min-body-read-kmer-mean", type=float, default=0.5)
@@ -201,6 +205,7 @@ def main() -> int:
             "max_terminal_count": str(args.max_terminal_count),
             "min_trim_bases": str(args.min_trim_bases),
             "max_trim_bases": str(args.max_trim_bases),
+            "min_effective_trim_length": str(args.min_effective_trim_length),
             "min_adjacent_read_kmer_mean": str(args.min_adjacent_read_kmer_mean),
             "min_body_read_kmer_mean": str(args.min_body_read_kmer_mean),
             "min_best_other_jaccard": str(args.min_best_other_jaccard),
@@ -224,13 +229,19 @@ def apply_selection_preset(args: argparse.Namespace) -> None:
     if args.selection_preset in {
         "source-sink-contained-skip",
         "source-sink-contained-skip-jaccard90",
+        "source-sink-contained-skip-jaccard90-long1800",
     }:
         args.emit_source_sink_side_bases_offset = True
         args.require_source_sink_side_marker = True
         args.allow_source_sink_offset_short_trim = True
         args.skip_other_contained_trims = True
-    if args.selection_preset == "source-sink-contained-skip-jaccard90":
+    if args.selection_preset in {
+        "source-sink-contained-skip-jaccard90",
+        "source-sink-contained-skip-jaccard90-long1800",
+    }:
         args.min_best_other_jaccard = 0.90
+    if args.selection_preset == "source-sink-contained-skip-jaccard90-long1800":
+        args.min_effective_trim_length = 1800
 
 
 def emitted_trim_bases(
@@ -328,6 +339,7 @@ def terminal_candidates(
         side_offset = source_sink_side_bases_offset(name, side)
         effective_trim_bases = effective_candidate_trim_bases(trim_bases, side_offset, args)
         effective_trimmed = trim_sequence(sequence, side, effective_trim_bases)
+        effective_trim_length = len(effective_trimmed)
         effective_trim_best_other_fraction = best_other_trim_kmer_fraction(
             effective_trimmed,
             name.split()[0],
@@ -344,6 +356,7 @@ def terminal_candidates(
             side,
             trim_bases,
             effective_trim_bases,
+            effective_trim_length,
             mean(adjacent_counts),
             mean(body_counts),
             best_jaccard,
@@ -368,6 +381,7 @@ def terminal_candidates(
                     "allowed_side": args.allowed_side,
                     "source_sink_side_bases_offset": format_optional_int(side_offset),
                     "effective_trim_bases": str(effective_trim_bases),
+                    "effective_trim_length": str(effective_trim_length),
                     "effective_trim_best_other_kmer_fraction": format_float(
                         effective_trim_best_other_fraction
                     ),
@@ -392,6 +406,7 @@ def select_candidate(
     side: str,
     trim_bases: int,
     effective_trim_bases: int,
+    effective_trim_length: int,
     adjacent_mean: float,
     body_mean: float,
     best_jaccard: float,
@@ -407,6 +422,8 @@ def select_candidate(
         return False, "short_trim"
     if effective_trim_bases > args.max_trim_bases:
         return False, "long_trim"
+    if args.min_effective_trim_length > 0 and effective_trim_length < args.min_effective_trim_length:
+        return False, "short_effective_trim"
     if adjacent_mean < args.min_adjacent_read_kmer_mean:
         return False, "weak_adjacent_read_support"
     if body_mean < args.min_body_read_kmer_mean:
