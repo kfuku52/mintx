@@ -692,6 +692,8 @@ FULL_KMER_INTERNAL_GAP_CLOSEST_PROBE_ARTIFACT_FIELDS = [
     "selected_bridge_local_path_gap_closest_pair_span_in_library_support",
     "selected_bridge_local_path_best_pair_span_insert_bases",
     "selected_bridge_local_path_repeat_copy_conflict_class",
+    "selected_bridge_local_path_repeat_copy_step_delta",
+    "selected_bridge_local_path_repeat_copy_pair_span_support_margin",
     "selected_bridge_exact_source_near_gap_count",
     "selected_bridge_fuzzy_source_near_gap_count",
     "recommended_action",
@@ -715,6 +717,26 @@ FULL_KMER_INTERNAL_GAP_CLOSEST_SAFE_PROBE_SUMMARY_FIELDS = [
     "kept_actions",
     "safe_gate_status",
     "safe_gate_reasons",
+]
+FULL_KMER_INTERNAL_GAP_CLOSEST_BLOCKED_EVIDENCE_FIELDS = [
+    "rank",
+    "label",
+    "candidate_id",
+    "transcript",
+    "replay_record",
+    "gap_bases",
+    "gap_closest_insert_bases",
+    "gap_delta",
+    "best_pair_span_insert_bases",
+    "repeat_copy_conflict_class",
+    "repeat_copy_step_delta",
+    "pair_span_support_margin",
+    "gap_closest_in_library_support",
+    "exact_near_gap_count",
+    "fuzzy_near_gap_count",
+    "artifact_class",
+    "recommended_evidence",
+    "priority_score",
 ]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
@@ -1747,6 +1769,11 @@ def main() -> int:
         write_full_kmer_internal_interval_gap_closest_safe_probe_summary(
             args.outdir / "full_kmer_internal_interval_gap_closest_safe_probe_summary.tsv",
             cases,
+            args.outdir,
+        )
+        write_full_kmer_internal_interval_gap_closest_blocked_evidence_worklist(
+            args.outdir
+            / "full_kmer_internal_interval_gap_closest_blocked_evidence_worklist.tsv",
             args.outdir,
         )
         write_full_kmer_internal_repeat_copy_worklist(
@@ -8271,6 +8298,111 @@ def write_full_kmer_internal_interval_gap_closest_safe_probe_summary(
     return rows
 
 
+def write_full_kmer_internal_interval_gap_closest_blocked_evidence_worklist(
+    path: Path,
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    artifacts = read_tsv(
+        current_outdir / "full_kmer_internal_interval_gap_closest_probe_artifacts.tsv"
+    )
+    filters_by_record = {
+        (row.get("label", ""), row.get("replay_record", "")): row
+        for row in read_tsv(
+            current_outdir
+            / "full_kmer_internal_interval_gap_closest_safe_probe_filter.tsv"
+        )
+        if row.get("filter_status", "") == "blocked"
+    }
+    rows = []
+    for artifact in artifacts:
+        key = (artifact.get("label", ""), artifact.get("replay_record", ""))
+        if key not in filters_by_record:
+            continue
+        rows.append(gap_closest_blocked_evidence_worklist_row(artifact))
+    rows.sort(key=lambda row: int(row["priority_score"]), reverse=True)
+    for index, row in enumerate(rows, start=1):
+        row["rank"] = str(index)
+    write_tsv(path, rows, FULL_KMER_INTERNAL_GAP_CLOSEST_BLOCKED_EVIDENCE_FIELDS)
+    return rows
+
+
+def gap_closest_blocked_evidence_worklist_row(
+    artifact: dict[str, str],
+) -> dict[str, str]:
+    exact_near_gap = int_or_zero(
+        artifact.get("selected_bridge_exact_source_near_gap_count", "")
+    )
+    fuzzy_near_gap = int_or_zero(
+        artifact.get("selected_bridge_fuzzy_source_near_gap_count", "")
+    )
+    repeat_conflict = artifact.get(
+        "selected_bridge_local_path_repeat_copy_conflict_class", ""
+    )
+    support_margin = int_or_zero(
+        artifact.get("selected_bridge_local_path_repeat_copy_pair_span_support_margin", "")
+    )
+    gap_delta = abs(int_or_zero(artifact.get("selected_bridge_insert_gap_delta", "")))
+    artifact_penalty = 25 if artifact.get("artifact_class", "") else 0
+    priority_score = (
+        100
+        + artifact_penalty
+        + max(0, support_margin) * 5
+        + gap_delta
+        + (30 if exact_near_gap == 0 and fuzzy_near_gap == 0 else 0)
+        + (20 if repeat_conflict else 0)
+    )
+    return {
+        "rank": "",
+        "label": artifact.get("label", ""),
+        "candidate_id": artifact.get("candidate_id", ""),
+        "transcript": artifact.get("transcript", ""),
+        "replay_record": artifact.get("replay_record", ""),
+        "gap_bases": artifact.get("gap_bases", ""),
+        "gap_closest_insert_bases": artifact.get("selected_bridge_insert_bases", ""),
+        "gap_delta": artifact.get("selected_bridge_insert_gap_delta", ""),
+        "best_pair_span_insert_bases": artifact.get(
+            "selected_bridge_local_path_best_pair_span_insert_bases", ""
+        ),
+        "repeat_copy_conflict_class": repeat_conflict,
+        "repeat_copy_step_delta": artifact.get(
+            "selected_bridge_local_path_repeat_copy_step_delta", ""
+        ),
+        "pair_span_support_margin": artifact.get(
+            "selected_bridge_local_path_repeat_copy_pair_span_support_margin", ""
+        ),
+        "gap_closest_in_library_support": artifact.get(
+            "selected_bridge_local_path_gap_closest_pair_span_in_library_support", ""
+        ),
+        "exact_near_gap_count": str(exact_near_gap),
+        "fuzzy_near_gap_count": str(fuzzy_near_gap),
+        "artifact_class": artifact.get("artifact_class", ""),
+        "recommended_evidence": gap_closest_blocked_recommended_evidence(
+            exact_near_gap,
+            fuzzy_near_gap,
+            repeat_conflict,
+            support_margin,
+        ),
+        "priority_score": str(priority_score),
+    }
+
+
+def gap_closest_blocked_recommended_evidence(
+    exact_near_gap: int,
+    fuzzy_near_gap: int,
+    repeat_conflict: str,
+    support_margin: int,
+) -> str:
+    needs = []
+    if exact_near_gap == 0 and fuzzy_near_gap == 0:
+        needs.append("independent_near_gap_source")
+    if repeat_conflict:
+        if support_margin > 0:
+            needs.append("repeat_copy_pair_span_override")
+        else:
+            needs.append("repeat_copy_tie_breaker")
+    return ";".join(needs) if needs else "review_candidate_artifact"
+
+
 def full_kmer_internal_interval_gap_closest_safe_probe_summary_row(
     label: str,
     artifacts: list[dict[str, str]],
@@ -8393,6 +8525,12 @@ def full_kmer_internal_interval_gap_closest_probe_artifact_row(
         ),
         "selected_bridge_local_path_repeat_copy_conflict_class": applied.get(
             "selected_bridge_local_path_repeat_copy_conflict_class", ""
+        ),
+        "selected_bridge_local_path_repeat_copy_step_delta": applied.get(
+            "selected_bridge_local_path_repeat_copy_step_delta", ""
+        ),
+        "selected_bridge_local_path_repeat_copy_pair_span_support_margin": applied.get(
+            "selected_bridge_local_path_repeat_copy_pair_span_support_margin", ""
         ),
         "selected_bridge_exact_source_near_gap_count": applied.get(
             "selected_bridge_exact_source_near_gap_count", ""

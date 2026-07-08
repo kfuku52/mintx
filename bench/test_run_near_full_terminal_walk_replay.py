@@ -2335,6 +2335,36 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(total["blocked_records"], "2")
         self.assertEqual(total["safe_gate_reasons"], "reason1")
 
+    def test_gap_closest_blocked_evidence_worklist_requires_independent_evidence(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.gap_closest_blocked_evidence_worklist_row(
+            {
+                "label": "yeast_seed1",
+                "candidate_id": "candidate1",
+                "transcript": "YER011W_mRNA",
+                "replay_record": "probe1",
+                "gap_bases": "121",
+                "selected_bridge_insert_bases": "122",
+                "selected_bridge_insert_gap_delta": "1",
+                "selected_bridge_local_path_best_pair_span_insert_bases": "86",
+                "selected_bridge_local_path_repeat_copy_conflict_class": (
+                    "pair_span_prefers_different_repeat_copy"
+                ),
+                "selected_bridge_local_path_repeat_copy_step_delta": "1",
+                "selected_bridge_local_path_repeat_copy_pair_span_support_margin": "3",
+                "selected_bridge_local_path_gap_closest_pair_span_in_library_support": "18",
+                "selected_bridge_exact_source_near_gap_count": "0",
+                "selected_bridge_fuzzy_source_near_gap_count": "0",
+                "artifact_class": "uncontained;uncontained_truth_kmer_supported",
+            }
+        )
+
+        self.assertEqual(row["recommended_evidence"], "independent_near_gap_source;repeat_copy_pair_span_override")
+        self.assertEqual(row["priority_score"], "191")
+        self.assertEqual(row["repeat_copy_step_delta"], "1")
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module

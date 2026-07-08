@@ -4,6 +4,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle767 turns the blocked risky gap-closest probe state into an evidence
+worklist. The runner now writes
+`full_kmer_internal_interval_gap_closest_blocked_evidence_worklist.tsv`, ranking
+blocked records and naming the evidence needed before any safe promotion can
+be considered.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle757 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle766 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle767 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle767-gap-closest-blocked-evidence/cycle767_performance_comparison.tsv`.
+The new blocked-evidence worklist is
+`work/cycle767-gap-closest-blocked-evidence/full_kmer_internal_interval_gap_closest_blocked_evidence_worklist.tsv`.
+It contains one ranked row: yeast `YER011W_mRNA`, 121 bp gap, 122 bp
+gap-closest insert, pair-span-best insert 86 bp,
+`pair_span_prefers_different_repeat_copy`, repeat-copy step delta `1`, support
+margin `3`, exact/fuzzy near-gap counts `0/0`, and artifact class
+`uncontained;uncontained_truth_kmer_supported`. The recommended evidence is
+`independent_near_gap_source;repeat_copy_pair_span_override` with priority
+score `191`. The safe-probe gate still passes after blocking the record, so
+the promoted assembly metrics remain unchanged. The next mutating cycle should
+search specifically for independent near-gap sources or a pair-span override
+that justifies the one-copy shift, rather than promoting this gap-closest
+record directly.
+
 Cycle766 adds a case/total summary for the risky gap-closest safe-probe path.
 The summary makes the candidate search state explicit: how many raw risky
 records were applied, how many were artifacts, how many were blocked by the
