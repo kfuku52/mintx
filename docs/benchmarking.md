@@ -11,6 +11,49 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 636 Source-Sink Similar-Promote Short Guard
+
+Cycle 636 moves one source/sink cleanup back into the MinTx assembler body. The
+degraded full-chase noisy preset now sets
+`--component-prune-source-sink-short-selected-similar-promote-max-bases 600`,
+which filters short `source_sink_selected_similar_promote` component records
+after the low-bridge source/sink guard. On the current Arabidopsis degraded
+benchmark this removes `1` short selected-similar-promote path.
+
+This cycle also reruns the benchmark through the formal `bench/compare.py`
+mate-union preset path rather than using the manual replay FASTA from
+Cycle635. The eval-safe mate-union replay is rejected with
+`failed_full_plus_delta`, so the evaluated assembly is the core
+`mintx.component_paths.fa`. That makes Cycle636 a recall-forward but noisier
+tradeoff relative to the previous manual replay row.
+
+Artifacts:
+
+- Comparison table: `work/cycle636-source-sink-similar-promote-guard/comparison_table.tsv`
+- Final summary: `work/cycle636-source-sink-similar-promote-guard/summary.tsv`
+- Compare run: `work/cycle636-source-sink-similar-promote-guard/compare/summary.tsv`
+- Origin summary: `work/cycle636-source-sink-similar-promote-guard/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle626-speed-rnaspades-chase/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle635-contained-rich-replay-drop/comparison_table.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle626 | mintx_risky suffix automaton | 1.895 | 35.1 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle635 | mintx_risky contained-rich replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | 0.9990 | 18 | 87 |
+| Cycle636 | mintx_risky source-sink similar-promote guard | 1.077 | 33.0 | 0.540 | 0.860 | 0.739 | 0.9997 | 23 | 184 |
+
+Cycle636 improves the headline recall metrics versus Cycle635:
+full+contained `0.52 -> 0.54`, partial/full `0.84 -> 0.86`, and mean
+transcript coverage `0.660 -> 0.739`. The cost is higher output redundancy and
+uncontained count (`18 -> 23`) because the formal eval-safe gate keeps the core
+component-path assembly instead of the manually pruned replay assembly. The
+next cycle should either make the replay gate retain the recall gain without
+the record inflation, or add a component-path-level redundancy guard that keeps
+the Cycle636 recall profile.
+
 ## Cycle 635 Contained-Rich Replay Drop
 
 Cycle 635 adds one more narrow cleanup guard to the mate-union replay

@@ -906,6 +906,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_prune_source_sink_short_low_bridge_max_min_bridge_support: u32,
 
+    /// Prune short source/sink selected-similar-promote records at or below this length. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_prune_source_sink_short_selected_similar_promote_max_bases: usize,
+
     /// Prune single-part component records shorter than this fraction of the longest same-component record. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_weak_single_max_len_fraction: f64,
@@ -2068,6 +2072,8 @@ struct ComponentPathStats {
     source_sink_short_low_bridge_filtered_paths: usize,
     source_sink_short_low_bridge_max_bases: usize,
     source_sink_short_low_bridge_max_min_bridge_support: u32,
+    source_sink_short_selected_similar_promote_filtered_paths: usize,
+    source_sink_short_selected_similar_promote_max_bases: usize,
     weak_single_filtered_paths: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
@@ -2450,6 +2456,7 @@ struct ComponentPathWriteConfig<'a> {
     short_low_bridge_max_bridge_support_sum: u32,
     source_sink_short_low_bridge_max_bases: usize,
     source_sink_short_low_bridge_max_min_bridge_support: u32,
+    source_sink_short_selected_similar_promote_max_bases: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
     delete_patch_min_bridge_cov_ratio: f64,
@@ -3379,6 +3386,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_source_sink_short_low_bridge_max_bases,
                     source_sink_short_low_bridge_max_min_bridge_support: args
                         .component_prune_source_sink_short_low_bridge_max_min_bridge_support,
+                    source_sink_short_selected_similar_promote_max_bases: args
+                        .component_prune_source_sink_short_selected_similar_promote_max_bases,
                     weak_single_max_len_fraction: args.component_prune_weak_single_max_len_fraction,
                     weak_single_min_adj_pair_fraction: args
                         .component_prune_weak_single_min_adj_pair_fraction,
@@ -3748,6 +3757,7 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_source_sink_selected_similar_promote_max_added_bases = 900;
     args.component_prune_source_sink_short_low_bridge_max_bases = 125;
     args.component_prune_source_sink_short_low_bridge_max_min_bridge_support = 2;
+    args.component_prune_source_sink_short_selected_similar_promote_max_bases = 600;
     if read_terminal_extend_preset_was_manual {
         args.component_read_terminal_extend_preset =
             ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
@@ -8014,6 +8024,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_short_low_bridge_max_min_bridge_support\t{}",
             paths.source_sink_short_low_bridge_max_min_bridge_support
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_short_selected_similar_promote_filtered_paths\t{}",
+            paths.source_sink_short_selected_similar_promote_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_short_selected_similar_promote_max_bases\t{}",
+            paths.source_sink_short_selected_similar_promote_max_bases
         )?;
         writeln!(
             writer,
@@ -18316,10 +18336,43 @@ fn filter_source_sink_short_low_bridge_path_sequence_records(
     (records, removed)
 }
 
+fn filter_source_sink_short_selected_similar_promote_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    max_bases: usize,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if max_bases == 0 {
+        return (records, 0);
+    }
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .filter(|record| {
+            !(record.seq.len() <= max_bases
+                && path_sequence_record_has_source_sink_selected_similar_promote_annotation(record))
+        })
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
+}
+
 fn path_sequence_record_has_source_sink_annotation(record: &PathSequenceRecord) -> bool {
     record.path.starts_with("source_sink")
         || record.path.contains("|source_sink")
         || record.path.contains(":source_sink")
+}
+
+fn path_sequence_record_has_source_sink_selected_similar_promote_annotation(
+    record: &PathSequenceRecord,
+) -> bool {
+    record
+        .path
+        .starts_with("source_sink_selected_similar_promote")
+        || record
+            .path
+            .contains("|source_sink_selected_similar_promote")
+        || record
+            .path
+            .contains(":source_sink_selected_similar_promote")
 }
 
 fn filter_weak_single_path_sequence_records(
@@ -32087,6 +32140,15 @@ fn write_component_paths(
     if source_sink_short_low_bridge_filtered_paths > 0 {
         fit_records = component_fit_records(&records, unitigs);
     }
+    let (filtered, source_sink_short_selected_similar_promote_filtered_paths) =
+        filter_source_sink_short_selected_similar_promote_path_sequence_records(
+            records,
+            config.source_sink_short_selected_similar_promote_max_bases,
+        );
+    records = filtered;
+    if source_sink_short_selected_similar_promote_filtered_paths > 0 {
+        fit_records = component_fit_records(&records, unitigs);
+    }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
         write_path_sequence_records_fasta(writer, "MinTx_cp", &records)?;
@@ -32362,6 +32424,9 @@ fn write_component_paths(
         source_sink_short_low_bridge_max_bases: config.source_sink_short_low_bridge_max_bases,
         source_sink_short_low_bridge_max_min_bridge_support: config
             .source_sink_short_low_bridge_max_min_bridge_support,
+        source_sink_short_selected_similar_promote_filtered_paths,
+        source_sink_short_selected_similar_promote_max_bases: config
+            .source_sink_short_selected_similar_promote_max_bases,
         weak_single_filtered_paths,
         weak_single_max_len_fraction: config.weak_single_max_len_fraction,
         weak_single_min_adj_pair_fraction: config.weak_single_min_adj_pair_fraction,
@@ -42212,6 +42277,10 @@ mod tests {
             args.component_prune_source_sink_short_low_bridge_max_min_bridge_support,
             2
         );
+        assert_eq!(
+            args.component_prune_source_sink_short_selected_similar_promote_max_bases,
+            600
+        );
     }
 
     #[test]
@@ -44586,6 +44655,43 @@ mod tests {
     }
 
     #[test]
+    fn source_sink_short_selected_similar_promote_filter_targets_short_records() {
+        let short_promote = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "source_sink_selected_similar_promote:candidate=1",
+        );
+        let long_promote = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGGAAAACCCCGGGG",
+            "source_sink_selected_similar_promote:candidate=2",
+        );
+        let short_tail = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "source_sink_selected_tail_suffix:candidate=3",
+        );
+
+        let (filtered, removed) =
+            filter_source_sink_short_selected_similar_promote_path_sequence_records(
+                vec![short_promote, long_promote, short_tail],
+                12,
+            );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 2);
+        assert!(!filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=1")));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=2")));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path.contains("candidate=3")));
+    }
+
+    #[test]
     fn component_record_filter_can_exclude_underanchored_recycled_containers() {
         let mut raw = test_path_sequence_record(
             0,
@@ -46885,6 +46991,7 @@ mod tests {
             component_prune_short_low_bridge_max_bridge_support_sum: 0,
             component_prune_source_sink_short_low_bridge_max_bases: 0,
             component_prune_source_sink_short_low_bridge_max_min_bridge_support: 0,
+            component_prune_source_sink_short_selected_similar_promote_max_bases: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47210,6 +47317,7 @@ mod tests {
             component_prune_short_low_bridge_max_bridge_support_sum: 0,
             component_prune_source_sink_short_low_bridge_max_bases: 0,
             component_prune_source_sink_short_low_bridge_max_min_bridge_support: 0,
+            component_prune_source_sink_short_selected_similar_promote_max_bases: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47549,6 +47657,7 @@ mod tests {
             component_prune_short_low_bridge_max_bridge_support_sum: 0,
             component_prune_source_sink_short_low_bridge_max_bases: 0,
             component_prune_source_sink_short_low_bridge_max_min_bridge_support: 0,
+            component_prune_source_sink_short_selected_similar_promote_max_bases: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
