@@ -2664,6 +2664,15 @@ def main() -> int:
         help="minimum replay record length eligible for terminal-kmer extension",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-min-total-add-bases",
+        type=int,
+        default=None,
+        help=(
+            "minimum total prefix+suffix bases added before a terminal-kmer "
+            "extension is emitted"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-extend-reject-new-contained-records",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -3514,6 +3523,17 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_require_both_sides",
         additive,
     )
+    if (
+        getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_total_add_bases",
+            None,
+        )
+        is None
+    ):
+        args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_total_add_bases = (
+            100 if additive else 0
+        )
     set_default_arg(args, "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side", 60)
     if (
         getattr(
@@ -6850,6 +6870,18 @@ def run_read_terminal_mate_union_rescue_replay(
                 ),
             ]
         )
+        min_total_add_bases = getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_total_add_bases",
+            None,
+        )
+        if min_total_add_bases is not None:
+            cmd.extend(
+                [
+                    "--terminal-kmer-extend-min-total-add-bases",
+                    str(min_total_add_bases),
+                ]
+            )
         if getattr(
             args,
             "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_reject_new_contained_records",

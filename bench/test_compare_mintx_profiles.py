@@ -374,6 +374,10 @@ class CompareMinTxProfilesTest(unittest.TestCase):
             args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_require_both_sides
         )
         self.assertEqual(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_total_add_bases,
+            100,
+        )
+        self.assertEqual(
             args.mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_max_precision_loss,
             0.0005,
         )

@@ -11,6 +11,57 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 642 Terminal-Kmer Total-Add Filter
+
+Cycle 642 tightens the Cycle641 biside terminal-kmer append lane. The additive
+mate-union replay preset now requires each appended terminal-kmer extension to
+add at least `100` total bases across both termini:
+
+- `--terminal-kmer-extend-min-total-add-bases 100`
+
+The filter is still truth-free: it only uses the extension lengths already
+computed from unique read-kmer predecessor/successor walks. It keeps the
+Cycle641 monotonic behavior (`--terminal-kmer-extend-append` plus
+`--terminal-kmer-extend-require-both-sides`) while dropping small two-sided
+extensions that do not carry the observed full-recall gain on the Arabidopsis
+degraded benchmark.
+
+On the current benchmark, Cycle642 filters `9` small total-add candidates,
+appends `21` terminal-kmer records instead of `28`, and still passes the
+eval-safe promotion gate. Full+contained recall stays at `0.58`, partial/full
+stays at `0.86`, full-kmer recall stays at `0.76`, k-mer precision stays
+`1.0000`, and uncontained contigs stay at `5`. Output records drop from `194`
+to `187`, bases drop from `137,083` to `123,869`, and runtime improves from
+`0.947s` to `0.886s`; measured RSS is higher in this single run (`32.9` to
+`39.5` MiB), so this should be rechecked on repeated timing/RSS runs before
+claiming a memory improvement.
+
+Artifacts:
+
+- Comparison table: `work/cycle642-terminal-kmer-total-add-filter/comparison_table.tsv`
+- Final summary: `work/cycle642-terminal-kmer-total-add-filter/summary.tsv`
+- Compare run: `work/cycle642-terminal-kmer-total-add-filter/compare/summary.tsv`
+- Origin summary: `work/cycle642-terminal-kmer-total-add-filter/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle632-source-sink-short-guard/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle641-biside-terminal-kmer-append/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 |
+| Cycle632 | mintx_risky source-sink short low-bridge guard | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | n/a | 0.9974 | 24 | 93 |
+| Cycle641 | mintx_risky biside terminal-kmer append | 0.947 | 32.9 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 194 |
+| Cycle642 | mintx_risky terminal-kmer total-add filter | 0.886 | 39.5 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 187 |
+
+The origin audit shows all `21` retained terminal-kmer extension records are
+truth-contained in this simulation. The residual uncontained set remains the
+same five truth-kmer-supported records from Cycle640/Cycle641. The next cycle
+should either validate this total-add filter across more seeds/species or move
+the biside terminal-kmer append rule into the native MinTx output path so the
+default assembler can realize the same full-recall gain without the replay
+materializer.
+
 ## Cycle 641 Biside Terminal-Kmer Append
 
 Cycle 641 promotes a narrower additive high-recall lane for the read-terminal

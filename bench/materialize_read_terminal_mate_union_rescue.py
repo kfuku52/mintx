@@ -53,12 +53,15 @@ SUMMARY_FIELDS = [
     "terminal_kmer_extend_total_bases",
     "terminal_kmer_extend_rejected_new_contained_records",
     "terminal_kmer_extend_rejected_new_contained_bases",
+    "terminal_kmer_extend_total_add_filtered_records",
+    "terminal_kmer_extend_total_add_filtered_bases",
     "terminal_kmer_extend_skipped_short_records",
     "terminal_kmer_extend_skipped_short_bases",
     "terminal_kmer_extend_k",
     "terminal_kmer_extend_min_count",
     "terminal_kmer_extend_max_add_per_side",
     "terminal_kmer_extend_min_record_bases",
+    "terminal_kmer_extend_min_total_add_bases",
     "terminal_kmer_extend_read_records",
     "terminal_kmer_restitch_records",
     "terminal_kmer_restitch_bases",
@@ -127,6 +130,8 @@ class TerminalKmerExtensionSummary:
     suffix_bases: int = 0
     rejected_new_contained_records: int = 0
     rejected_new_contained_bases: int = 0
+    total_add_filtered_records: int = 0
+    total_add_filtered_bases: int = 0
     skipped_short_records: int = 0
     skipped_short_bases: int = 0
     read_records: int = 0
@@ -134,6 +139,7 @@ class TerminalKmerExtensionSummary:
     min_count: int = 0
     max_add_per_side: int = 0
     min_record_bases: int = 0
+    min_total_add_bases: int = 0
 
     @property
     def total_bases(self) -> int:
@@ -371,6 +377,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--terminal-kmer-extend-min-total-add-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum total prefix+suffix bases added before emitting a terminal "
+            "k-mer extension; zero disables this filter"
+        ),
+    )
+    parser.add_argument(
         "--terminal-kmer-extend-reject-new-contained-records",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -508,6 +523,10 @@ def main() -> int:
             )
         if args.terminal_kmer_extend_min_record_bases < 0:
             raise SystemExit("--terminal-kmer-extend-min-record-bases must be non-negative")
+        if args.terminal_kmer_extend_min_total_add_bases < 0:
+            raise SystemExit(
+                "--terminal-kmer-extend-min-total-add-bases must be non-negative"
+            )
     if args.terminal_kmer_restitch_min_overlap < 1:
         raise SystemExit("--terminal-kmer-restitch-min-overlap must be positive")
     if args.terminal_kmer_restitch_extend_max_add_per_side < 1:
@@ -749,6 +768,7 @@ def main() -> int:
             min_count=args.terminal_kmer_extend_min_count,
             max_add_per_side=args.terminal_kmer_extend_max_add_per_side,
             min_record_bases=args.terminal_kmer_extend_min_record_bases,
+            min_total_add_bases=args.terminal_kmer_extend_min_total_add_bases,
             reject_new_contained_records=(
                 args.terminal_kmer_extend_reject_new_contained_records
             ),
@@ -782,6 +802,7 @@ def main() -> int:
                     args.terminal_kmer_restitch_extend_max_add_per_side
                 ),
                 min_record_bases=args.terminal_kmer_extend_min_record_bases,
+                min_total_add_bases=0,
                 reject_new_contained_records=(
                     args.terminal_kmer_extend_reject_new_contained_records
                 ),
@@ -1182,6 +1203,7 @@ def terminal_kmer_extend_records(
     min_count: int,
     max_add_per_side: int,
     min_record_bases: int = 0,
+    min_total_add_bases: int = 0,
     reject_new_contained_records: bool = False,
     append_extended_records: bool = False,
     require_both_sides: bool = False,
@@ -1199,6 +1221,7 @@ def terminal_kmer_extend_records(
         min_count=min_count,
         max_add_per_side=max_add_per_side,
         min_record_bases=min_record_bases,
+        min_total_add_bases=min_total_add_bases,
     )
     extended: list[tuple[str, str]] = []
     for idx, (name, sequence) in enumerate(records):
@@ -1218,6 +1241,12 @@ def terminal_kmer_extend_records(
             extended.append((name, sequence))
             continue
         if require_both_sides and (not prefix or not suffix):
+            extended.append((name, sequence))
+            continue
+        total_add = len(prefix) + len(suffix)
+        if total_add < min_total_add_bases:
+            summary.total_add_filtered_records += 1
+            summary.total_add_filtered_bases += total_add
             extended.append((name, sequence))
             continue
         if reject_new_contained_records and newly_contains_other_record(
@@ -1744,6 +1773,12 @@ def write_summary(
         "terminal_kmer_extend_rejected_new_contained_bases": str(
             terminal_kmer_extend_summary.rejected_new_contained_bases
         ),
+        "terminal_kmer_extend_total_add_filtered_records": str(
+            terminal_kmer_extend_summary.total_add_filtered_records
+        ),
+        "terminal_kmer_extend_total_add_filtered_bases": str(
+            terminal_kmer_extend_summary.total_add_filtered_bases
+        ),
         "terminal_kmer_extend_skipped_short_records": str(
             terminal_kmer_extend_summary.skipped_short_records
         ),
@@ -1767,6 +1802,9 @@ def write_summary(
         ),
         "terminal_kmer_extend_min_record_bases": str(
             terminal_kmer_extend_summary.min_record_bases
+        ),
+        "terminal_kmer_extend_min_total_add_bases": str(
+            terminal_kmer_extend_summary.min_total_add_bases
         ),
         "terminal_kmer_extend_read_records": (
             str(terminal_kmer_extend_summary.read_records)
