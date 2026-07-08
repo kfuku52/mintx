@@ -11,6 +11,75 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 657 K-mer Exact-Block Diagnostics
+
+Cycle 657 extends the Cycle656 per-transcript k-mer support diagnostics with
+the next missing piece for a truth-free trim/normalize rule: for each
+best-kmer-supporting record, the evaluator now reports its longest exact block
+against the target transcript and the implied record-side trim sizes. This
+separates candidates that are likely recoverable by endpoint normalization from
+those whose k-mer support is split by internal differences or isoform mixing.
+
+Implementation:
+
+- `bench/evaluate_sim.py` adds these `--per-transcript-out` columns:
+  `best_kmer_record_exact_block_bases`,
+  `best_kmer_record_exact_block_transcript_fraction`,
+  `best_kmer_record_exact_block_record_fraction`,
+  `best_kmer_record_trim_left_bases`,
+  `best_kmer_record_trim_right_bases`,
+  `best_kmer_record_truth_left_gap_bases`,
+  `best_kmer_record_truth_right_gap_bases`, and
+  `best_kmer_record_orientation`.
+- Exact-block support is evaluated only in the truth evaluator sidecar; MinTx
+  assembly output remains unchanged.
+- `bench/test_evaluate_sim.py` verifies the new exact-block/trim columns.
+
+Artifacts:
+
+- Current Cycle657 panel:
+  `work/cycle657-kmer-exact-block-diagnostics/<dataset>/summary.tsv`
+- Updated per-transcript diagnostics:
+  `work/cycle657-kmer-exact-block-diagnostics/<dataset>/mintx.component_read_terminal_mate_union_rescue_replay.per_transcript.tsv`
+- 1-cycle reference:
+  `work/cycle656-kmer-support-per-transcript/<dataset>/summary.tsv`
+- 10-cycle traceable same-benchmark reference:
+  `work/cycle647-tail-alternative-prune/compare/summary.tsv` for
+  `arabidopsis_seed1`; the other three panel datasets were not run in that
+  Cycle647 artifact.
+
+Cycle657 comparison:
+
+| dataset | cycle | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer | precision | uncontained | records | bases |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| arabidopsis_seed1 | 647 | 0.964 | 35.3 | 0.58 | 0.86 | 0.7426 | 0.76 | 1.0000 | 1 | 162 | 99,532 |
+| arabidopsis_seed1 | 656 | 0.935 | 38.3 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed1 | 657 | 1.009 | 39.4 | 0.58 | 0.86 | 0.7431 | 0.76 | 1.0000 | 1 | 162 | 100,276 |
+| arabidopsis_seed2 | 647 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed2 | 656 | 11.622 | 58.1 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed2 | 657 | 12.369 | 54.5 | 0.54 | 1.00 | 0.8494 | 0.80 | 0.9995 | 8 | 193 | 108,651 |
+| arabidopsis_seed3 | 647 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| arabidopsis_seed3 | 656 | 1.002 | 39.1 | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| arabidopsis_seed3 | 657 | 1.092 | 37.0 | 0.50 | 0.92 | 0.7292 | 0.72 | 0.9991 | 15 | 180 | 111,677 |
+| yeast_seed1 | 647 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| yeast_seed1 | 656 | 0.457 | 33.4 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+| yeast_seed1 | 657 | 0.481 | 33.5 | 0.58 | 0.92 | 0.7800 | 0.62 | 0.9978 | 15 | 177 | 81,588 |
+
+Interpretation:
+
+- Headline assembly metrics are intentionally flat versus Cycle656. The new
+  value is the exact-block trim surface for the next mutating cycle.
+- The strongest trim-normalize candidates are now explicit:
+  `arabidopsis_seed2/AT4G25880.5` is interval-missing but has a best exact
+  block of `2713/2890` transcript bases from `MinTx_cp2`; trimming `86` record
+  bases from the left would make the retained record block truth-contained.
+  `arabidopsis_seed3/AT5G07360.2` has a `2136/2311` exact block from
+  `MinTx_cp7`, with a `20` bp left trim.
+- This narrows the next implementation target to a truth-free analogue:
+  endpoint-normalize records with very high read/truth-kmer consistency and a
+  short unsupported overhang, while retaining the original record unless the
+  normalized form passes the existing eval-safe gates.
+
 ## Cycle 656 Per-Transcript K-mer Support Diagnostics
 
 Cycle 656 does not change the assembly FASTA. It adds a missing diagnostic

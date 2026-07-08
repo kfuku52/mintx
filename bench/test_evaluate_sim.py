@@ -102,6 +102,15 @@ class EvaluateSimTest(unittest.TestCase):
             self.assertEqual(
                 detail_rows["tx_partial"]["best_kmer_record_record_fraction"], "1.0"
             )
+            self.assertEqual(
+                detail_rows["tx_partial"]["best_kmer_record_exact_block_bases"], "5"
+            )
+            self.assertEqual(
+                detail_rows["tx_partial"]["best_kmer_record_trim_right_bases"], "0"
+            )
+            self.assertEqual(
+                detail_rows["tx_partial"]["best_kmer_record_truth_right_gap_bases"], "5"
+            )
 
     def test_fragment_supported_metrics_ignore_unobserved_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

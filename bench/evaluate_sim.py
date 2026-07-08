@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 
 
@@ -37,6 +39,18 @@ class RecordKmerProfile:
         self.gene_hits = gene_hits
         self.copy_group_hits = copy_group_hits
         self.best_record_fraction = best_record_fraction
+
+
+@dataclass(frozen=True)
+class ExactBlockSupport:
+    block_bases: int = 0
+    transcript_fraction: float = 0.0
+    record_fraction: float = 0.0
+    record_trim_left_bases: int = 0
+    record_trim_right_bases: int = 0
+    truth_left_gap_bases: int = 0
+    truth_right_gap_bases: int = 0
+    orientation: str = ""
 
 
 def main() -> int:
@@ -350,6 +364,7 @@ def main() -> int:
             truth_contained_in_assembly,
             truth_containment_hits,
             transcript_kmer_support,
+            assembly,
             args.full_threshold,
         )
     if args.per_record_out:
@@ -789,6 +804,53 @@ def transcript_kmer_support_better(
     )
 
 
+def best_kmer_exact_block(record_seq: str, truth_seq: str) -> ExactBlockSupport:
+    if not record_seq or not truth_seq:
+        return ExactBlockSupport()
+    best = ExactBlockSupport()
+    for orientation, oriented_record in (("+", record_seq), ("-", revcomp(record_seq))):
+        match = SequenceMatcher(
+            None, oriented_record, truth_seq, autojunk=False
+        ).find_longest_match(0, len(oriented_record), 0, len(truth_seq))
+        candidate = ExactBlockSupport(
+            block_bases=match.size,
+            transcript_fraction=ratio(match.size, len(truth_seq)),
+            record_fraction=ratio(match.size, len(oriented_record)),
+            record_trim_left_bases=match.a,
+            record_trim_right_bases=len(oriented_record) - match.a - match.size,
+            truth_left_gap_bases=match.b,
+            truth_right_gap_bases=len(truth_seq) - match.b - match.size,
+            orientation=orientation if match.size else "",
+        )
+        if exact_block_support_better(candidate, best):
+            best = candidate
+    return best
+
+
+def exact_block_support_better(
+    candidate: ExactBlockSupport,
+    current: ExactBlockSupport,
+) -> bool:
+    return (
+        candidate.transcript_fraction > current.transcript_fraction
+        or (
+            candidate.transcript_fraction == current.transcript_fraction
+            and candidate.record_fraction > current.record_fraction
+        )
+        or (
+            candidate.transcript_fraction == current.transcript_fraction
+            and candidate.record_fraction == current.record_fraction
+            and candidate.block_bases > current.block_bases
+        )
+        or (
+            candidate.transcript_fraction == current.transcript_fraction
+            and candidate.record_fraction == current.record_fraction
+            and candidate.block_bases == current.block_bases
+            and candidate.orientation < current.orientation
+        )
+    )
+
+
 def summarize_record_kmer_mixing(
     profiles: dict[str, RecordKmerProfile],
     assembly_record_hits: dict[str, list[tuple[str, int, int, str]]],
@@ -923,6 +985,7 @@ def write_per_transcript_tsv(
     truth_contained_in_assembly: dict[str, bool],
     truth_containment_hits: dict[str, list[AssemblyHit]],
     transcript_kmer_support: dict[str, tuple[str, float, float, int]],
+    assembly: dict[str, str],
     full_threshold: float,
 ) -> None:
     with path.open("w", newline="") as handle:
@@ -956,6 +1019,14 @@ def write_per_transcript_tsv(
                 "best_kmer_record_transcript_fraction",
                 "best_kmer_record_record_fraction",
                 "best_kmer_record_shared_kmers",
+                "best_kmer_record_exact_block_bases",
+                "best_kmer_record_exact_block_transcript_fraction",
+                "best_kmer_record_exact_block_record_fraction",
+                "best_kmer_record_trim_left_bases",
+                "best_kmer_record_trim_right_bases",
+                "best_kmer_record_truth_left_gap_bases",
+                "best_kmer_record_truth_right_gap_bases",
+                "best_kmer_record_orientation",
                 "covered_bases",
                 "uncovered_bases",
                 "left_gap_bases",
@@ -978,6 +1049,10 @@ def write_per_transcript_tsv(
                 best_kmer_record_record_fraction,
                 best_kmer_record_shared_kmers,
             ) = transcript_kmer_support.get(name, ("", 0.0, 0.0, 0))
+            exact_block = best_kmer_exact_block(
+                assembly.get(best_kmer_record, ""),
+                seq,
+            )
             containment_hits = truth_containment_hits[name]
             covered_bases, uncovered_bases, left_gap, right_gap, largest_gap = gap_stats(
                 intervals, len(seq)
@@ -1014,6 +1089,14 @@ def write_per_transcript_tsv(
                     best_kmer_record_transcript_fraction,
                     best_kmer_record_record_fraction,
                     best_kmer_record_shared_kmers,
+                    exact_block.block_bases,
+                    exact_block.transcript_fraction,
+                    exact_block.record_fraction,
+                    exact_block.record_trim_left_bases,
+                    exact_block.record_trim_right_bases,
+                    exact_block.truth_left_gap_bases,
+                    exact_block.truth_right_gap_bases,
+                    exact_block.orientation,
                     covered_bases,
                     uncovered_bases,
                     left_gap,
