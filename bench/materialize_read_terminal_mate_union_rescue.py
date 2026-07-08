@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,6 +84,8 @@ SUMMARY_FIELDS = [
     "terminal_kmer_restitch_extend_read_records",
     "terminal_kmer_contained_output_pruned_records",
     "terminal_kmer_contained_output_pruned_bases",
+    "path_overlap_alternative_output_pruned_records",
+    "path_overlap_alternative_output_pruned_bases",
     "contained_output_pruned_records",
     "contained_output_pruned_bases",
     "near_duplicate_output_pruned_records",
@@ -471,6 +474,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-path-overlap-alternative-output-records",
+        action="store_true",
+        help=(
+            "drop output records with a reciprocal unitig-path overlap "
+            "alternative that is sufficiently stronger or longer"
+        ),
+    )
+    parser.add_argument(
         "--drop-near-duplicate-output-records-max-diffs",
         type=int,
         default=0,
@@ -636,6 +647,7 @@ def main() -> int:
     terminal_kmer_restitched_duplicate_rows = 0
     contained_output_pruned_records: list[tuple[str, str]] = []
     terminal_kmer_contained_output_pruned_records: list[tuple[str, str]] = []
+    path_overlap_alternative_output_pruned_records: list[tuple[str, str]] = []
     near_duplicate_output_pruned_records: list[tuple[str, str]] = []
     contained_rich_replay_pruned_records: list[tuple[str, str]] = []
     materialize_gate_rows = 0
@@ -827,6 +839,10 @@ def main() -> int:
         output_records, terminal_kmer_contained_output_pruned_records = (
             drop_records_contained_by_terminal_kmer_records(output_records)
         )
+    if args.drop_path_overlap_alternative_output_records:
+        output_records, path_overlap_alternative_output_pruned_records = (
+            drop_path_overlap_alternative_records(output_records)
+        )
     if args.drop_contained_output_records:
         output_records, contained_output_pruned_records = drop_contained_records(
             output_records,
@@ -886,6 +902,7 @@ def main() -> int:
         assembly_stitched_duplicate_rows,
         terminal_kmer_restitched_duplicate_rows,
         terminal_kmer_contained_output_pruned_records,
+        path_overlap_alternative_output_pruned_records,
         contained_output_pruned_records,
         near_duplicate_output_pruned_records,
         args.drop_near_duplicate_output_records_max_diffs,
@@ -1394,6 +1411,85 @@ def drop_records_contained_by_terminal_kmer_records(
     return kept, dropped
 
 
+@dataclass(frozen=True)
+class PathOverlapRecordInfo:
+    record_id: str
+    units: frozenset[str]
+    length: int
+    bridge_support_sum: float
+    mean_cov: float
+    is_source_sink_tail: bool
+
+
+def drop_path_overlap_alternative_records(
+    records: list[tuple[str, str]],
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    infos = [
+        parse_path_overlap_record_info(name, sequence)
+        for name, sequence in records
+    ]
+    drop_ids: set[str] = set()
+    for idx, info in enumerate(infos):
+        if len(info.units) < 4:
+            continue
+        for other_idx, other in enumerate(infos):
+            if idx == other_idx or len(other.units) < 4:
+                continue
+            shared = len(info.units & other.units)
+            if (
+                shared / len(info.units) < 0.9
+                or shared / len(other.units) < 0.9
+            ):
+                continue
+            stronger_alternative = (
+                not info.is_source_sink_tail
+                and not other.is_source_sink_tail
+                and other.bridge_support_sum >= 1.07 * info.bridge_support_sum
+                and other.mean_cov >= 1.02 * info.mean_cov
+            )
+            reverse_stronger = (
+                not other.is_source_sink_tail
+                and not info.is_source_sink_tail
+                and info.bridge_support_sum >= 1.07 * other.bridge_support_sum
+                and info.mean_cov >= 1.02 * other.mean_cov
+            )
+            longer_supported_alternative = (
+                not info.is_source_sink_tail
+                and not other.is_source_sink_tail
+                and other.length >= info.length + 20
+                and other.bridge_support_sum >= 0.9 * info.bridge_support_sum
+                and other.mean_cov >= 0.95 * info.mean_cov
+                and not reverse_stronger
+            )
+            if stronger_alternative or longer_supported_alternative:
+                drop_ids.add(info.record_id)
+                break
+    if not drop_ids:
+        return records, []
+    kept: list[tuple[str, str]] = []
+    dropped: list[tuple[str, str]] = []
+    for name, sequence in records:
+        if name.split()[0] in drop_ids:
+            dropped.append((name, sequence))
+        else:
+            kept.append((name, sequence))
+    return kept, dropped
+
+
+def parse_path_overlap_record_info(
+    name: str, sequence: str
+) -> PathOverlapRecordInfo:
+    attrs = dict(re.findall(r"(\w+)=([^\s]+)", name))
+    return PathOverlapRecordInfo(
+        record_id=name.split()[0],
+        units=frozenset(re.findall(r"MinTx_u\d+", name)),
+        length=int(attrs.get("len", len(sequence))),
+        bridge_support_sum=float(attrs.get("bridge_support_sum", "0")),
+        mean_cov=float(attrs.get("mean_cov", "0")),
+        is_source_sink_tail="source_sink_selected_tail" in name,
+    )
+
+
 def drop_same_length_near_duplicate_records(
     records: list[tuple[str, str]], *, max_diffs: int, min_bases: int = 0
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -1715,6 +1811,7 @@ def write_summary(
     assembly_stitched_duplicate_rows: int,
     terminal_kmer_restitched_duplicate_rows: int,
     terminal_kmer_contained_output_pruned_records: list[tuple[str, str]],
+    path_overlap_alternative_output_pruned_records: list[tuple[str, str]],
     contained_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_pruned_records: list[tuple[str, str]],
     near_duplicate_output_max_diffs: int,
@@ -1932,6 +2029,15 @@ def write_summary(
             sum(
                 len(sequence)
                 for _, sequence in terminal_kmer_contained_output_pruned_records
+            )
+        ),
+        "path_overlap_alternative_output_pruned_records": str(
+            len(path_overlap_alternative_output_pruned_records)
+        ),
+        "path_overlap_alternative_output_pruned_bases": str(
+            sum(
+                len(sequence)
+                for _, sequence in path_overlap_alternative_output_pruned_records
             )
         ),
         "contained_output_pruned_records": str(len(contained_output_pruned_records)),

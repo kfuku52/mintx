@@ -11,6 +11,57 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 646 Path-Overlap Alternative Prune
+
+Cycle 646 adds a truth-free cleanup for the additive risky replay output. After
+terminal-kmer-contained source dropping, the materializer can now drop records
+that have a high reciprocal unitig-path-overlap alternative. The guard uses only
+FASTA header evidence already emitted by MinTx:
+
+- both records must share at least `0.9` of each unitig path;
+- a non-source-sink alternative with at least `1.07x` bridge-support sum and
+  `1.02x` mean path coverage can replace a weaker record; or
+- a non-source-sink alternative at least `20` bp longer, with at least `0.9x`
+  bridge-support sum and `0.95x` mean coverage, can replace a shorter record
+  unless the shorter record is itself the clearly stronger option.
+
+Source/sink selected-tail records are excluded from both sides of this
+path-overlap alternative pruning. The Cycle645 probe showed source/sink pairs
+can be full-kmer-bearing even when they look like stronger short alternatives,
+so this guard deliberately leaves the remaining read-terminal/source-sink-like
+records for a later, more specific cleanup.
+
+On the Arabidopsis degraded seed1 benchmark, this prunes `2` additional base
+component-path records (`2,916` bases). Full+contained recall stays `0.58`,
+partial/full stays `0.86`, mean transcript coverage stays `0.7426`,
+full-transcript k-mer recall stays `0.76`, and k-mer precision stays `1.0000`.
+Uncontained contigs improve from `5` to `3`, records drop from `166` to `164`,
+and bases drop from `104,897` to `101,981`.
+
+Artifacts:
+
+- Comparison table: `work/cycle646-path-overlap-alt-prune/comparison_table.tsv`
+- Compare run: `work/cycle646-path-overlap-alt-prune/compare/summary.tsv`
+- Origin summary: `work/cycle646-path-overlap-alt-prune/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle636-source-sink-similar-promote-guard/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle645-contained-terminal-drop/compare-source-only/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records | bases |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 | 58,284 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 | 80,049 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 | 70,040 |
+| Cycle636 | mintx_risky source-sink similar-promote guard | 1.077 | 33.0 | 0.540 | 0.860 | 0.739 | n/a | 0.9997 | 23 | 184 | 135,800 |
+| Cycle645 | mintx_risky terminal-contained source drop | 0.927 | 33.8 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 5 | 166 | 104,897 |
+| Cycle646 | mintx_risky path-overlap alternative prune | 0.900 | 37.6 | 0.580 | 0.860 | 0.743 | 0.760 | 1.0000 | 3 | 164 | 101,981 |
+
+This cycle removes the last uncontained base component-path records in the
+current Arabidopsis degraded seed1 run. The remaining `3` uncontained contigs
+all originate from read-terminal extension, are truth-kmer-supported, and have
+no novel k-mers. The next cleanup cycle should focus on read-terminal
+source/sink-tail pairs specifically; generic shared-path or shared-kmer pruning
+still damages full recall.
+
 ## Cycle 645 Terminal-Contained Source Drop
 
 Cycle 645 reduces the high-recall risky output footprint without changing the

@@ -888,6 +888,95 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">core|terminal_kmer_extend|k=4|min_count=2|", fasta)
             self.assertIn(">contained_elsewhere\nAAC\n", fasta)
 
+    def test_can_drop_path_overlap_alternative_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            shared_path = ",".join(f"MinTx_u{i}" for i in range(1, 10))
+            weak_path = f"{shared_path},MinTx_u10"
+            strong_path = f"{shared_path},MinTx_u11"
+            source_sink_path = f"source_sink_selected_tail_prefix:candidate=1|{weak_path}"
+            stronger_source_sink_path = (
+                f"source_sink_selected_tail_prefix:candidate=2|{strong_path}"
+            )
+            assembly.write_text(
+                "\n".join(
+                    [
+                        (
+                            ">weak len=1000 unitigs=10 bridge_support_sum=100 "
+                            f"mean_cov=20.0 path={weak_path}"
+                        ),
+                        "A" * 1000,
+                        (
+                            ">strong len=950 unitigs=10 bridge_support_sum=110 "
+                            f"mean_cov=21.0 path={strong_path}"
+                        ),
+                        "C" * 950,
+                        (
+                            ">source_sink_keep len=1000 unitigs=10 "
+                            "bridge_support_sum=100 "
+                            f"mean_cov=20.0 path={source_sink_path}"
+                        ),
+                        "G" * 1000,
+                        (
+                            ">source_sink_alt len=950 unitigs=10 "
+                            "bridge_support_sum=120 "
+                            f"mean_cov=22.0 path={stronger_source_sink_path}"
+                        ),
+                        "T" * 950,
+                        "",
+                    ]
+                )
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--drop-path-overlap-alternative-output-records",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["path_overlap_alternative_output_pruned_records"], "1"
+            )
+            self.assertEqual(
+                summary_row["path_overlap_alternative_output_pruned_bases"], "1000"
+            )
+            fasta = out.read_text()
+            self.assertNotIn(">weak ", fasta)
+            self.assertIn(">strong ", fasta)
+            self.assertIn(">source_sink_keep ", fasta)
+            self.assertIn(">source_sink_alt ", fasta)
+
     def test_terminal_kmer_extension_defaults_use_shorter_k_and_wider_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

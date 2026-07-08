@@ -364,6 +364,9 @@ class CompareMinTxProfilesTest(unittest.TestCase):
         self.assertTrue(
             args.mintx_component_read_terminal_mate_union_rescue_replay_drop_terminal_kmer_contained_output_records
         )
+        self.assertTrue(
+            args.mintx_component_read_terminal_mate_union_rescue_replay_drop_path_overlap_alternative_output_records
+        )
         self.assertFalse(
             args.mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records
         )

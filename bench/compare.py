@@ -2747,6 +2747,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-path-overlap-alternative-output-records",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "drop replay output records with a reciprocal unitig-path overlap "
+            "alternative that is sufficiently stronger or longer"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records-min-bases",
         type=int,
         default=None,
@@ -3569,6 +3578,11 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
     set_default_bool_arg(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_drop_terminal_kmer_contained_output_records",
+        additive,
+    )
+    set_default_bool_arg(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_path_overlap_alternative_output_records",
         additive,
     )
     if not additive:
@@ -6956,6 +6970,12 @@ def run_read_terminal_mate_union_rescue_replay(
         False,
     ):
         cmd.append("--drop-terminal-kmer-contained-output-records")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_path_overlap_alternative_output_records",
+        False,
+    ):
+        cmd.append("--drop-path-overlap-alternative-output-records")
     if getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records",
