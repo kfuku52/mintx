@@ -4,6 +4,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle764 adds a candidate-level artifact audit for the risky/noisy gap-closest
+local-path bridge probe. The promoted assembly path is unchanged, but the probe
+now writes `full_kmer_internal_interval_gap_closest_probe_artifacts.tsv`, which
+joins each applied probe record to its per-record evaluation status and the
+repeat-copy/near-gap evidence fields that explain whether it is promotable.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle754 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle763 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle764 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle764-gap-closest-artifact-audit/cycle764_performance_comparison.tsv`.
+The new artifact audit is
+`work/cycle764-gap-closest-artifact-audit/full_kmer_internal_interval_gap_closest_probe_artifacts.tsv`.
+It contains one applied risky probe row: yeast `YER011W_mRNA`, replay record
+`full_kmer_internal_interval_gap_closest_probe_1`. The row is a `new_record`
+with artifact class `uncontained;uncontained_truth_kmer_supported`, status
+`uncontained`, 122 bp insert for a 121 bp gap, repeat-copy conflict
+`pair_span_prefers_different_repeat_copy`, and zero exact/fuzzy near-gap
+sources. The recommended action is
+`block_until_independent_near_gap_or_repeat_copy_evidence`. This turns the
+Cycle763 aggregate gate failure into a reusable per-candidate promotion guard:
+gap-closest risky bridges that create a new uncontained record and have no
+independent near-gap/repeat-copy evidence should stay out of the default
+assembly.
+
 Cycle763 implements the risky/noisy gap-closest local-path bridge as a separate
 probe FASTA/eval/gate, without promoting it to the default materialized
 assembly. The probe reuses the guarded full-kmer internal interval gap-bridge

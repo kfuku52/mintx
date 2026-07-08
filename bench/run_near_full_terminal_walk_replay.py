@@ -673,6 +673,29 @@ FULL_KMER_INTERNAL_REPEAT_COPY_WORKLIST_FIELDS = [
     "recommended_action",
     "priority_score",
 ]
+FULL_KMER_INTERNAL_GAP_CLOSEST_PROBE_ARTIFACT_FIELDS = [
+    "label",
+    "candidate_id",
+    "transcript",
+    "replay_record",
+    "record_delta_class",
+    "artifact_class",
+    "record_status",
+    "record_length",
+    "best_truth_kmer_transcript",
+    "best_truth_kmer_coverage",
+    "truth_kmer_precision",
+    "uncontained_truth_kmer_supported",
+    "gap_bases",
+    "selected_bridge_insert_bases",
+    "selected_bridge_insert_gap_delta",
+    "selected_bridge_local_path_gap_closest_pair_span_in_library_support",
+    "selected_bridge_local_path_best_pair_span_insert_bases",
+    "selected_bridge_local_path_repeat_copy_conflict_class",
+    "selected_bridge_exact_source_near_gap_count",
+    "selected_bridge_fuzzy_source_near_gap_count",
+    "recommended_action",
+]
 DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_GAP_BRIDGE_PLAN_FIELDS = [
     "label",
     "candidate_id",
@@ -1680,6 +1703,11 @@ def main() -> int:
             cases,
             args.outdir,
             args,
+        )
+        write_full_kmer_internal_interval_gap_closest_probe_artifacts(
+            args.outdir / "full_kmer_internal_interval_gap_closest_probe_artifacts.tsv",
+            cases,
+            args.outdir,
         )
         write_full_kmer_internal_repeat_copy_worklist(
             args.outdir / "full_kmer_internal_repeat_copy_worklist.tsv",
@@ -8036,6 +8064,124 @@ def write_full_kmer_internal_interval_gap_closest_probe_gate(
     )
     write_tsv(path, rows, CANDIDATE_RESIDUAL_READ_OVERHANG_ASSEMBLY_GATE_FIELDS)
     return rows
+
+
+def write_full_kmer_internal_interval_gap_closest_probe_artifacts(
+    path: Path,
+    cases: list[Case],
+    current_outdir: Path,
+) -> list[dict[str, str]]:
+    rows = []
+    for case in cases:
+        paths = case_paths(current_outdir, case)
+        base_records = {row["record"]: row for row in read_tsv(paths["per_record"])}
+        probe_records = {
+            row["record"]: row
+            for row in read_tsv(
+                paths["full_kmer_internal_interval_gap_closest_probe_per_record"]
+            )
+        }
+        for applied in read_tsv(
+            paths["full_kmer_internal_interval_gap_closest_probe_applied"]
+        ):
+            if applied.get("status") != "applied":
+                continue
+            replay_record = applied.get("replay_record", "")
+            record = probe_records.get(replay_record, {})
+            rows.append(
+                full_kmer_internal_interval_gap_closest_probe_artifact_row(
+                    case.label,
+                    applied,
+                    replay_record,
+                    record,
+                    replay_record in base_records,
+                )
+            )
+    write_tsv(path, rows, FULL_KMER_INTERNAL_GAP_CLOSEST_PROBE_ARTIFACT_FIELDS)
+    return rows
+
+
+def full_kmer_internal_interval_gap_closest_probe_artifact_row(
+    label: str,
+    applied: dict[str, str],
+    replay_record: str,
+    record: dict[str, str],
+    existed_in_base: bool,
+) -> dict[str, str]:
+    record_status = record.get("status", "missing_eval_record")
+    artifact_class = gap_closest_probe_artifact_class(record_status, record)
+    record_delta_class = "existing_record" if existed_in_base else "new_record"
+    recommended_action = gap_closest_probe_recommended_action(applied, artifact_class)
+    return {
+        "label": label,
+        "candidate_id": applied.get("candidate_id", ""),
+        "transcript": applied.get("transcript", ""),
+        "replay_record": replay_record,
+        "record_delta_class": record_delta_class,
+        "artifact_class": artifact_class,
+        "record_status": record_status,
+        "record_length": record.get("length", ""),
+        "best_truth_kmer_transcript": record.get("best_truth_kmer_transcript", ""),
+        "best_truth_kmer_coverage": record.get("best_truth_kmer_coverage", ""),
+        "truth_kmer_precision": record.get("truth_kmer_precision", ""),
+        "uncontained_truth_kmer_supported": record.get(
+            "uncontained_truth_kmer_supported", ""
+        ),
+        "gap_bases": applied.get("gap_bases", ""),
+        "selected_bridge_insert_bases": applied.get("selected_bridge_insert_bases", ""),
+        "selected_bridge_insert_gap_delta": applied.get(
+            "selected_bridge_insert_gap_delta", ""
+        ),
+        "selected_bridge_local_path_gap_closest_pair_span_in_library_support": applied.get(
+            "selected_bridge_local_path_gap_closest_pair_span_in_library_support",
+            "",
+        ),
+        "selected_bridge_local_path_best_pair_span_insert_bases": applied.get(
+            "selected_bridge_local_path_best_pair_span_insert_bases", ""
+        ),
+        "selected_bridge_local_path_repeat_copy_conflict_class": applied.get(
+            "selected_bridge_local_path_repeat_copy_conflict_class", ""
+        ),
+        "selected_bridge_exact_source_near_gap_count": applied.get(
+            "selected_bridge_exact_source_near_gap_count", ""
+        ),
+        "selected_bridge_fuzzy_source_near_gap_count": applied.get(
+            "selected_bridge_fuzzy_source_near_gap_count", ""
+        ),
+        "recommended_action": recommended_action,
+    }
+
+
+def gap_closest_probe_artifact_class(
+    record_status: str,
+    record: dict[str, str],
+) -> str:
+    if record_status == "missing_eval_record":
+        return "missing_eval_record"
+    classes = []
+    if record_status not in {"truth_contained", "truth_exact"}:
+        classes.append(record_status or "unknown_status")
+    if record.get("uncontained_truth_kmer_supported") == "1":
+        classes.append("uncontained_truth_kmer_supported")
+    return ";".join(classes) if classes else "no_record_artifact"
+
+
+def gap_closest_probe_recommended_action(
+    applied: dict[str, str],
+    artifact_class: str,
+) -> str:
+    repeat_conflict = applied.get(
+        "selected_bridge_local_path_repeat_copy_conflict_class", ""
+    )
+    exact_near_gap = int(applied.get("selected_bridge_exact_source_near_gap_count", "0") or 0)
+    fuzzy_near_gap = int(applied.get("selected_bridge_fuzzy_source_near_gap_count", "0") or 0)
+    if artifact_class != "no_record_artifact":
+        if repeat_conflict and exact_near_gap == 0 and fuzzy_near_gap == 0:
+            return "block_until_independent_near_gap_or_repeat_copy_evidence"
+        return "block_until_candidate_improves_recall_without_artifact"
+    if repeat_conflict:
+        return "require_repeat_copy_evidence_before_promotion"
+    return "eligible_for_broader_probe_gate"
 
 
 def write_full_kmer_internal_repeat_copy_worklist(

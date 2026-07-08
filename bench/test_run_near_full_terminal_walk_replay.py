@@ -2195,6 +2195,48 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(probe["selected_bridge_insert_sequence"], "TTTAAACC")
         self.assertEqual(probe["selected_bridge_insert_gap_delta"], "1")
 
+    def test_gap_closest_probe_artifact_row_blocks_uncontained_repeat_copy(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        row = module.full_kmer_internal_interval_gap_closest_probe_artifact_row(
+            "yeast_seed1",
+            {
+                "candidate_id": "full_kmer_internal_gap_tx_left_right",
+                "transcript": "tx1",
+                "gap_bases": "121",
+                "selected_bridge_insert_bases": "122",
+                "selected_bridge_insert_gap_delta": "1",
+                "selected_bridge_local_path_gap_closest_pair_span_in_library_support": "18",
+                "selected_bridge_local_path_best_pair_span_insert_bases": "86",
+                "selected_bridge_local_path_repeat_copy_conflict_class": (
+                    "pair_span_prefers_different_repeat_copy"
+                ),
+                "selected_bridge_exact_source_near_gap_count": "0",
+                "selected_bridge_fuzzy_source_near_gap_count": "0",
+            },
+            "full_kmer_internal_interval_gap_closest_probe_1",
+            {
+                "status": "uncontained",
+                "length": "762",
+                "best_truth_kmer_transcript": "tx1",
+                "best_truth_kmer_coverage": "0.995",
+                "truth_kmer_precision": "1.0",
+                "uncontained_truth_kmer_supported": "1",
+            },
+            existed_in_base=False,
+        )
+
+        self.assertEqual(row["record_delta_class"], "new_record")
+        self.assertEqual(
+            row["artifact_class"],
+            "uncontained;uncontained_truth_kmer_supported",
+        )
+        self.assertEqual(
+            row["recommended_action"],
+            "block_until_independent_near_gap_or_repeat_copy_evidence",
+        )
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
