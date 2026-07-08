@@ -11,6 +11,54 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 640 Multipart High-Coverage Guard
+
+Cycle 640 targets the residual uncontained records left after the
+read-terminal alternative-support guard. A posthoc audit of Cycle639 showed one
+remaining uncontained multi-part base component path with high mean path
+coverage (`MinTx_cp55`, mean coverage about `63.7`) while preserving the current
+full+contained and partial/full recall if removed. The degraded full-chase noisy
+preset now enables:
+
+- `--component-prune-multipart-high-mean-cov 50.0`
+
+This final component-output guard removes only records with `parts > 1` and
+path mean coverage at or above the threshold. It is intentionally narrow: high
+coverage single-part records are kept, and the option is disabled at `0.0` for
+manual/precise use.
+
+On the current Arabidopsis degraded benchmark, Cycle640 pruned `1` multipart
+high-coverage path. Full+contained recall, partial/full recall, mean transcript
+coverage, and k-mer precision stayed unchanged from Cycle639. Uncontained
+contigs dropped from `6` to `5`, while full-transcript k-mer recall dropped from
+`0.76` to `0.74`, so this cycle is a precision/safety improvement rather than a
+full-recall improvement.
+
+Artifacts:
+
+- Comparison table: `work/cycle640-multipart-highcov-guard/comparison_table.tsv`
+- Final summary: `work/cycle640-multipart-highcov-guard/summary.tsv`
+- Compare run: `work/cycle640-multipart-highcov-guard/compare/summary.tsv`
+- Origin summary: `work/cycle640-multipart-highcov-guard/compare/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle630-top-spec-buffer/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle639-read-terminal-alt-support-guard/compare/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | full-kmer recall | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.900 | 0.9971 | 14 | 39 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.900 | 0.9974 | 21 | 52 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.840 | 0.9981 | 12 | 45 |
+| Cycle630 | mintx_risky top-spec buffer | 1.010 | 32.7 | 0.520 | 0.840 | 0.660 | n/a | 0.9967 | 27 | 96 |
+| Cycle639 | mintx_risky read-terminal alt-support guard | 0.955 | 34.2 | 0.540 | 0.860 | 0.739 | 0.760 | 1.0000 | 6 | 167 |
+| Cycle640 | mintx_risky multipart high-coverage guard | 0.915 | 34.7 | 0.540 | 0.860 | 0.739 | 0.740 | 1.0000 | 5 | 166 |
+
+Cycle640 improves the residual noisy-risky profile without moving the core
+recall metrics. The remaining uncontained origin audit is now `3`
+read-terminal-extension records and `2` base component-path records, all
+truth-kmer-supported and with no novel k-mers. The next full-recall-focused
+cycle should avoid further blind pruning and instead model which partial
+records can be safely extended or stitched without losing the current precision.
+
 ## Cycle 639 Read-Terminal Alternative-Support Guard
 
 Cycle 639 narrows the remaining read-terminal-derived uncontained records using

@@ -930,6 +930,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_read_terminal_stronger_alt_min_unitig_jaccard: f64,
 
+    /// Prune multi-part component records with mean coverage at or above this value. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_prune_multipart_high_mean_cov: f64,
+
     /// Prune single-part component records shorter than this fraction of the longest same-component record. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_weak_single_max_len_fraction: f64,
@@ -2104,6 +2108,8 @@ struct ComponentPathStats {
     read_terminal_source_sink_tail_alt_min_unitig_jaccard: f64,
     read_terminal_stronger_alt_filtered_paths: usize,
     read_terminal_stronger_alt_min_unitig_jaccard: f64,
+    multipart_high_mean_cov_filtered_paths: usize,
+    multipart_high_mean_cov_min: f64,
     weak_single_filtered_paths: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
@@ -2492,6 +2498,7 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_source_sink_tail_short_max_bases: usize,
     read_terminal_source_sink_tail_alt_min_unitig_jaccard: f64,
     read_terminal_stronger_alt_min_unitig_jaccard: f64,
+    multipart_high_mean_cov_min: f64,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
     delete_patch_min_bridge_cov_ratio: f64,
@@ -3433,6 +3440,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard,
                     read_terminal_stronger_alt_min_unitig_jaccard: args
                         .component_prune_read_terminal_stronger_alt_min_unitig_jaccard,
+                    multipart_high_mean_cov_min: args.component_prune_multipart_high_mean_cov,
                     weak_single_max_len_fraction: args.component_prune_weak_single_max_len_fraction,
                     weak_single_min_adj_pair_fraction: args
                         .component_prune_weak_single_min_adj_pair_fraction,
@@ -3808,6 +3816,7 @@ fn apply_degraded_recall_noisy_full_chase_component_preset(args: &mut AssembleAr
     args.component_prune_read_terminal_source_sink_tail_max_bases = 500;
     args.component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard = 0.80;
     args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard = 0.85;
+    args.component_prune_multipart_high_mean_cov = 50.0;
     if read_terminal_extend_preset_was_manual {
         args.component_read_terminal_extend_preset =
             ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSourceLoose;
@@ -4471,6 +4480,11 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
             .contains(&args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard)
     {
         bail!("--component-prune-read-terminal-stronger-alt-min-unitig-jaccard must be a finite value in 0.0..=1.0");
+    }
+    if !args.component_prune_multipart_high_mean_cov.is_finite()
+        || args.component_prune_multipart_high_mean_cov < 0.0
+    {
+        bail!("--component-prune-multipart-high-mean-cov must be finite and non-negative");
     }
     if !args
         .component_read_kmer_cover_replacement_weight
@@ -8150,6 +8164,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_stronger_alt_min_unitig_jaccard\t{:.3}",
             paths.read_terminal_stronger_alt_min_unitig_jaccard
+        )?;
+        writeln!(
+            writer,
+            "component_path_multipart_high_mean_cov_filtered_paths\t{}",
+            paths.multipart_high_mean_cov_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_multipart_high_mean_cov_min\t{:.3}",
+            paths.multipart_high_mean_cov_min
         )?;
         writeln!(
             writer,
@@ -18596,6 +18620,22 @@ fn filter_read_terminal_alt_supported_path_sequence_records(
         .filter_map(|(record, keep_record)| keep_record.then_some(record))
         .collect();
     (records, source_tail_removed, stronger_alt_removed)
+}
+
+fn filter_multipart_high_mean_cov_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    min_mean_cov: f64,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if min_mean_cov <= 0.0 || !min_mean_cov.is_finite() {
+        return (records, 0);
+    }
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .filter(|record| !(record.parts > 1 && path_sequence_mean_cov(record) >= min_mean_cov))
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
 }
 
 fn path_sequence_record_has_source_sink_annotation(record: &PathSequenceRecord) -> bool {
@@ -32465,6 +32505,15 @@ fn write_component_paths(
     {
         fit_records = component_fit_records(&records, unitigs);
     }
+    let (filtered, multipart_high_mean_cov_filtered_paths) =
+        filter_multipart_high_mean_cov_path_sequence_records(
+            records,
+            config.multipart_high_mean_cov_min,
+        );
+    records = filtered;
+    if multipart_high_mean_cov_filtered_paths > 0 {
+        fit_records = component_fit_records(&records, unitigs);
+    }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
         write_path_sequence_records_fasta(writer, "MinTx_cp", &records)?;
@@ -32756,6 +32805,8 @@ fn write_component_paths(
         read_terminal_stronger_alt_filtered_paths,
         read_terminal_stronger_alt_min_unitig_jaccard: config
             .read_terminal_stronger_alt_min_unitig_jaccard,
+        multipart_high_mean_cov_filtered_paths,
+        multipart_high_mean_cov_min: config.multipart_high_mean_cov_min,
         weak_single_filtered_paths,
         weak_single_max_len_fraction: config.weak_single_max_len_fraction,
         weak_single_min_adj_pair_fraction: config.weak_single_min_adj_pair_fraction,
@@ -42644,6 +42695,7 @@ mod tests {
             args.component_prune_read_terminal_stronger_alt_min_unitig_jaccard,
             0.85
         );
+        assert_eq!(args.component_prune_multipart_high_mean_cov, 50.0);
     }
 
     #[test]
@@ -45226,6 +45278,51 @@ mod tests {
     }
 
     #[test]
+    fn multipart_high_mean_cov_filter_targets_high_cov_multi_part_records() {
+        let mut high_multi = test_path_sequence_record_with_unitigs(
+            0,
+            &[1, 2],
+            b"AAAACCCCGGGG",
+            "MinTx_u1,MinTx_u2",
+            5,
+            50,
+        );
+        high_multi.parts = 2;
+        high_multi.cov_weighted = 600.0;
+        high_multi.cov_kmers = 10;
+
+        let mut low_multi = test_path_sequence_record_with_unitigs(
+            0,
+            &[3, 4],
+            b"CCCCGGGGAAAA",
+            "MinTx_u3,MinTx_u4",
+            5,
+            50,
+        );
+        low_multi.parts = 2;
+        low_multi.cov_weighted = 400.0;
+        low_multi.cov_kmers = 10;
+
+        let mut high_single =
+            test_path_sequence_record_with_unitigs(0, &[5], b"GGGGAAAACCCC", "MinTx_u5", 0, 0);
+        high_single.parts = 1;
+        high_single.cov_weighted = 600.0;
+        high_single.cov_kmers = 10;
+
+        let (filtered, removed) = filter_multipart_high_mean_cov_path_sequence_records(
+            vec![high_multi, low_multi, high_single],
+            50.0,
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 2);
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "MinTx_u3,MinTx_u4"));
+        assert!(filtered.iter().any(|record| record.path == "MinTx_u5"));
+    }
+
+    #[test]
     fn component_record_filter_can_exclude_underanchored_recycled_containers() {
         let mut raw = test_path_sequence_record(
             0,
@@ -47531,6 +47628,7 @@ mod tests {
             component_prune_read_terminal_source_sink_tail_max_bases: 0,
             component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: 0.0,
             component_prune_read_terminal_stronger_alt_min_unitig_jaccard: 0.0,
+            component_prune_multipart_high_mean_cov: 0.0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -47862,6 +47960,7 @@ mod tests {
             component_prune_read_terminal_source_sink_tail_max_bases: 0,
             component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: 0.0,
             component_prune_read_terminal_stronger_alt_min_unitig_jaccard: 0.0,
+            component_prune_multipart_high_mean_cov: 0.0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -48207,6 +48306,7 @@ mod tests {
             component_prune_read_terminal_source_sink_tail_max_bases: 0,
             component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard: 0.0,
             component_prune_read_terminal_stronger_alt_min_unitig_jaccard: 0.0,
+            component_prune_multipart_high_mean_cov: 0.0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
