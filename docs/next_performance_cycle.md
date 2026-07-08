@@ -4,6 +4,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle662 extends the reads-only terminal zero-support probe with bounded trim
+window emission (`--emit-trim-window-before/after`) so a selected zero-run
+candidate can materialize nearby trim boundaries rather than only the
+conservative point estimate. A `before=12,after=4` probe recovers the Cycle660
+full+contained profile on the four tracked degraded cases: mean full+contained
+recall returns from Cycle661 `0.545` to `0.555`, partial/full recall from
+`0.915` to `0.920`, and mean transcript coverage from `0.768` to `0.778`.
+This confirms that the reads-only zero-run signal can localize the right
+boundary neighborhood. It is still rejected for production because the same
+window explodes output size: records increase from Cycle661 `182.8` to
+`267.2`, and uncontained records from `10.0` to `22.5`, with Arabidopsis seed3
+uncontained rising to `54`. Compared with the tracked Cycle652 baseline,
+Cycle662 improves mean full+contained recall (`0.530 -> 0.555`) but at too high
+a record/noise cost. The comparison table is
+`work/cycle662-terminal-zero-support-window/cycle662_performance_comparison.tsv`.
+Next, the window should be applied only after an additional truth-free
+candidate-level guard, rather than emitted for every high-Jaccard zero-run
+neighbor.
+
 Cycle661 audits the remaining truth dependency in Cycle660 and adds an
 assembly+reads-only rejected probe for terminal zero-support overhang trimming.
 `bench/probe_terminal_zero_support_trims.py` estimates a conservative terminal

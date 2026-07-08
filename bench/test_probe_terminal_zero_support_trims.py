@@ -59,6 +59,52 @@ class ProbeTerminalZeroSupportTrimsTest(unittest.TestCase):
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["appended_records"], "1")
 
+    def test_appends_bounded_trim_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "out.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">source\nCCCCATGATG\n>near\nCATGATG\n")
+            reads.write_text("@r1\nATGATG\n+\nIIIIII\n@r2\nATGATG\n+\nIIIIII\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--candidates-out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--k",
+                    "3",
+                    "--min-trim-bases",
+                    "1",
+                    "--min-best-other-jaccard",
+                    "0.1",
+                    "--emit-trim-window-after",
+                    "2",
+                ],
+                check=True,
+            )
+
+            fasta = out.read_text()
+            self.assertIn(">terminal_zero_support_trim|source=source|side=left|trim=1\nCCCATGATG\n", fasta)
+            self.assertIn(">terminal_zero_support_trim|source=source|side=left|trim=2\nCCATGATG\n", fasta)
+            self.assertNotIn(">terminal_zero_support_trim|source=source|side=left|trim=3\n", fasta)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["appended_records"], "2")
+            self.assertEqual(summary_row["duplicate_records"], "1")
+            self.assertEqual(summary_row["emit_trim_window_after"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open() as handle:

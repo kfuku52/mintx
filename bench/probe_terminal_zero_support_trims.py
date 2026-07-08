@@ -39,6 +39,8 @@ SUMMARY_FIELDS = [
     "min_adjacent_read_kmer_mean",
     "min_body_read_kmer_mean",
     "min_best_other_jaccard",
+    "emit_trim_window_before",
+    "emit_trim_window_after",
 ]
 
 
@@ -58,11 +60,15 @@ def main() -> int:
     parser.add_argument("--min-adjacent-read-kmer-mean", type=float, default=0.25)
     parser.add_argument("--min-body-read-kmer-mean", type=float, default=0.5)
     parser.add_argument("--min-best-other-jaccard", type=float, default=0.95)
+    parser.add_argument("--emit-trim-window-before", type=int, default=0)
+    parser.add_argument("--emit-trim-window-after", type=int, default=0)
     parser.add_argument("--record-prefix", default="terminal_zero_support_trim")
     args = parser.parse_args()
 
     if args.k <= 0:
         raise SystemExit("--k must be positive")
+    if args.emit_trim_window_before < 0 or args.emit_trim_window_after < 0:
+        raise SystemExit("--emit-trim-window-before/after must be non-negative")
     records = read_fasta(Path(args.assembly))
     read_counts = read_kmer_counts([Path(path) for path in args.left + args.right], args.k)
     record_kmers = {
@@ -87,17 +93,18 @@ def main() -> int:
             candidates.append(candidate)
             if candidate["selected"] != "1":
                 continue
-            trimmed = trim_sequence(sequence, candidate["side"], parse_int(candidate["trim_bases"]))
-            if not trimmed or trimmed in seen_sequences:
-                duplicate_records += 1
-                continue
-            seen_sequences.add(trimmed)
-            out_name = (
-                f"{args.record_prefix}|source={name.split()[0]}|"
-                f"side={candidate['side']}|trim={candidate['trim_bases']}"
-            )
-            output_records.append((out_name, trimmed))
-            appended.append((out_name, trimmed))
+            for trim_bases in emitted_trim_bases(candidate, args):
+                trimmed = trim_sequence(sequence, candidate["side"], trim_bases)
+                if not trimmed or trimmed in seen_sequences:
+                    duplicate_records += 1
+                    continue
+                seen_sequences.add(trimmed)
+                out_name = (
+                    f"{args.record_prefix}|source={name.split()[0]}|"
+                    f"side={candidate['side']}|trim={trim_bases}"
+                )
+                output_records.append((out_name, trimmed))
+                appended.append((out_name, trimmed))
 
     write_fasta(Path(args.out), output_records)
     write_tsv(Path(args.candidates_out), candidates, CANDIDATE_FIELDS)
@@ -118,9 +125,18 @@ def main() -> int:
             "min_adjacent_read_kmer_mean": str(args.min_adjacent_read_kmer_mean),
             "min_body_read_kmer_mean": str(args.min_body_read_kmer_mean),
             "min_best_other_jaccard": str(args.min_best_other_jaccard),
+            "emit_trim_window_before": str(args.emit_trim_window_before),
+            "emit_trim_window_after": str(args.emit_trim_window_after),
         },
     )
     return 0
+
+
+def emitted_trim_bases(candidate: dict[str, str], args: argparse.Namespace) -> list[int]:
+    center = parse_int(candidate["trim_bases"])
+    start = max(args.min_trim_bases, center - args.emit_trim_window_before)
+    end = min(args.max_trim_bases, center + args.emit_trim_window_after)
+    return list(range(start, end + 1))
 
 
 def terminal_candidates(
