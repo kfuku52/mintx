@@ -11,6 +11,50 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 632 Source-Sink Short Low-Bridge Guard
+
+Cycle 632 turns the Cycle 631 origin audit into a narrow production guard for
+the noisy/risky default. It adds
+`--component-prune-source-sink-short-low-bridge-max-bases` and
+`--component-prune-source-sink-short-low-bridge-max-min-bridge-support`, then
+sets the degraded full-chase noisy preset to prune source/sink-derived final
+component records at `<=125` bp when their minimum bridge support is `<=2`.
+The intent is to trim weak source/sink rescue fragments without touching the
+truth-kmer-supported terminal and mate-union groups.
+
+Artifacts:
+
+- Comparison table: `work/cycle632-source-sink-short-guard/comparison_table.tsv`
+- Final MinTx run: `work/cycle632-source-sink-short-guard/final/summary.tsv`
+- Origin summary: `work/cycle632-source-sink-short-guard/final/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle622-diamond-vs-sketch-risky/backend_comparison.tsv`
+- 1-cycle reference source: `work/cycle631-uncontained-origin-audit/comparison_table.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle622 | mintx_swissprot_sketch_internal | 6.868 | 38.3 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle631 | mintx_risky uncontained origin audit | 1.010 | 32.7 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 |
+| Cycle632 | mintx_risky source-sink short low-bridge guard | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | 0.9974 | 24 | 93 |
+
+| origin | Cycle631 uncontained | Cycle632 uncontained | Cycle631 novel-kmer uncontained | Cycle632 novel-kmer uncontained |
+|---|---:|---:|---:|---:|
+| all records | 27 | 24 | 8 | 5 |
+| source_sink_rescue | 5 | 2 | 3 | 0 |
+| terminal_kmer_extend | 12 | 12 | 4 | 4 |
+| mate_union_replay | 6 | 6 | 0 | 0 |
+| read_terminal_extend | 4 | 4 | 1 | 1 |
+
+Cycle632 is the first recent risky-control cycle that reduces the final
+uncontained count without lowering full+contained recall, partial/full recall,
+or mean transcript coverage. The guard filtered `3` source/sink-derived short
+weak records, moving total uncontained contigs from `27` to `24` and removing
+the source/sink novel-kmer uncontained subset (`3` to `0`). It is still not a
+full-recall gain, but it gives risky mode a cleaner base before the next
+partial-to-full bridge attempt.
+
 ## Cycle 631 Risky Uncontained Origin Audit
 
 Cycle 631 adds `bench/summarize_uncontained_origins.py`, an audit helper that
