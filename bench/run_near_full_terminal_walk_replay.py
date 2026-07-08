@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import heapq
+import math
 import shutil
 import shlex
 import subprocess
@@ -5904,12 +5905,20 @@ def materialize_mixed_gap_bridge_evidence(
         evidence.get("terminal_right_kmer", ""),
     )
     if local_path_reads:
+        min_local_insert_bases = 0
+        max_local_insert_bases = 0
+        gap_bases = int_or_zero(evidence.get("gap_bases", ""))
+        if min_insert_gap_fraction > 0 and gap_bases > 0:
+            min_local_insert_bases = math.ceil(gap_bases * min_insert_gap_fraction)
+            max_local_insert_bases = gap_bases
         local_path = local_path_bridge_between_kmers(
             local_path_reads,
             evidence.get("terminal_left_kmer", ""),
             evidence.get("terminal_right_kmer", ""),
             int_or_zero(evidence.get("k", "")),
             max_steps=int_or_zero(evidence.get("gap_bases", "")) + 100,
+            min_insert_bases=min_local_insert_bases,
+            max_insert_bases=max_local_insert_bases,
         )
     if not inserts:
         if local_path:
@@ -6106,6 +6115,8 @@ def local_path_bridge_between_kmers(
     right_kmer: str,
     k: int,
     max_steps: int,
+    min_insert_bases: int = 0,
+    max_insert_bases: int = 0,
 ) -> dict[str, str | int] | None:
     if not left_kmer or not right_kmer or k <= 0 or len(left_kmer) != k:
         return None
@@ -6126,12 +6137,15 @@ def local_path_bridge_between_kmers(
         negative_support, steps, node, sequence = heapq.heappop(queue)
         if node == right_kmer and steps > 0:
             insert = sequence[len(left_kmer) : -len(right_kmer)]
-            return {
-                "steps": steps,
-                "min_edge_support": -negative_support,
-                "sequence": sequence,
-                "insert_sequence": insert,
-            }
+            if len(insert) >= min_insert_bases and (
+                max_insert_bases <= 0 or len(insert) <= max_insert_bases
+            ):
+                return {
+                    "steps": steps,
+                    "min_edge_support": -negative_support,
+                    "sequence": sequence,
+                    "insert_sequence": insert,
+                }
         if steps >= max_steps:
             continue
         for target, support in edges.get(node, Counter()).most_common():

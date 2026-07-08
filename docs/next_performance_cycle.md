@@ -4,6 +4,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle754 tightens the full-kmer internal local-path rescue so it cannot promote
+a repeat-expanded path just because the path is longer than the observed
+same-read shortcut. When a gap-fraction guard is active, local path search now
+requires the recovered insert to fall inside the transcript-derived interval
+bound: `ceil(gap_bases * min_insert_gap_fraction) <= insert_bases <= gap_bases`.
+This preserves the Cycle753 mate-geometry signal while preventing an
+over-length local de Bruijn path from becoming a new uncontained contig.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle744 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle753 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle754 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle754-gap-consistent-local-path-bridge/cycle754_performance_comparison.tsv`.
+The full-kmer internal gap-bridge gate is
+`work/cycle754-gap-consistent-local-path-bridge/full_kmer_internal_interval_gap_bridge_gate.tsv`
+and passes with zero delta for every case. The key applied row remains
+`work/cycle754-gap-consistent-local-path-bridge/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`:
+`YER011W_mRNA` still has `terminal_pair_any_support=35` and
+`terminal_pair_split_mate_support=31`, but no local path inside the guarded
+91-121 bp insert window is promoted. The selected evidence therefore remains
+the 50 bp same-read shortcut and is blocked as
+`bridge_insert_shorter_than_gap`. The practical result is no recall gain, but a
+useful safety boundary: the next mutating attempt should not trust length alone;
+it needs paired-end insert-size consistency, path uniqueness, or read-backed
+branch scoring before accepting a repeat-derived internal bridge.
+
 Cycle753 adds mate-geometry diagnostics to the guarded full-kmer internal
 gap-bridge replay. The materializer now reports, for each terminal-flank
 candidate, whether the two terminal k-mers are supported by the same read or

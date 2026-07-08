@@ -2083,6 +2083,48 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
         self.assertEqual(row["selected_bridge_insert_sequence"], "TTTT")
         self.assertEqual(row["selected_bridge_local_path_steps"], "8")
 
+    def test_local_path_bridge_can_skip_short_repeat_shortcut(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        reads = [
+            ("shortcut", "AAAACCGGGG"),
+            ("long1", "AAAACCTTTA"),
+            ("long2", "CCTTTAAACC"),
+            ("long3", "TTTAAACCGGGG"),
+        ]
+
+        unconstrained = module.local_path_bridge_between_kmers(
+            reads,
+            "AACC",
+            "GGGG",
+            4,
+            max_steps=20,
+        )
+        constrained = module.local_path_bridge_between_kmers(
+            reads,
+            "AACC",
+            "GGGG",
+            4,
+            max_steps=20,
+            min_insert_bases=7,
+        )
+        overrun_rejected = module.local_path_bridge_between_kmers(
+            reads,
+            "AACC",
+            "GGGG",
+            4,
+            max_steps=20,
+            min_insert_bases=7,
+            max_insert_bases=7,
+        )
+
+        self.assertIsNotNone(unconstrained)
+        self.assertEqual(unconstrained["insert_sequence"], "")
+        self.assertIsNotNone(constrained)
+        self.assertEqual(constrained["insert_sequence"], "TTTAAACC")
+        self.assertIsNone(overrun_rejected)
+
     def test_terminal_pair_bridge_geometry_counts_same_and_split_mates(self) -> None:
         sys.path.insert(0, str(Path(__file__).parent))
         import run_near_full_terminal_walk_replay as module
