@@ -4,6 +4,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle714 hardens the Cycle713 residual read-overhang replay by adding
+truth-free risk evidence and an optional mate-source support gate. The applied
+TSV now records the number of distinct competing overhangs, the selected
+overhang support margin, whether the overhang is unique, mate-source k-mer hits,
+and a compact risk class. Running the Cycle713 candidate with
+`--require-mate-source-kmer-support` keeps the recovered seed3 `AT3G46440.1`
+full: the 90 bp overhang is still selected from `read9080/1`, has
+`distinct_overhangs=1`, `support_margin=1`, `selected_mate_source_kmer_hits=1`,
+and is classified as
+`single_read_unique_overhang_with_mate_source_support`. Across the four-case
+panel, Cycle714 preserves the Cycle713 gain over Cycle704: full+contained recall
+`0.590` versus `0.585`, partial/full recall `0.920`, mean transcript coverage
+`0.781123` versus `0.780850`, records `179.75`, uncontained `9.0`, and chimeric
+rate `0.049511`. The comparison table is
+`work/cycle714-residual-read-overhang-mate-gate/cycle714_performance_comparison.tsv`.
+
 Cycle713 adds `materialize_candidate_residual_read_overhangs.py`, a replay-only
 bench tool that converts a residual component-recovery plan row into a short
 terminal-anchor read-overhang candidate. This catches cases where k-mer support

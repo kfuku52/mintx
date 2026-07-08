@@ -32,7 +32,7 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
             )
             assembly.write_text(">source1\nAACCGGTT\n")
             left.write_text("@r1/1\nTTTTAAAACCGG\n+\n############\n")
-            right.write_text("@r1/2\nGGGG\n+\n####\n")
+            right.write_text("@r1/2\nCCAACCGGTTA\n+\n###########\n")
 
             subprocess.run(
                 [
@@ -56,6 +56,9 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
                     "4",
                     "--min-added-bases",
                     "4",
+                    "--mate-source-k",
+                    "4",
+                    "--require-mate-source-kmer-support",
                 ],
                 check=True,
             )
@@ -69,7 +72,68 @@ class MaterializeCandidateResidualReadOverhangsTest(unittest.TestCase):
             applied_row = read_tsv(applied)[0]
             self.assertEqual(applied_row["status"], "applied")
             self.assertEqual(applied_row["selected_overhang_sequence"], "TTTTAA")
+            self.assertEqual(applied_row["distinct_overhangs"], "1")
+            self.assertEqual(applied_row["selected_unique_overhang"], "true")
+            self.assertEqual(applied_row["selected_mate_source_kmer_hits"], "1")
+            self.assertEqual(
+                applied_row["risk_class"],
+                "single_read_unique_overhang_with_mate_source_support",
+            )
             self.assertEqual(read_tsv(summary)[0]["appended_records"], "1")
+
+    def test_mate_source_support_gate_can_reject_single_read_overhang(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            assembly = root / "assembly.fa"
+            left = root / "reads_1.fq"
+            right = root / "reads_2.fq"
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            plan.write_text(
+                "label\tcandidate_id\ttranscripts\tsource_record\tterminal_side\n"
+                "seedA\tres1\ttx1\tsource1\tleft\n"
+            )
+            assembly.write_text(">source1\nAACCGGTT\n")
+            left.write_text("@r1/1\nTTTTAAAACCGG\n+\n############\n")
+            right.write_text("@r1/2\nGGGGCCCC\n+\n########\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    str(plan),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                    "--min-anchor-bases",
+                    "4",
+                    "--min-added-bases",
+                    "4",
+                    "--mate-source-k",
+                    "4",
+                    "--require-mate-source-kmer-support",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(len(read_fasta(out)), 1)
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "no_mate_source_kmer_support")
+            self.assertEqual(applied_row["selected_mate_source_kmer_hits"], "0")
+            self.assertEqual(read_tsv(summary)[0]["appended_records"], "0")
 
     def test_reports_no_overhang_without_anchor_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
