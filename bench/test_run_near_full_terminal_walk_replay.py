@@ -1421,6 +1421,24 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
                 "MinTx_cp1|terminal_kmer_extend|k=17;MinTx_cp2",
             )
 
+    def test_post_bridge_near_full_max_gap_can_override_direct_gap_ceiling(
+        self,
+    ) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        inherited = argparse.Namespace(
+            direct_terminal_partial_near_full_gap_worklist_max_gap=180,
+            direct_terminal_partial_post_bridge_near_full_max_gap=None,
+        )
+        overridden = argparse.Namespace(
+            direct_terminal_partial_near_full_gap_worklist_max_gap=180,
+            direct_terminal_partial_post_bridge_near_full_max_gap=280,
+        )
+
+        self.assertEqual(module.post_bridge_near_full_max_gap(inherited), 180)
+        self.assertEqual(module.post_bridge_near_full_max_gap(overridden), 280)
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

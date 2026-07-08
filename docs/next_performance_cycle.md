@@ -4,6 +4,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle738 separates the post-bridge near-full gap ceiling from the earlier
+direct near-full worklist ceiling. The new
+`--direct-terminal-partial-post-bridge-near-full-max-gap` option lets the final
+side-gap replay inspect wider residual side gaps without changing the stricter
+first direct bridge worklist. Running Cycle738 with the first bridge still at
+`180` bp and the post-bridge ceiling widened to `280` bp keeps the Cycle737
+gain and adds diagnostic coverage for larger regular-source left gaps. The
+expanded post-bridge plan includes additional Arabidopsis and yeast left-gap
+rows such as `AT1G30814.4`, `AT3G07950.1`, `AT5G62260.*`, and `YOL072W_mRNA`.
+None of the newly exposed rows is promoted: most have `no_overhang`, and the
+few with read overhangs fail mate-source or support-margin checks. The only
+applied post-bridge row remains the Cycle737 `arabidopsis_seed2`
+`AT2G43120.2` right-gap rescue, and the post-bridge gate still passes with
+total `full_plus_delta=0.005`, `uncontained_delta=0`, and a small chimeric-rate
+decrease relative to the second bridge. Aggregate performance is unchanged from
+Cycle737: full+contained recall `0.615`, partial/full recall `0.920`, mean
+transcript coverage `0.783651`, records `181.25`, uncontained `9.0`, and
+chimeric rate `0.048983`. The comparison table is
+`work/cycle738-post-bridge-wide-gap-ceiling/cycle738_performance_comparison.tsv`.
+This cycle turns the 180-280 bp side-gap class into explicit evidence: those
+partials need a different extension source, probably mixed-gap stitching or
+local component context, rather than more single-anchor read overhang replay.
+
 Cycle737 adds mate-source-aware overhang selection and a guarded post-bridge
 nested-family relaxation. The read-overhang materializer now breaks ties among
 equal-support and equal-length overhangs by preferring the overhang whose read

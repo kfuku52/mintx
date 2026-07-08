@@ -640,6 +640,15 @@ def main() -> int:
         help="minimum coverage for post-bridge near-full residual worklist rows",
     )
     parser.add_argument(
+        "--direct-terminal-partial-post-bridge-near-full-max-gap",
+        type=int,
+        default=None,
+        help=(
+            "maximum post-bridge largest gap to report for the final side-gap "
+            "bridge stage; defaults to --direct-terminal-partial-near-full-gap-worklist-max-gap"
+        ),
+    )
+    parser.add_argument(
         "--run-direct-terminal-partial-post-bridge-gap-bridge-replay",
         action="store_true",
         help=(
@@ -987,7 +996,7 @@ def main() -> int:
                     / "direct_terminal_partial_post_bridge_near_full_worklist.tsv",
                     cases,
                     args.outdir,
-                    args.direct_terminal_partial_near_full_gap_worklist_max_gap,
+                    post_bridge_near_full_max_gap(args),
                     args.direct_terminal_partial_post_bridge_near_full_min_coverage,
                 )
                 if direct_terminal_partial_read_overhang_gate_failed(
@@ -2207,6 +2216,14 @@ def missing_window_assembly_support_class(
 def terminal_kmer_support_ks(args: argparse.Namespace) -> list[int]:
     ks = args.terminal_kmer_support_k or [args.eval_k]
     return sorted(set(ks))
+
+
+def post_bridge_near_full_max_gap(args: argparse.Namespace) -> int:
+    return (
+        args.direct_terminal_partial_post_bridge_near_full_max_gap
+        if args.direct_terminal_partial_post_bridge_near_full_max_gap is not None
+        else args.direct_terminal_partial_near_full_gap_worklist_max_gap
+    )
 
 
 def candidate_residual_terminal_mate_support_row(
