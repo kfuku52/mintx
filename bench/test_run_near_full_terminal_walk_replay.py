@@ -2039,6 +2039,50 @@ class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
             "full_kmer_internal_interval_gap_bridge_1",
         )
 
+    def test_local_path_bridge_can_supply_pair_only_insert(self) -> None:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import run_near_full_terminal_walk_replay as module
+
+        path = module.local_path_bridge_between_kmers(
+            [("read1/1", "AAAACCCCTT"), ("read1/2", "CCCCTTTTGGGG")],
+            "CCCC",
+            "GGGG",
+            4,
+            max_steps=20,
+        )
+        evidence = {
+            "label": "seedA",
+            "candidate_id": "candidate1",
+            "transcript": "tx1",
+            "gap_side": "internal_interval",
+            "left_record": "left",
+            "right_record": "right",
+            "gap_bases": "4",
+            "k": "4",
+            "terminal_left_kmer": "CCCC",
+            "terminal_right_kmer": "GGGG",
+            "terminal_gap_bridge_evidence_class": "paired_reads_bridge_gap",
+        }
+        row = module.materialize_mixed_gap_bridge_evidence(
+            evidence,
+            {"left": "AAAACCCC", "right": "GGGGAAAA"},
+            [],
+            replay_index=1,
+            local_path_reads=[
+                ("read1/1", "AAAACCCCTT"),
+                ("read1/2", "CCCCTTTTGGGG"),
+            ],
+            min_insert_gap_fraction=0.75,
+            replay_prefix="full_kmer_internal_interval_gap_bridge",
+        )
+
+        self.assertIsNotNone(path)
+        self.assertEqual(path["insert_sequence"], "TTTT")
+        self.assertEqual(row["status"], "applied")
+        self.assertEqual(row["selected_bridge_source"], "local_path_insert")
+        self.assertEqual(row["selected_bridge_insert_sequence"], "TTTT")
+        self.assertEqual(row["selected_bridge_local_path_steps"], "8")
+
     def test_direct_terminal_partial_post_bridge_gap_bridge_plan_uses_side_rows(
         self,
     ) -> None:

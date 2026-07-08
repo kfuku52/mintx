@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import heapq
 import shutil
 import shlex
 import subprocess
@@ -560,6 +561,10 @@ DIRECT_TERMINAL_PARTIAL_POST_BRIDGE_MIXED_GAP_BRIDGE_APPLIED_FIELDS = [
     "selected_bridge_mate_left_terminal_support",
     "selected_bridge_mate_right_terminal_support",
     "selected_bridge_mate_both_terminal_support",
+    "selected_bridge_source",
+    "selected_bridge_local_path_steps",
+    "selected_bridge_local_path_min_edge_support",
+    "selected_bridge_local_path_sequence",
     "status",
     "replay_record",
     "stitched_bases",
@@ -995,6 +1000,14 @@ def main() -> int:
         help=(
             "skip an internal read-spanning gap bridge when the selected read "
             "insert is shorter than this fraction of the transcript interval gap"
+        ),
+    )
+    parser.add_argument(
+        "--full-kmer-internal-interval-gap-bridge-use-local-path",
+        action="store_true",
+        help=(
+            "try a pair-linked local de Bruijn path between the two terminal "
+            "flank k-mers before rejecting a short single-read insert"
         ),
     )
     parser.add_argument(
@@ -1541,6 +1554,7 @@ def main() -> int:
             args.outdir,
             args.eval_k,
             args.full_kmer_internal_interval_gap_bridge_min_insert_gap_fraction,
+            args.full_kmer_internal_interval_gap_bridge_use_local_path,
         )
         full_kmer_gap_bridge_gate_rows = (
             write_full_kmer_internal_interval_gap_bridge_gate(
@@ -5045,6 +5059,7 @@ def run_full_kmer_internal_interval_gap_bridge_replay(
     current_outdir: Path,
     eval_k: int,
     min_insert_gap_fraction: float,
+    use_local_path: bool,
 ) -> None:
     evidence_rows = read_tsv(
         current_outdir / "full_kmer_internal_interval_gap_bridge_evidence.tsv"
@@ -5067,6 +5082,7 @@ def run_full_kmer_internal_interval_gap_bridge_replay(
             reads,
             read_pairs=read_pairs,
             min_insert_gap_fraction=min_insert_gap_fraction,
+            use_local_path=use_local_path,
         )
         command = build_eval_for_assembly_command(
             case,
@@ -5089,6 +5105,7 @@ def materialize_full_kmer_internal_interval_gap_bridge_case(
     reads: list[tuple[str, str]],
     read_pairs: list[tuple[str, str]] | None = None,
     min_insert_gap_fraction: float = 0.75,
+    use_local_path: bool = False,
 ) -> None:
     records = read_fasta_records(assembly)
     records_by_name = {fasta_record_name(header): seq for header, seq in records}
@@ -5106,6 +5123,7 @@ def materialize_full_kmer_internal_interval_gap_bridge_case(
             read_pairs=read_pairs,
             min_insert_gap_fraction=min_insert_gap_fraction,
             replay_prefix="full_kmer_internal_interval_gap_bridge",
+            local_path_reads=reads if use_local_path else None,
         )
         applied_rows.append(result)
         if result["status"] == "applied":
@@ -5841,8 +5859,12 @@ def materialize_mixed_gap_bridge_evidence(
     read_pairs: list[tuple[str, str]] | None = None,
     min_insert_gap_fraction: float = 0.0,
     replay_prefix: str = "direct_terminal_partial_post_bridge_mixed_gap_bridge",
+    local_path_reads: list[tuple[str, str]] | None = None,
 ) -> dict[str, str]:
-    if evidence.get("terminal_gap_bridge_evidence_class", "") != "single_read_spans_gap":
+    evidence_class = evidence.get("terminal_gap_bridge_evidence_class", "")
+    if evidence_class != "single_read_spans_gap" and not (
+        local_path_reads and evidence_class == "paired_reads_bridge_gap"
+    ):
         return mixed_gap_bridge_applied_row(
             evidence,
             "skipped_terminal_evidence",
@@ -5868,7 +5890,52 @@ def materialize_mixed_gap_bridge_evidence(
         evidence.get("terminal_left_kmer", ""),
         evidence.get("terminal_right_kmer", ""),
     )
+    bridge_source = "single_read_insert"
+    local_path = None
+    if local_path_reads:
+        local_path = local_path_bridge_between_kmers(
+            local_path_reads,
+            evidence.get("terminal_left_kmer", ""),
+            evidence.get("terminal_right_kmer", ""),
+            int_or_zero(evidence.get("k", "")),
+            max_steps=int_or_zero(evidence.get("gap_bases", "")) + 100,
+        )
     if not inserts:
+        if local_path:
+            selected = str(local_path["insert_sequence"])
+            read_names = []
+            mate_terminal_support = {}
+            bridge_source = "local_path_insert"
+            gap_bases = int_or_zero(evidence.get("gap_bases", ""))
+            if (
+                min_insert_gap_fraction > 0
+                and gap_bases > 0
+                and len(selected) < gap_bases * min_insert_gap_fraction
+            ):
+                return mixed_gap_bridge_applied_row(
+                    evidence,
+                    "local_path_insert_shorter_than_gap",
+                    "",
+                    selected,
+                    read_names,
+                    "",
+                    mate_terminal_support=mate_terminal_support,
+                    bridge_source=bridge_source,
+                    local_path=local_path,
+                )
+            replay_record = f"{replay_prefix}_{replay_index}"
+            seq = left_seq + selected + right_seq
+            return mixed_gap_bridge_applied_row(
+                evidence,
+                "applied",
+                replay_record,
+                selected,
+                read_names,
+                seq,
+                mate_terminal_support=mate_terminal_support,
+                bridge_source=bridge_source,
+                local_path=local_path,
+            )
         return mixed_gap_bridge_applied_row(evidence, "no_read_bridge_insert", "", "", [], "")
     selected, read_names = max(
         inserts.items(),
@@ -5880,6 +5947,10 @@ def materialize_mixed_gap_bridge_evidence(
         evidence.get("terminal_left_kmer", ""),
         evidence.get("terminal_right_kmer", ""),
     )
+    if local_path and len(local_path["insert_sequence"]) > len(selected):
+        selected = str(local_path["insert_sequence"])
+        bridge_source = "local_path_insert"
+        read_names = []
     gap_bases = int_or_zero(evidence.get("gap_bases", ""))
     if (
         min_insert_gap_fraction > 0
@@ -5888,13 +5959,17 @@ def materialize_mixed_gap_bridge_evidence(
     ):
         return mixed_gap_bridge_applied_row(
             evidence,
-            "bridge_insert_shorter_than_gap",
+            "local_path_insert_shorter_than_gap"
+            if bridge_source == "local_path_insert"
+            else "bridge_insert_shorter_than_gap",
             "",
             selected,
             read_names,
             "",
             distinct_bridge_inserts=len(inserts),
             mate_terminal_support=mate_terminal_support,
+            bridge_source=bridge_source,
+            local_path=local_path,
         )
     replay_record = f"{replay_prefix}_{replay_index}"
     seq = left_seq + selected + right_seq
@@ -5907,6 +5982,8 @@ def materialize_mixed_gap_bridge_evidence(
         seq,
         distinct_bridge_inserts=len(inserts),
         mate_terminal_support=mate_terminal_support,
+        bridge_source=bridge_source,
+        local_path=local_path,
     )
 
 
@@ -5959,6 +6036,57 @@ def selected_bridge_mate_terminal_support(
         if has_left or has_right:
             support["any"] += 1
     return support
+
+
+def local_path_bridge_between_kmers(
+    reads: list[tuple[str, str]],
+    left_kmer: str,
+    right_kmer: str,
+    k: int,
+    max_steps: int,
+) -> dict[str, str | int] | None:
+    if not left_kmer or not right_kmer or k <= 0 or len(left_kmer) != k:
+        return None
+    if len(right_kmer) != k or max_steps <= 0:
+        return None
+    edges: dict[str, Counter[str]] = {}
+    for _name, sequence in reads:
+        if len(sequence) <= k:
+            continue
+        for index in range(len(sequence) - k):
+            source = sequence[index : index + k]
+            target = sequence[index + 1 : index + 1 + k]
+            if set(source + target) <= {"A", "C", "G", "T"}:
+                edges.setdefault(source, Counter())[target] += 1
+    queue: list[tuple[int, int, str, str]] = [(-10**9, 0, left_kmer, left_kmer)]
+    seen = {(left_kmer, 0)}
+    while queue:
+        negative_support, steps, node, sequence = heapq.heappop(queue)
+        if node == right_kmer and steps > 0:
+            insert = sequence[len(left_kmer) : -len(right_kmer)]
+            return {
+                "steps": steps,
+                "min_edge_support": -negative_support,
+                "sequence": sequence,
+                "insert_sequence": insert,
+            }
+        if steps >= max_steps:
+            continue
+        for target, support in edges.get(node, Counter()).most_common():
+            next_key = (target, steps + 1)
+            if next_key in seen:
+                continue
+            seen.add(next_key)
+            heapq.heappush(
+                queue,
+                (
+                    -min(-negative_support, support),
+                    steps + 1,
+                    target,
+                    sequence + target[-1],
+                ),
+            )
+    return None
 
 
 def parse_synthetic_read_name(read_name: str) -> tuple[int, int] | None:
@@ -6022,8 +6150,11 @@ def mixed_gap_bridge_applied_row(
     stitched_sequence: str,
     distinct_bridge_inserts: int = 0,
     mate_terminal_support: dict[str, int] | None = None,
+    bridge_source: str = "single_read_insert",
+    local_path: dict[str, str | int] | None = None,
 ) -> dict[str, str]:
     mate_terminal_support = mate_terminal_support or {}
+    local_path = local_path or {}
     return {
         "label": evidence.get("label", ""),
         "candidate_id": evidence.get("candidate_id", ""),
@@ -6063,6 +6194,18 @@ def mixed_gap_bridge_applied_row(
         "selected_bridge_mate_both_terminal_support": str(
             mate_terminal_support.get("both", 0)
         ),
+        "selected_bridge_source": bridge_source,
+        "selected_bridge_local_path_steps": str(local_path.get("steps", ""))
+        if local_path
+        else "",
+        "selected_bridge_local_path_min_edge_support": str(
+            local_path.get("min_edge_support", "")
+        )
+        if local_path
+        else "",
+        "selected_bridge_local_path_sequence": str(local_path.get("sequence", ""))
+        if local_path
+        else "",
         "status": status,
         "replay_record": replay_record,
         "stitched_bases": str(len(stitched_sequence)) if stitched_sequence else "",

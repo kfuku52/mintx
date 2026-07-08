@@ -4,6 +4,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle752 extends the guarded full-kmer internal gap bridge with an opt-in local
+path rescue. With
+`--full-kmer-internal-interval-gap-bridge-use-local-path`, the materializer can
+build a small read-derived de Bruijn graph from oriented linked reads and search
+for a path between the two terminal flank k-mers before rejecting a short
+single-read insert. Pair-only local paths can now supply an insert sequence,
+but the same gap-fraction gate still blocks promotion when the local path is
+too short for the inferred transcript interval gap.
+
+| cycle | cases | full+contained recall | partial/full recall | mean transcript coverage | records | uncontained | chimeric rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle742 | 4 | 0.615 | 0.920 | 0.783651 | 181.25 | 9.00 | 0.048983 |
+| Cycle751 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+| Cycle752 | 4 | 0.620 | 0.920 | 0.789373 | 182.50 | 9.00 | 0.048343 |
+
+The comparison table is
+`work/cycle752-full-kmer-internal-local-path-bridge/cycle752_performance_comparison.tsv`.
+The gate table is
+`work/cycle752-full-kmer-internal-local-path-bridge/full_kmer_internal_interval_gap_bridge_gate.tsv`,
+and the key applied row is
+`work/cycle752-full-kmer-internal-local-path-bridge/yeast_seed1/full_kmer_internal_interval_gap_bridge_applied.tsv`.
+For `YER011W_mRNA`, the local graph finds a strong terminal-k-mer path
+(`selected_bridge_local_path_steps=35`,
+`selected_bridge_local_path_min_edge_support=45`), but that path is a shorter
+repeat-like shortcut than the already observed 50 bp single-read insert. The
+selected bridge therefore remains `single_read_insert`, with
+`selected_bridge_insert_gap_fraction=0.413223`, and the replay still reports
+`bridge_insert_shorter_than_gap`. Cycle752 does not improve aggregate recall,
+but it rules out the simplest local de Bruijn rescue: the next attempt needs
+mate-distance/insert-consensus scaffolding or a constrained paired-end path
+that can distinguish the 50 bp repeat shortcut from the missing 121 bp interval.
+
 Cycle751 adds a guarded full-kmer internal-interval gap-bridge replay after the
 Cycle750 direct-overlap stitch replay. The new
 `--run-full-kmer-internal-interval-gap-bridge-replay` stage builds evidence for
