@@ -11,6 +11,43 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 634 Length-Gated Near-Duplicate Replay Drop
+
+Cycle 634 continues the risky posthoc replay cleanup from Cycle633. The final
+replay output still carried a same-length terminal-kmer extension cluster where
+three long records differed from an earlier retained record by only `2` bases.
+This is a truth-free redundancy signal: same length, very small Hamming
+distance, and long enough that short contained partial coverage is not being
+removed. The materializer now supports
+`--drop-near-duplicate-output-records-max-diffs` plus
+`--drop-near-duplicate-output-records-min-bases`; the non-additive mate-union
+risky preset forwards `max_diffs=2` and `min_bases=1200`.
+
+Artifacts:
+
+- Comparison table: `work/cycle634-near-duplicate-replay-drop/comparison_table.tsv`
+- Final summary: `work/cycle634-near-duplicate-replay-drop/final/summary.tsv`
+- Replay summary: `work/cycle634-near-duplicate-replay-drop/final/mintx.component_read_terminal_mate_union_rescue_replay.summary.tsv`
+- Origin summary: `work/cycle634-near-duplicate-replay-drop/final/uncontained_origin_summary.tsv`
+- 10-cycle reference source: `work/cycle624-diamond-assembly-positive/comparison_table.tsv`
+- 1-cycle reference source: `work/cycle633-contained-replay-drop/comparison_table.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle624 | mintx_risky_only | 2.011 | 34.2 | 0.480 | 0.860 | 0.645 | 0.9966 | 21 | 89 |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 |
+| Cycle633 | mintx_risky length-gated contained replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | 0.9974 | 22 | 91 |
+| Cycle634 | mintx_risky length-gated near-duplicate replay drop | 1.020 | 29.3 | 0.520 | 0.840 | 0.660 | 0.9990 | 19 | 88 |
+
+Cycle634 prunes `3` long same-length near-duplicate replay records (`6888`
+bases) after the Cycle633 contained-output pruning. Full+contained recall,
+partial/full recall, and mean transcript coverage remain unchanged, while
+uncontained contigs drop from `22` to `19` and k-mer precision improves from
+`0.9974` to `0.9990`. This is not a new full-recall gain, but it substantially
+cleans the risky output before the next bridge/extend attempt.
+
 ## Cycle 633 Length-Gated Contained Replay Drop
 
 Cycle 633 tightens the risky mate-union replay materialization path rather

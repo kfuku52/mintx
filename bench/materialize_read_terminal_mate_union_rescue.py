@@ -80,6 +80,10 @@ SUMMARY_FIELDS = [
     "terminal_kmer_restitch_extend_read_records",
     "contained_output_pruned_records",
     "contained_output_pruned_bases",
+    "near_duplicate_output_pruned_records",
+    "near_duplicate_output_pruned_bases",
+    "near_duplicate_output_max_diffs",
+    "near_duplicate_output_min_bases",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
     "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
@@ -421,6 +425,25 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--drop-near-duplicate-output-records-max-diffs",
+        type=int,
+        default=0,
+        help=(
+            "after contained-output pruning, drop same-length output records "
+            "whose Hamming distance to an earlier retained record is at most "
+            "this value; zero disables"
+        ),
+    )
+    parser.add_argument(
+        "--drop-near-duplicate-output-records-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum record length eligible for near-duplicate output pruning; "
+            "zero allows all lengths"
+        ),
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -458,6 +481,14 @@ def main() -> int:
     if args.drop_contained_output_records_min_bases < 0:
         raise SystemExit(
             "--drop-contained-output-records-min-bases must be non-negative"
+        )
+    if args.drop_near_duplicate_output_records_max_diffs < 0:
+        raise SystemExit(
+            "--drop-near-duplicate-output-records-max-diffs must be non-negative"
+        )
+    if args.drop_near_duplicate_output_records_min_bases < 0:
+        raise SystemExit(
+            "--drop-near-duplicate-output-records-min-bases must be non-negative"
         )
     if args.terminal_kmer_restitch_extend_records and not (
         args.terminal_kmer_extend_left or args.terminal_kmer_extend_right
@@ -530,6 +561,7 @@ def main() -> int:
     assembly_stitched_duplicate_rows = 0
     terminal_kmer_restitched_duplicate_rows = 0
     contained_output_pruned_records: list[tuple[str, str]] = []
+    near_duplicate_output_pruned_records: list[tuple[str, str]] = []
     materialize_gate_rows = 0
     selected_sequence_keys: set[str] = set()
 
@@ -714,6 +746,14 @@ def main() -> int:
             output_records,
             min_bases=args.drop_contained_output_records_min_bases,
         )
+    if args.drop_near_duplicate_output_records_max_diffs > 0:
+        output_records, near_duplicate_output_pruned_records = (
+            drop_same_length_near_duplicate_records(
+                output_records,
+                max_diffs=args.drop_near_duplicate_output_records_max_diffs,
+                min_bases=args.drop_near_duplicate_output_records_min_bases,
+            )
+        )
 
     write_fasta(Path(args.out), output_records)
     write_summary(
@@ -749,6 +789,9 @@ def main() -> int:
         assembly_stitched_duplicate_rows,
         terminal_kmer_restitched_duplicate_rows,
         contained_output_pruned_records,
+        near_duplicate_output_pruned_records,
+        args.drop_near_duplicate_output_records_max_diffs,
+        args.drop_near_duplicate_output_records_min_bases,
         missing_candidate_rows,
         empty_sequence_rows,
         materialize_gate_rows,
@@ -1209,6 +1252,43 @@ def drop_contained_records(
     return kept, dropped
 
 
+def drop_same_length_near_duplicate_records(
+    records: list[tuple[str, str]], *, max_diffs: int, min_bases: int = 0
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    kept: list[tuple[str, str]] = []
+    dropped: list[tuple[str, str]] = []
+    for name, sequence in records:
+        if len(sequence) >= min_bases and near_duplicate_of_retained(
+            sequence, kept, max_diffs=max_diffs
+        ):
+            dropped.append((name, sequence))
+        else:
+            kept.append((name, sequence))
+    return kept, dropped
+
+
+def near_duplicate_of_retained(
+    sequence: str, retained: list[tuple[str, str]], *, max_diffs: int
+) -> bool:
+    for _, other_sequence in retained:
+        if len(sequence) != len(other_sequence):
+            continue
+        if hamming_distance_at_most(sequence, other_sequence, max_diffs):
+            return True
+    return False
+
+
+def hamming_distance_at_most(left: str, right: str, max_diffs: int) -> bool:
+    diffs = 0
+    for left_base, right_base in zip(left, right):
+        if left_base == right_base:
+            continue
+        diffs += 1
+        if diffs > max_diffs:
+            return False
+    return True
+
+
 def contained_by_other_record(
     sequence: str, idx: int, records: list[tuple[str, str]]
 ) -> bool:
@@ -1454,6 +1534,9 @@ def write_summary(
     assembly_stitched_duplicate_rows: int,
     terminal_kmer_restitched_duplicate_rows: int,
     contained_output_pruned_records: list[tuple[str, str]],
+    near_duplicate_output_pruned_records: list[tuple[str, str]],
+    near_duplicate_output_max_diffs: int,
+    near_duplicate_output_min_bases: int,
     missing_candidate_rows: int,
     empty_sequence_rows: int,
     materialize_gate_rows: int,
@@ -1652,6 +1735,14 @@ def write_summary(
         "contained_output_pruned_bases": str(
             sum(len(sequence) for _, sequence in contained_output_pruned_records)
         ),
+        "near_duplicate_output_pruned_records": str(
+            len(near_duplicate_output_pruned_records)
+        ),
+        "near_duplicate_output_pruned_bases": str(
+            sum(len(sequence) for _, sequence in near_duplicate_output_pruned_records)
+        ),
+        "near_duplicate_output_max_diffs": str(near_duplicate_output_max_diffs),
+        "near_duplicate_output_min_bases": str(near_duplicate_output_min_bases),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_input_assembly_stitched_exact_duplicate_candidates": str(
             input_assembly_stitched_duplicate_rows

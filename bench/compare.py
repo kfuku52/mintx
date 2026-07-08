@@ -2720,6 +2720,21 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-near-duplicate-output-records-max-diffs",
+        type=int,
+        default=None,
+        help=(
+            "drop same-length replay output near-duplicates whose Hamming "
+            "distance to an earlier retained record is at most this value"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-drop-near-duplicate-output-records-min-bases",
+        type=int,
+        default=None,
+        help="minimum record length eligible for replay near-duplicate dropping",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -3483,6 +3498,16 @@ def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
         set_default_arg(
             args,
             "mintx_component_read_terminal_mate_union_rescue_replay_drop_contained_output_records_min_bases",
+            1200,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_near_duplicate_output_records_max_diffs",
+            2,
+        )
+        set_default_arg(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_near_duplicate_output_records_min_bases",
             1200,
         )
 
@@ -6827,6 +6852,30 @@ def run_read_terminal_mate_union_rescue_replay(
         )
         if min_bases is not None:
             cmd.extend(["--drop-contained-output-records-min-bases", str(min_bases)])
+    near_duplicate_max_diffs = getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_drop_near_duplicate_output_records_max_diffs",
+        None,
+    )
+    if near_duplicate_max_diffs is not None and near_duplicate_max_diffs > 0:
+        cmd.extend(
+            [
+                "--drop-near-duplicate-output-records-max-diffs",
+                str(near_duplicate_max_diffs),
+            ]
+        )
+        near_duplicate_min_bases = getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_drop_near_duplicate_output_records_min_bases",
+            None,
+        )
+        if near_duplicate_min_bases is not None:
+            cmd.extend(
+                [
+                    "--drop-near-duplicate-output-records-min-bases",
+                    str(near_duplicate_min_bases),
+                ]
+            )
 
     result["read_terminal_mate_union_rescue_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

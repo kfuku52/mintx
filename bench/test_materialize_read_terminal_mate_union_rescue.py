@@ -909,6 +909,62 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">mateunion_rescue|short", fasta)
             self.assertNotIn(">mateunion_rescue|long", fasta)
 
+    def test_can_drop_same_length_near_duplicate_output_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "candidate_bases\n"
+                "keep\tcomponent_all_scan\tanchor\tunion_candidate\t12\n"
+                "near\tcomponent_all_scan\tanchor\tunion_candidate\t12\n"
+                "short\tcomponent_all_scan\tanchor\tunion_candidate\t6\n"
+                "different_length\tcomponent_all_scan\tanchor\tunion_candidate\t13\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "keep\tAAAACCCCGGGG\tunion_candidate\n"
+                "near\tAAAACCCCGGGA\tunion_candidate\n"
+                "short\tTTTTTA\tunion_candidate\n"
+                "different_length\tAAAACCCCGGGGA\tunion_candidate\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--select-all-union-candidates",
+                    "--drop-near-duplicate-output-records-max-diffs",
+                    "1",
+                    "--drop-near-duplicate-output-records-min-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["near_duplicate_output_pruned_records"], "1")
+            self.assertEqual(summary_row["near_duplicate_output_pruned_bases"], "12")
+            self.assertEqual(summary_row["near_duplicate_output_max_diffs"], "1")
+            self.assertEqual(summary_row["near_duplicate_output_min_bases"], "10")
+            fasta = out.read_text()
+            self.assertIn(">mateunion_rescue|keep", fasta)
+            self.assertNotIn(">mateunion_rescue|near", fasta)
+            self.assertIn(">mateunion_rescue|short", fasta)
+            self.assertIn(">mateunion_rescue|different_length", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
