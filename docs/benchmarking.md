@@ -11,6 +11,37 @@ When a comparison tool is not on `PATH`, the harness records it as `missing` rat
 The benchmark summary records peak RSS as `peak_rss_bytes`, normalized from platform-specific `/usr/bin/time` output.
 It also records each assembler's final output footprint as `tool_output_bytes` and `tool_output_files`, excluding harness logs and optional read-remapping indexes.
 
+## Cycle 628 Boundary-Join Precheck Before Overlap Scan
+
+Cycle 628 adds a conservative precheck inside boundary-join candidate
+generation. For each left/right cutpoint pair, MinTx now computes the best
+possible length and overlap bounds before running the exact suffix/prefix
+overlap scan. If even that best case is too short, too long, or unable to enter
+the per-pair top-candidate set, the expensive overlap scan is skipped. Candidate
+ordering and final scoring remain unchanged for pairs that can still enter the
+top set.
+
+Artifacts:
+
+- Comparison table: `work/cycle628-boundary-join-precheck/comparison_table.tsv`
+- Final MinTx run: `work/cycle628-boundary-join-precheck/final/summary.tsv`
+- 10-cycle reference source: `work/cycle617-swissprot-matrix-no-candidate-summary/summary.tsv`
+
+| cycle | config | seconds | RSS MiB | full+contained | partial/full | mean coverage | k-mer precision | uncontained contigs | records | read-terminal ms | boundary-join ms | boundary candidate-generation ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle617 | mintx_swissprot_sketch_internal | 6.869 | 32.8 | 0.520 | 0.840 | 0.660 | 0.9967 | n/a | 96 | n/a | n/a | n/a |
+| Cycle621 | rnaSPAdes | 2.080 | 86.6 | 0.400 | 0.480 | 0.438 | 0.9971 | 14 | 39 | n/a | n/a | n/a |
+| Cycle621 | Trinity | 141.666 | 628.7 | 0.480 | 0.540 | 0.495 | 0.9974 | 21 | 52 | n/a | n/a | n/a |
+| Cycle621 | RNA-Bloom | 6.540 | 1238.4 | 0.440 | 0.640 | 0.556 | 0.9981 | 12 | 45 | n/a | n/a | n/a |
+| Cycle627 | mintx_risky compact automaton | 1.125 | 32.0 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 353 | 454 | 442 |
+| Cycle628 | mintx_risky boundary precheck | 1.077 | 32.9 | 0.520 | 0.840 | 0.660 | 0.9967 | 27 | 96 | 328 | 442 | 430 |
+
+Cycle628 keeps the Cycle627 assembly metrics unchanged while trimming wall time
+from `1.125s` to `1.077s`. Boundary-join time drops from `454ms` to `442ms`,
+and candidate-generation time drops from `442ms` to `430ms`. The gain is modest
+because the precheck is intentionally conservative, but it moves the remaining
+hot path without changing the recall/noise profile.
+
 ## Cycle 627 Compact Read-Terminal Shared-Substring Automaton
 
 Cycle 627 keeps the Cycle626 exact suffix-automaton optimization but replaces

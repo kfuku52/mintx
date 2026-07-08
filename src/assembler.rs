@@ -24357,6 +24357,41 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
             if COLLECT_STATS {
                 stats.cutpoint_candidates += 1;
             }
+            let suffix_bases = right.seq.len().saturating_sub(right_start);
+            let no_overlap_output_len = left_cut.saturating_add(suffix_bases);
+            if no_overlap_output_len < config.min_output_bases {
+                if COLLECT_STATS {
+                    stats.length_skipped_candidates += 1;
+                }
+                continue;
+            }
+            let max_overlap_bound = config
+                .max_exact_overlap
+                .min(left_cut)
+                .min(suffix_bases);
+            let best_output_len = no_overlap_output_len.saturating_sub(max_overlap_bound);
+            if config.max_output_bases > 0 && best_output_len > config.max_output_bases {
+                if COLLECT_STATS {
+                    stats.length_skipped_candidates += 1;
+                }
+                continue;
+            }
+            let best_possible_spec = BoundaryJoinPendingSpec {
+                left_cut,
+                right_start,
+                right_join_start: right_start.saturating_add(max_overlap_bound),
+                output_len: best_output_len,
+                overlap: max_overlap_bound,
+                join_novel_kmers: 0,
+            };
+            if !boundary_join_spec_can_enter_top(
+                &specs,
+                &best_possible_spec,
+                config.max_candidates_per_pair,
+            ) {
+                stats.top_bound_skipped_candidates += 1;
+                continue;
+            }
             let overlap = suffix_prefix_overlap_capped(
                 &left.seq[..left_cut],
                 &right.seq[right_start..],
@@ -24370,22 +24405,6 @@ fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
                 if COLLECT_STATS {
                     stats.length_skipped_candidates += 1;
                 }
-                continue;
-            }
-            let best_possible_spec = BoundaryJoinPendingSpec {
-                left_cut,
-                right_start,
-                right_join_start,
-                output_len,
-                overlap,
-                join_novel_kmers: 0,
-            };
-            if !boundary_join_spec_can_enter_top(
-                &specs,
-                &best_possible_spec,
-                config.max_candidates_per_pair,
-            ) {
-                stats.top_bound_skipped_candidates += 1;
                 continue;
             }
             let join_novel_kmers = if config.max_join_novel_kmers == 0 {
