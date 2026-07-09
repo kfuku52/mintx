@@ -32,7 +32,7 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
                         "top_transcript_fractions": "tx1:0.99:100;tx2:0.944:94;tx3:0.88:88",
                         "top_transcript_gaps": (
                             "tx1:left=0:right=0:internal=0:covered_runs=1;"
-                            "tx2:left=1:right=2:internal=3:covered_runs=2"
+                            "tx2:left=1:right=2:internal=3:covered_runs=2:internal_spans=5-7"
                         ),
                         "contributing_records": "tx1:r1;tx2:r1,r2",
                         "top_transcript_contributing_records": "tx1:r1;tx2:r1,r2;tx3:r3",
@@ -78,6 +78,7 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
             self.assertEqual(rows[0]["near_target_right_missing_kmers"], "2")
             self.assertEqual(rows[0]["near_target_internal_missing_kmers"], "3")
             self.assertEqual(rows[0]["near_target_covered_runs"], "2")
+            self.assertEqual(rows[0]["near_target_internal_missing_spans"], "tx2:5-7")
             self.assertEqual(rows[0]["recommended_action"], "internal_bridge_or_patch")
             self.assertEqual(rows[0]["near_target_contributing_records"], "tx2:r1,r2")
 

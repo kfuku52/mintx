@@ -212,6 +212,7 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
         self.assertEqual(gaps["right_missing_kmers"], 3)
         self.assertEqual(gaps["internal_missing_kmers"], 1)
         self.assertEqual(gaps["covered_runs"], 2)
+        self.assertEqual(gaps["internal_missing_spans"], "6-6")
 
     def test_detects_merged_output_gene_group(self) -> None:
         truth_records = {

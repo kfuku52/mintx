@@ -801,7 +801,7 @@ def kmers(seq: str, k: int) -> set[str]:
     }
 
 
-def coverage_gap_summary(seq: str, covered_kmers: set[str], k: int) -> dict[str, int]:
+def coverage_gap_summary(seq: str, covered_kmers: set[str], k: int) -> dict[str, int | str]:
     if len(seq) < k:
         return empty_gap_summary()
     covered_flags = [
@@ -829,23 +829,49 @@ def coverage_gap_summary(seq: str, covered_kmers: set[str], k: int) -> dict[str,
         if flag and not previous:
             covered_runs += 1
         previous = flag
+    missing_runs = flag_runs(covered_flags, wanted=False)
+    internal_missing_runs = [
+        run for run in missing_runs if run[0] >= internal_start and run[1] <= internal_end
+    ]
     return {
         "left_missing_kmers": left_missing,
         "right_missing_kmers": right_missing,
         "internal_missing_kmers": internal_missing,
         "covered_runs": covered_runs,
         "total_kmers": len(covered_flags),
+        "internal_missing_spans": format_runs(internal_missing_runs),
+        "missing_spans": format_runs(missing_runs),
     }
 
 
-def empty_gap_summary() -> dict[str, int]:
+def empty_gap_summary() -> dict[str, int | str]:
     return {
         "left_missing_kmers": 0,
         "right_missing_kmers": 0,
         "internal_missing_kmers": 0,
         "covered_runs": 0,
         "total_kmers": 0,
+        "internal_missing_spans": "",
+        "missing_spans": "",
     }
+
+
+def flag_runs(flags: list[bool], wanted: bool) -> list[tuple[int, int]]:
+    runs = []
+    start = None
+    for idx, flag in enumerate(flags):
+        if flag == wanted and start is None:
+            start = idx
+        elif flag != wanted and start is not None:
+            runs.append((start, idx - 1))
+            start = None
+    if start is not None:
+        runs.append((start, len(flags) - 1))
+    return runs
+
+
+def format_runs(runs: list[tuple[int, int]]) -> str:
+    return ",".join(f"{start}-{end}" for start, end in runs)
 
 
 def canonical_kmer(kmer: str) -> str:
@@ -1119,7 +1145,8 @@ def format_top_transcript_gaps(
             f"{transcript}:left={gaps['left_missing_kmers']}:"
             f"right={gaps['right_missing_kmers']}:"
             f"internal={gaps['internal_missing_kmers']}:"
-            f"covered_runs={gaps['covered_runs']}"
+            f"covered_runs={gaps['covered_runs']}:"
+            f"internal_spans={gaps['internal_missing_spans']}"
         )
         for transcript, (_fraction, _covered_kmers, _records, gaps) in ranked[:limit]
     )
