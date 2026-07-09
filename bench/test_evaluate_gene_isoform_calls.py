@@ -207,6 +207,10 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             "g1_i1:1;g1_i2:2",
         )
         self.assertEqual(
+            coverage_rows[0]["supported_transcript_min_cover_record_ids"],
+            "g1_i1:MinTx_c1_g1_i1;g1_i2:MinTx_c1_g1_i1,MinTx_c1_g1_i3",
+        )
+        self.assertEqual(
             coverage_rows[0]["mean_min_cover_records_per_supported_transcript"],
             "1.5",
         )

@@ -728,11 +728,16 @@ def coverage_hit_group_rows(
                     covered,
                     k,
                 )
+                min_cover_count, min_cover_records = greedy_min_cover_records(
+                    record_shared_kmers,
+                    covered,
+                )
                 all_fractions[transcript] = (
                     fraction,
                     len(covered),
                     contributing_records,
-                    greedy_min_cover_record_count(record_shared_kmers, covered),
+                    min_cover_count,
+                    min_cover_records,
                     gaps,
                 )
             if fraction >= min_transcript_fraction:
@@ -757,14 +762,14 @@ def coverage_hit_group_rows(
     return rows
 
 
-def greedy_min_cover_record_count(
+def greedy_min_cover_records(
     record_shared_kmers: list[tuple[str, set[str]]],
     covered_kmers: set[str],
-) -> int:
+) -> tuple[int, list[str]]:
     """Estimate the fewest records needed to explain a group's covered transcript kmers."""
     remaining = set(covered_kmers)
     candidates = [(record, set(shared)) for record, shared in record_shared_kmers if shared]
-    used = 0
+    used: list[str] = []
     while remaining and candidates:
         best_idx = max(
             range(len(candidates)),
@@ -774,9 +779,9 @@ def greedy_min_cover_record_count(
         if not newly_covered:
             break
         remaining -= newly_covered
-        used += 1
+        used.append(candidates[best_idx][0])
         candidates.pop(best_idx)
-    return used
+    return len(used), used
 
 
 def group_values(labels: dict[str, str]) -> dict[str, list[str]]:
@@ -1119,6 +1124,7 @@ def write_coverage_hit_diagnostics_tsv(
         "single_record_supported_transcript_fraction",
         "supported_transcript_fractions",
         "supported_transcript_min_cover_records",
+        "supported_transcript_min_cover_record_ids",
         "top_transcript_fractions",
         "top_transcript_gaps",
         "contributing_records",
@@ -1135,7 +1141,7 @@ def write_coverage_hit_diagnostics_tsv(
             supported_min_cover_records: dict[str, int] = row[
                 "supported_transcript_min_cover_records"
             ]
-            all_fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]] = row[
+            all_fractions: dict[str, tuple[float, int, list[str], int, list[str], dict[str, int]]] = row[
                 "all_transcript_fractions"
             ]
             supported_cover_counts = [
@@ -1172,6 +1178,10 @@ def write_coverage_hit_diagnostics_tsv(
                     "supported_transcript_min_cover_records": format_transcript_ints(
                         supported_min_cover_records
                     ),
+                    "supported_transcript_min_cover_record_ids": format_min_cover_record_ids(
+                        all_fractions,
+                        supported_transcripts,
+                    ),
                     "top_transcript_fractions": format_top_transcript_fractions(
                         all_fractions
                     ),
@@ -1202,7 +1212,7 @@ def format_transcript_ints(values: dict[str, int]) -> str:
 
 
 def format_top_transcript_fractions(
-    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, list[str], dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1211,12 +1221,12 @@ def format_top_transcript_fractions(
     )
     return ";".join(
         f"{transcript}:{format_float(fraction)}:{covered_kmers}:cover_records={cover_records}"
-        for transcript, (fraction, covered_kmers, _records, cover_records, _gaps) in ranked[:limit]
+        for transcript, (fraction, covered_kmers, _records, cover_records, _cover_ids, _gaps) in ranked[:limit]
     )
 
 
 def format_top_transcript_gaps(
-    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, list[str], dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1231,25 +1241,38 @@ def format_top_transcript_gaps(
             f"covered_runs={gaps['covered_runs']}:"
             f"internal_spans={gaps['internal_missing_spans']}"
         )
-        for transcript, (_fraction, _covered_kmers, _records, _cover_records, gaps) in ranked[:limit]
+        for transcript, (_fraction, _covered_kmers, _records, _cover_records, _cover_ids, gaps) in ranked[:limit]
     )
 
 
 def format_contributing_records(
-    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, list[str], dict[str, int]]],
     supported_transcripts: list[str],
 ) -> str:
     return ";".join(
         f"{transcript}:{','.join(records)}"
         for transcript in supported_transcripts
-        for _fraction, _covered_kmers, records, _cover_records, _gaps in [
-            fractions.get(transcript, (0.0, 0, [], 0, empty_gap_summary()))
+        for _fraction, _covered_kmers, records, _cover_records, _cover_ids, _gaps in [
+            fractions.get(transcript, (0.0, 0, [], 0, [], empty_gap_summary()))
+        ]
+    )
+
+
+def format_min_cover_record_ids(
+    fractions: dict[str, tuple[float, int, list[str], int, list[str], dict[str, int]]],
+    supported_transcripts: list[str],
+) -> str:
+    return ";".join(
+        f"{transcript}:{','.join(cover_ids)}"
+        for transcript in supported_transcripts
+        for _fraction, _covered_kmers, _records, _cover_records, cover_ids, _gaps in [
+            fractions.get(transcript, (0.0, 0, [], 0, [], empty_gap_summary()))
         ]
     )
 
 
 def format_top_contributing_records(
-    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, list[str], dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1258,7 +1281,7 @@ def format_top_contributing_records(
     )
     return ";".join(
         f"{transcript}:{','.join(records)}"
-        for transcript, (_fraction, _covered_kmers, records, _cover_records, _gaps) in ranked[:limit]
+        for transcript, (_fraction, _covered_kmers, records, _cover_records, _cover_ids, _gaps) in ranked[:limit]
     )
 
 
