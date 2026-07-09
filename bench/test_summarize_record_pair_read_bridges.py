@@ -16,8 +16,8 @@ class SummarizeRecordPairReadBridgesTest(unittest.TestCase):
             ranking = root / "ranking.tsv"
             ranking_summary = root / "ranking_summary.tsv"
             assembly.write_text(
-                ">MinTx_c1_g1_i1\nAAAACCCC\n"
-                ">MinTx_c1_g1_i2\nGGGGTTTT\n"
+                ">MinTx_c1_g1_i1 mean_cov=12\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2 mean_cov=24\nGGGGTTTT\n"
                 ">MinTx_c2_g1_i1\nACACACAC\n"
                 ">MinTx_c2_g1_i2\nTGTGTGTG\n"
             )
@@ -74,6 +74,8 @@ class SummarizeRecordPairReadBridgesTest(unittest.TestCase):
             self.assertEqual(pair_rows[0]["support_reads"], "2")
             self.assertEqual(pair_rows[0]["effective_support_reads"], "2")
             self.assertEqual(pair_rows[0]["mean_read_pair_ambiguity"], "1")
+            self.assertEqual(pair_rows[0]["pair_coverage_ratio"], "2")
+            self.assertEqual(by_gene["MinTx_c1_g1"]["min_pair_coverage_ratio"], "2")
 
             summary_rows = read_tsv(ranking_summary)
             self.assertEqual(summary_rows[0]["precision"], "1")

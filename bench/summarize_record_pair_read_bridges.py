@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -18,11 +19,13 @@ from bench.summarize_read_uncovered_gene_deficit import (
     kmers_for_sequences,
     percentile_score,
     ratio,
-    read_fasta,
     read_fastq_entries,
     read_labels,
     write_tsv,
 )
+
+ID_RE = re.compile(r"^(?P<gene>MinTx_c\d+_g\d+)_i\d+(?:\b|$)")
+HEADER_KV_RE = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>[^\s]+)")
 
 
 def main() -> int:
@@ -71,7 +74,7 @@ def main() -> int:
     if args.max_anchored_records < 0:
         parser.error("--max-anchored-records must be non-negative")
 
-    records = read_fasta(args.assembly)
+    records = read_fasta_with_metadata(args.assembly)
     reads = []
     for read_path in args.reads:
         reads.extend(read_fastq_entries(read_path))
@@ -151,6 +154,7 @@ def summarize_record_pair_bridges(
             "unique_novel_kmers": set(),
         }
     )
+    records_by_id = {record["record"]: record for record in records}
 
     for read in reads:
         read_kmers = list(kmers_for_sequence(read, k))
@@ -245,6 +249,14 @@ def summarize_record_pair_bridges(
         unique_novel_kmers = stat["unique_novel_kmers"]
         support_reads = int(stat["support_reads"])
         effective_support_reads = float(stat["effective_support_reads"])
+        left = records_by_id.get(left_record, {})
+        right = records_by_id.get(right_record, {})
+        left_cov = as_float(left.get("mean_cov", ""))
+        right_cov = as_float(right.get("mean_cov", ""))
+        coverage_ratio = symmetric_ratio(left_cov, right_cov)
+        left_len = as_float(left.get("len", ""))
+        right_len = as_float(right.get("len", ""))
+        length_ratio = symmetric_ratio(left_len, right_len)
         unique_fraction = ratio(len(unique_novel_kmers), len(novel_kmers))
         selected = (
             support_reads >= min_pair_support
@@ -260,6 +272,10 @@ def summarize_record_pair_bridges(
                 "target_gene": bool_text(labels.get(gene, False)),
                 "left_record": left_record,
                 "right_record": right_record,
+                "left_mean_cov": fmt(left_cov),
+                "right_mean_cov": fmt(right_cov),
+                "pair_coverage_ratio": fmt(coverage_ratio),
+                "pair_length_ratio": fmt(length_ratio),
                 "support_reads": str(support_reads),
                 "effective_support_reads": fmt(effective_support_reads),
                 "mean_read_pair_ambiguity": fmt(
@@ -313,6 +329,18 @@ def summarize_record_pair_bridges(
             (as_float(row["unique_novel_fraction"]) for row in selected_pairs),
             default=0.0,
         )
+        min_pair_coverage_ratio = min(
+            (as_float(row["pair_coverage_ratio"]) for row in selected_pairs),
+            default=0.0,
+        )
+        max_pair_coverage_ratio = max(
+            (as_float(row["pair_coverage_ratio"]) for row in selected_pairs),
+            default=0.0,
+        )
+        min_pair_length_ratio = min(
+            (as_float(row["pair_length_ratio"]) for row in selected_pairs),
+            default=0.0,
+        )
         mean_pair_ambiguity = max(
             (as_float(row["mean_read_pair_ambiguity"]) for row in selected_pairs),
             default=0.0,
@@ -337,6 +365,9 @@ def summarize_record_pair_bridges(
                 "max_pair_mean_read_pair_ambiguity": fmt(mean_pair_ambiguity),
                 "max_pair_novel_run_kmers": fmt(max_run),
                 "max_pair_unique_novel_fraction": fmt(max_unique_fraction),
+                "min_pair_coverage_ratio": fmt(min_pair_coverage_ratio),
+                "max_pair_coverage_ratio": fmt(max_pair_coverage_ratio),
+                "min_pair_length_ratio": fmt(min_pair_length_ratio),
                 "pair_bridge_score": fmt(
                     len(selected_pairs) * max(1.0, max_support) * max(1.0, max_run)
                 ),
@@ -401,6 +432,48 @@ def terminal_kmers(sequence: str, k: int, terminal_anchor_bases: int) -> set[str
     return set(kmers_for_sequence(left, k)) | set(kmers_for_sequence(right, k))
 
 
+def read_fasta_with_metadata(path: Path) -> list[dict[str, str]]:
+    rows = []
+    header = None
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    rows.append(record_from_parts(header, parts))
+                header = line[1:].strip()
+                parts = []
+            else:
+                parts.append(line.upper())
+    if header is not None:
+        rows.append(record_from_parts(header, parts))
+    return rows
+
+
+def record_from_parts(header: str, parts: list[str]) -> dict[str, str]:
+    name = header.split()[0]
+    match = ID_RE.match(name)
+    kv = {item.group("key"): item.group("value") for item in HEADER_KV_RE.finditer(header)}
+    seq = "".join(parts)
+    return {
+        "record": name,
+        "output_gene": match.group("gene") if match else name,
+        "seq": seq,
+        "header": header,
+        "len": kv.get("len", str(len(seq))),
+        "mean_cov": kv.get("mean_cov", ""),
+    }
+
+
+def symmetric_ratio(left: float, right: float) -> float:
+    if left <= 0.0 or right <= 0.0:
+        return 0.0
+    return max(left, right) / min(left, right)
+
+
 def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     scored_rows = []
     for score_name, terms in [
@@ -427,6 +500,22 @@ def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 ("effective_pair_bridge_score", True, 1.0),
                 ("max_pair_unique_novel_fraction", True, 0.75),
                 ("observed_bridge_pairs", False, 0.25),
+            ],
+        ),
+        (
+            "coverage_balanced_pair_bridge_score",
+            [
+                ("pair_bridge_score", True, 1.0),
+                ("min_pair_coverage_ratio", False, 0.75),
+                ("max_pair_mean_read_pair_ambiguity", False, 0.25),
+            ],
+        ),
+        (
+            "coverage_divergent_pair_bridge_score",
+            [
+                ("pair_bridge_score", True, 1.0),
+                ("max_pair_coverage_ratio", True, 0.75),
+                ("max_pair_mean_read_pair_ambiguity", False, 0.25),
             ],
         ),
         (
@@ -470,6 +559,9 @@ def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                     "max_pair_unique_novel_fraction": row[
                         "max_pair_unique_novel_fraction"
                     ],
+                    "min_pair_coverage_ratio": row["min_pair_coverage_ratio"],
+                    "max_pair_coverage_ratio": row["max_pair_coverage_ratio"],
+                    "min_pair_length_ratio": row["min_pair_length_ratio"],
                     "pair_bridge_score": row["pair_bridge_score"],
                     "effective_pair_bridge_score": row["effective_pair_bridge_score"],
                 }
@@ -533,6 +625,9 @@ GENE_FIELDS = [
     "max_pair_mean_read_pair_ambiguity",
     "max_pair_novel_run_kmers",
     "max_pair_unique_novel_fraction",
+    "min_pair_coverage_ratio",
+    "max_pair_coverage_ratio",
+    "min_pair_length_ratio",
     "pair_bridge_score",
     "effective_pair_bridge_score",
     "min_record_bases",
@@ -546,6 +641,10 @@ PAIR_FIELDS = [
     "target_gene",
     "left_record",
     "right_record",
+    "left_mean_cov",
+    "right_mean_cov",
+    "pair_coverage_ratio",
+    "pair_length_ratio",
     "support_reads",
     "effective_support_reads",
     "mean_read_pair_ambiguity",
@@ -575,6 +674,9 @@ RANKING_FIELDS = [
     "max_pair_mean_read_pair_ambiguity",
     "max_pair_novel_run_kmers",
     "max_pair_unique_novel_fraction",
+    "min_pair_coverage_ratio",
+    "max_pair_coverage_ratio",
+    "min_pair_length_ratio",
     "pair_bridge_score",
     "effective_pair_bridge_score",
 ]
