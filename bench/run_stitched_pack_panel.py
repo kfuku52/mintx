@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import shutil
 import subprocess
 import sys
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -34,6 +37,12 @@ def main() -> int:
     parser.add_argument("--max-selected-union-records", type=int, default=5)
     parser.add_argument("--min-selected-pack-stitch-links", type=int, default=1)
     parser.add_argument("--spacer-bases", type=int, default=100)
+    parser.add_argument(
+        "--measure-materializer-resources",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="measure stitch time/RSS and combine them with source assembly resources",
+    )
     parser.add_argument(
         "--quality-metric",
         default="eval_gene_isoform_coverage_hit_single_record_supported_transcript_fraction",
@@ -214,14 +223,138 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
         "--spacer-bases",
         str(args.spacer_bases),
     ]
-    subprocess.run(cmd, check=True)
+    resource_summary = row.get("summary", "")
+    if args.measure_materializer_resources:
+        result = run_measured_command(stem, cmd, args.outdir)
+        if result.returncode != 0:
+            raise subprocess.CalledProcessError(result.returncode, cmd)
+        resource_summary = write_pipeline_resource_summary(
+            row=row,
+            tool=tool,
+            assembly=out,
+            result=result,
+            out=args.outdir / f"{stem}.resource.summary.tsv",
+        )
+    else:
+        subprocess.run(cmd, check=True)
     return {
         "dataset": dataset,
         "tool": tool,
         "truth": required(row, "truth"),
         "assembly": str(out),
-        "summary": row.get("summary", ""),
+        "summary": resource_summary,
     }
+
+
+@dataclass(frozen=True)
+class RunResult:
+    seconds: float
+    returncode: int
+    peak_rss_bytes: int | None
+    log: Path
+
+
+def run_measured_command(name: str, cmd: list[str], outdir: Path) -> RunResult:
+    log = outdir / f"{name}.resource.log"
+    timed_cmd = time_prefix() + cmd
+    start = time.perf_counter()
+    with log.open("w") as handle:
+        handle.write("$ " + " ".join(timed_cmd) + "\n")
+        handle.flush()
+        proc = subprocess.run(timed_cmd, stdout=handle, stderr=subprocess.STDOUT, text=True)
+    return RunResult(
+        seconds=time.perf_counter() - start,
+        returncode=proc.returncode,
+        peak_rss_bytes=parse_peak_rss_bytes(log),
+        log=log,
+    )
+
+
+def time_prefix() -> list[str]:
+    time_bin = shutil.which("time") or "/usr/bin/time"
+    if sys.platform == "darwin":
+        return [time_bin, "-l"]
+    return [time_bin, "-v"]
+
+
+def parse_peak_rss_bytes(log: Path) -> int | None:
+    text = log.read_text(errors="replace")
+    for line in text.splitlines():
+        stripped = line.strip()
+        lower = stripped.lower()
+        if "maximum resident set size" in lower and ":" in stripped:
+            value_kb = stripped.rsplit(":", 1)[-1].strip()
+            return int(value_kb) * 1024
+        if "maximum resident set size" in lower:
+            return int(stripped.split()[0])
+    return None
+
+
+def write_pipeline_resource_summary(
+    row: dict[str, str],
+    tool: str,
+    assembly: Path,
+    result: RunResult,
+    out: Path,
+) -> str:
+    base = source_summary_row(row.get("summary", ""), required(row, "assembly"))
+    base_seconds = parse_float(base.get("seconds", ""))
+    base_rss = parse_int(base.get("peak_rss_bytes", ""))
+    stage_rss = result.peak_rss_bytes
+    pipeline_seconds = result.seconds + (base_seconds or 0.0)
+    rss_values = [value for value in (base_rss, stage_rss) if value is not None]
+    pipeline_rss = max(rss_values) if rss_values else None
+
+    combined = dict(base)
+    combined.update(
+        {
+            "tool": tool,
+            "status": "ok",
+            "assembly": str(assembly),
+            "seconds": format_float(pipeline_seconds),
+            "peak_rss_bytes": "" if pipeline_rss is None else str(pipeline_rss),
+            "base_seconds": "" if base_seconds is None else format_float(base_seconds),
+            "base_peak_rss_bytes": "" if base_rss is None else str(base_rss),
+            "stitch_seconds": format_float(result.seconds),
+            "stitch_peak_rss_bytes": "" if stage_rss is None else str(stage_rss),
+            "resource_measurement": "sequential_stage_max",
+            "resource_log": str(result.log),
+        }
+    )
+    write_tsv(out, [combined], list(combined))
+    return str(out)
+
+
+def source_summary_row(summary: str, assembly: str) -> dict[str, str]:
+    if not summary:
+        return {}
+    rows = read_tsv(Path(summary))
+    assembly_path = Path(assembly).resolve()
+    for row in rows:
+        source = row.get("assembly", "")
+        if source and Path(source).resolve() == assembly_path:
+            return dict(row)
+    if len(rows) == 1:
+        return dict(rows[0])
+    return {}
+
+
+def parse_float(value: str) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_int(value: str) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
 
 
 def parse_positive_ints(value: str, name: str) -> list[int]:

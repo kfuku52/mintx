@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -33,6 +35,7 @@ class RunStitchedPackPanelTest(unittest.TestCase):
             max_selected_union_records=5,
             min_selected_pack_stitch_links=1,
             spacer_bases=100,
+            measure_materializer_resources=False,
         )
         row = {
             "dataset": "seed 1",
@@ -54,6 +57,59 @@ class RunStitchedPackPanelTest(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertIn("--min-selected-pack-stitch-overlap-edges", command)
         self.assertIn("2", command)
+
+    def test_parse_peak_rss_bytes_supports_macos_and_gnu_time(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "time.log"
+            log.write_text("  12345678  maximum resident set size\n")
+            self.assertEqual(panel.parse_peak_rss_bytes(log), 12345678)
+            log.write_text("Maximum resident set size (kbytes): 4321\n")
+            self.assertEqual(panel.parse_peak_rss_bytes(log), 4321 * 1024)
+
+    def test_pipeline_resource_summary_combines_sequential_stage_peak(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_assembly = root / "source.fa"
+            source_assembly.write_text(">a\nACGT\n")
+            source_summary = root / "source.tsv"
+            with source_summary.open("w", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    delimiter="\t",
+                    fieldnames=["tool", "status", "assembly", "seconds", "peak_rss_bytes"],
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "tool": "mintx",
+                        "status": "ok",
+                        "assembly": str(source_assembly),
+                        "seconds": "1.25",
+                        "peak_rss_bytes": "100",
+                    }
+                )
+            result = panel.RunResult(
+                seconds=0.5,
+                returncode=0,
+                peak_rss_bytes=250,
+                log=root / "stage.log",
+            )
+            out = root / "combined.tsv"
+            panel.write_pipeline_resource_summary(
+                row={"summary": str(source_summary), "assembly": str(source_assembly)},
+                tool="mintx_stitch",
+                assembly=root / "stitched.fa",
+                result=result,
+                out=out,
+            )
+            with out.open(newline="") as handle:
+                combined = next(csv.DictReader(handle, delimiter="\t"))
+
+        self.assertEqual(combined["tool"], "mintx_stitch")
+        self.assertEqual(combined["seconds"], "1.75")
+        self.assertEqual(combined["peak_rss_bytes"], "250")
+        self.assertEqual(combined["base_peak_rss_bytes"], "100")
+        self.assertEqual(combined["stitch_peak_rss_bytes"], "250")
 
 
 if __name__ == "__main__":
