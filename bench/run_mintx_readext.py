@@ -98,9 +98,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="disable final truth-free cross-component gene regrouping after read extension",
     )
     parser.add_argument("--post-regroup-seed-bases", type=int, default=24)
-    parser.add_argument("--post-regroup-min-shared-seeds", type=int, default=24)
-    parser.add_argument("--post-regroup-min-shared-seed-fraction", type=float, default=0.35)
-    parser.add_argument("--post-regroup-terminal-overlap-bases", type=int, default=12)
+    parser.add_argument("--post-regroup-min-shared-seeds", type=int, default=12)
+    parser.add_argument("--post-regroup-min-shared-seed-fraction", type=float, default=0.15)
+    parser.add_argument("--post-regroup-terminal-overlap-bases", type=int, default=8)
     parser.add_argument("--post-regroup-group-min-shared-seeds", type=int, default=80)
     parser.add_argument("--post-regroup-group-min-shared-seed-fraction", type=float, default=0.20)
     parser.add_argument("--post-regroup-max-mean-cov-ratio", type=float, default=4.0)
