@@ -102,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--guard-all-transcripts", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--guard-min-interval-improved-rows", type=int, default=1)
     parser.add_argument("--guard-min-kmer-improved-rows", type=int, default=1)
+    parser.add_argument("--guard-min-full-gain-rows", type=int, default=0)
+    parser.add_argument("--guard-assembly-deltas", action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument("--guard-max-chimeric-rate-increase", type=float, default=0.0)
+    parser.add_argument("--guard-max-uncontained-increase", type=int, default=0)
+    parser.add_argument("--guard-min-full-contained-increase", type=float, default=0.0)
     parser.add_argument("--guard-max-interval-worsened-rows", type=int, default=0)
     parser.add_argument("--guard-max-kmer-worsened-rows", type=int, default=0)
     parser.add_argument("--guard-max-status-worsened-rows", type=int, default=0)
@@ -138,20 +143,40 @@ def replay_command(args: argparse.Namespace, row: dict[str, str], outdir: Path) 
     ]
     if args.guard_deltas:
         cmd.append("--guard-deltas")
+    if args.guard_assembly_deltas:
+        cmd.append("--guard-assembly-deltas")
     if args.guard_all_transcripts:
         cmd.append("--guard-all-transcripts")
     else:
         cmd.append("--no-guard-all-transcripts")
+    for action in split_values(row.get("target_partial_action", "")):
+        cmd.extend(["--target-partial-action", action])
+    if row.get("target_full_kmer_only", ""):
+        cmd.append("--target-full-kmer-only" if truthy(row["target_full_kmer_only"]) else "--no-target-full-kmer-only")
     add_guard_int(cmd, "--guard-min-interval-improved-rows", row, args)
     add_guard_int(cmd, "--guard-min-kmer-improved-rows", row, args)
+    add_guard_int(cmd, "--guard-min-full-gain-rows", row, args)
     add_guard_int(cmd, "--guard-max-interval-worsened-rows", row, args)
     add_guard_int(cmd, "--guard-max-kmer-worsened-rows", row, args)
     add_guard_int(cmd, "--guard-max-status-worsened-rows", row, args)
     add_guard_int(cmd, "--guard-max-full-loss-rows", row, args)
+    add_guard_float(cmd, "--guard-max-chimeric-rate-increase", row, args)
+    add_guard_int(cmd, "--guard-max-uncontained-increase", row, args)
+    add_guard_float(cmd, "--guard-min-full-contained-increase", row, args)
     return cmd
 
 
 def add_guard_int(
+    cmd: list[str],
+    flag: str,
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> None:
+    attr = flag.removeprefix("--").replace("-", "_")
+    cmd.extend([flag, row.get(attr) or str(getattr(args, attr))])
+
+
+def add_guard_float(
     cmd: list[str],
     flag: str,
     row: dict[str, str],
@@ -169,10 +194,14 @@ def panel_row(
     summary: dict[str, str],
 ) -> dict[str, str]:
     guard_status = summary.get("guard_guard_status", "")
+    assembly_guard_status = summary.get("assembly_guard_guard_status", "")
     quality_status = quality_gate_status(args, summary)
     status = (
         "pass"
-        if returncode == 0 and guard_status in {"", "pass"} and quality_status == "pass"
+        if returncode == 0
+        and guard_status in {"", "pass"}
+        and assembly_guard_status in {"", "pass"}
+        and quality_status == "pass"
         else "fail"
     )
     return {
@@ -183,7 +212,7 @@ def panel_row(
         "targets": summary.get("target_target_rows", "0"),
         "applied": summary.get("applied_applied_rows", "0"),
         "guard_status": guard_status,
-        "quality_status": quality_status,
+        "quality_status": assembly_guard_status or quality_status,
         "full": summary.get("eval_full_transcript_recall", ""),
         "full_contained": summary.get("eval_full_interval_or_truth_contained_recall", ""),
         "partial_full": summary.get("eval_partial_or_full_transcript_recall", ""),
@@ -251,6 +280,14 @@ def mean_float(rows: list[dict[str, str]], key: str) -> float:
 
 def format_float(value: float) -> str:
     return f"{value:.15g}"
+
+
+def split_values(raw: str) -> list[str]:
+    return [part for part in raw.replace(",", ";").split(";") if part]
+
+
+def truthy(raw: str) -> bool:
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

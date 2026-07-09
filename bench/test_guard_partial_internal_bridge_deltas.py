@@ -124,6 +124,51 @@ class GuardPartialInternalBridgeDeltasTest(unittest.TestCase):
             self.assertEqual(summary_row["guard_status"], "fail")
             self.assertEqual(summary_row["interval_worsened_rows"], "1")
 
+    def test_can_require_full_gain(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline = root / "baseline.tsv"
+            current = root / "current.tsv"
+            applied = root / "applied.tsv"
+            baseline.write_text(
+                "transcript\tgene_id\tstatus\tinterval_coverage\tkmer_coverage\t"
+                "covered_bases\tuncovered_bases\tlargest_gap_bases\tcovered_intervals\n"
+                "tx1\tgene1\tpartial\t0.50\t0.60\t50\t50\t10\t1-50\n"
+            )
+            current.write_text(
+                "transcript\tgene_id\tstatus\tinterval_coverage\tkmer_coverage\t"
+                "covered_bases\tuncovered_bases\tlargest_gap_bases\tcovered_intervals\n"
+                "tx1\tgene1\tpartial\t0.60\t0.70\t60\t40\t5\t1-60\n"
+            )
+            applied.write_text("status\tgene_id\ttranscripts\napplied\tgene1\ttx1\n")
+            out = root / "delta.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--baseline-per-transcript",
+                    str(baseline),
+                    "--current-per-transcript",
+                    str(current),
+                    "--applied",
+                    str(applied),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--min-full-gain-rows",
+                    "1",
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["guard_status"], "fail")
+            self.assertEqual(summary_row["full_gain_rows"], "0")
+            self.assertEqual(summary_row["required_min_full_gain_rows"], "1")
+
     def test_fail_on_guard_fail_returns_nonzero(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

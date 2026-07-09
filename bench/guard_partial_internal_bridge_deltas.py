@@ -62,6 +62,7 @@ SUMMARY_FIELDS = [
     "required_max_full_loss_rows",
     "required_min_interval_improved_rows",
     "required_min_kmer_improved_rows",
+    "required_min_full_gain_rows",
     "applied_rows",
     "applied_bridge_rows",
     "applied_genes",
@@ -100,6 +101,7 @@ def main() -> int:
     parser.add_argument("--max-full-loss-rows", type=int, default=0)
     parser.add_argument("--min-interval-improved-rows", type=int, default=1)
     parser.add_argument("--min-kmer-improved-rows", type=int, default=1)
+    parser.add_argument("--min-full-gain-rows", type=int, default=0)
     parser.add_argument(
         "--fail-on-guard-fail",
         action="store_true",
@@ -211,7 +213,14 @@ def summary_row(
         status_rank(row.get("after_status", "")) < status_rank(row.get("before_status", ""))
         for row in deltas
     )
-    full_loss = sum(is_full(row.get("before_status", "")) and not is_full(row.get("after_status", "")) for row in deltas)
+    full_loss = sum(
+        is_full(row.get("before_status", "")) and not is_full(row.get("after_status", ""))
+        for row in deltas
+    )
+    full_gain = sum(
+        not is_full(row.get("before_status", "")) and is_full(row.get("after_status", ""))
+        for row in deltas
+    )
     interval_improved = count_positive(deltas, "interval_coverage_delta")
     kmer_improved = count_positive(deltas, "kmer_coverage_delta")
     guard_ok = (
@@ -221,6 +230,7 @@ def summary_row(
         and full_loss <= args.max_full_loss_rows
         and interval_improved >= args.min_interval_improved_rows
         and kmer_improved >= args.min_kmer_improved_rows
+        and full_gain >= args.min_full_gain_rows
     )
     return {
         "guard_status": "pass" if guard_ok else "fail",
@@ -242,9 +252,7 @@ def summary_row(
             )
         ),
         "status_worsened_rows": str(status_worsened),
-        "full_gain_rows": str(
-            sum(not is_full(row.get("before_status", "")) and is_full(row.get("after_status", "")) for row in deltas)
-        ),
+        "full_gain_rows": str(full_gain),
         "full_loss_rows": str(full_loss),
         "max_interval_coverage_delta": max_value(deltas, "interval_coverage_delta"),
         "min_interval_coverage_delta": min_value(deltas, "interval_coverage_delta"),
@@ -258,6 +266,7 @@ def summary_row(
         "required_max_full_loss_rows": str(args.max_full_loss_rows),
         "required_min_interval_improved_rows": str(args.min_interval_improved_rows),
         "required_min_kmer_improved_rows": str(args.min_kmer_improved_rows),
+        "required_min_full_gain_rows": str(args.min_full_gain_rows),
         "applied_rows": str(len(applied)),
         "applied_bridge_rows": str(len(applied)),
         "applied_genes": unique_join(row.get("gene_id", "") for row in applied),

@@ -31,7 +31,11 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
             "right": "right.fq",
             "truth": "truth.fa",
             "guard_min_interval_improved_rows": "0",
+            "guard_min_full_gain_rows": "1",
+            "target_partial_action": "extend_left;extend_right",
+            "target_full_kmer_only": "false",
         }
+        args.guard_assembly_deltas = True
 
         cmd = panel.replay_command(args, row, Path("panel/seed7"))
 
@@ -42,6 +46,13 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
         self.assertIn("endpoint-gene-majority", cmd)
         self.assertIn("--guard-min-interval-improved-rows", cmd)
         self.assertEqual(cmd[cmd.index("--guard-min-interval-improved-rows") + 1], "0")
+        self.assertIn("--guard-assembly-deltas", cmd)
+        self.assertIn("--guard-min-full-gain-rows", cmd)
+        self.assertEqual(cmd[cmd.index("--guard-min-full-gain-rows") + 1], "1")
+        self.assertIn("--target-partial-action", cmd)
+        self.assertIn("extend_left", cmd)
+        self.assertIn("extend_right", cmd)
+        self.assertIn("--no-target-full-kmer-only", cmd)
         self.assertIn("asm.fa", cmd)
         self.assertIn("per.tsv", cmd)
 
@@ -68,6 +79,7 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
                 "guard_kmer_worsened_rows": "0",
                 "guard_full_gain_rows": "1",
                 "guard_full_loss_rows": "0",
+                "assembly_guard_guard_status": "pass",
             },
         )
 
@@ -93,6 +105,7 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
             Path("out/seed11"),
             {
                 "guard_guard_status": "pass",
+                "assembly_guard_guard_status": "fail",
                 "eval_path_chimeric_rate": "0.01",
                 "eval_uncontained_contigs": "1",
             },

@@ -31,6 +31,8 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertEqual(args.min_gap_bases, 20)
         self.assertEqual(args.min_interval_coverage, 0.60)
         self.assertEqual(args.min_kmer_coverage, 0.90)
+        self.assertEqual(args.target_partial_action, ["stitch_or_bridge_internal"])
+        self.assertTrue(args.target_full_kmer_only)
         self.assertEqual(args.pair_min_anchor, 8)
         self.assertEqual(args.pair_max_windows_per_target, 5)
         self.assertEqual(args.walk_k, 21)
@@ -40,6 +42,11 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertTrue(args.guard_all_transcripts)
         self.assertTrue(args.guard_fail_on_fail)
         self.assertEqual(args.guard_min_interval_improved_rows, 1)
+        self.assertEqual(args.guard_min_full_gain_rows, 0)
+        self.assertFalse(args.guard_assembly_deltas)
+        self.assertEqual(args.guard_max_chimeric_rate_increase, 0.0)
+        self.assertEqual(args.guard_max_uncontained_increase, 0)
+        self.assertEqual(args.guard_min_full_contained_increase, 0.0)
 
     def test_commands_wire_full_kmer_pairwalk_and_materialization_guards(self) -> None:
         args = runner.build_parser().parse_args(
@@ -63,6 +70,7 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertIn("--full-kmer-only", target_cmd)
         self.assertIn("--partial-only", target_cmd)
         self.assertIn("seed7=per.tsv", target_cmd)
+        self.assertIn("stitch_or_bridge_internal", target_cmd)
 
         _, pair_cmd = runner.pair_windows_command(
             args,
@@ -112,6 +120,57 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertIn("--min-interval-improved-rows", guard_cmd)
         self.assertIn("--fail-on-guard-fail", guard_cmd)
         self.assertIn("1", guard_cmd)
+        self.assertIn("--min-full-gain-rows", guard_cmd)
+
+        args.guard_assembly_deltas = True
+        _, baseline_eval_cmd = runner.evaluate_command(
+            args,
+            Path("asm.fa"),
+            Path("baseline.eval.tsv"),
+            "baseline",
+        )
+        self.assertIn("evaluate_sim.py", " ".join(baseline_eval_cmd))
+        self.assertTrue(any(value.endswith("baseline.per_transcript.tsv") for value in baseline_eval_cmd))
+
+        _, assembly_guard_cmd = runner.guard_assembly_delta_command(
+            args,
+            Path("baseline.eval.tsv"),
+            Path("replay.eval.tsv"),
+            Path("assembly_delta.summary.tsv"),
+        )
+        self.assertIn("guard_replay_assembly_deltas.py", " ".join(assembly_guard_cmd))
+        self.assertIn("--max-chimeric-rate-increase", assembly_guard_cmd)
+        self.assertIn("--max-uncontained-increase", assembly_guard_cmd)
+        self.assertIn("--min-full-contained-increase", assembly_guard_cmd)
+        self.assertIn("--fail-on-guard-fail", assembly_guard_cmd)
+
+    def test_target_command_can_disable_full_kmer_filter(self) -> None:
+        args = runner.build_parser().parse_args(
+            [
+                "--assembly",
+                "asm.fa",
+                "--per-transcript",
+                "per.tsv",
+                "--left",
+                "left.fq",
+                "--right",
+                "right.fq",
+                "--outdir",
+                "out",
+                "--no-target-full-kmer-only",
+                "--target-partial-action",
+                "extend_mixed_then_stitch",
+            ]
+        )
+
+        _, target_cmd = runner.summarize_targets_command(
+            args,
+            Path("targets.tsv"),
+            Path("targets.summary.tsv"),
+        )
+
+        self.assertNotIn("--full-kmer-only", target_cmd)
+        self.assertIn("extend_mixed_then_stitch", target_cmd)
 
     def test_prefix_metrics_accepts_metric_value_and_row_tsv(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

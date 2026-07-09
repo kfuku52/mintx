@@ -28,9 +28,11 @@ def main() -> int:
     applied = args.outdir / "applied.tsv"
     applied_summary = args.outdir / "applied.summary.tsv"
     eval_out = args.outdir / "replay.eval.tsv"
+    baseline_eval_out = args.outdir / "baseline.eval.tsv"
     gene_eval_out = args.outdir / "replay.gene_isoform_eval.tsv"
     guard_delta_out = args.outdir / "replay.delta.tsv"
     guard_summary_out = args.outdir / "replay.delta.summary.tsv"
+    assembly_guard_summary_out = args.outdir / "replay.assembly_delta.summary.tsv"
 
     commands = [
         summarize_targets_command(args, targets, target_summary),
@@ -41,10 +43,22 @@ def main() -> int:
     if args.truth:
         commands.extend(
             [
-                evaluate_command(args, replay, eval_out),
+                evaluate_command(args, replay, eval_out, "replay"),
                 gene_eval_command(args, replay, gene_eval_out),
             ]
         )
+        if args.guard_assembly_deltas:
+            commands.extend(
+                [
+                    evaluate_command(args, args.assembly, baseline_eval_out, "baseline"),
+                    guard_assembly_delta_command(
+                        args,
+                        baseline_eval_out,
+                        eval_out,
+                        assembly_guard_summary_out,
+                    ),
+                ]
+            )
         if args.guard_deltas:
             commands.append(
                 guard_delta_command(
@@ -80,6 +94,7 @@ def main() -> int:
         eval_out,
         gene_eval_out,
         guard_summary_out,
+        assembly_guard_summary_out,
     )
     return 0
 
@@ -97,6 +112,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-gap-bases", type=int, default=20)
     parser.add_argument("--min-interval-coverage", type=float, default=0.60)
     parser.add_argument("--min-kmer-coverage", type=float, default=0.90)
+    parser.add_argument(
+        "--target-partial-action",
+        action="append",
+        default=["stitch_or_bridge_internal"],
+        help=(
+            "partial_completion_action to pass to summarize_partial_bridge_targets.py; "
+            "repeat to allow multiple actions"
+        ),
+    )
+    parser.add_argument(
+        "--target-full-kmer-only",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="require target transcripts to be full-kmer covered",
+    )
     parser.add_argument("--pair-min-anchor", type=int, default=8)
     parser.add_argument("--pair-max-anchor", type=int, default=16)
     parser.add_argument("--pair-max-left-offset", type=int, default=120)
@@ -126,6 +156,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--guard-min-interval-improved-rows", type=int, default=1)
     parser.add_argument("--guard-min-kmer-improved-rows", type=int, default=1)
+    parser.add_argument("--guard-min-full-gain-rows", type=int, default=0)
+    parser.add_argument(
+        "--guard-assembly-deltas",
+        action="store_true",
+        help="compare replay assembly metrics against the input assembly",
+    )
+    parser.add_argument("--guard-max-chimeric-rate-increase", type=float, default=0.0)
+    parser.add_argument("--guard-max-uncontained-increase", type=int, default=0)
+    parser.add_argument("--guard-min-full-contained-increase", type=float, default=0.0)
+    parser.add_argument(
+        "--guard-assembly-fail-on-fail",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="when assembly-delta guarding, stop the pipeline if assembly guard fails",
+    )
     parser.add_argument("--guard-max-interval-worsened-rows", type=int, default=0)
     parser.add_argument("--guard-max-kmer-worsened-rows", type=int, default=0)
     parser.add_argument("--guard-max-status-worsened-rows", type=int, default=0)
@@ -140,6 +185,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def summarize_targets_command(args: argparse.Namespace, out: Path, summary: Path) -> tuple[str, list[str]]:
+    partial_action_args = []
+    for action in args.target_partial_action:
+        partial_action_args.extend(["--partial-action", action])
+    full_kmer_args = ["--full-kmer-only"] if args.target_full_kmer_only else []
     return (
         "summarize_targets",
         [
@@ -147,13 +196,12 @@ def summarize_targets_command(args: argparse.Namespace, out: Path, summary: Path
             str(SCRIPT_DIR / "summarize_partial_bridge_targets.py"),
             "--per-transcript",
             f"{args.label}={args.per_transcript}",
-            "--partial-action",
-            "stitch_or_bridge_internal",
+            *partial_action_args,
             "--min-interval-coverage",
             str(args.min_interval_coverage),
             "--min-kmer-coverage",
             str(args.min_kmer_coverage),
-            "--full-kmer-only",
+            *full_kmer_args,
             "--partial-only",
             "--min-gap-bases",
             str(args.min_gap_bases),
@@ -302,9 +350,14 @@ def materialize_command(
     )
 
 
-def evaluate_command(args: argparse.Namespace, assembly: Path, out: Path) -> tuple[str, list[str]]:
+def evaluate_command(
+    args: argparse.Namespace,
+    assembly: Path,
+    out: Path,
+    stem: str,
+) -> tuple[str, list[str]]:
     return (
-        "evaluate",
+        f"evaluate_{stem}",
         [
             "python3",
             str(SCRIPT_DIR / "evaluate_sim.py"),
@@ -315,11 +368,38 @@ def evaluate_command(args: argparse.Namespace, assembly: Path, out: Path) -> tup
             "--out",
             str(out),
             "--per-record-out",
-            str(args.outdir / "replay.per_record.tsv"),
+            str(args.outdir / f"{stem}.per_record.tsv"),
             "--per-transcript-out",
-            str(args.outdir / "replay.per_transcript.tsv"),
+            str(args.outdir / f"{stem}.per_transcript.tsv"),
         ],
     )
+
+
+def guard_assembly_delta_command(
+    args: argparse.Namespace,
+    baseline_eval: Path,
+    replay_eval: Path,
+    summary: Path,
+) -> tuple[str, list[str]]:
+    cmd = [
+        "python3",
+        str(SCRIPT_DIR / "guard_replay_assembly_deltas.py"),
+        "--baseline-eval",
+        str(baseline_eval),
+        "--replay-eval",
+        str(replay_eval),
+        "--max-chimeric-rate-increase",
+        str(args.guard_max_chimeric_rate_increase),
+        "--max-uncontained-increase",
+        str(args.guard_max_uncontained_increase),
+        "--min-full-contained-increase",
+        str(args.guard_min_full_contained_increase),
+        "--summary-out",
+        str(summary),
+    ]
+    if args.guard_assembly_fail_on_fail:
+        cmd.append("--fail-on-guard-fail")
+    return ("guard_assembly_deltas", cmd)
 
 
 def gene_eval_command(args: argparse.Namespace, assembly: Path, out: Path) -> tuple[str, list[str]]:
@@ -374,6 +454,8 @@ def guard_delta_command(
         str(args.guard_min_interval_improved_rows),
         "--min-kmer-improved-rows",
         str(args.guard_min_kmer_improved_rows),
+        "--min-full-gain-rows",
+        str(args.guard_min_full_gain_rows),
         "--out",
         str(out),
         "--summary-out",
@@ -395,6 +477,7 @@ def write_summary(
     eval_out: Path,
     gene_eval_out: Path,
     guard_summary_out: Path,
+    assembly_guard_summary_out: Path,
 ) -> None:
     row = {
         "label": args.label,
@@ -409,6 +492,7 @@ def write_summary(
     row.update(prefix_metrics("eval_", eval_out))
     row.update(prefix_metrics("gene_", gene_eval_out))
     row.update(prefix_metrics("guard_", guard_summary_out))
+    row.update(prefix_metrics("assembly_guard_", assembly_guard_summary_out))
     write_tsv(args.outdir / "summary.tsv", [row], list(row.keys()))
 
 
