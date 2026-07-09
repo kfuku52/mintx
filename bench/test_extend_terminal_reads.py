@@ -78,6 +78,46 @@ class ExtendTerminalReadsTests(unittest.TestCase):
         self.assertEqual(rows[0]["suffix_added_bases"], "3")
         self.assertEqual(rows[0]["total_added_bases"], "6")
         self.assertEqual(rows[0]["changed"], "1")
+        self.assertEqual(rows[0]["accepted"], "1")
+        self.assertEqual(rows[0]["attempted_total_added_bases"], "6")
+
+    def test_min_total_added_bases_rejects_small_final_extensions(self) -> None:
+        reads = ["AAACCC", "AAACCC"]
+        records = [("rec1", "CCCGGG")]
+        config = MODULE.ExtendConfig(
+            k=3,
+            min_anchor=3,
+            max_overlap=6,
+            min_support=1,
+            min_raw_kmer_count=2,
+            max_iters=4,
+            max_add_per_side=20,
+            direction="prefix",
+            min_total_added_bases=4,
+        )
+        _, suffix_index = MODULE.build_terminal_indexes(
+            reads, config.min_anchor, config.max_overlap, use_prefix=False, use_suffix=True
+        )
+        raw_counts = MODULE.count_raw_kmers(reads, config.k)
+        rows: list[dict[str, str]] = []
+
+        extended, stats = MODULE.extend_records(
+            records,
+            {},
+            suffix_index,
+            raw_counts,
+            config,
+            record_rows=rows,
+        )
+
+        self.assertEqual(extended[0][1], "CCCGGG")
+        self.assertEqual(stats["read_terminal_extend_changed_records"], "0")
+        self.assertEqual(stats["read_terminal_extend_min_total_added_rejected_records"], "1")
+        self.assertEqual(stats["read_terminal_extend_min_total_added_rejected_bases"], "3")
+        self.assertEqual(rows[0]["changed"], "0")
+        self.assertEqual(rows[0]["accepted"], "0")
+        self.assertEqual(rows[0]["rejected_reason"], "min_total_added_bases")
+        self.assertEqual(rows[0]["attempted_total_added_bases"], "3")
 
     def test_raw_kmer_guard_trims_unsupported_outer_prefix_bases(self) -> None:
         reads = ["GAAACCC", "AAACCC", "AAACCC"]
@@ -215,12 +255,15 @@ class ExtendTerminalReadsTests(unittest.TestCase):
                     "6",
                     "--min-raw-kmer-count",
                     "2",
+                    "--min-total-added-bases",
+                    "3",
                 ]
             )
 
             self.assertEqual(status, 0)
             self.assertIn("AAACCCGGG", output.read_text())
             self.assertIn("read_terminal_extend_prefix_added_bases\t3", report.read_text())
+            self.assertIn("read_terminal_extend_min_total_added_bases\t3", report.read_text())
             self.assertIn("prefix_added_bases", record_report.read_text())
             self.assertIn("rec1\trec1\t", record_report.read_text())
 

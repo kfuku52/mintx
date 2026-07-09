@@ -47,6 +47,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--max-iters", type=int, default=20)
     parser.add_argument("--max-add-per-side", type=int, default=1000)
     parser.add_argument(
+        "--min-total-added-bases",
+        type=int,
+        default=0,
+        help="reject a changed record unless the accepted prefix+suffix extension adds at least this many bases",
+    )
+    parser.add_argument(
         "--suffix-max-add-per-side",
         type=int,
         default=0,
@@ -76,6 +82,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--min-novel-kmer-fraction must be in [0, 1]")
     if args.suffix_max_add_per_side < 0:
         parser.error("--suffix-max-add-per-side must be non-negative")
+    if args.min_total_added_bases < 0:
+        parser.error("--min-total-added-bases must be non-negative")
 
     reads = read_sequences(Path(args.left), revcomp=args.revcomp_left)
     if args.right:
@@ -106,6 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_novel_kmer_fraction=args.min_novel_kmer_fraction,
             max_iters=args.max_iters,
             max_add_per_side=args.max_add_per_side,
+            min_total_added_bases=args.min_total_added_bases,
             suffix_max_add_per_side=args.suffix_max_add_per_side,
             direction=args.direction,
         ),
@@ -127,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
             "read_terminal_extend_max_iters": str(args.max_iters),
             "read_terminal_extend_max_add_per_side": str(args.max_add_per_side),
+            "read_terminal_extend_min_total_added_bases": str(args.min_total_added_bases),
             "read_terminal_extend_suffix_max_add_per_side": str(
                 args.suffix_max_add_per_side
             ),
@@ -154,6 +164,7 @@ class ExtendConfig:
         direction: str,
         suffix_min_support: int = 0,
         min_novel_kmer_fraction: float = 0.0,
+        min_total_added_bases: int = 0,
         suffix_max_add_per_side: int = 0,
     ):
         self.k = k
@@ -165,6 +176,7 @@ class ExtendConfig:
         self.min_novel_kmer_fraction = min_novel_kmer_fraction
         self.max_iters = max_iters
         self.max_add_per_side = max_add_per_side
+        self.min_total_added_bases = min_total_added_bases
         self.suffix_max_add_per_side = suffix_max_add_per_side
         self.direction = direction
 
@@ -273,6 +285,13 @@ def write_record_report(path: Path, rows: list[dict[str, str]]) -> None:
         "prefix_steps",
         "suffix_steps",
         "changed",
+        "accepted",
+        "rejected_reason",
+        "attempted_prefix_added_bases",
+        "attempted_suffix_added_bases",
+        "attempted_total_added_bases",
+        "attempted_prefix_steps",
+        "attempted_suffix_steps",
     ]
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
@@ -336,6 +355,8 @@ def extend_records(
     suffix_added_bases = 0
     prefix_steps = 0
     suffix_steps = 0
+    min_total_added_rejected_records = 0
+    min_total_added_rejected_bases = 0
 
     for name, original_seq in records:
         original_name = name
@@ -366,6 +387,22 @@ def extend_records(
                     changed = True
             if not changed:
                 break
+        attempted_prefix = added_prefix
+        attempted_suffix = added_suffix
+        attempted_prefix_steps = record_prefix_steps
+        attempted_suffix_steps = record_suffix_steps
+        rejected_reason = ""
+        if (
+            added_prefix or added_suffix
+        ) and added_prefix + added_suffix < config.min_total_added_bases:
+            min_total_added_rejected_records += 1
+            min_total_added_rejected_bases += added_prefix + added_suffix
+            rejected_reason = "min_total_added_bases"
+            seq = original_seq
+            added_prefix = 0
+            added_suffix = 0
+            record_prefix_steps = 0
+            record_suffix_steps = 0
         if added_prefix or added_suffix:
             changed_records += 1
             name = f"{name} readext_prefix={added_prefix} readext_suffix={added_suffix}"
@@ -392,6 +429,13 @@ def extend_records(
                     "prefix_steps": str(record_prefix_steps),
                     "suffix_steps": str(record_suffix_steps),
                     "changed": "1" if added_prefix or added_suffix else "0",
+                    "accepted": "1" if added_prefix or added_suffix else "0",
+                    "rejected_reason": rejected_reason,
+                    "attempted_prefix_added_bases": str(attempted_prefix),
+                    "attempted_suffix_added_bases": str(attempted_suffix),
+                    "attempted_total_added_bases": str(attempted_prefix + attempted_suffix),
+                    "attempted_prefix_steps": str(attempted_prefix_steps),
+                    "attempted_suffix_steps": str(attempted_suffix_steps),
                 }
             )
 
@@ -403,6 +447,12 @@ def extend_records(
         "read_terminal_extend_suffix_added_bases": str(suffix_added_bases),
         "read_terminal_extend_prefix_steps": str(prefix_steps),
         "read_terminal_extend_suffix_steps": str(suffix_steps),
+        "read_terminal_extend_min_total_added_rejected_records": str(
+            min_total_added_rejected_records
+        ),
+        "read_terminal_extend_min_total_added_rejected_bases": str(
+            min_total_added_rejected_bases
+        ),
         "read_terminal_extend_output_bases": str(sum(len(seq) for _, seq in extended_records)),
     }
     return extended_records, stats

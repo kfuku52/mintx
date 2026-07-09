@@ -32,6 +32,7 @@ class RunMintxReadextTests(unittest.TestCase):
             readext_min_novel_kmer_fraction=0.12,
             readext_max_iters=20,
             readext_max_add_per_side=1000,
+            readext_min_total_added_bases=20,
             readext_suffix_max_add_per_side=16,
             readext_direction="prefix",
         )
@@ -50,6 +51,7 @@ class RunMintxReadextTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--min-raw-kmer-count") + 1], "2")
         self.assertEqual(cmd[cmd.index("--suffix-min-support") + 1], "2")
         self.assertEqual(cmd[cmd.index("--min-novel-kmer-fraction") + 1], "0.12")
+        self.assertEqual(cmd[cmd.index("--min-total-added-bases") + 1], "20")
         self.assertEqual(cmd[cmd.index("--suffix-max-add-per-side") + 1], "16")
         self.assertEqual(cmd[cmd.index("--direction") + 1], "prefix")
 

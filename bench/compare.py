@@ -1239,7 +1239,13 @@ def main() -> int:
     parser.add_argument("--mintx-readext-min-novel-kmer-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-readext-max-iters", type=int, default=20)
     parser.add_argument("--mintx-readext-max-add-per-side", type=int, default=1000)
+    parser.add_argument("--mintx-readext-min-total-added-bases", type=int, default=0)
     parser.add_argument("--mintx-readext-suffix-max-add-per-side", type=int, default=0)
+    parser.add_argument(
+        "--mintx-readext-input",
+        choices=["component-paths", "primary"],
+        default="component-paths",
+    )
     parser.add_argument(
         "--mintx-readext-direction",
         choices=["prefix", "suffix", "both"],
@@ -4916,7 +4922,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--min-len",
                 str(args.min_len),
                 "--component-preset",
-                args.mintx_component_preset,
+                mintx_component_preset_for_tool(args, "mintx_readext"),
                 "--counter",
                 args.mintx_counter,
                 "--minimizer-len",
@@ -4951,8 +4957,12 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_readext_max_iters),
                 "--readext-max-add-per-side",
                 str(args.mintx_readext_max_add_per_side),
+                "--readext-min-total-added-bases",
+                str(args.mintx_readext_min_total_added_bases),
                 "--readext-suffix-max-add-per-side",
                 str(args.mintx_readext_suffix_max_add_per_side),
+                "--readext-input",
+                args.mintx_readext_input,
                 "--readext-direction",
                 args.mintx_readext_direction,
             ],

@@ -52,7 +52,14 @@ def main() -> int:
     parser.add_argument("--readext-min-novel-kmer-fraction", type=float, default=0.0)
     parser.add_argument("--readext-max-iters", type=int, default=20)
     parser.add_argument("--readext-max-add-per-side", type=int, default=1000)
+    parser.add_argument("--readext-min-total-added-bases", type=int, default=0)
     parser.add_argument("--readext-suffix-max-add-per-side", type=int, default=0)
+    parser.add_argument(
+        "--readext-input",
+        choices=["component-paths", "primary"],
+        default="component-paths",
+        help="which MinTx FASTA to extend",
+    )
     parser.add_argument(
         "--readext-direction",
         choices=["prefix", "suffix", "both"],
@@ -62,6 +69,7 @@ def main() -> int:
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
+    raw_primary = outdir / "mintx_readext.raw.fa"
     raw_component = outdir / "mintx_readext.raw_component_paths.fa"
     raw_report = outdir / "mintx_readext.raw_mintx.report.tsv"
     final_fasta = outdir / "mintx_readext.fa"
@@ -86,8 +94,9 @@ def main() -> int:
         )
         return mintx_proc.returncode
 
+    extension_input = raw_component if args.readext_input == "component-paths" else raw_primary
     extension_cmd = build_extension_command(
-        args, raw_component, final_fasta, extension_report, extension_record_report
+        args, extension_input, final_fasta, extension_report, extension_record_report
     )
     extension_proc = subprocess.run(extension_cmd, text=True)
     write_combined_report(
@@ -196,6 +205,8 @@ def build_extension_command(
         str(args.readext_max_iters),
         "--max-add-per-side",
         str(args.readext_max_add_per_side),
+        "--min-total-added-bases",
+        str(args.readext_min_total_added_bases),
         "--suffix-max-add-per-side",
         str(args.readext_suffix_max_add_per_side),
         "--direction",
@@ -229,6 +240,9 @@ def write_combined_report(
         "readext_extension_returncode": str(extension_returncode),
         "readext_output_fasta": str(output_fasta),
         "readext_extension_record_report": str(extension_record_report),
+        "readext_extension_input": extension_cmd[extension_cmd.index("--assembly") + 1]
+        if "--assembly" in extension_cmd
+        else "",
         "readext_mintx_command": " ".join(mintx_cmd),
         "readext_extension_command": " ".join(extension_cmd),
     }
