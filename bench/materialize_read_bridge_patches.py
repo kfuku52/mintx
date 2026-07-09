@@ -16,7 +16,12 @@ ID_RE = re.compile(r"^(?P<gene>MinTx_c\d+_g\d+)_i(?P<isoform>\d+)(?:\b|$)")
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assembly", required=True, type=Path)
-    parser.add_argument("--targets", required=True, type=Path)
+    parser.add_argument("--targets", type=Path)
+    parser.add_argument(
+        "--scan-all-output-genes",
+        action="store_true",
+        help="scan every output gene in the assembly instead of reading a target TSV",
+    )
     parser.add_argument("--reads", action="append", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
@@ -43,13 +48,21 @@ def main() -> int:
         parser.error("--min-relative-support must be between 0 and 1")
     if args.collapse_overlap_bases < 0:
         parser.error("--collapse-overlap-bases must be non-negative")
+    if args.targets is None and not args.scan_all_output_genes:
+        parser.error("--targets is required unless --scan-all-output-genes is set")
+    if args.targets is not None and args.scan_all_output_genes:
+        parser.error("--targets and --scan-all-output-genes are mutually exclusive")
 
     records = read_fasta_records(args.assembly)
-    targets = read_tsv(args.targets)
+    default_patch_bases = parse_int_list(args.default_patch_bases)
+    targets = (
+        scan_all_output_gene_rows(records, default_patch_bases)
+        if args.scan_all_output_genes
+        else read_tsv(args.targets)
+    )
     reads = []
     for path in args.reads:
         reads.extend(read_fastq_sequences(path))
-    default_patch_bases = parse_int_list(args.default_patch_bases)
     patches, candidates, summary = materialize_patches(
         records,
         targets,
@@ -63,6 +76,7 @@ def main() -> int:
         args.min_relative_support,
         args.collapse_overlap_bases,
         args.max_candidates_per_gene,
+        "scan_all_output_genes" if args.scan_all_output_genes else "target_tsv",
     )
     write_fasta(args.out, records + patches)
     write_tsv(args.candidate_out, candidates)
@@ -86,6 +100,7 @@ def materialize_patches(
     min_relative_support: float,
     collapse_overlap_bases: int,
     max_candidates_per_gene: int,
+    target_mode: str = "target_tsv",
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
     by_gene = records_by_gene(records)
     next_isoforms = next_isoform_by_gene(records)
@@ -166,6 +181,7 @@ def materialize_patches(
         "patch_records": str(len(patches)),
         "output_records": str(len(records) + len(patches)),
         "target_rows": str(len(target_rows)),
+        "target_mode": target_mode,
         "target_genes": str(target_genes),
         "reads": str(len(reads)),
         "skipped_no_gene_records": str(skipped_no_gene_records),
@@ -316,6 +332,20 @@ def parse_patch_lengths(row: dict[str, str], default_patch_bases: list[int]) -> 
     if count > 0 and default_patch_bases:
         return [default_patch_bases[0]] * count
     return list(default_patch_bases)
+
+
+def scan_all_output_gene_rows(
+    records: list[dict[str, str]],
+    default_patch_bases: list[int],
+) -> list[dict[str, str]]:
+    return [
+        {
+            "output_gene": gene,
+            "near_target_bridge_patch_bases": ",".join(str(value) for value in default_patch_bases),
+        }
+        for gene in sorted(records_by_gene(records))
+        if gene
+    ]
 
 
 def parse_int_list(value: str) -> list[int]:
