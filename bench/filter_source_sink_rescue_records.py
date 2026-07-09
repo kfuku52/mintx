@@ -16,6 +16,8 @@ RULES = [
     "keep-best-rescue-per-component",
     "keep-best-rescue-per-prefix3",
     "keep-best-rescue-per-suffix3",
+    "keep-top2-rescue-per-suffix3",
+    "keep-top2-prefix-diverse-rescue-per-suffix3",
     "drop-stronger-nonrescue-isoform-gt1",
 ]
 
@@ -103,6 +105,22 @@ def apply_rule(records: list[dict[str, str]], rule: str) -> list[bool]:
             not is_rescue(record) or record["name"] in keep_rescue
             for record in records
         ]
+    if rule == "keep-top2-rescue-per-suffix3":
+        keep_rescue = top_rescue_by_key(
+            records,
+            lambda row: (row["component"], row["path_family_suffix3"]),
+            2,
+        )
+        return [
+            not is_rescue(record) or record["name"] in keep_rescue
+            for record in records
+        ]
+    if rule == "keep-top2-prefix-diverse-rescue-per-suffix3":
+        keep_rescue = top_prefix_diverse_rescue_by_suffix(records, 2)
+        return [
+            not is_rescue(record) or record["name"] in keep_rescue
+            for record in records
+        ]
     if rule == "drop-stronger-nonrescue-isoform-gt1":
         stronger = component_stronger_nonrescue(records)
         return [
@@ -121,24 +139,58 @@ def best_rescue_by_component(records: list[dict[str, str]]) -> set[str]:
 
 
 def best_rescue_by_key(records: list[dict[str, str]], key_fn) -> set[str]:
+    keep = top_rescue_by_key(records, key_fn, 1)
+    return keep
+
+
+def top_rescue_by_key(records: list[dict[str, str]], key_fn, limit: int) -> set[str]:
     grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
     for record in records:
         if is_rescue(record):
             grouped[key_fn(record)].append(record)
     keep = set()
     for rows in grouped.values():
-        rows.sort(
-            key=lambda row: (
-                parse_number(row["bridge_support_sum"]),
-                parse_number(row["mean_cov"]),
-                len(row["seq"]),
-                -parse_number(row["isoform"]),
-                row["name"],
-            ),
-            reverse=True,
-        )
-        keep.add(rows[0]["name"])
+        for row in sorted_rescue_records(rows)[:limit]:
+            keep.add(row["name"])
     return keep
+
+
+def top_prefix_diverse_rescue_by_suffix(records: list[dict[str, str]], limit: int) -> set[str]:
+    grouped: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for record in records:
+        if is_rescue(record):
+            grouped[(record["component"], record["path_family_suffix3"])].append(record)
+    keep = set()
+    for rows in grouped.values():
+        seen_prefixes = set()
+        fallback = []
+        for row in sorted_rescue_records(rows):
+            if row["path_family_prefix3"] not in seen_prefixes:
+                keep.add(row["name"])
+                seen_prefixes.add(row["path_family_prefix3"])
+                if len(seen_prefixes) >= limit:
+                    break
+            else:
+                fallback.append(row)
+        for row in fallback:
+            if len([name for name in keep if any(r["name"] == name for r in rows)]) >= limit:
+                break
+            keep.add(row["name"])
+    return keep
+
+
+def sorted_rescue_records(records: list[dict[str, str]]) -> list[dict[str, str]]:
+    return sorted(
+        records,
+        key=lambda row: (
+            parse_number(row["bridge_support_sum"]),
+            parse_number(row["mean_cov"]),
+            len(row["seq"]),
+            -parse_number(row["isoform"]),
+            row["name"],
+        ),
+        reverse=True,
+    )
 
 
 def path_family_prefix(header: str, width: int) -> str:

@@ -4,6 +4,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle793 tests top-N and prefix-diverse source/sink-rescue retention within
+each suffix family. This was intended to keep the useful seed11 high-index
+rescue while still removing duplicated rescue artifacts.
+
+| cycle | seed | mode | filtered rescue | chimeric rate | uncontained | isoform recall | complete multi-iso gene | same-gene pair recall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle793 | seed7 | keep-isoform1 | 2 | 0.057 | 2 | 0.875 | 0.500 | 0.317 |
+| Cycle793 | seed7 | top2 suffix3 | 0 | 0.108 | 4 | 0.875 | 0.500 | 0.311 |
+| Cycle793 | seed773 | keep-isoform1 | 7 | 0.258 | 8 | 0.875 | 0.500 | 0.353 |
+| Cycle793 | seed773 | top2 suffix3 | 4 | 0.324 | 11 | 0.875 | 0.500 | 0.388 |
+| Cycle793 | seed11 | keep-isoform1 | 7 | 0.167 | 4 | 0.708 | 0.125 | 0.333 |
+| Cycle793 | seed11 | prefix3 family | 2 | 0.310 | 9 | 0.750 | 0.250 | 0.449 |
+| Cycle793 | seed11 | top2 suffix3 | 3 | 0.286 | 8 | 0.708 | 0.125 | 0.419 |
+| Cycle793 | seed13 | keep-isoform1 | 3 | 0.133 | 4 | 0.875 | 0.250 | 0.250 |
+| Cycle793 | seed13 | top2 suffix3 | 1 | 0.188 | 6 | 0.875 | 0.250 | 0.322 |
+
+The comparison table is
+`work/cycle793_source_sink_rescue_topn/cycle793_topn_comparison.tsv`. Top-N
+within suffix family did not solve the seed11 recall problem: the missing
+truth-transcript call is supported by `MinTx_c11_g1_i6`, which is outside the
+top two by bridge support but is retained by prefix-family grouping. This
+argues against a pure support-ranked top-N rule. The next rescue-filtering
+cycle should keep prefix-family representatives for recall, then add a second
+truth-free duplicate-collapse layer that detects prefix families likely to be
+same-transcript alternatives, for example by suffix sharing plus high internal
+unitig Jaccard or near-identical assigned path length/support profiles.
+
 Cycle792 tests path-family-aware source/sink-rescue filtering. The goal was to
 rescue Cycle791's seed11 regression by keeping more than one high-index rescue
 when their unitig paths indicate distinct local families.
