@@ -100,6 +100,11 @@ def main() -> int:
     parser.add_argument("--max-full-loss-rows", type=int, default=0)
     parser.add_argument("--min-interval-improved-rows", type=int, default=1)
     parser.add_argument("--min-kmer-improved-rows", type=int, default=1)
+    parser.add_argument(
+        "--fail-on-guard-fail",
+        action="store_true",
+        help="exit non-zero when the computed guard_status is fail",
+    )
     args = parser.parse_args()
 
     baseline = keyed_rows(read_tsv(args.baseline_per_transcript), "transcript")
@@ -115,8 +120,11 @@ def main() -> int:
         delta_row(transcript, baseline.get(transcript, {}), current.get(transcript, {}), roles)
         for transcript in sorted(scoped)
     ]
+    summary = summary_row(deltas, applied, args, args.out)
     write_tsv(args.out, deltas, DELTA_FIELDS)
-    write_tsv(args.summary_out, [summary_row(deltas, applied, args, args.out)], SUMMARY_FIELDS)
+    write_tsv(args.summary_out, [summary], SUMMARY_FIELDS)
+    if args.fail_on_guard_fail and summary.get("guard_status") != "pass":
+        return 1
     return 0
 
 

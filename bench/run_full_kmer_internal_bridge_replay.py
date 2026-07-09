@@ -29,6 +29,8 @@ def main() -> int:
     applied_summary = args.outdir / "applied.summary.tsv"
     eval_out = args.outdir / "replay.eval.tsv"
     gene_eval_out = args.outdir / "replay.gene_isoform_eval.tsv"
+    guard_delta_out = args.outdir / "replay.delta.tsv"
+    guard_summary_out = args.outdir / "replay.delta.summary.tsv"
 
     commands = [
         summarize_targets_command(args, targets, target_summary),
@@ -43,6 +45,16 @@ def main() -> int:
                 gene_eval_command(args, replay, gene_eval_out),
             ]
         )
+        if args.guard_deltas:
+            commands.append(
+                guard_delta_command(
+                    args,
+                    targets,
+                    applied,
+                    guard_delta_out,
+                    guard_summary_out,
+                )
+            )
 
     rows = []
     for name, cmd in commands:
@@ -59,7 +71,16 @@ def main() -> int:
             return proc.returncode
 
     write_tsv(args.outdir / "pipeline.tsv", rows, ["step", "returncode", "command"])
-    write_summary(args, target_summary, pair_summary, local_summary, applied_summary, eval_out, gene_eval_out)
+    write_summary(
+        args,
+        target_summary,
+        pair_summary,
+        local_summary,
+        applied_summary,
+        eval_out,
+        gene_eval_out,
+        guard_summary_out,
+    )
     return 0
 
 
@@ -91,6 +112,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--materialize-output-name-mode",
         choices=["legacy", "endpoint-gene-majority"],
         default="legacy",
+    )
+    parser.add_argument(
+        "--guard-deltas",
+        action="store_true",
+        help="run per-transcript delta guard after truth evaluation",
+    )
+    parser.add_argument(
+        "--guard-all-transcripts",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="when guarding, include every transcript present before or after replay",
+    )
+    parser.add_argument("--guard-min-interval-improved-rows", type=int, default=1)
+    parser.add_argument("--guard-min-kmer-improved-rows", type=int, default=1)
+    parser.add_argument("--guard-max-interval-worsened-rows", type=int, default=0)
+    parser.add_argument("--guard-max-kmer-worsened-rows", type=int, default=0)
+    parser.add_argument("--guard-max-status-worsened-rows", type=int, default=0)
+    parser.add_argument("--guard-max-full-loss-rows", type=int, default=0)
+    parser.add_argument(
+        "--guard-fail-on-fail",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="when guarding, stop the pipeline if guard_status is fail",
     )
     return parser
 
@@ -300,6 +344,48 @@ def gene_eval_command(args: argparse.Namespace, assembly: Path, out: Path) -> tu
     )
 
 
+def guard_delta_command(
+    args: argparse.Namespace,
+    targets: Path,
+    applied: Path,
+    out: Path,
+    summary: Path,
+) -> tuple[str, list[str]]:
+    cmd = [
+        "python3",
+        str(SCRIPT_DIR / "guard_partial_internal_bridge_deltas.py"),
+        "--baseline-per-transcript",
+        str(args.per_transcript),
+        "--current-per-transcript",
+        str(args.outdir / "replay.per_transcript.tsv"),
+        "--applied",
+        str(applied),
+        "--bridge-targets",
+        str(targets),
+        "--max-interval-worsened-rows",
+        str(args.guard_max_interval_worsened_rows),
+        "--max-kmer-worsened-rows",
+        str(args.guard_max_kmer_worsened_rows),
+        "--max-status-worsened-rows",
+        str(args.guard_max_status_worsened_rows),
+        "--max-full-loss-rows",
+        str(args.guard_max_full_loss_rows),
+        "--min-interval-improved-rows",
+        str(args.guard_min_interval_improved_rows),
+        "--min-kmer-improved-rows",
+        str(args.guard_min_kmer_improved_rows),
+        "--out",
+        str(out),
+        "--summary-out",
+        str(summary),
+    ]
+    if args.guard_all_transcripts:
+        cmd.append("--all-transcripts")
+    if args.guard_fail_on_fail:
+        cmd.append("--fail-on-guard-fail")
+    return ("guard_deltas", cmd)
+
+
 def write_summary(
     args: argparse.Namespace,
     target_summary: Path,
@@ -308,6 +394,7 @@ def write_summary(
     applied_summary: Path,
     eval_out: Path,
     gene_eval_out: Path,
+    guard_summary_out: Path,
 ) -> None:
     row = {
         "label": args.label,
@@ -321,6 +408,7 @@ def write_summary(
     row.update(prefix_metrics("applied_", applied_summary))
     row.update(prefix_metrics("eval_", eval_out))
     row.update(prefix_metrics("gene_", gene_eval_out))
+    row.update(prefix_metrics("guard_", guard_summary_out))
     write_tsv(args.outdir / "summary.tsv", [row], list(row.keys()))
 
 

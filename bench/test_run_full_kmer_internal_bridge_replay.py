@@ -36,6 +36,10 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertEqual(args.walk_k, 21)
         self.assertEqual(args.max_states, 200000)
         self.assertEqual(args.materialize_output_name_mode, "legacy")
+        self.assertFalse(args.guard_deltas)
+        self.assertTrue(args.guard_all_transcripts)
+        self.assertTrue(args.guard_fail_on_fail)
+        self.assertEqual(args.guard_min_interval_improved_rows, 1)
 
     def test_commands_wire_full_kmer_pairwalk_and_materialization_guards(self) -> None:
         args = runner.build_parser().parse_args(
@@ -93,6 +97,21 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertIn("--min-junction-read-kmer-support-fraction", materialize_cmd)
         self.assertIn("--output-name-mode", materialize_cmd)
         self.assertIn("legacy", materialize_cmd)
+
+        args.guard_deltas = True
+        _, guard_cmd = runner.guard_delta_command(
+            args,
+            Path("targets.tsv"),
+            Path("applied.tsv"),
+            Path("delta.tsv"),
+            Path("delta.summary.tsv"),
+        )
+        self.assertIn("guard_partial_internal_bridge_deltas.py", " ".join(guard_cmd))
+        self.assertIn("--all-transcripts", guard_cmd)
+        self.assertIn("--max-interval-worsened-rows", guard_cmd)
+        self.assertIn("--min-interval-improved-rows", guard_cmd)
+        self.assertIn("--fail-on-guard-fail", guard_cmd)
+        self.assertIn("1", guard_cmd)
 
     def test_prefix_metrics_accepts_metric_value_and_row_tsv(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
