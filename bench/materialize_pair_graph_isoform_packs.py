@@ -37,6 +37,10 @@ DETAIL_FIELDS = [
     "min_record_anchor_reads",
     "group_unique_kmers_sum",
     "group_unique_kmers_min",
+    "core_record_count",
+    "core_records",
+    "variable_record_count",
+    "variable_records",
     "contained_record_pairs",
     "terminal_overlap_edges",
     "max_terminal_overlap_bases",
@@ -66,6 +70,10 @@ SUMMARY_FIELDS = [
     "containment_score_bonus",
     "external_link_penalty",
     "internal_link_fraction_bonus",
+    "core_records_per_group",
+    "core_record_score_bonus",
+    "target_variable_records",
+    "variable_target_penalty",
     "spacer_bases",
 ]
 
@@ -134,6 +142,30 @@ def main() -> int:
         default=0.0,
         help="add this factor times internal/(internal+external) read-pair link fraction to selection score",
     )
+    parser.add_argument(
+        "--core-records-per-group",
+        type=int,
+        default=0,
+        help="number of high-anchor/high-degree records treated as shared-core candidates; 0 disables core scoring",
+    )
+    parser.add_argument(
+        "--core-record-score-bonus",
+        type=float,
+        default=0.0,
+        help="add this factor times the candidate's shared-core record count to selection score",
+    )
+    parser.add_argument(
+        "--target-variable-records",
+        type=int,
+        default=0,
+        help="preferred number of non-core records per pack; 0 disables variable-count scoring",
+    )
+    parser.add_argument(
+        "--variable-target-penalty",
+        type=float,
+        default=0.0,
+        help="subtract this factor times distance from --target-variable-records",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -170,6 +202,14 @@ def main() -> int:
         parser.error("--external-link-penalty must be non-negative")
     if args.internal_link_fraction_bonus < 0.0:
         parser.error("--internal-link-fraction-bonus must be non-negative")
+    if args.core_records_per_group < 0:
+        parser.error("--core-records-per-group must be non-negative")
+    if args.core_record_score_bonus < 0.0:
+        parser.error("--core-record-score-bonus must be non-negative")
+    if args.target_variable_records < 0:
+        parser.error("--target-variable-records must be non-negative")
+    if args.variable_target_penalty < 0.0:
+        parser.error("--variable-target-penalty must be non-negative")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -208,6 +248,12 @@ def materialize_pair_graph_packs(
             args.min_anchor_kmers,
         )
         unique_kmers = group_unique_kmer_counts(record_ids, records, args.k)
+        core_records = select_core_records(
+            record_ids,
+            pair_support,
+            anchor_reads,
+            args.core_records_per_group,
+        )
         candidates = []
         for size in range(args.min_pack_records, min(args.max_pack_records, len(record_ids)) + 1):
             for combo in itertools.combinations(sorted(record_ids), size):
@@ -218,6 +264,7 @@ def materialize_pair_graph_packs(
                     pair_support,
                     anchor_reads,
                     unique_kmers,
+                    core_records,
                     records,
                     args.min_pack_overlap_bases,
                     args.unique_kmer_sum_penalty,
@@ -225,6 +272,9 @@ def materialize_pair_graph_packs(
                     args.containment_score_bonus,
                     args.external_link_penalty,
                     args.internal_link_fraction_bonus,
+                    args.core_record_score_bonus,
+                    args.target_variable_records,
+                    args.variable_target_penalty,
                 )
                 if row["status"] != "ok":
                     continue
@@ -324,6 +374,10 @@ def materialize_pair_graph_packs(
         "containment_score_bonus": fmt(args.containment_score_bonus),
         "external_link_penalty": fmt(args.external_link_penalty),
         "internal_link_fraction_bonus": fmt(args.internal_link_fraction_bonus),
+        "core_records_per_group": str(args.core_records_per_group),
+        "core_record_score_bonus": fmt(args.core_record_score_bonus),
+        "target_variable_records": str(args.target_variable_records),
+        "variable_target_penalty": fmt(args.variable_target_penalty),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary
@@ -364,6 +418,7 @@ def score_candidate(
     pair_support: dict[tuple[str, str], int],
     anchor_reads: dict[str, int],
     unique_kmers: dict[str, int],
+    core_records: set[str],
     records: dict[str, dict[str, str]],
     min_pack_overlap_bases: int,
     unique_kmer_sum_penalty: float,
@@ -371,6 +426,9 @@ def score_candidate(
     containment_score_bonus: float,
     external_link_penalty: float,
     internal_link_fraction_bonus: float,
+    core_record_score_bonus: float,
+    target_variable_records: int,
+    variable_target_penalty: float,
 ) -> dict[str, str]:
     pairs = list(itertools.combinations(sorted(record_ids), 2))
     linked_counts = [pair_support.get(pair, 0) for pair in pairs if pair_support.get(pair, 0) > 0]
@@ -386,6 +444,13 @@ def score_candidate(
     max_link = max(linked_counts, default=0)
     anchor_counts = [anchor_reads.get(record_id, 0) for record_id in record_ids]
     unique_counts = [unique_kmers.get(record_id, 0) for record_id in record_ids]
+    core_record_ids = sorted(record_id for record_id in record_ids if record_id in core_records)
+    variable_record_ids = sorted(record_id for record_id in record_ids if record_id not in core_records)
+    variable_distance = (
+        abs(len(variable_record_ids) - target_variable_records)
+        if target_variable_records > 0
+        else 0
+    )
     connected = graph_connected(record_ids, [pair for pair in pairs if pair_support.get(pair, 0) > 0])
     linked_fraction = linked_pairs / len(pairs) if pairs else 1.0
     score = total_links + (1000 if connected else 0) + (100 * min_link) + (10 * linked_pairs)
@@ -398,6 +463,8 @@ def score_candidate(
         + (containment_score_bonus * shape["contained_record_pairs"])
         - (external_link_penalty * external_links)
         + (internal_link_fraction_bonus * internal_link_fraction)
+        + (core_record_score_bonus * len(core_record_ids))
+        - (variable_target_penalty * variable_distance)
     )
     return {
         "pack_id": "",
@@ -417,6 +484,10 @@ def score_candidate(
         "min_record_anchor_reads": str(min(anchor_counts, default=0)),
         "group_unique_kmers_sum": str(unique_sum),
         "group_unique_kmers_min": str(min(unique_counts, default=0)),
+        "core_record_count": str(len(core_record_ids)),
+        "core_records": ",".join(core_record_ids),
+        "variable_record_count": str(len(variable_record_ids)),
+        "variable_records": ",".join(variable_record_ids),
         "contained_record_pairs": str(shape["contained_record_pairs"]),
         "terminal_overlap_edges": str(shape["terminal_overlap_edges"]),
         "max_terminal_overlap_bases": str(shape["max_terminal_overlap_bases"]),
@@ -435,6 +506,8 @@ def candidate_sort_key(row: dict[str, str], args: argparse.Namespace) -> tuple[f
         or args.containment_score_bonus > 0.0
         or args.external_link_penalty > 0.0
         or args.internal_link_fraction_bonus > 0.0
+        or args.core_record_score_bonus > 0.0
+        or args.variable_target_penalty > 0.0
     ):
         return (
             -as_float(row["selection_score"]),
@@ -467,6 +540,31 @@ def group_unique_kmer_counts(
         )
         out[record_id] = len(kmers_ - other_kmers)
     return out
+
+
+def select_core_records(
+    record_ids: list[str],
+    pair_support: dict[tuple[str, str], int],
+    anchor_reads: dict[str, int],
+    count: int,
+) -> set[str]:
+    if count <= 0:
+        return set()
+    degree = {record_id: 0 for record_id in record_ids}
+    for (left, right), support in pair_support.items():
+        if left in degree:
+            degree[left] += support
+        if right in degree:
+            degree[right] += support
+    ranked = sorted(
+        record_ids,
+        key=lambda record_id: (
+            -anchor_reads.get(record_id, 0),
+            -degree.get(record_id, 0),
+            record_id,
+        ),
+    )
+    return set(ranked[: min(count, len(ranked))])
 
 
 def candidate_external_pair_links(

@@ -564,6 +564,158 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         )
         self.assertEqual(metrics["external_link_penalty"], "5")
 
+    def test_reports_core_and_variable_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAAAC\n"
+                ">MinTx_c1_g1_i2\nCCCCCG\n"
+                ">MinTx_c1_g1_i3\nGGGGGT\n"
+                ">MinTx_c1_g1_i4\nTTTTTA\n"
+            )
+            left.write_text(
+                "@ab/1\nAAAAA\n+\nFFFFF\n"
+                "@ac/1\nAAAAA\n+\nFFFFF\n"
+                "@ad/1\nAAAAA\n+\nFFFFF\n"
+                "@bc/1\nCCCCC\n+\nFFFFF\n"
+            )
+            right.write_text(
+                "@ab/2\nCCCCC\n+\nFFFFF\n"
+                "@ac/2\nGGGGG\n+\nFFFFF\n"
+                "@ad/2\nTTTTT\n+\nFFFFF\n"
+                "@bc/2\nGGGGG\n+\nFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "5",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "1",
+                    "--core-records-per-group",
+                    "1",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(detail) if row["status"] == "selected"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["core_records"], "MinTx_c1_g1_i1")
+        self.assertEqual(selected[0]["core_record_count"], "1")
+        self.assertEqual(selected[0]["variable_record_count"], "2")
+        self.assertEqual(metrics["core_records_per_group"], "1")
+
+    def test_variable_target_penalty_can_choose_core_branch_pack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAAAC\n"
+                ">MinTx_c1_g1_i2\nCCCCCG\n"
+                ">MinTx_c1_g1_i3\nGGGGGT\n"
+                ">MinTx_c1_g1_i4\nTTTTTA\n"
+            )
+            left_reads = []
+            right_reads = []
+            read_index = 0
+
+            def add_pairs(left_seq: str, right_seq: str, count: int) -> None:
+                nonlocal read_index
+                for _ in range(count):
+                    read_index += 1
+                    left_reads.append(f"@r{read_index}/1\n{left_seq}\n+\nFFFFF\n")
+                    right_reads.append(f"@r{read_index}/2\n{right_seq}\n+\nFFFFF\n")
+
+            add_pairs("AAAAA", "CCCCC", 8)
+            add_pairs("AAAAA", "GGGGG", 8)
+            add_pairs("AAAAA", "TTTTT", 8)
+            add_pairs("CCCCC", "GGGGG", 8)
+            add_pairs("CCCCC", "TTTTT", 8)
+            add_pairs("GGGGG", "TTTTT", 8)
+            left.write_text("".join(left_reads))
+            right.write_text("".join(right_reads))
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "5",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "4",
+                    "--max-packs-per-group",
+                    "1",
+                    "--core-records-per-group",
+                    "2",
+                    "--core-record-score-bonus",
+                    "1000",
+                    "--target-variable-records",
+                    "1",
+                    "--variable-target-penalty",
+                    "1000",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(detail) if row["status"] == "selected"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["core_record_count"], "2")
+        self.assertEqual(selected[0]["variable_record_count"], "1")
+        self.assertEqual(metrics["target_variable_records"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
