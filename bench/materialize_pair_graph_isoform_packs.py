@@ -74,6 +74,8 @@ SUMMARY_FIELDS = [
     "core_record_score_bonus",
     "target_variable_records",
     "variable_target_penalty",
+    "candidate_core_records_per_group",
+    "candidate_core_min_fraction",
     "spacer_bases",
 ]
 
@@ -166,6 +168,18 @@ def main() -> int:
         default=0.0,
         help="subtract this factor times distance from --target-variable-records",
     )
+    parser.add_argument(
+        "--candidate-core-records-per-group",
+        type=int,
+        default=0,
+        help="infer this many shared-core records from high-quality candidate pack co-occurrence; 0 disables",
+    )
+    parser.add_argument(
+        "--candidate-core-min-fraction",
+        type=float,
+        default=0.50,
+        help="minimum candidate occurrence fraction for --candidate-core-records-per-group",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -210,6 +224,10 @@ def main() -> int:
         parser.error("--target-variable-records must be non-negative")
     if args.variable_target_penalty < 0.0:
         parser.error("--variable-target-penalty must be non-negative")
+    if args.candidate_core_records_per_group < 0:
+        parser.error("--candidate-core-records-per-group must be non-negative")
+    if not 0.0 <= args.candidate_core_min_fraction <= 1.0:
+        parser.error("--candidate-core-min-fraction must be in 0..1")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -286,6 +304,15 @@ def materialize_pair_graph_packs(
                     candidates.append(row)
                 details.append(row)
                 candidate_count += 1
+
+        if args.candidate_core_records_per_group:
+            candidate_core_records = select_candidate_consensus_core_records(
+                candidates,
+                args.candidate_core_records_per_group,
+                args.candidate_core_min_fraction,
+            )
+            for row in candidates:
+                apply_core_features_to_candidate(row, candidate_core_records, args)
 
         selected: list[dict[str, str]] = []
         for row in sorted(candidates, key=lambda row: candidate_sort_key(row, args)):
@@ -378,6 +405,8 @@ def materialize_pair_graph_packs(
         "core_record_score_bonus": fmt(args.core_record_score_bonus),
         "target_variable_records": str(args.target_variable_records),
         "variable_target_penalty": fmt(args.variable_target_penalty),
+        "candidate_core_records_per_group": str(args.candidate_core_records_per_group),
+        "candidate_core_min_fraction": fmt(args.candidate_core_min_fraction),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary
@@ -508,6 +537,7 @@ def candidate_sort_key(row: dict[str, str], args: argparse.Namespace) -> tuple[f
         or args.internal_link_fraction_bonus > 0.0
         or args.core_record_score_bonus > 0.0
         or args.variable_target_penalty > 0.0
+        or args.candidate_core_records_per_group > 0
     ):
         return (
             -as_float(row["selection_score"]),
@@ -565,6 +595,69 @@ def select_core_records(
         ),
     )
     return set(ranked[: min(count, len(ranked))])
+
+
+def select_candidate_consensus_core_records(
+    candidates: list[dict[str, str]],
+    count: int,
+    min_fraction: float,
+) -> set[str]:
+    if count <= 0 or not candidates:
+        return set()
+    occurrence: dict[str, int] = defaultdict(int)
+    total_score: dict[str, float] = defaultdict(float)
+    for row in candidates:
+        records = row["pack_records"].split(",") if row["pack_records"] else []
+        score = as_float(row["score"])
+        for record_id in records:
+            occurrence[record_id] += 1
+            total_score[record_id] += score
+    min_count = max(1, int(len(candidates) * min_fraction + 0.999999))
+    ranked = sorted(
+        (
+            record_id
+            for record_id, seen in occurrence.items()
+            if seen >= min_count
+        ),
+        key=lambda record_id: (
+            -occurrence[record_id],
+            -total_score[record_id],
+            record_id,
+        ),
+    )
+    return set(ranked[: min(count, len(ranked))])
+
+
+def apply_core_features_to_candidate(
+    row: dict[str, str],
+    core_records: set[str],
+    args: argparse.Namespace,
+) -> None:
+    record_ids = row["pack_records"].split(",") if row["pack_records"] else []
+    core_record_ids = sorted(record_id for record_id in record_ids if record_id in core_records)
+    variable_record_ids = sorted(record_id for record_id in record_ids if record_id not in core_records)
+    previous_core_count = as_int(row.get("core_record_count", "0"))
+    previous_variable_count = as_int(row.get("variable_record_count", str(len(record_ids))))
+    previous_variable_distance = (
+        abs(previous_variable_count - args.target_variable_records)
+        if args.target_variable_records > 0
+        else 0
+    )
+    variable_distance = (
+        abs(len(variable_record_ids) - args.target_variable_records)
+        if args.target_variable_records > 0
+        else 0
+    )
+    selection_score = as_float(row["selection_score"])
+    selection_score -= args.core_record_score_bonus * previous_core_count
+    selection_score += args.variable_target_penalty * previous_variable_distance
+    selection_score += args.core_record_score_bonus * len(core_record_ids)
+    selection_score -= args.variable_target_penalty * variable_distance
+    row["core_record_count"] = str(len(core_record_ids))
+    row["core_records"] = ",".join(core_record_ids)
+    row["variable_record_count"] = str(len(variable_record_ids))
+    row["variable_records"] = ",".join(variable_record_ids)
+    row["selection_score"] = fmt(selection_score)
 
 
 def candidate_external_pair_links(
