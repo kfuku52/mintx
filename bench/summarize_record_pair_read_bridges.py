@@ -41,6 +41,15 @@ def main() -> int:
     parser.add_argument("--min-pair-support", type=int, default=2)
     parser.add_argument("--min-unique-novel-fraction", type=float, default=0.0)
     parser.add_argument(
+        "--terminal-anchor-bases",
+        type=int,
+        default=0,
+        help=(
+            "require pair bridge anchors to use k-mers from record termini "
+            "within this many bases; 0 disables"
+        ),
+    )
+    parser.add_argument(
         "--max-anchored-records",
         type=int,
         default=0,
@@ -57,6 +66,8 @@ def main() -> int:
         parser.error("--min-pair-support must be positive")
     if not 0.0 <= args.min_unique_novel_fraction <= 1.0:
         parser.error("--min-unique-novel-fraction must be between 0 and 1")
+    if args.terminal_anchor_bases < 0:
+        parser.error("--terminal-anchor-bases must be non-negative")
     if args.max_anchored_records < 0:
         parser.error("--max-anchored-records must be non-negative")
 
@@ -78,6 +89,7 @@ def main() -> int:
         args.min_novel_run_kmers,
         args.min_pair_support,
         args.min_unique_novel_fraction,
+        args.terminal_anchor_bases,
         args.max_anchored_records,
     )
     write_tsv(args.out, gene_rows, GENE_FIELDS)
@@ -105,6 +117,7 @@ def summarize_record_pair_bridges(
     min_novel_run_kmers: int,
     min_pair_support: int,
     min_unique_novel_fraction: float,
+    terminal_anchor_bases: int,
     max_anchored_records: int,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     records_by_gene: dict[str, list[dict[str, str]]] = defaultdict(list)
@@ -112,6 +125,10 @@ def summarize_record_pair_bridges(
         records_by_gene[record["output_gene"]].append(record)
     record_kmers = {
         record["record"]: kmers_for_sequences([record["seq"]], k) for record in records
+    }
+    terminal_record_kmers = {
+        record["record"]: terminal_kmers(record["seq"], k, terminal_anchor_bases)
+        for record in records
     }
     gene_kmers = {
         gene: set().union(*(record_kmers[record["record"]] for record in gene_records))
@@ -149,7 +166,18 @@ def summarize_record_pair_bridges(
                     positions = [
                         idx for idx, kmer in enumerate(read_kmers) if kmer in kmers
                     ]
-                    anchored_records.append((record, positions))
+                    terminal_positions = (
+                        [
+                            idx
+                            for idx, kmer in enumerate(read_kmers)
+                            if kmer in terminal_record_kmers[record["record"]]
+                        ]
+                        if terminal_anchor_bases
+                        else positions
+                    )
+                    if terminal_anchor_bases and not terminal_positions:
+                        continue
+                    anchored_records.append((record, positions, terminal_positions))
             if len(anchored_records) < 2:
                 continue
             if max_anchored_records and len(anchored_records) > max_anchored_records:
@@ -158,13 +186,19 @@ def summarize_record_pair_bridges(
             other_union = other_gene_kmers[gene]
             uncovered_flags = [kmer not in gene_union for kmer in read_kmers]
             read_bridges = []
-            for left_idx, (left, left_positions) in enumerate(anchored_records):
-                for right, right_positions in anchored_records[left_idx + 1 :]:
+            for left_idx, (left, _left_positions, left_terminal_positions) in enumerate(
+                anchored_records
+            ):
+                for (
+                    right,
+                    _right_positions,
+                    right_terminal_positions,
+                ) in anchored_records[left_idx + 1 :]:
                     bridge = best_pair_bridge(
                         read_kmers,
                         uncovered_flags,
-                        left_positions,
-                        right_positions,
+                        left_terminal_positions,
+                        right_terminal_positions,
                         other_union,
                         min_novel_run_kmers,
                     )
@@ -297,6 +331,7 @@ def summarize_record_pair_bridges(
                 "observed_bridge_pairs": str(len(all_pairs)),
                 "selected_bridge_pairs": str(len(selected_pairs)),
                 "effective_selected_bridge_pairs": str(len(effective_selected_pairs)),
+                "terminal_anchor_bases": str(terminal_anchor_bases),
                 "max_pair_support_reads": fmt(max_support),
                 "max_pair_effective_support_reads": fmt(max_effective_support),
                 "max_pair_mean_read_pair_ambiguity": fmt(mean_pair_ambiguity),
@@ -353,6 +388,17 @@ def best_pair_bridge(
                 if best is None or run_len > best[0]:
                     best = (run_len, novel_kmers, unique_novel_kmers)
     return best
+
+
+def terminal_kmers(sequence: str, k: int, terminal_anchor_bases: int) -> set[str]:
+    if terminal_anchor_bases <= 0:
+        return set(kmers_for_sequence(sequence, k))
+    if len(sequence) < k:
+        return set()
+    span = max(k, terminal_anchor_bases)
+    left = sequence[:span]
+    right = sequence[-span:]
+    return set(kmers_for_sequence(left, k)) | set(kmers_for_sequence(right, k))
 
 
 def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -481,6 +527,7 @@ GENE_FIELDS = [
     "observed_bridge_pairs",
     "selected_bridge_pairs",
     "effective_selected_bridge_pairs",
+    "terminal_anchor_bases",
     "max_pair_support_reads",
     "max_pair_effective_support_reads",
     "max_pair_mean_read_pair_ambiguity",

@@ -135,6 +135,60 @@ class SummarizeRecordPairReadBridgesTest(unittest.TestCase):
                 all(row["mean_read_pair_ambiguity"] != "1" for row in pair_rows)
             )
 
+    def test_terminal_anchor_filter_rejects_internal_only_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            labels = root / "labels.tsv"
+            genes = root / "genes.tsv"
+            pairs = root / "pairs.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nGATCAAAACCCCGATC\n"
+                ">MinTx_c1_g1_i2\nTGCACCCCAAAATGCA\n"
+            )
+            reads.write_text(
+                "@r1\nAAAACCCCATATCCCCAAAA\n+\nIIIIIIIIIIIIIIIIIIII\n"
+                "@r2\nAAAACCCCATATCCCCAAAA\n+\nIIIIIIIIIIIIIIIIIIII\n"
+            )
+            labels.write_text(
+                "output_gene\tnear_below_target_count\n"
+                "MinTx_c1_g1\t1\n"
+            )
+
+            subprocess.run(
+                [
+                    "python3",
+                    "bench/summarize_record_pair_read_bridges.py",
+                    "--assembly",
+                    str(assembly),
+                    "--reads",
+                    str(reads),
+                    "--labels",
+                    str(labels),
+                    "--out",
+                    str(genes),
+                    "--pair-out",
+                    str(pairs),
+                    "-k",
+                    "4",
+                    "--min-record-anchor-kmers",
+                    "2",
+                    "--min-novel-run-kmers",
+                    "4",
+                    "--min-pair-support",
+                    "1",
+                    "--terminal-anchor-bases",
+                    "4",
+                ],
+                check=True,
+            )
+
+            by_gene = {row["output_gene"]: row for row in read_tsv(genes)}
+            self.assertEqual(by_gene["MinTx_c1_g1"]["selected_bridge_pairs"], "0")
+            self.assertEqual(by_gene["MinTx_c1_g1"]["terminal_anchor_bases"], "4")
+            self.assertEqual(read_tsv(pairs), [])
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     header, *lines = path.read_text().strip().splitlines()
