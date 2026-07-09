@@ -97,6 +97,7 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             truth = tmpdir / "truth.fa"
             assembly = tmpdir / "asm.fa"
             out = tmpdir / "metrics.tsv"
+            coverage = tmpdir / "coverage.tsv"
             truth.write_text(
                 ">g1_i1 gene_id=g1\nAAAACCCCGGGGTTTT\n"
                 ">g1_i2 gene_id=g1\nAAAACCCCGGGGAAAA\n"
@@ -143,6 +144,7 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             truth = tmpdir / "truth.fa"
             assembly = tmpdir / "asm.fa"
             out = tmpdir / "metrics.tsv"
+            coverage = tmpdir / "coverage.tsv"
             truth.write_text(
                 ">g1_i1 gene_id=g1\nAAAACCCCGGGGTTTT\n"
                 ">g1_i2 gene_id=g1\nAAAACCCCGGGGAAAA\n"
@@ -164,6 +166,8 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
                         "mintx",
                         "--out",
                         str(out),
+                        "--coverage-hit-diagnostics-out",
+                        str(coverage),
                         "-k",
                         "4",
                         "--coverage-hit-min-transcript-kmer-fraction",
@@ -173,6 +177,7 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
                 0,
             )
             metrics = read_metrics(out)
+            coverage_rows = read_tsv(coverage)
 
         self.assertEqual(metrics["coverage_hit_called_truth_transcript_recall"], "1.0")
         self.assertEqual(metrics["coverage_hit_output_gene_group_purity"], "1.0")
@@ -182,6 +187,12 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             metrics["coverage_hit_multi_isoform_gene_complete_call_recall"],
             "1.0",
         )
+        self.assertEqual(coverage_rows[0]["output_gene"], "MinTx_c1_g1")
+        self.assertEqual(coverage_rows[0]["supported_transcript_count"], "2")
+        self.assertEqual(coverage_rows[0]["supported_genes"], "g1")
+        self.assertEqual(coverage_rows[0]["merged"], "false")
+        self.assertIn("g1_i1:", coverage_rows[0]["supported_transcript_fractions"])
+        self.assertIn("MinTx_c1_g1_i2", coverage_rows[0]["contributing_records"])
 
     def test_detects_merged_output_gene_group(self) -> None:
         truth_records = {

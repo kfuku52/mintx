@@ -79,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
         "--split-diagnostics-out",
         help="optional truth-assisted gene split diagnostic TSV",
     )
+    parser.add_argument(
+        "--coverage-hit-diagnostics-out",
+        help="optional output-gene union coverage-hit diagnostic TSV",
+    )
     parser.add_argument("-k", type=int, default=25)
     parser.add_argument(
         "--min-record-kmer-fraction",
@@ -179,6 +183,17 @@ def main(argv: list[str] | None = None) -> int:
             truth_records,
             truth_gene,
             args.k,
+        )
+    if args.coverage_hit_diagnostics_out:
+        write_coverage_hit_diagnostics_tsv(
+            Path(args.coverage_hit_diagnostics_out),
+            assembly_records,
+            calls,
+            truth_records,
+            truth_gene,
+            truth_kmers,
+            args.k,
+            args.coverage_hit_min_transcript_kmer_fraction,
         )
     return 0
 
@@ -555,28 +570,22 @@ def summarize_coverage_hit_isoform_support(
     k: int,
     min_transcript_fraction: float,
 ) -> dict[str, int | float]:
-    record_kmers = {name: kmers(record.seq, k) for name, record in assembly_records.items()}
-    records_by_output_gene: dict[str, list[str]] = defaultdict(list)
-    for record, call in calls.items():
-        records_by_output_gene[call[0]].append(record)
-
-    supported_by_group: dict[str, set[str]] = {}
-    transcript_fraction_by_group: dict[str, dict[str, float]] = {}
-    for output_gene, records in records_by_output_gene.items():
-        supported = set()
-        fractions = {}
-        for transcript, tx_kmers in truth_kmers.items():
-            if not tx_kmers:
-                continue
-            covered: set[str] = set()
-            for record in records:
-                covered.update(record_kmers[record] & tx_kmers)
-            fraction = ratio(len(covered), len(tx_kmers))
-            if fraction >= min_transcript_fraction:
-                supported.add(transcript)
-                fractions[transcript] = fraction
-        supported_by_group[output_gene] = supported
-        transcript_fraction_by_group[output_gene] = fractions
+    group_rows = coverage_hit_group_rows(
+        assembly_records,
+        calls,
+        truth_gene,
+        truth_kmers,
+        k,
+        min_transcript_fraction,
+    )
+    supported_by_group = {
+        row["output_gene"]: set(row["supported_transcripts"])
+        for row in group_rows
+    }
+    transcript_fraction_by_group = {
+        row["output_gene"]: dict(row["supported_transcript_fractions"])
+        for row in group_rows
+    }
 
     pure_groups = 0
     merged_groups = 0
@@ -649,6 +658,57 @@ def summarize_coverage_hit_isoform_support(
             else 0.0
         ),
     }
+
+
+def coverage_hit_group_rows(
+    assembly_records: dict[str, FastaRecord],
+    calls: dict[str, tuple[str, str]],
+    truth_gene: dict[str, str],
+    truth_kmers: dict[str, set[str]],
+    k: int,
+    min_transcript_fraction: float,
+) -> list[dict[str, object]]:
+    record_kmers = {name: kmers(record.seq, k) for name, record in assembly_records.items()}
+    records_by_output_gene: dict[str, list[str]] = defaultdict(list)
+    for record, call in calls.items():
+        records_by_output_gene[call[0]].append(record)
+
+    rows = []
+    for output_gene in sorted(records_by_output_gene):
+        records = records_by_output_gene[output_gene]
+        all_fractions = {}
+        supported_fractions = {}
+        for transcript, tx_kmers in truth_kmers.items():
+            if not tx_kmers:
+                continue
+            covered: set[str] = set()
+            contributing_records = []
+            for record in records:
+                shared = record_kmers[record] & tx_kmers
+                if shared:
+                    covered.update(shared)
+                    contributing_records.append(record)
+            fraction = ratio(len(covered), len(tx_kmers))
+            if fraction > 0:
+                all_fractions[transcript] = (fraction, len(covered), contributing_records)
+            if fraction >= min_transcript_fraction:
+                supported_fractions[transcript] = fraction
+        supported_transcripts = set(supported_fractions)
+        supported_genes = {truth_gene[transcript] for transcript in supported_transcripts}
+        rows.append(
+            {
+                "output_gene": output_gene,
+                "records": records,
+                "supported_transcripts": supported_transcripts,
+                "supported_genes": supported_genes,
+                "supported_transcript_fractions": supported_fractions,
+                "all_transcript_fractions": all_fractions,
+                "pure": len(supported_genes) <= 1,
+                "merged": len(supported_genes) > 1,
+                "min_transcript_fraction": min_transcript_fraction,
+            }
+        )
+    return rows
 
 
 def group_values(labels: dict[str, str]) -> dict[str, list[str]]:
@@ -881,6 +941,111 @@ def write_split_diagnostics_tsv(
                     "group_records": format_group_records(group_to_records),
                 }
             )
+
+
+def write_coverage_hit_diagnostics_tsv(
+    path: Path,
+    assembly_records: dict[str, FastaRecord],
+    calls: dict[str, tuple[str, str]],
+    truth_records: dict[str, FastaRecord],
+    truth_gene: dict[str, str],
+    truth_kmers: dict[str, set[str]],
+    k: int,
+    min_transcript_fraction: float,
+) -> None:
+    del truth_records
+    rows = coverage_hit_group_rows(
+        assembly_records,
+        calls,
+        truth_gene,
+        truth_kmers,
+        k,
+        min_transcript_fraction,
+    )
+    fieldnames = [
+        "output_gene",
+        "records",
+        "record_ids",
+        "supported_transcripts",
+        "supported_genes",
+        "supported_transcript_count",
+        "supported_gene_count",
+        "pure",
+        "merged",
+        "min_transcript_fraction",
+        "mean_supported_transcript_fraction",
+        "supported_transcript_fractions",
+        "top_transcript_fractions",
+        "contributing_records",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        for row in rows:
+            supported_transcripts = sorted(row["supported_transcripts"])
+            supported_genes = sorted(row["supported_genes"])
+            supported_fractions: dict[str, float] = row["supported_transcript_fractions"]
+            all_fractions: dict[str, tuple[float, int, list[str]]] = row["all_transcript_fractions"]
+            writer.writerow(
+                {
+                    "output_gene": row["output_gene"],
+                    "records": len(row["records"]),
+                    "record_ids": ",".join(row["records"]),
+                    "supported_transcripts": ",".join(supported_transcripts),
+                    "supported_genes": ",".join(supported_genes),
+                    "supported_transcript_count": len(supported_transcripts),
+                    "supported_gene_count": len(supported_genes),
+                    "pure": str(row["pure"]).lower(),
+                    "merged": str(row["merged"]).lower(),
+                    "min_transcript_fraction": format_float(min_transcript_fraction),
+                    "mean_supported_transcript_fraction": format_float(
+                        mean(list(supported_fractions.values()))
+                    ),
+                    "supported_transcript_fractions": format_transcript_fractions(
+                        supported_fractions
+                    ),
+                    "top_transcript_fractions": format_top_transcript_fractions(
+                        all_fractions
+                    ),
+                    "contributing_records": format_contributing_records(
+                        all_fractions,
+                        supported_transcripts,
+                    ),
+                }
+            )
+
+
+def format_transcript_fractions(fractions: dict[str, float]) -> str:
+    return ";".join(
+        f"{transcript}:{format_float(fraction)}"
+        for transcript, fraction in sorted(fractions.items())
+    )
+
+
+def format_top_transcript_fractions(
+    fractions: dict[str, tuple[float, int, list[str]]],
+    limit: int = 8,
+) -> str:
+    ranked = sorted(
+        fractions.items(),
+        key=lambda item: (-item[1][0], item[0]),
+    )
+    return ";".join(
+        f"{transcript}:{format_float(fraction)}:{covered_kmers}"
+        for transcript, (fraction, covered_kmers, _records) in ranked[:limit]
+    )
+
+
+def format_contributing_records(
+    fractions: dict[str, tuple[float, int, list[str]]],
+    supported_transcripts: list[str],
+) -> str:
+    return ";".join(
+        f"{transcript}:{','.join(records)}"
+        for transcript in supported_transcripts
+        for _fraction, _covered_kmers, records in [fractions.get(transcript, (0.0, 0, []))]
+    )
 
 
 def component_from_output_gene(output_gene: str) -> str:

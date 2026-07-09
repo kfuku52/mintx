@@ -74,6 +74,7 @@ def evaluate_row(
     stem = safe_name(f"{index:03d}_{manifest_row.get('dataset', '')}_{tool}")
     metric_path = outdir / f"{stem}.gene_isoform.tsv"
     per_record_path = outdir / f"{stem}.gene_isoform.records.tsv"
+    coverage_hit_path = outdir / f"{stem}.gene_isoform.coverage_hit.tsv"
     command = [
         sys.executable,
         str(EVALUATOR),
@@ -87,6 +88,8 @@ def evaluate_row(
         str(metric_path),
         "--per-record-out",
         str(per_record_path),
+        "--coverage-hit-diagnostics-out",
+        str(coverage_hit_path),
         "-k",
         str(k),
         "--multi-hit-min-record-kmer-fraction",
@@ -104,6 +107,7 @@ def evaluate_row(
     base["eval_gene_isoform_status"] = "ok"
     base["eval_gene_isoform_metrics"] = str(metric_path)
     base["eval_gene_isoform_per_record"] = str(per_record_path)
+    base["eval_gene_isoform_coverage_hit_diagnostics"] = str(coverage_hit_path)
     for key, value in read_metric_tsv(metric_path).items():
         base[f"eval_gene_isoform_{key}"] = value
     return base

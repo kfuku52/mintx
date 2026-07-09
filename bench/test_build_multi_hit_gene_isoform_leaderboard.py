@@ -85,10 +85,15 @@ class BuildMultiHitGeneIsoformLeaderboardTest(unittest.TestCase):
             self.assertEqual(rows[0]["seconds"], "1.25")
             self.assertEqual(rows[0]["peak_rss_bytes"], "4096")
             self.assertEqual(rows[0]["eval_gene_isoform_status"], "ok")
+            coverage_diag = Path(rows[0]["eval_gene_isoform_coverage_hit_diagnostics"])
+            self.assertTrue(coverage_diag.exists())
             self.assertEqual(
                 rows[0]["eval_gene_isoform_multi_hit_multi_isoform_gene_complete_call_recall"],
                 "1.0",
             )
+            coverage_rows = read_tsv(coverage_diag)
+            self.assertEqual(coverage_rows[0]["output_gene"], "MinTx_c0_g1")
+            self.assertEqual(coverage_rows[0]["supported_genes"], "geneA")
             ranked = {row["tool_label"]: row for row in read_tsv(leaderboard)}
             self.assertEqual(ranked["mintx"]["groups"], "1")
             self.assertEqual(
