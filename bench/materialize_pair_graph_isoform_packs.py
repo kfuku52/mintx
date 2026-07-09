@@ -72,8 +72,10 @@ SUMMARY_FIELDS = [
     "selected_pack_kmer_jaccard_filtered",
     "stitch_selected_packs",
     "min_selected_pack_stitch_links",
+    "min_selected_pack_stitch_overlap_edges",
     "stitched_pack_records",
     "stitched_pack_members",
+    "selected_pack_stitch_overlap_filtered",
     "unique_kmer_sum_penalty",
     "min_pack_overlap_bases",
     "overlap_path_score_bonus",
@@ -228,6 +230,12 @@ def main() -> int:
         default=1,
         help="minimum read-pair links required between selected packs for --stitch-selected-packs",
     )
+    parser.add_argument(
+        "--min-selected-pack-stitch-overlap-edges",
+        type=int,
+        default=0,
+        help="minimum exact terminal-overlap edges required in an emitted selected-pack stitch; 0 disables",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -282,6 +290,8 @@ def main() -> int:
         parser.error("--min-effective-pack-records must be positive")
     if args.min_selected_pack_stitch_links <= 0:
         parser.error("--min-selected-pack-stitch-links must be positive")
+    if args.min_selected_pack_stitch_overlap_edges < 0:
+        parser.error("--min-selected-pack-stitch-overlap-edges must be non-negative")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -319,6 +329,7 @@ def materialize_pair_graph_packs(
     total_pack_kmer_jaccard_filtered = 0
     total_stitched_pack_records = 0
     total_stitched_pack_members = 0
+    total_stitch_overlap_filtered = 0
     suppressed_records: set[str] = set()
 
     for output_gene, record_ids in sorted(groups.items()):
@@ -436,12 +447,19 @@ def materialize_pair_graph_packs(
                 output_gene,
                 rows_to_materialize,
                 pair_support,
+                records,
                 args,
             )
             if stitch_rows:
                 details.extend(stitch_rows)
-                total_stitched_pack_records += len(stitch_rows)
+                stitched_ok = [row for row in stitch_rows if row["status"] == "ok"]
+                total_stitched_pack_records += len(stitched_ok)
                 total_stitched_pack_members += stitched_members
+                total_stitch_overlap_filtered += sum(
+                    1
+                    for row in stitch_rows
+                    if row["status"] == "stitch_overlap_filtered"
+                )
                 rows_to_materialize = stitch_rows + [
                     row for row in rows_to_materialize if row["status"] == "ok"
                 ]
@@ -498,8 +516,10 @@ def materialize_pair_graph_packs(
         "selected_pack_kmer_jaccard_filtered": str(total_pack_kmer_jaccard_filtered),
         "stitch_selected_packs": str(bool(args.stitch_selected_packs)),
         "min_selected_pack_stitch_links": str(args.min_selected_pack_stitch_links),
+        "min_selected_pack_stitch_overlap_edges": str(args.min_selected_pack_stitch_overlap_edges),
         "stitched_pack_records": str(total_stitched_pack_records),
         "stitched_pack_members": str(total_stitched_pack_members),
+        "selected_pack_stitch_overlap_filtered": str(total_stitch_overlap_filtered),
         "unique_kmer_sum_penalty": fmt(args.unique_kmer_sum_penalty),
         "min_pack_overlap_bases": str(args.min_pack_overlap_bases),
         "overlap_path_score_bonus": fmt(args.overlap_path_score_bonus),
@@ -833,6 +853,7 @@ def stitch_selected_pack_rows(
     output_gene: str,
     selected: list[dict[str, str]],
     pair_support: dict[tuple[str, str], int],
+    records: dict[str, dict[str, str]],
     args: argparse.Namespace,
 ) -> tuple[list[dict[str, str]], int]:
     if len(selected) < 2:
@@ -873,9 +894,22 @@ def stitch_selected_pack_rows(
             edge_links.get(tuple(sorted((left_idx, right_idx))), 0)
             for left_idx, right_idx in itertools.combinations(component, 2)
         )
-        stitch_rows.append(
-            make_stitched_pack_row(output_gene, member_rows, record_ids, stitch_links)
+        stitch_row = make_stitched_pack_row(
+            output_gene,
+            member_rows,
+            record_ids,
+            stitch_links,
+            records,
+            args,
         )
+        if (
+            as_int(stitch_row["terminal_overlap_edges"])
+            < args.min_selected_pack_stitch_overlap_edges
+        ):
+            stitch_row["status"] = "stitch_overlap_filtered"
+            stitch_rows.append(stitch_row)
+            continue
+        stitch_rows.append(stitch_row)
         stitched_members += len(member_rows)
         for row in member_rows:
             row["status"] = "stitched_member"
@@ -922,9 +956,12 @@ def make_stitched_pack_row(
     member_rows: list[dict[str, str]],
     record_ids: list[str],
     stitch_links: int,
+    records: dict[str, dict[str, str]],
+    args: argparse.Namespace,
 ) -> dict[str, str]:
     linked_pairs = max(0, len(member_rows) - 1)
     member_pack_records = ";".join(row["pack_records"] for row in member_rows)
+    shape = sequence_shape_features(record_ids, records, args.min_pack_overlap_bases)
     return {
         "pack_id": "",
         "output_gene": output_gene,
@@ -964,21 +1001,11 @@ def make_stitched_pack_row(
         "core_records": "",
         "variable_record_count": str(len(record_ids)),
         "variable_records": ",".join(record_ids),
-        "contained_record_pairs": str(
-            sum(as_int(row["contained_record_pairs"]) for row in member_rows)
-        ),
-        "terminal_overlap_edges": str(
-            sum(as_int(row["terminal_overlap_edges"]) for row in member_rows)
-        ),
-        "max_terminal_overlap_bases": str(
-            max(as_int(row["max_terminal_overlap_bases"]) for row in member_rows)
-        ),
-        "max_overlap_path_records": str(
-            max(as_int(row["max_overlap_path_records"]) for row in member_rows)
-        ),
-        "overlap_path_fraction": fmt(
-            mean(as_float(row["overlap_path_fraction"]) for row in member_rows)
-        ),
+        "contained_record_pairs": str(shape["contained_record_pairs"]),
+        "terminal_overlap_edges": str(shape["terminal_overlap_edges"]),
+        "max_terminal_overlap_bases": str(shape["max_terminal_overlap_bases"]),
+        "max_overlap_path_records": str(shape["max_overlap_path_records"]),
+        "overlap_path_fraction": fmt(shape["overlap_path_fraction"]),
         "selection_score": fmt(
             sum(as_float(row["selection_score"]) for row in member_rows) + stitch_links
         ),

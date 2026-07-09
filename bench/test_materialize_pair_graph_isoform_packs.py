@@ -1183,6 +1183,89 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         self.assertEqual(metrics["stitched_pack_records"], "1")
         self.assertEqual(metrics["stitched_pack_members"], "2")
 
+    def test_stitch_overlap_edge_filter_blocks_unordered_pack_component(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2\nCCCCGGGG\n"
+                ">MinTx_c1_g1_i3\nGGGGTTTT\n"
+                ">MinTx_c1_g1_i4\nTTTTAAAA\n"
+            )
+            left.write_text(
+                "@ab1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@ab2/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@ab3/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@cd1/1\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@cd2/1\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@cd3/1\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@bc1/1\nCCCCGGGG\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@ab1/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@ab2/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@ab3/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@cd1/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@cd2/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@cd3/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@bc1/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "2",
+                    "--max-pack-records",
+                    "2",
+                    "--max-packs-per-group",
+                    "2",
+                    "--max-selected-jaccard",
+                    "1.0",
+                    "--stitch-selected-packs",
+                    "--min-selected-pack-stitch-links",
+                    "1",
+                    "--min-selected-pack-stitch-overlap-edges",
+                    "1",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(detail)
+            selected = [row for row in rows if row["status"] == "selected"]
+            filtered = [row for row in rows if row["status"] == "stitch_overlap_filtered"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 2)
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["terminal_overlap_edges"], "0")
+        self.assertEqual(metrics["stitched_pack_records"], "0")
+        self.assertEqual(metrics["selected_pack_stitch_overlap_filtered"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
