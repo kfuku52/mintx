@@ -124,6 +124,9 @@ def summarize_record_pair_bridges(
     pair_stats: dict[tuple[str, str, str], dict[str, object]] = defaultdict(
         lambda: {
             "support_reads": 0,
+            "effective_support_reads": 0.0,
+            "max_read_pair_ambiguity": 0,
+            "read_pair_ambiguity_sum": 0,
             "max_novel_run_kmers": 0,
             "novel_kmer_observations": 0,
             "unique_novel_kmer_observations": 0,
@@ -154,6 +157,7 @@ def summarize_record_pair_bridges(
             gene_union = gene_kmers[gene]
             other_union = other_gene_kmers[gene]
             uncovered_flags = [kmer not in gene_union for kmer in read_kmers]
+            read_bridges = []
             for left_idx, (left, left_positions) in enumerate(anchored_records):
                 for right, right_positions in anchored_records[left_idx + 1 :]:
                     bridge = best_pair_bridge(
@@ -170,29 +174,50 @@ def summarize_record_pair_bridges(
                     if ratio(len(unique_novel_kmers), len(novel_kmers)) < min_unique_novel_fraction:
                         continue
                     key = tuple(sorted([left["record"], right["record"]]))
-                    stat = pair_stats[(gene, key[0], key[1])]
-                    stat["support_reads"] = int(stat["support_reads"]) + 1
-                    stat["max_novel_run_kmers"] = max(
-                        int(stat["max_novel_run_kmers"]),
-                        novel_run,
-                    )
-                    stat["novel_kmer_observations"] = int(
-                        stat["novel_kmer_observations"]
-                    ) + len(novel_kmers)
-                    stat["unique_novel_kmer_observations"] = int(
-                        stat["unique_novel_kmer_observations"]
-                    ) + len(unique_novel_kmers)
-                    stat["novel_kmers"].update(novel_kmers)
-                    stat["unique_novel_kmers"].update(unique_novel_kmers)
+                    read_bridges.append((key, novel_run, novel_kmers, unique_novel_kmers))
+            if not read_bridges:
+                continue
+            read_pair_ambiguity = len(read_bridges)
+            effective_weight = 1.0 / read_pair_ambiguity
+            for key, novel_run, novel_kmers, unique_novel_kmers in read_bridges:
+                stat = pair_stats[(gene, key[0], key[1])]
+                stat["support_reads"] = int(stat["support_reads"]) + 1
+                stat["effective_support_reads"] = float(
+                    stat["effective_support_reads"]
+                ) + effective_weight
+                stat["max_read_pair_ambiguity"] = max(
+                    int(stat["max_read_pair_ambiguity"]),
+                    read_pair_ambiguity,
+                )
+                stat["read_pair_ambiguity_sum"] = int(
+                    stat["read_pair_ambiguity_sum"]
+                ) + read_pair_ambiguity
+                stat["max_novel_run_kmers"] = max(
+                    int(stat["max_novel_run_kmers"]),
+                    novel_run,
+                )
+                stat["novel_kmer_observations"] = int(
+                    stat["novel_kmer_observations"]
+                ) + len(novel_kmers)
+                stat["unique_novel_kmer_observations"] = int(
+                    stat["unique_novel_kmer_observations"]
+                ) + len(unique_novel_kmers)
+                stat["novel_kmers"].update(novel_kmers)
+                stat["unique_novel_kmers"].update(unique_novel_kmers)
 
     pair_rows = []
     for (gene, left_record, right_record), stat in sorted(pair_stats.items()):
         novel_kmers = stat["novel_kmers"]
         unique_novel_kmers = stat["unique_novel_kmers"]
         support_reads = int(stat["support_reads"])
+        effective_support_reads = float(stat["effective_support_reads"])
         unique_fraction = ratio(len(unique_novel_kmers), len(novel_kmers))
         selected = (
             support_reads >= min_pair_support
+            and unique_fraction >= min_unique_novel_fraction
+        )
+        effective_selected = (
+            effective_support_reads >= min_pair_support
             and unique_fraction >= min_unique_novel_fraction
         )
         pair_rows.append(
@@ -202,6 +227,11 @@ def summarize_record_pair_bridges(
                 "left_record": left_record,
                 "right_record": right_record,
                 "support_reads": str(support_reads),
+                "effective_support_reads": fmt(effective_support_reads),
+                "mean_read_pair_ambiguity": fmt(
+                    ratio(int(stat["read_pair_ambiguity_sum"]), support_reads)
+                ),
+                "max_read_pair_ambiguity": str(stat["max_read_pair_ambiguity"]),
                 "max_novel_run_kmers": str(stat["max_novel_run_kmers"]),
                 "novel_kmer_observations": str(stat["novel_kmer_observations"]),
                 "unique_novel_kmer_observations": str(
@@ -211,30 +241,52 @@ def summarize_record_pair_bridges(
                 "distinct_unique_novel_kmers": str(len(unique_novel_kmers)),
                 "unique_novel_fraction": fmt(unique_fraction),
                 "selected_pair": bool_text(selected),
+                "effective_selected_pair": bool_text(effective_selected),
             }
         )
 
     selected_pairs_by_gene: dict[str, list[dict[str, str]]] = defaultdict(list)
+    effective_selected_pairs_by_gene: dict[str, list[dict[str, str]]] = defaultdict(list)
     all_pairs_by_gene: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in pair_rows:
         all_pairs_by_gene[row["output_gene"]].append(row)
         if row["selected_pair"] == "1":
             selected_pairs_by_gene[row["output_gene"]].append(row)
+        if row["effective_selected_pair"] == "1":
+            effective_selected_pairs_by_gene[row["output_gene"]].append(row)
 
     gene_rows = []
     for gene in sorted(records_by_gene):
         gene_records = records_by_gene[gene]
         lengths = [len(record["seq"]) for record in gene_records]
         selected_pairs = selected_pairs_by_gene.get(gene, [])
+        effective_selected_pairs = effective_selected_pairs_by_gene.get(gene, [])
         all_pairs = all_pairs_by_gene.get(gene, [])
         max_support = max((as_float(row["support_reads"]) for row in selected_pairs), default=0.0)
+        max_effective_support = max(
+            (as_float(row["effective_support_reads"]) for row in effective_selected_pairs),
+            default=0.0,
+        )
         max_run = max(
             (as_float(row["max_novel_run_kmers"]) for row in selected_pairs),
+            default=0.0,
+        )
+        max_effective_run = max(
+            (as_float(row["max_novel_run_kmers"]) for row in effective_selected_pairs),
             default=0.0,
         )
         max_unique_fraction = max(
             (as_float(row["unique_novel_fraction"]) for row in selected_pairs),
             default=0.0,
+        )
+        mean_pair_ambiguity = max(
+            (as_float(row["mean_read_pair_ambiguity"]) for row in selected_pairs),
+            default=0.0,
+        )
+        effective_score = (
+            len(effective_selected_pairs)
+            * max(1.0, max_effective_support)
+            * max(1.0, max_effective_run)
         )
         gene_rows.append(
             {
@@ -244,12 +296,16 @@ def summarize_record_pair_bridges(
                 "record_pairs": str(len(gene_records) * (len(gene_records) - 1) // 2),
                 "observed_bridge_pairs": str(len(all_pairs)),
                 "selected_bridge_pairs": str(len(selected_pairs)),
+                "effective_selected_bridge_pairs": str(len(effective_selected_pairs)),
                 "max_pair_support_reads": fmt(max_support),
+                "max_pair_effective_support_reads": fmt(max_effective_support),
+                "max_pair_mean_read_pair_ambiguity": fmt(mean_pair_ambiguity),
                 "max_pair_novel_run_kmers": fmt(max_run),
                 "max_pair_unique_novel_fraction": fmt(max_unique_fraction),
                 "pair_bridge_score": fmt(
                     len(selected_pairs) * max(1.0, max_support) * max(1.0, max_run)
                 ),
+                "effective_pair_bridge_score": fmt(effective_score),
                 "min_record_bases": str(min(lengths) if lengths else 0),
                 "max_record_bases": str(max(lengths) if lengths else 0),
                 "record_lengths": ",".join(str(length) for length in sorted(lengths)),
@@ -311,9 +367,18 @@ def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             ],
         ),
         (
+            "effective_pair_bridge_score",
+            [
+                ("effective_pair_bridge_score", True, 1.0),
+                ("effective_selected_bridge_pairs", True, 0.5),
+                ("max_pair_effective_support_reads", True, 0.5),
+                ("max_pair_mean_read_pair_ambiguity", False, 0.25),
+            ],
+        ),
+        (
             "specific_pair_bridge_score",
             [
-                ("pair_bridge_score", True, 1.0),
+                ("effective_pair_bridge_score", True, 1.0),
                 ("max_pair_unique_novel_fraction", True, 0.75),
                 ("observed_bridge_pairs", False, 0.25),
             ],
@@ -345,12 +410,22 @@ def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                     "target_gene": row["target_gene"],
                     "records": row["records"],
                     "selected_bridge_pairs": row["selected_bridge_pairs"],
+                    "effective_selected_bridge_pairs": row[
+                        "effective_selected_bridge_pairs"
+                    ],
                     "max_pair_support_reads": row["max_pair_support_reads"],
+                    "max_pair_effective_support_reads": row[
+                        "max_pair_effective_support_reads"
+                    ],
+                    "max_pair_mean_read_pair_ambiguity": row[
+                        "max_pair_mean_read_pair_ambiguity"
+                    ],
                     "max_pair_novel_run_kmers": row["max_pair_novel_run_kmers"],
                     "max_pair_unique_novel_fraction": row[
                         "max_pair_unique_novel_fraction"
                     ],
                     "pair_bridge_score": row["pair_bridge_score"],
+                    "effective_pair_bridge_score": row["effective_pair_bridge_score"],
                 }
             )
     return scored_rows
@@ -405,10 +480,14 @@ GENE_FIELDS = [
     "record_pairs",
     "observed_bridge_pairs",
     "selected_bridge_pairs",
+    "effective_selected_bridge_pairs",
     "max_pair_support_reads",
+    "max_pair_effective_support_reads",
+    "max_pair_mean_read_pair_ambiguity",
     "max_pair_novel_run_kmers",
     "max_pair_unique_novel_fraction",
     "pair_bridge_score",
+    "effective_pair_bridge_score",
     "min_record_bases",
     "max_record_bases",
     "record_lengths",
@@ -421,6 +500,9 @@ PAIR_FIELDS = [
     "left_record",
     "right_record",
     "support_reads",
+    "effective_support_reads",
+    "mean_read_pair_ambiguity",
+    "max_read_pair_ambiguity",
     "max_novel_run_kmers",
     "novel_kmer_observations",
     "unique_novel_kmer_observations",
@@ -428,6 +510,7 @@ PAIR_FIELDS = [
     "distinct_unique_novel_kmers",
     "unique_novel_fraction",
     "selected_pair",
+    "effective_selected_pair",
 ]
 
 
@@ -439,10 +522,14 @@ RANKING_FIELDS = [
     "target_gene",
     "records",
     "selected_bridge_pairs",
+    "effective_selected_bridge_pairs",
     "max_pair_support_reads",
+    "max_pair_effective_support_reads",
+    "max_pair_mean_read_pair_ambiguity",
     "max_pair_novel_run_kmers",
     "max_pair_unique_novel_fraction",
     "pair_bridge_score",
+    "effective_pair_bridge_score",
 ]
 
 
