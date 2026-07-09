@@ -1096,6 +1096,93 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         self.assertEqual(metrics["max_selected_pack_kmer_jaccard"], "0.5")
         self.assertEqual(metrics["selected_pack_kmer_jaccard_filtered"], "1")
 
+    def test_stitch_selected_packs_emits_linked_pack_component(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2\nCCCCGGGG\n"
+                ">MinTx_c1_g1_i3\nGGGGTTTT\n"
+                ">MinTx_c1_g1_i4\nTTTTAAAA\n"
+            )
+            left.write_text(
+                "@ab1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@ab2/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@ab3/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@cd1/1\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@cd2/1\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@cd3/1\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@bc1/1\nCCCCGGGG\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@ab1/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@ab2/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@ab3/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@cd1/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@cd2/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@cd3/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@bc1/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "2",
+                    "--max-pack-records",
+                    "2",
+                    "--max-packs-per-group",
+                    "2",
+                    "--max-selected-jaccard",
+                    "1.0",
+                    "--stitch-selected-packs",
+                    "--min-selected-pack-stitch-links",
+                    "1",
+                    "--spacer-bases",
+                    "4",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            rows = read_tsv(detail)
+            selected = [row for row in rows if row["status"] == "selected"]
+            stitched_members = [row for row in rows if row["status"] == "stitched_member"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertIn("MinTx_c1_g1_i5", records)
+        self.assertGreaterEqual(records["MinTx_c1_g1_i5"].count("NNNN"), 2)
+        self.assertEqual(len(selected), 1)
+        self.assertGreaterEqual(int(selected[0]["effective_pack_record_count"]), 3)
+        self.assertEqual(len(stitched_members), 2)
+        self.assertEqual(metrics["stitch_selected_packs"], "True")
+        self.assertEqual(metrics["stitched_pack_records"], "1")
+        self.assertEqual(metrics["stitched_pack_members"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

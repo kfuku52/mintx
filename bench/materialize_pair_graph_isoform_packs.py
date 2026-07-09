@@ -70,6 +70,10 @@ SUMMARY_FIELDS = [
     "max_selected_max_size_packs",
     "max_selected_pack_kmer_jaccard",
     "selected_pack_kmer_jaccard_filtered",
+    "stitch_selected_packs",
+    "min_selected_pack_stitch_links",
+    "stitched_pack_records",
+    "stitched_pack_members",
     "unique_kmer_sum_penalty",
     "min_pack_overlap_bases",
     "overlap_path_score_bonus",
@@ -213,6 +217,17 @@ def main() -> int:
         action="store_true",
         help="omit original assembly records that are used by selected materialized packs",
     )
+    parser.add_argument(
+        "--stitch-selected-packs",
+        action="store_true",
+        help="emit one linked selected-pack stitch per connected selected-pack component",
+    )
+    parser.add_argument(
+        "--min-selected-pack-stitch-links",
+        type=int,
+        default=1,
+        help="minimum read-pair links required between selected packs for --stitch-selected-packs",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -265,6 +280,8 @@ def main() -> int:
         parser.error("--candidate-core-min-fraction must be in 0..1")
     if args.min_effective_pack_records <= 0:
         parser.error("--min-effective-pack-records must be positive")
+    if args.min_selected_pack_stitch_links <= 0:
+        parser.error("--min-selected-pack-stitch-links must be positive")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -300,6 +317,8 @@ def materialize_pair_graph_packs(
     candidate_count = 0
     total_dropped_shared_records = 0
     total_pack_kmer_jaccard_filtered = 0
+    total_stitched_pack_records = 0
+    total_stitched_pack_members = 0
     suppressed_records: set[str] = set()
 
     for output_gene, record_ids in sorted(groups.items()):
@@ -362,7 +381,10 @@ def materialize_pair_graph_packs(
         selected: list[dict[str, str]] = []
         for row in sorted(candidates, key=lambda row: candidate_sort_key(row, args)):
             row_set = set(row["pack_records"].split(","))
-            if any(jaccard(row_set, set(prev["pack_records"].split(","))) > args.max_selected_jaccard for prev in selected):
+            if any(
+                jaccard(row_set, set(prev["pack_records"].split(","))) > args.max_selected_jaccard
+                for prev in selected
+            ):
                 row = dict(row)
                 row["status"] = "selection_jaccard_filtered"
                 details.append(row)
@@ -408,7 +430,23 @@ def materialize_pair_graph_packs(
             if as_int(row["effective_pack_record_count"]) < args.min_effective_pack_records:
                 row["status"] = "effective_records_filtered"
 
-        for row in selected:
+        rows_to_materialize = [row for row in selected if row["status"] == "ok"]
+        if args.stitch_selected_packs:
+            stitch_rows, stitched_members = stitch_selected_pack_rows(
+                output_gene,
+                rows_to_materialize,
+                pair_support,
+                args,
+            )
+            if stitch_rows:
+                details.extend(stitch_rows)
+                total_stitched_pack_records += len(stitch_rows)
+                total_stitched_pack_members += stitched_members
+                rows_to_materialize = stitch_rows + [
+                    row for row in rows_to_materialize if row["status"] == "ok"
+                ]
+
+        for row in rows_to_materialize:
             if row["status"] != "ok":
                 continue
             record_ids_ = row["effective_pack_records"].split(",")
@@ -458,6 +496,10 @@ def materialize_pair_graph_packs(
         "max_selected_max_size_packs": str(args.max_selected_max_size_packs),
         "max_selected_pack_kmer_jaccard": fmt(args.max_selected_pack_kmer_jaccard),
         "selected_pack_kmer_jaccard_filtered": str(total_pack_kmer_jaccard_filtered),
+        "stitch_selected_packs": str(bool(args.stitch_selected_packs)),
+        "min_selected_pack_stitch_links": str(args.min_selected_pack_stitch_links),
+        "stitched_pack_records": str(total_stitched_pack_records),
+        "stitched_pack_members": str(total_stitched_pack_members),
         "unique_kmer_sum_penalty": fmt(args.unique_kmer_sum_penalty),
         "min_pack_overlap_bases": str(args.min_pack_overlap_bases),
         "overlap_path_score_bonus": fmt(args.overlap_path_score_bonus),
@@ -785,6 +827,164 @@ def filter_selected_by_pack_kmer_jaccard(
             continue
         previous_pack_kmers.append(pack_kmers)
     return filtered
+
+
+def stitch_selected_pack_rows(
+    output_gene: str,
+    selected: list[dict[str, str]],
+    pair_support: dict[tuple[str, str], int],
+    args: argparse.Namespace,
+) -> tuple[list[dict[str, str]], int]:
+    if len(selected) < 2:
+        return [], 0
+    adjacency: dict[int, set[int]] = {idx: set() for idx in range(len(selected))}
+    edge_links: dict[tuple[int, int], int] = {}
+    for left_idx, right_idx in itertools.combinations(range(len(selected)), 2):
+        links = selected_pack_pair_links(selected[left_idx], selected[right_idx], pair_support)
+        if links >= args.min_selected_pack_stitch_links:
+            adjacency[left_idx].add(right_idx)
+            adjacency[right_idx].add(left_idx)
+            edge_links[(left_idx, right_idx)] = links
+
+    stitch_rows: list[dict[str, str]] = []
+    stitched_members = 0
+    seen: set[int] = set()
+    for idx in range(len(selected)):
+        if idx in seen:
+            continue
+        stack = [idx]
+        component: list[int] = []
+        seen.add(idx)
+        while stack:
+            cur = stack.pop()
+            component.append(cur)
+            for nxt in sorted(adjacency[cur]):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        if len(component) < 2:
+            continue
+        component = sorted(component)
+        member_rows = [selected[member_idx] for member_idx in component]
+        record_ids = ordered_unique_record_ids(member_rows)
+        if len(record_ids) < args.min_effective_pack_records:
+            continue
+        stitch_links = sum(
+            edge_links.get(tuple(sorted((left_idx, right_idx))), 0)
+            for left_idx, right_idx in itertools.combinations(component, 2)
+        )
+        stitch_rows.append(
+            make_stitched_pack_row(output_gene, member_rows, record_ids, stitch_links)
+        )
+        stitched_members += len(member_rows)
+        for row in member_rows:
+            row["status"] = "stitched_member"
+    return stitch_rows, stitched_members
+
+
+def selected_pack_pair_links(
+    left: dict[str, str],
+    right: dict[str, str],
+    pair_support: dict[tuple[str, str], int],
+) -> int:
+    left_records = (
+        left["effective_pack_records"].split(",")
+        if left["effective_pack_records"]
+        else []
+    )
+    right_records = (
+        right["effective_pack_records"].split(",")
+        if right["effective_pack_records"]
+        else []
+    )
+    links = 0
+    for left_record in left_records:
+        for right_record in right_records:
+            if left_record == right_record:
+                continue
+            links += pair_support.get(tuple(sorted((left_record, right_record))), 0)
+    return links
+
+
+def ordered_unique_record_ids(rows: list[dict[str, str]]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for record_id in row["effective_pack_records"].split(","):
+            if record_id and record_id not in seen:
+                seen.add(record_id)
+                out.append(record_id)
+    return out
+
+
+def make_stitched_pack_row(
+    output_gene: str,
+    member_rows: list[dict[str, str]],
+    record_ids: list[str],
+    stitch_links: int,
+) -> dict[str, str]:
+    linked_pairs = max(0, len(member_rows) - 1)
+    member_pack_records = ";".join(row["pack_records"] for row in member_rows)
+    return {
+        "pack_id": "",
+        "output_gene": output_gene,
+        "pack_record_count": str(len(record_ids)),
+        "pack_records": ",".join(record_ids),
+        "effective_pack_record_count": str(len(record_ids)),
+        "effective_pack_records": ",".join(record_ids),
+        "dropped_shared_records": member_pack_records,
+        "selected_pack_max_prior_kmer_jaccard": fmt(
+            max(
+                as_float(row.get("selected_pack_max_prior_kmer_jaccard", "0"))
+                for row in member_rows
+            )
+        ),
+        "record_pairs": str(linked_pairs),
+        "linked_record_pairs": str(linked_pairs),
+        "linked_record_pair_fraction": "1",
+        "total_pair_link_reads": str(stitch_links),
+        "external_pair_link_reads": "0",
+        "internal_pair_link_fraction": "1",
+        "min_pair_link_reads": str(stitch_links),
+        "max_pair_link_reads": str(stitch_links),
+        "mean_pair_link_reads": fmt(stitch_links),
+        "mean_record_anchor_reads": fmt(
+            mean(as_float(row["mean_record_anchor_reads"]) for row in member_rows)
+        ),
+        "min_record_anchor_reads": str(
+            min(as_int(row["min_record_anchor_reads"]) for row in member_rows)
+        ),
+        "group_unique_kmers_sum": str(
+            sum(as_int(row["group_unique_kmers_sum"]) for row in member_rows)
+        ),
+        "group_unique_kmers_min": str(
+            min(as_int(row["group_unique_kmers_min"]) for row in member_rows)
+        ),
+        "core_record_count": "0",
+        "core_records": "",
+        "variable_record_count": str(len(record_ids)),
+        "variable_records": ",".join(record_ids),
+        "contained_record_pairs": str(
+            sum(as_int(row["contained_record_pairs"]) for row in member_rows)
+        ),
+        "terminal_overlap_edges": str(
+            sum(as_int(row["terminal_overlap_edges"]) for row in member_rows)
+        ),
+        "max_terminal_overlap_bases": str(
+            max(as_int(row["max_terminal_overlap_bases"]) for row in member_rows)
+        ),
+        "max_overlap_path_records": str(
+            max(as_int(row["max_overlap_path_records"]) for row in member_rows)
+        ),
+        "overlap_path_fraction": fmt(
+            mean(as_float(row["overlap_path_fraction"]) for row in member_rows)
+        ),
+        "selection_score": fmt(
+            sum(as_float(row["selection_score"]) for row in member_rows) + stitch_links
+        ),
+        "score": fmt(sum(as_float(row["score"]) for row in member_rows) + stitch_links),
+        "status": "ok",
+    }
 
 
 def candidate_external_pair_links(
