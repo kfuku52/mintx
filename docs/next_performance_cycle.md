@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle791 adds rescue-specific diagnostics and FASTA materialization probes for
+conditional source/sink-rescue filtering. This follows Cycle790's finding that
+dropping all rescue records lowers artifacts but can also remove useful
+gene/isoform calls.
+
+| cycle | seed | mode | records | filtered rescue | full+contained recall | partial/full recall | chimeric rate | uncontained | isoform recall | same-gene pair recall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle791 | seed7 | baseline | 37 | 0 | 0.292 | 0.958 | 0.108 | 4 | 0.875 | 0.311 |
+| Cycle791 | seed7 | keep-isoform1 | 35 | 2 | 0.292 | 0.958 | 0.057 | 2 | 0.875 | 0.317 |
+| Cycle791 | seed773 | baseline | 38 | 0 | 0.125 | 0.750 | 0.395 | 15 | 0.875 | 0.475 |
+| Cycle791 | seed773 | keep-isoform1 | 31 | 7 | 0.125 | 0.750 | 0.258 | 8 | 0.875 | 0.353 |
+| Cycle791 | seed11 | baseline | 31 | 0 | 0.125 | 0.750 | 0.355 | 11 | 0.750 | 0.516 |
+| Cycle791 | seed11 | keep-isoform1 | 24 | 7 | 0.125 | 0.750 | 0.167 | 4 | 0.708 | 0.333 |
+| Cycle791 | seed13 | baseline | 33 | 0 | 0.167 | 0.875 | 0.212 | 7 | 0.875 | 0.364 |
+| Cycle791 | seed13 | keep-isoform1 | 30 | 3 | 0.167 | 0.875 | 0.133 | 4 | 0.875 | 0.250 |
+
+The comparison table is
+`work/cycle791_source_sink_rescue_quality/cycle791_source_sink_rescue_rule_comparison.tsv`.
+`keep-isoform1` and `drop-stronger-nonrescue-isoform-gt1` behaved identically
+on this panel: they preserved seed773 isoform recall while cutting uncontained
+records from 15 to 8, and preserved seed7/seed13 isoform recall while reducing
+artifacts. They still hurt seed11 isoform recall, so they are not ready for the
+default preset. The new per-record rescue diagnostic is
+`bench/summarize_source_sink_rescue_quality.py`, and the materializer for
+candidate rules is `bench/filter_source_sink_rescue_records.py`. The next
+cycle should target the seed11 failure class, especially high-index rescue
+records that are uncontained by strict sequence containment but add a distinct
+truth-transcript call; likely truth-free keep signals include rescue
+best-per-component, transcript-like k-mer breadth proxies, and not collapsing
+all high-index rescue records when they map to a different local path family.
+
 Cycle790 implements an opt-in source/sink-rescue pruning probe for the
 gene/isoform SOTA track. The probe is intentionally **not** enabled by the
 default noisy/full-chase preset after the four-seed comparison showed useful
