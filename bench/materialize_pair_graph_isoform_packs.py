@@ -28,6 +28,8 @@ DETAIL_FIELDS = [
     "linked_record_pairs",
     "linked_record_pair_fraction",
     "total_pair_link_reads",
+    "external_pair_link_reads",
+    "internal_pair_link_fraction",
     "min_pair_link_reads",
     "max_pair_link_reads",
     "mean_pair_link_reads",
@@ -62,6 +64,8 @@ SUMMARY_FIELDS = [
     "min_pack_overlap_bases",
     "overlap_path_score_bonus",
     "containment_score_bonus",
+    "external_link_penalty",
+    "internal_link_fraction_bonus",
     "spacer_bases",
 ]
 
@@ -118,6 +122,18 @@ def main() -> int:
         default=0.0,
         help="add this factor times the contained record-pair count to selection score",
     )
+    parser.add_argument(
+        "--external-link-penalty",
+        type=float,
+        default=0.0,
+        help="subtract this factor times read-pair links from candidate records to outside same-gene records",
+    )
+    parser.add_argument(
+        "--internal-link-fraction-bonus",
+        type=float,
+        default=0.0,
+        help="add this factor times internal/(internal+external) read-pair link fraction to selection score",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -150,6 +166,10 @@ def main() -> int:
         parser.error("--overlap-path-score-bonus must be non-negative")
     if args.containment_score_bonus < 0.0:
         parser.error("--containment-score-bonus must be non-negative")
+    if args.external_link_penalty < 0.0:
+        parser.error("--external-link-penalty must be non-negative")
+    if args.internal_link_fraction_bonus < 0.0:
+        parser.error("--internal-link-fraction-bonus must be non-negative")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -194,6 +214,7 @@ def materialize_pair_graph_packs(
                 row = score_candidate(
                     output_gene,
                     list(combo),
+                    record_ids,
                     pair_support,
                     anchor_reads,
                     unique_kmers,
@@ -202,6 +223,8 @@ def materialize_pair_graph_packs(
                     args.unique_kmer_sum_penalty,
                     args.overlap_path_score_bonus,
                     args.containment_score_bonus,
+                    args.external_link_penalty,
+                    args.internal_link_fraction_bonus,
                 )
                 if row["status"] != "ok":
                     continue
@@ -299,6 +322,8 @@ def materialize_pair_graph_packs(
         "min_pack_overlap_bases": str(args.min_pack_overlap_bases),
         "overlap_path_score_bonus": fmt(args.overlap_path_score_bonus),
         "containment_score_bonus": fmt(args.containment_score_bonus),
+        "external_link_penalty": fmt(args.external_link_penalty),
+        "internal_link_fraction_bonus": fmt(args.internal_link_fraction_bonus),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary
@@ -335,6 +360,7 @@ def score_record_pairs(
 def score_candidate(
     output_gene: str,
     record_ids: list[str],
+    group_record_ids: list[str],
     pair_support: dict[tuple[str, str], int],
     anchor_reads: dict[str, int],
     unique_kmers: dict[str, int],
@@ -343,11 +369,19 @@ def score_candidate(
     unique_kmer_sum_penalty: float,
     overlap_path_score_bonus: float,
     containment_score_bonus: float,
+    external_link_penalty: float,
+    internal_link_fraction_bonus: float,
 ) -> dict[str, str]:
     pairs = list(itertools.combinations(sorted(record_ids), 2))
     linked_counts = [pair_support.get(pair, 0) for pair in pairs if pair_support.get(pair, 0) > 0]
     linked_pairs = len(linked_counts)
     total_links = sum(linked_counts)
+    external_links = candidate_external_pair_links(record_ids, group_record_ids, pair_support)
+    internal_link_fraction = (
+        total_links / (total_links + external_links)
+        if total_links or external_links
+        else 0.0
+    )
     min_link = min(linked_counts, default=0)
     max_link = max(linked_counts, default=0)
     anchor_counts = [anchor_reads.get(record_id, 0) for record_id in record_ids]
@@ -362,6 +396,8 @@ def score_candidate(
         - (unique_kmer_sum_penalty * unique_sum)
         + (overlap_path_score_bonus * shape["max_overlap_path_records"])
         + (containment_score_bonus * shape["contained_record_pairs"])
+        - (external_link_penalty * external_links)
+        + (internal_link_fraction_bonus * internal_link_fraction)
     )
     return {
         "pack_id": "",
@@ -372,6 +408,8 @@ def score_candidate(
         "linked_record_pairs": str(linked_pairs),
         "linked_record_pair_fraction": fmt(linked_fraction),
         "total_pair_link_reads": str(total_links),
+        "external_pair_link_reads": str(external_links),
+        "internal_pair_link_fraction": fmt(internal_link_fraction),
         "min_pair_link_reads": str(min_link),
         "max_pair_link_reads": str(max_link),
         "mean_pair_link_reads": fmt(mean(linked_counts)),
@@ -395,6 +433,8 @@ def candidate_sort_key(row: dict[str, str], args: argparse.Namespace) -> tuple[f
         args.unique_kmer_sum_penalty > 0.0
         or args.overlap_path_score_bonus > 0.0
         or args.containment_score_bonus > 0.0
+        or args.external_link_penalty > 0.0
+        or args.internal_link_fraction_bonus > 0.0
     ):
         return (
             -as_float(row["selection_score"]),
@@ -427,6 +467,20 @@ def group_unique_kmer_counts(
         )
         out[record_id] = len(kmers_ - other_kmers)
     return out
+
+
+def candidate_external_pair_links(
+    record_ids: list[str],
+    group_record_ids: list[str],
+    pair_support: dict[tuple[str, str], int],
+) -> int:
+    candidate = set(record_ids)
+    external = [record_id for record_id in group_record_ids if record_id not in candidate]
+    total = 0
+    for candidate_record in candidate:
+        for external_record in external:
+            total += pair_support.get(tuple(sorted((candidate_record, external_record))), 0)
+    return total
 
 
 def sequence_shape_features(

@@ -413,6 +413,157 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         )
         self.assertEqual(selected[0]["max_overlap_path_records"], "3")
 
+    def test_reports_candidate_external_pair_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAAAC\n"
+                ">MinTx_c1_g1_i2\nCCCCCG\n"
+                ">MinTx_c1_g1_i3\nGGGGGT\n"
+                ">MinTx_c1_g1_i4\nTTTTTA\n"
+                ">MinTx_c1_g1_i5\nACACAG\n"
+            )
+            left.write_text(
+                "@ab/1\nAAAAA\n+\nFFFFF\n"
+                "@bc/1\nCCCCC\n+\nFFFFF\n"
+                "@ad/1\nAAAAA\n+\nFFFFF\n"
+            )
+            right.write_text(
+                "@ab/2\nCCCCC\n+\nFFFFF\n"
+                "@bc/2\nGGGGG\n+\nFFFFF\n"
+                "@ad/2\nTTTTT\n+\nFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "5",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--min-linked-pair-fraction",
+                    "0.5",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(detail)
+            candidate = next(
+                row
+                for row in rows
+                if row["pack_records"]
+                == "MinTx_c1_g1_i1,MinTx_c1_g1_i2,MinTx_c1_g1_i3"
+            )
+
+        self.assertEqual(candidate["total_pair_link_reads"], "2")
+        self.assertEqual(candidate["external_pair_link_reads"], "1")
+        self.assertEqual(candidate["internal_pair_link_fraction"], "0.666667")
+
+    def test_external_link_penalty_can_choose_closed_pack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAAAC\n"
+                ">MinTx_c1_g1_i2\nCCCCCG\n"
+                ">MinTx_c1_g1_i3\nGGGGGT\n"
+                ">MinTx_c1_g1_i4\nTTTTTA\n"
+                ">MinTx_c1_g1_i5\nACACAG\n"
+            )
+            left_reads = []
+            right_reads = []
+            read_index = 0
+
+            def add_pairs(left_seq: str, right_seq: str, count: int) -> None:
+                nonlocal read_index
+                for _ in range(count):
+                    read_index += 1
+                    left_reads.append(f"@r{read_index}/1\n{left_seq}\n+\nFFFFF\n")
+                    right_reads.append(f"@r{read_index}/2\n{right_seq}\n+\nFFFFF\n")
+
+            add_pairs("AAAAA", "CCCCC", 5)
+            add_pairs("AAAAA", "GGGGG", 5)
+            add_pairs("CCCCC", "GGGGG", 5)
+            add_pairs("AAAAA", "TTTTT", 5)
+            add_pairs("CCCCC", "TTTTT", 5)
+            add_pairs("TTTTT", "ACACA", 10)
+            left.write_text("".join(left_reads))
+            right.write_text("".join(right_reads))
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "5",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "1",
+                    "--max-selected-jaccard",
+                    "1.0",
+                    "--external-link-penalty",
+                    "5",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(detail) if row["status"] == "selected"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(
+            selected[0]["pack_records"],
+            "MinTx_c1_g1_i1,MinTx_c1_g1_i2,MinTx_c1_g1_i3",
+        )
+        self.assertEqual(metrics["external_link_penalty"], "5")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
