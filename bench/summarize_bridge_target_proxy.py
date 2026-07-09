@@ -21,6 +21,7 @@ def main() -> int:
     parser.add_argument("--candidates", type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--rules-out", type=Path)
+    parser.add_argument("--pair-rules-out", type=Path)
     args = parser.parse_args()
 
     records = read_fasta(args.assembly)
@@ -33,6 +34,10 @@ def main() -> int:
         rules = sweep_rules(rows)
         write_tsv(args.rules_out, rules, RULE_FIELDS)
         print(args.rules_out)
+    if args.pair_rules_out:
+        pair_rules = sweep_pair_rules(rows)
+        write_tsv(args.pair_rules_out, pair_rules, PAIR_RULE_FIELDS)
+        print(args.pair_rules_out)
     return 0
 
 
@@ -97,12 +102,10 @@ def summarize_features(
 
 
 def sweep_rules(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    rules = []
-    for field in NUMERIC_RULE_FIELDS:
-        values = sorted({as_float(row.get(field, "")) for row in rows})
-        for threshold in values:
-            rules.append(score_rule(rows, field, ">=", threshold))
-            rules.append(score_rule(rows, field, "<=", threshold))
+    rules = [
+        score_rule(rows, rule)
+        for rule in candidate_rules(rows)
+    ]
     rules.sort(
         key=lambda row: (
             -as_float(row["f1"]),
@@ -116,17 +119,45 @@ def sweep_rules(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return rules
 
 
+def sweep_pair_rules(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    rules = candidate_rules(rows)
+    pair_rows = []
+    for left_idx, left in enumerate(rules):
+        for right in rules[left_idx + 1 :]:
+            pair_rows.append(score_pair_rule(rows, left, right))
+    pair_rows.sort(
+        key=lambda row: (
+            -as_float(row["f1"]),
+            -as_float(row["precision"]),
+            -as_float(row["recall"]),
+            row["left_feature"],
+            row["left_operator"],
+            as_float(row["left_threshold"]),
+            row["right_feature"],
+            row["right_operator"],
+            as_float(row["right_threshold"]),
+        )
+    )
+    return pair_rows
+
+
+def candidate_rules(rows: list[dict[str, str]]) -> list[tuple[str, str, float]]:
+    rules = []
+    for field in NUMERIC_RULE_FIELDS:
+        values = sorted({as_float(row.get(field, "")) for row in rows})
+        for threshold in values:
+            rules.append((field, ">=", threshold))
+            rules.append((field, "<=", threshold))
+    return rules
+
+
 def score_rule(
     rows: list[dict[str, str]],
-    field: str,
-    operator: str,
-    threshold: float,
+    rule: tuple[str, str, float],
 ) -> dict[str, str]:
+    field, operator, threshold = rule
     positives = [row for row in rows if row["target_gene"] == "1"]
-    if operator == ">=":
-        selected = [row for row in rows if as_float(row.get(field, "")) >= threshold]
-    else:
-        selected = [row for row in rows if as_float(row.get(field, "")) <= threshold]
+    selected = [row for row in rows if rule_matches(row, rule)]
     selected_positive = [row for row in selected if row["target_gene"] == "1"]
     precision = ratio(len(selected_positive), len(selected))
     recall = ratio(len(selected_positive), len(positives))
@@ -143,6 +174,44 @@ def score_rule(
         "selected_gene_ids": ",".join(row["output_gene"] for row in selected),
         "selected_target_gene_ids": ",".join(row["output_gene"] for row in selected_positive),
     }
+
+
+def score_pair_rule(
+    rows: list[dict[str, str]],
+    left: tuple[str, str, float],
+    right: tuple[str, str, float],
+) -> dict[str, str]:
+    positives = [row for row in rows if row["target_gene"] == "1"]
+    selected = [
+        row
+        for row in rows
+        if rule_matches(row, left) and rule_matches(row, right)
+    ]
+    selected_positive = [row for row in selected if row["target_gene"] == "1"]
+    precision = ratio(len(selected_positive), len(selected))
+    recall = ratio(len(selected_positive), len(positives))
+    return {
+        "left_feature": left[0],
+        "left_operator": left[1],
+        "left_threshold": fmt(left[2]),
+        "right_feature": right[0],
+        "right_operator": right[1],
+        "right_threshold": fmt(right[2]),
+        "selected_genes": str(len(selected)),
+        "selected_target_genes": str(len(selected_positive)),
+        "all_target_genes": str(len(positives)),
+        "precision": fmt(precision),
+        "recall": fmt(recall),
+        "f1": fmt(ratio(2 * precision * recall, precision + recall)),
+        "selected_gene_ids": ",".join(row["output_gene"] for row in selected),
+        "selected_target_gene_ids": ",".join(row["output_gene"] for row in selected_positive),
+    }
+
+
+def rule_matches(row: dict[str, str], rule: tuple[str, str, float]) -> bool:
+    field, operator, threshold = rule
+    value = as_float(row.get(field, ""))
+    return value >= threshold if operator == ">=" else value <= threshold
 
 
 def inter_record_overlaps(seqs: list[str]) -> list[int]:
@@ -276,6 +345,24 @@ RULE_FIELDS = [
     "feature",
     "operator",
     "threshold",
+    "selected_genes",
+    "selected_target_genes",
+    "all_target_genes",
+    "precision",
+    "recall",
+    "f1",
+    "selected_gene_ids",
+    "selected_target_gene_ids",
+]
+
+
+PAIR_RULE_FIELDS = [
+    "left_feature",
+    "left_operator",
+    "left_threshold",
+    "right_feature",
+    "right_operator",
+    "right_threshold",
     "selected_genes",
     "selected_target_genes",
     "all_target_genes",
