@@ -33,6 +33,9 @@ DETAIL_FIELDS = [
     "mean_pair_link_reads",
     "mean_record_anchor_reads",
     "min_record_anchor_reads",
+    "group_unique_kmers_sum",
+    "group_unique_kmers_min",
+    "selection_score",
     "score",
     "status",
 ]
@@ -49,6 +52,7 @@ SUMMARY_FIELDS = [
     "mean_selected_total_pair_link_reads",
     "mean_selected_min_pair_link_reads",
     "max_selected_union_records",
+    "unique_kmer_sum_penalty",
     "spacer_bases",
 ]
 
@@ -75,6 +79,12 @@ def main() -> int:
         default=0,
         help="maximum distinct records used by selected packs in one output gene; 0 disables",
     )
+    parser.add_argument(
+        "--unique-kmer-sum-penalty",
+        type=float,
+        default=0.0,
+        help="subtract this factor times candidate group-unique k-mer sum from selection score",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -97,6 +107,8 @@ def main() -> int:
         parser.error("--max-selected-jaccard must be in 0..1")
     if args.max_selected_union_records < 0:
         parser.error("--max-selected-union-records must be non-negative")
+    if args.unique_kmer_sum_penalty < 0.0:
+        parser.error("--unique-kmer-sum-penalty must be non-negative")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -134,10 +146,18 @@ def materialize_pair_graph_packs(
             args.k,
             args.min_anchor_kmers,
         )
+        unique_kmers = group_unique_kmer_counts(record_ids, records, args.k)
         candidates = []
         for size in range(args.min_pack_records, min(args.max_pack_records, len(record_ids)) + 1):
             for combo in itertools.combinations(sorted(record_ids), size):
-                row = score_candidate(output_gene, list(combo), pair_support, anchor_reads)
+                row = score_candidate(
+                    output_gene,
+                    list(combo),
+                    pair_support,
+                    anchor_reads,
+                    unique_kmers,
+                    args.unique_kmer_sum_penalty,
+                )
                 if row["status"] != "ok":
                     continue
                 if as_float(row["linked_record_pair_fraction"]) < args.min_linked_pair_fraction:
@@ -150,7 +170,7 @@ def materialize_pair_graph_packs(
                 candidate_count += 1
 
         selected: list[dict[str, str]] = []
-        for row in sorted(candidates, key=candidate_sort_key):
+        for row in sorted(candidates, key=lambda row: candidate_sort_key(row, args)):
             row_set = set(row["pack_records"].split(","))
             if any(jaccard(row_set, set(prev["pack_records"].split(","))) > args.max_selected_jaccard for prev in selected):
                 row = dict(row)
@@ -215,6 +235,7 @@ def materialize_pair_graph_packs(
         "mean_selected_total_pair_link_reads": fmt(mean(as_int(row["total_pair_link_reads"]) for row in selected_rows)),
         "mean_selected_min_pair_link_reads": fmt(mean(as_int(row["min_pair_link_reads"]) for row in selected_rows)),
         "max_selected_union_records": str(args.max_selected_union_records),
+        "unique_kmer_sum_penalty": fmt(args.unique_kmer_sum_penalty),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary
@@ -253,6 +274,8 @@ def score_candidate(
     record_ids: list[str],
     pair_support: dict[tuple[str, str], int],
     anchor_reads: dict[str, int],
+    unique_kmers: dict[str, int],
+    unique_kmer_sum_penalty: float,
 ) -> dict[str, str]:
     pairs = list(itertools.combinations(sorted(record_ids), 2))
     linked_counts = [pair_support.get(pair, 0) for pair in pairs if pair_support.get(pair, 0) > 0]
@@ -261,9 +284,12 @@ def score_candidate(
     min_link = min(linked_counts, default=0)
     max_link = max(linked_counts, default=0)
     anchor_counts = [anchor_reads.get(record_id, 0) for record_id in record_ids]
+    unique_counts = [unique_kmers.get(record_id, 0) for record_id in record_ids]
     connected = graph_connected(record_ids, [pair for pair in pairs if pair_support.get(pair, 0) > 0])
     linked_fraction = linked_pairs / len(pairs) if pairs else 1.0
     score = total_links + (1000 if connected else 0) + (100 * min_link) + (10 * linked_pairs)
+    unique_sum = sum(unique_counts)
+    selection_score = score - (unique_kmer_sum_penalty * unique_sum)
     return {
         "pack_id": "",
         "output_gene": output_gene,
@@ -278,19 +304,47 @@ def score_candidate(
         "mean_pair_link_reads": fmt(mean(linked_counts)),
         "mean_record_anchor_reads": fmt(mean(anchor_counts)),
         "min_record_anchor_reads": str(min(anchor_counts, default=0)),
+        "group_unique_kmers_sum": str(unique_sum),
+        "group_unique_kmers_min": str(min(unique_counts, default=0)),
+        "selection_score": fmt(selection_score),
         "score": fmt(score),
         "status": "ok" if connected else "disconnected",
     }
 
 
-def candidate_sort_key(row: dict[str, str]) -> tuple[int, int, int, float, str]:
+def candidate_sort_key(row: dict[str, str], args: argparse.Namespace) -> tuple[float, int, int, int, float, str]:
+    if args.unique_kmer_sum_penalty > 0.0:
+        return (
+            -as_float(row["selection_score"]),
+            -as_int(row["min_pair_link_reads"]),
+            -as_int(row["total_pair_link_reads"]),
+            -as_int(row["pack_record_count"]),
+            -as_float(row["linked_record_pair_fraction"]),
+            row["pack_records"],
+        )
     return (
+        0.0,
         -as_int(row["pack_record_count"]),
         -as_int(row["min_pair_link_reads"]),
         -as_int(row["total_pair_link_reads"]),
         -as_float(row["linked_record_pair_fraction"]),
         row["pack_records"],
     )
+
+
+def group_unique_kmer_counts(
+    record_ids: list[str],
+    records: dict[str, dict[str, str]],
+    k: int,
+) -> dict[str, int]:
+    record_kmers = {record_id: kmers(records[record_id]["seq"], k) for record_id in record_ids}
+    out: dict[str, int] = {}
+    for record_id, kmers_ in record_kmers.items():
+        other_kmers = set().union(
+            *(other for other_id, other in record_kmers.items() if other_id != record_id)
+        )
+        out[record_id] = len(kmers_ - other_kmers)
+    return out
 
 
 def graph_connected(record_ids: list[str], linked_pairs: list[tuple[str, str]]) -> bool:
