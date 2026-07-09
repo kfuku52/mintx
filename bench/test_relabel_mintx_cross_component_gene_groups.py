@@ -123,6 +123,43 @@ class RelabelMintxCrossComponentGeneGroupsTest(unittest.TestCase):
             rows = {row["metric"]: row["value"] for row in read_tsv(summary)}
             self.assertEqual(rows["output_gene_groups"], "1")
             self.assertEqual(rows["terminal_overlap_links"], "1")
+            self.assertEqual(rows["intra_component_terminal_overlap_links"], "0")
+
+    def test_merges_same_component_only_with_intra_terminal_overlap_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            out = root / "out.fa"
+            summary = root / "summary.tsv"
+            overlap = "G" * 40
+            assembly.write_text(
+                f">MinTx_c1_g1_i1 len=44\nAAAA{overlap}\n"
+                f">MinTx_c1_g2_i1 len=44\n{overlap}TTTT\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--intra-component-terminal-overlap-bases",
+                    "40",
+                ],
+                check=True,
+            )
+
+            text = out.read_text()
+            self.assertIn(">MinTx_c1_g1_i1 len=44", text)
+            self.assertIn(">MinTx_c1_g1_i2 len=44", text)
+            rows = {row["metric"]: row["value"] for row in read_tsv(summary)}
+            self.assertEqual(rows["output_gene_groups"], "1")
+            self.assertEqual(rows["terminal_overlap_links"], "0")
+            self.assertEqual(rows["intra_component_terminal_overlap_links"], "1")
 
     def test_merges_cross_component_terminal_pair_supported_records(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

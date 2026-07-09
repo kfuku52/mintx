@@ -34,6 +34,7 @@ GENE_METRICS = {
 
 REPORT_METRICS = {
     "terminal_pair_links",
+    "intra_component_terminal_overlap_links",
 }
 
 SUM_METRICS = {
@@ -73,6 +74,7 @@ OUTPUT_COLUMNS = [
     "same_gene_pair_recall",
     "same_output_gene_pair_precision",
     "terminal_pair_links_sum",
+    "intra_component_terminal_overlap_links_sum",
 ]
 
 
@@ -111,7 +113,7 @@ def collect_run(run_dir: Path) -> dict[str, float | str]:
     for key in GENE_METRICS:
         row[key] = gene[key]
     for key in REPORT_METRICS:
-        row[key] = report[key]
+        row[key] = report.get(key, 0.0)
     return row
 
 
@@ -150,6 +152,7 @@ def summarize(panel: str, rows: list[dict[str, float | str]]) -> dict[str, float
         "same_gene_pair_recall": avg("same_truth_gene_pair_recall"),
         "same_output_gene_pair_precision": avg("same_output_gene_pair_precision"),
         "terminal_pair_links_sum": total("terminal_pair_links"),
+        "intra_component_terminal_overlap_links_sum": total("intra_component_terminal_overlap_links"),
     }
 
 

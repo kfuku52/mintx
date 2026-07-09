@@ -50,7 +50,9 @@ def read_split_rows(path: Path) -> list[dict[str, str]]:
 
 def infer_panel(path: Path) -> str:
     for part in path.parts:
-        if part.endswith("_s6"):
+        if part.endswith(("_s3", "_s6")):
+            return part
+        if part in {"degraded", "uniform", "skew64", "soft_degraded"}:
             return part
     return ""
 

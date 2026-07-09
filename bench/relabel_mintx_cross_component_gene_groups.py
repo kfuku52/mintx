@@ -53,6 +53,12 @@ def main() -> int:
         default=25,
         help="also link records with exact suffix/prefix overlap at least this long; 0 disables",
     )
+    parser.add_argument(
+        "--intra-component-terminal-overlap-bases",
+        type=int,
+        default=0,
+        help="also link same-component groups with exact suffix/prefix overlap at least this long; 0 disables",
+    )
     parser.add_argument("--max-mean-cov-ratio", type=float, default=4.0)
     parser.add_argument("--terminal-pair-left", type=Path)
     parser.add_argument("--terminal-pair-right", type=Path)
@@ -77,6 +83,8 @@ def main() -> int:
         parser.error("--group-min-shared-seed-fraction must be in 0.0..=1.0")
     if args.terminal_overlap_bases < 0:
         parser.error("--terminal-overlap-bases must be non-negative")
+    if args.intra_component_terminal_overlap_bases < 0:
+        parser.error("--intra-component-terminal-overlap-bases must be non-negative")
     if args.max_mean_cov_ratio < 0.0:
         parser.error("--max-mean-cov-ratio must be non-negative")
     if bool(args.terminal_pair_left) != bool(args.terminal_pair_right):
@@ -159,13 +167,18 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
                     sequence_links += 1
             posting[seed].append(idx)
     terminal_overlap_links = 0
-    if args.terminal_overlap_bases > 0:
+    intra_component_terminal_overlap_links = 0
+    if args.terminal_overlap_bases > 0 or args.intra_component_terminal_overlap_bases > 0:
         for left_idx in range(len(records)):
             for right_idx in range(left_idx + 1, len(records)):
-                if (
-                    args.component_scope == "cross-component-only"
-                    and records[left_idx]["component"] == records[right_idx]["component"]
-                ):
+                same_component = records[left_idx]["component"] == records[right_idx]["component"]
+                if args.component_scope == "cross-component-only" and same_component:
+                    min_overlap = args.intra_component_terminal_overlap_bases
+                    if min_overlap <= 0:
+                        continue
+                else:
+                    min_overlap = args.terminal_overlap_bases
+                if min_overlap <= 0:
                     continue
                 if not compatible_mean_cov(records[left_idx], records[right_idx], args.max_mean_cov_ratio):
                     continue
@@ -173,11 +186,14 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
                     str(records[left_idx]["seq"]),
                     str(records[right_idx]["seq"]),
                 )
-                if overlap >= args.terminal_overlap_bases:
+                if overlap >= min_overlap:
                     before = find(parent, left_idx) != find(parent, right_idx)
                     union(parent, left_idx, right_idx)
                     if before:
-                        terminal_overlap_links += 1
+                        if same_component:
+                            intra_component_terminal_overlap_links += 1
+                        else:
+                            terminal_overlap_links += 1
     group_sequence_links = 0
     if args.group_min_shared_seeds > 0:
         group_sequence_links = merge_group_shared_seed_records(parent, records, seeds, args)
@@ -227,6 +243,7 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
         "renamed_records": changed,
         "sequence_links": sequence_links,
         "terminal_overlap_links": terminal_overlap_links,
+        "intra_component_terminal_overlap_links": intra_component_terminal_overlap_links,
         "group_sequence_links": group_sequence_links,
         "terminal_pair_links": terminal_pair_links,
         "merged_cross_component_groups": merged_cross_component_groups,
@@ -236,6 +253,7 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
         "group_min_shared_seeds": args.group_min_shared_seeds,
         "group_min_shared_seed_fraction": args.group_min_shared_seed_fraction,
         "terminal_overlap_bases": args.terminal_overlap_bases,
+        "intra_component_terminal_overlap_bases": args.intra_component_terminal_overlap_bases,
         "terminal_pair_anchor_bases": args.terminal_pair_anchor_bases,
         "terminal_pair_max_offset": args.terminal_pair_max_offset,
         "terminal_pair_min_support": args.terminal_pair_min_support,

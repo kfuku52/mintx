@@ -101,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--post-regroup-min-shared-seeds", type=int, default=24)
     parser.add_argument("--post-regroup-min-shared-seed-fraction", type=float, default=0.35)
     parser.add_argument("--post-regroup-terminal-overlap-bases", type=int, default=12)
+    parser.add_argument("--post-regroup-intra-component-terminal-overlap-bases", type=int, default=80)
     parser.add_argument("--post-regroup-group-min-shared-seeds", type=int, default=80)
     parser.add_argument("--post-regroup-group-min-shared-seed-fraction", type=float, default=0.20)
     parser.add_argument("--post-regroup-max-mean-cov-ratio", type=float, default=4.0)
@@ -331,6 +332,8 @@ def build_post_regroup_command(
         str(args.post_regroup_min_shared_seed_fraction),
         "--terminal-overlap-bases",
         str(args.post_regroup_terminal_overlap_bases),
+        "--intra-component-terminal-overlap-bases",
+        str(args.post_regroup_intra_component_terminal_overlap_bases),
         "--group-min-shared-seeds",
         str(args.post_regroup_group_min_shared_seeds),
         "--group-min-shared-seed-fraction",
