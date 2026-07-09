@@ -45,6 +45,9 @@ SUMMARY_FIELDS = [
     "rows_read",
     "target_rows",
     "bridge_gaps",
+    "same_orientation_bridge_gaps",
+    "orientation_conflict_bridge_gaps",
+    "reverse_bridge_gaps",
     "safe_bridge_gaps",
     "regression_review_bridge_gaps",
     "calibration_bridge_gaps",
@@ -94,6 +97,16 @@ def main() -> int:
     parser.add_argument("--gene-id", action="append", default=[])
     parser.add_argument("--transcript", action="append", default=[])
     parser.add_argument("--min-gap-bases", type=int, default=1)
+    parser.add_argument(
+        "--partial-action",
+        action="append",
+        default=[],
+        help="only keep transcripts with this partial_completion_action; repeatable",
+    )
+    parser.add_argument("--min-interval-coverage", type=float, default=0.0)
+    parser.add_argument("--min-kmer-coverage", type=float, default=0.0)
+    parser.add_argument("--full-kmer-only", action="store_true")
+    parser.add_argument("--partial-only", action="store_true")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", type=Path)
     args = parser.parse_args()
@@ -108,6 +121,8 @@ def main() -> int:
         for row in read_tsv(path):
             rows_read += 1
             if not target_matches(row, targets):
+                continue
+            if not row_passes_filters(row, args):
                 continue
             target_rows += 1
             out_rows.extend(bridge_rows(label, row, targets, args.min_gap_bases))
@@ -174,6 +189,21 @@ def target_matches(row: dict[str, str], targets: dict[str, set[str]]) -> bool:
     if genes:
         return row.get("gene_id", "") in genes
     return not transcripts and not genes
+
+
+def row_passes_filters(row: dict[str, str], args: argparse.Namespace) -> bool:
+    actions = set(args.partial_action)
+    if actions and row.get("partial_completion_action", "") not in actions:
+        return False
+    if parse_float(row.get("interval_coverage", "0")) < args.min_interval_coverage:
+        return False
+    if parse_float(row.get("kmer_coverage", "0")) < args.min_kmer_coverage:
+        return False
+    if args.full_kmer_only and row.get("full_kmer", "") not in {"1", "true", "True"}:
+        return False
+    if args.partial_only and row.get("full_interval", "") in {"1", "true", "True"}:
+        return False
+    return True
 
 
 def bridge_rows(
@@ -298,6 +328,11 @@ def summary_row(
         "rows_read": str(rows_read),
         "target_rows": str(target_rows),
         "bridge_gaps": str(len(out_rows)),
+        "same_orientation_bridge_gaps": str(count_action(out_rows, "bridge_internal_gap")),
+        "orientation_conflict_bridge_gaps": str(
+            count_action(out_rows, "bridge_internal_gap_orientation_conflict")
+        ),
+        "reverse_bridge_gaps": str(count_action(out_rows, "bridge_internal_gap_reverse")),
         "safe_bridge_gaps": str(count_role(out_rows, "safe")),
         "regression_review_bridge_gaps": str(count_role(out_rows, "regression_review")),
         "calibration_bridge_gaps": str(count_role(out_rows, "calibration")),
@@ -313,6 +348,10 @@ def summary_row(
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:
     return sum(role in row.get("guard_roles", "").split(";") for row in rows)
+
+
+def count_action(rows: list[dict[str, str]], action: str) -> int:
+    return sum(row.get("bridge_action", "") == action for row in rows)
 
 
 def bridge_sort_key(row: dict[str, str]) -> tuple[float, int, str, str, str]:

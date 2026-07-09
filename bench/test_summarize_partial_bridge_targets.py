@@ -76,6 +76,8 @@ class SummarizePartialBridgeTargetsTest(unittest.TestCase):
             self.assertEqual(summary_row["worklist_genes"], "gene1")
             self.assertEqual(summary_row["target_rows"], "2")
             self.assertEqual(summary_row["bridge_gaps"], "2")
+            self.assertEqual(summary_row["same_orientation_bridge_gaps"], "2")
+            self.assertEqual(summary_row["orientation_conflict_bridge_gaps"], "0")
             self.assertEqual(summary_row["safe_bridge_gaps"], "2")
             self.assertEqual(summary_row["regression_review_bridge_gaps"], "1")
             self.assertEqual(summary_row["top_transcript"], "tx1")
@@ -123,6 +125,55 @@ class SummarizePartialBridgeTargetsTest(unittest.TestCase):
             self.assertEqual(set(by_tx), {"tx1", "tx2"})
             self.assertEqual(by_tx["tx1"]["guard_roles"], "safe;calibration")
             self.assertEqual(by_tx["tx2"]["guard_roles"], "")
+
+    def test_filters_to_full_kmer_internal_partial_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_tx = root / "per_transcript.tsv"
+            per_tx.write_text(
+                "transcript\tgene_id\tlength\tstatus\tpartial_completion_action\t"
+                "interval_coverage\tkmer_coverage\tfull_interval\tfull_kmer\t"
+                "left_gap_bases\tright_gap_bases\tlargest_gap_bases\thits\n"
+                "tx1\tgene1\t100\tpartial\tstitch_or_bridge_internal\t"
+                "0.80\t0.95\t0\t1\t0\t0\t20\t"
+                "recA:1-40:+;recB:55-90:+\n"
+                "tx2\tgene1\t100\tpartial\textend_right\t"
+                "0.85\t0.96\t0\t1\t0\t5\t20\t"
+                "recC:1-30:+;recD:45-80:+\n"
+                "tx3\tgene1\t100\tpartial\tstitch_or_bridge_internal\t"
+                "0.60\t0.70\t0\t0\t0\t0\t20\t"
+                "recE:1-30:+;recF:45-80:+\n"
+            )
+            out = root / "bridge.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--per-transcript",
+                    str(per_tx),
+                    "--partial-action",
+                    "stitch_or_bridge_internal",
+                    "--min-interval-coverage",
+                    "0.75",
+                    "--min-kmer-coverage",
+                    "0.90",
+                    "--full-kmer-only",
+                    "--partial-only",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["transcript"], "tx1")
+            self.assertEqual(rows[0]["gap_bases"], "15")
+            self.assertEqual(read_tsv(summary)[0]["target_rows"], "1")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
