@@ -15986,6 +15986,8 @@ fn component_path_record_ids_with_pair_links(
 
 const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 50;
 const COMPONENT_GENE_GROUP_SEQUENCE_SEED_BASES: usize = 24;
+const COMPONENT_GENE_GROUP_MIN_SHARED_SEEDS: usize = 24;
+const COMPONENT_GENE_GROUP_MIN_SHARED_SEED_FRACTION: f64 = 0.60;
 const COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES: usize = 25;
 const COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT: u64 = 2;
 const COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO: f64 = 4.0;
@@ -16167,6 +16169,9 @@ fn component_path_records_same_sequence_group(
     left: &PathSequenceRecord,
     right: &PathSequenceRecord,
 ) -> bool {
+    if !component_path_records_have_compatible_mean_cov(left, right) {
+        return false;
+    }
     if sequence_contains(&left.seq, &right.seq) || sequence_contains(&right.seq, &left.seq) {
         return true;
     }
@@ -16174,6 +16179,7 @@ fn component_path_records_same_sequence_group(
         return false;
     }
     longest_shared_substring_bases(&left.seq, &right.seq) >= COMPONENT_GENE_GROUP_MIN_SHARED_BASES
+        || component_path_records_have_shared_seed_fraction(left, right)
 }
 
 fn component_path_records_terminal_overlap_bases(
@@ -16182,6 +16188,39 @@ fn component_path_records_terminal_overlap_bases(
 ) -> usize {
     suffix_prefix_overlap_bases(&left.seq, &right.seq)
         .max(suffix_prefix_overlap_bases(&right.seq, &left.seq))
+}
+
+fn component_path_records_have_shared_seed_fraction(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> bool {
+    let left_seeds = component_gene_group_sequence_seeds(&left.seq);
+    let right_seeds = component_gene_group_sequence_seeds(&right.seq);
+    let min_seeds = left_seeds.len().min(right_seeds.len());
+    if min_seeds == 0 {
+        return false;
+    }
+    let shared = sorted_intersection_count(&left_seeds, &right_seeds);
+    shared >= COMPONENT_GENE_GROUP_MIN_SHARED_SEEDS
+        && (shared as f64 / min_seeds as f64) >= COMPONENT_GENE_GROUP_MIN_SHARED_SEED_FRACTION
+}
+
+fn sorted_intersection_count(left: &[u64], right: &[u64]) -> usize {
+    let mut left_idx = 0_usize;
+    let mut right_idx = 0_usize;
+    let mut shared = 0_usize;
+    while left_idx < left.len() && right_idx < right.len() {
+        match left[left_idx].cmp(&right[right_idx]) {
+            std::cmp::Ordering::Less => left_idx += 1,
+            std::cmp::Ordering::Greater => right_idx += 1,
+            std::cmp::Ordering::Equal => {
+                shared += 1;
+                left_idx += 1;
+                right_idx += 1;
+            }
+        }
+    }
+    shared
 }
 
 fn suffix_prefix_overlap_bases(left: &[u8], right: &[u8]) -> usize {
@@ -34205,6 +34244,28 @@ mod tests {
         let ids = component_path_record_ids(&[left, right]);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_keep_canonical_kmer_shared_records_as_isoforms() {
+        let left_seq = b"AAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTT";
+        let right_seq = dna::revcomp(left_seq);
+        let left = test_path_sequence_record_with_unitigs(7, &[10], left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(7, &[20], &right_seq, "right", 0, 0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_do_not_group_coverage_discordant_seed_matches() {
+        let seq = b"AAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTT";
+        let left = test_path_sequence_record_with_unitigs(7, &[10], seq, "left", 0, 0);
+        let mut right = test_path_sequence_record_with_unitigs(7, &[20], seq, "right", 0, 0);
+        right.cov_weighted = left.cov_weighted * (COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO + 1.0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g2_i1"]);
     }
 
     #[test]
