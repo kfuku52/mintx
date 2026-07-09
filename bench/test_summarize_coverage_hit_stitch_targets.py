@@ -30,6 +30,10 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
                         "supported_transcripts": "tx1",
                         "supported_genes": "g1",
                         "top_transcript_fractions": "tx1:0.99:100;tx2:0.944:94;tx3:0.88:88",
+                        "top_transcript_gaps": (
+                            "tx1:left=0:right=0:internal=0:covered_runs=1;"
+                            "tx2:left=1:right=2:internal=3:covered_runs=2"
+                        ),
                         "contributing_records": "tx1:r1;tx2:r1,r2",
                     },
                     {
@@ -39,6 +43,7 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
                         "supported_transcripts": "tx4,tx5",
                         "supported_genes": "g2",
                         "top_transcript_fractions": "tx4:0.97:97;tx5:0.95:95",
+                        "top_transcript_gaps": "tx4:left=0:right=0:internal=0:covered_runs=1",
                         "contributing_records": "tx4:r4;tx5:r5",
                     },
                 ],
@@ -68,6 +73,10 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
             self.assertEqual(rows[0]["near_target_count"], "1")
             self.assertEqual(rows[0]["min_near_fraction"], "0.944")
             self.assertEqual(rows[0]["max_missing_fraction"], "0.006")
+            self.assertEqual(rows[0]["near_target_left_missing_kmers"], "1")
+            self.assertEqual(rows[0]["near_target_right_missing_kmers"], "2")
+            self.assertEqual(rows[0]["near_target_internal_missing_kmers"], "3")
+            self.assertEqual(rows[0]["near_target_covered_runs"], "2")
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:

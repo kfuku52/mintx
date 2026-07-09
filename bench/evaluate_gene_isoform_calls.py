@@ -575,6 +575,7 @@ def summarize_coverage_hit_isoform_support(
         calls,
         truth_gene,
         truth_kmers,
+        truth_records,
         k,
         min_transcript_fraction,
     )
@@ -665,6 +666,7 @@ def coverage_hit_group_rows(
     calls: dict[str, tuple[str, str]],
     truth_gene: dict[str, str],
     truth_kmers: dict[str, set[str]],
+    truth_records: dict[str, FastaRecord] | None,
     k: int,
     min_transcript_fraction: float,
 ) -> list[dict[str, object]]:
@@ -690,7 +692,19 @@ def coverage_hit_group_rows(
                     contributing_records.append(record)
             fraction = ratio(len(covered), len(tx_kmers))
             if fraction > 0:
-                all_fractions[transcript] = (fraction, len(covered), contributing_records)
+                gaps = coverage_gap_summary(
+                    truth_records[transcript].seq
+                    if truth_records and transcript in truth_records
+                    else "",
+                    covered,
+                    k,
+                )
+                all_fractions[transcript] = (
+                    fraction,
+                    len(covered),
+                    contributing_records,
+                    gaps,
+                )
             if fraction >= min_transcript_fraction:
                 supported_fractions[transcript] = fraction
         supported_transcripts = set(supported_fractions)
@@ -784,6 +798,53 @@ def kmers(seq: str, k: int) -> set[str]:
         canonical_kmer(seq[idx : idx + k])
         for idx in range(len(seq) - k + 1)
         if set(seq[idx : idx + k]) <= {"A", "C", "G", "T"}
+    }
+
+
+def coverage_gap_summary(seq: str, covered_kmers: set[str], k: int) -> dict[str, int]:
+    if len(seq) < k:
+        return empty_gap_summary()
+    covered_flags = [
+        canonical_kmer(seq[idx : idx + k]) in covered_kmers
+        if set(seq[idx : idx + k]) <= {"A", "C", "G", "T"}
+        else False
+        for idx in range(len(seq) - k + 1)
+    ]
+    left_missing = 0
+    for flag in covered_flags:
+        if flag:
+            break
+        left_missing += 1
+    right_missing = 0
+    for flag in reversed(covered_flags):
+        if flag:
+            break
+        right_missing += 1
+    internal_start = left_missing
+    internal_end = len(covered_flags) - right_missing
+    internal_missing = sum(1 for flag in covered_flags[internal_start:internal_end] if not flag)
+    covered_runs = 0
+    previous = False
+    for flag in covered_flags:
+        if flag and not previous:
+            covered_runs += 1
+        previous = flag
+    return {
+        "left_missing_kmers": left_missing,
+        "right_missing_kmers": right_missing,
+        "internal_missing_kmers": internal_missing,
+        "covered_runs": covered_runs,
+        "total_kmers": len(covered_flags),
+    }
+
+
+def empty_gap_summary() -> dict[str, int]:
+    return {
+        "left_missing_kmers": 0,
+        "right_missing_kmers": 0,
+        "internal_missing_kmers": 0,
+        "covered_runs": 0,
+        "total_kmers": 0,
     }
 
 
@@ -953,12 +1014,12 @@ def write_coverage_hit_diagnostics_tsv(
     k: int,
     min_transcript_fraction: float,
 ) -> None:
-    del truth_records
     rows = coverage_hit_group_rows(
         assembly_records,
         calls,
         truth_gene,
         truth_kmers,
+        truth_records,
         k,
         min_transcript_fraction,
     )
@@ -976,6 +1037,7 @@ def write_coverage_hit_diagnostics_tsv(
         "mean_supported_transcript_fraction",
         "supported_transcript_fractions",
         "top_transcript_fractions",
+        "top_transcript_gaps",
         "contributing_records",
     ]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -986,7 +1048,9 @@ def write_coverage_hit_diagnostics_tsv(
             supported_transcripts = sorted(row["supported_transcripts"])
             supported_genes = sorted(row["supported_genes"])
             supported_fractions: dict[str, float] = row["supported_transcript_fractions"]
-            all_fractions: dict[str, tuple[float, int, list[str]]] = row["all_transcript_fractions"]
+            all_fractions: dict[str, tuple[float, int, list[str], dict[str, int]]] = row[
+                "all_transcript_fractions"
+            ]
             writer.writerow(
                 {
                     "output_gene": row["output_gene"],
@@ -1008,6 +1072,7 @@ def write_coverage_hit_diagnostics_tsv(
                     "top_transcript_fractions": format_top_transcript_fractions(
                         all_fractions
                     ),
+                    "top_transcript_gaps": format_top_transcript_gaps(all_fractions),
                     "contributing_records": format_contributing_records(
                         all_fractions,
                         supported_transcripts,
@@ -1024,7 +1089,7 @@ def format_transcript_fractions(fractions: dict[str, float]) -> str:
 
 
 def format_top_transcript_fractions(
-    fractions: dict[str, tuple[float, int, list[str]]],
+    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1033,18 +1098,39 @@ def format_top_transcript_fractions(
     )
     return ";".join(
         f"{transcript}:{format_float(fraction)}:{covered_kmers}"
-        for transcript, (fraction, covered_kmers, _records) in ranked[:limit]
+        for transcript, (fraction, covered_kmers, _records, _gaps) in ranked[:limit]
+    )
+
+
+def format_top_transcript_gaps(
+    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
+    limit: int = 8,
+) -> str:
+    ranked = sorted(
+        fractions.items(),
+        key=lambda item: (-item[1][0], item[0]),
+    )
+    return ";".join(
+        (
+            f"{transcript}:left={gaps['left_missing_kmers']}:"
+            f"right={gaps['right_missing_kmers']}:"
+            f"internal={gaps['internal_missing_kmers']}:"
+            f"covered_runs={gaps['covered_runs']}"
+        )
+        for transcript, (_fraction, _covered_kmers, _records, gaps) in ranked[:limit]
     )
 
 
 def format_contributing_records(
-    fractions: dict[str, tuple[float, int, list[str]]],
+    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
     supported_transcripts: list[str],
 ) -> str:
     return ";".join(
         f"{transcript}:{','.join(records)}"
         for transcript in supported_transcripts
-        for _fraction, _covered_kmers, records in [fractions.get(transcript, (0.0, 0, []))]
+        for _fraction, _covered_kmers, records, _gaps in [
+            fractions.get(transcript, (0.0, 0, [], empty_gap_summary()))
+        ]
     )
 
 

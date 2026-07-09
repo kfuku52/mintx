@@ -193,6 +193,25 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
         self.assertEqual(coverage_rows[0]["merged"], "false")
         self.assertIn("g1_i1:", coverage_rows[0]["supported_transcript_fractions"])
         self.assertIn("MinTx_c1_g1_i2", coverage_rows[0]["contributing_records"])
+        self.assertIn("g1_i1:left=0:right=0:internal=0", coverage_rows[0]["top_transcript_gaps"])
+        self.assertIn("g1_i2:left=0:right=0:internal=0", coverage_rows[0]["top_transcript_gaps"])
+
+    def test_coverage_gap_summary_counts_terminal_and_internal_gaps(self) -> None:
+        seq = "AAAACAAAGAAATAAA"
+        covered = {
+            eval_calls.canonical_kmer("CAAA"),
+            eval_calls.canonical_kmer("AAAG"),
+            eval_calls.canonical_kmer("AGAA"),
+            eval_calls.canonical_kmer("GAAA"),
+            eval_calls.canonical_kmer("AAAT"),
+        }
+
+        gaps = eval_calls.coverage_gap_summary(seq, covered, 4)
+
+        self.assertEqual(gaps["left_missing_kmers"], 4)
+        self.assertEqual(gaps["right_missing_kmers"], 3)
+        self.assertEqual(gaps["internal_missing_kmers"], 1)
+        self.assertEqual(gaps["covered_runs"], 2)
 
     def test_detects_merged_output_gene_group(self) -> None:
         truth_records = {

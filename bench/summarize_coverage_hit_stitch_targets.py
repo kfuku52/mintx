@@ -46,6 +46,7 @@ def target_rows(path: Path, target_fraction: float, near_fraction: float) -> lis
     rows = []
     for row in read_tsv(path):
         top = parse_top_transcript_fractions(row.get("top_transcript_fractions", ""))
+        gaps = parse_top_transcript_gaps(row.get("top_transcript_gaps", ""))
         near = [(tx, fraction, kmers) for tx, fraction, kmers in top if fraction >= near_fraction]
         below = [(tx, fraction, kmers) for tx, fraction, kmers in near if fraction < target_fraction]
         if not below:
@@ -67,7 +68,24 @@ def target_rows(path: Path, target_fraction: float, near_fraction: float) -> lis
                 "max_missing_fraction": format_float(
                     max(target_fraction - fraction for _tx, fraction, _kmers in below)
                 ),
+                "near_target_left_missing_kmers": ",".join(
+                    str(gaps.get(tx, {}).get("left", ""))
+                    for tx, _fraction, _kmers in below
+                ),
+                "near_target_right_missing_kmers": ",".join(
+                    str(gaps.get(tx, {}).get("right", ""))
+                    for tx, _fraction, _kmers in below
+                ),
+                "near_target_internal_missing_kmers": ",".join(
+                    str(gaps.get(tx, {}).get("internal", ""))
+                    for tx, _fraction, _kmers in below
+                ),
+                "near_target_covered_runs": ",".join(
+                    str(gaps.get(tx, {}).get("covered_runs", ""))
+                    for tx, _fraction, _kmers in below
+                ),
                 "top_transcript_fractions": row.get("top_transcript_fractions", ""),
+                "top_transcript_gaps": row.get("top_transcript_gaps", ""),
                 "contributing_records": row.get("contributing_records", ""),
                 "record_ids": ",".join(record_ids),
             }
@@ -88,6 +106,28 @@ def parse_top_transcript_fractions(value: str) -> list[tuple[str, float, int]]:
             parsed.append((transcript, float(fraction), int(kmers)))
         except ValueError:
             continue
+    return parsed
+
+
+def parse_top_transcript_gaps(value: str) -> dict[str, dict[str, int]]:
+    parsed = {}
+    for item in value.split(";"):
+        if not item:
+            continue
+        parts = item.split(":")
+        if len(parts) < 2:
+            continue
+        transcript = parts[0]
+        values = {}
+        for field in parts[1:]:
+            if "=" not in field:
+                continue
+            key, raw = field.split("=", 1)
+            try:
+                values[key] = int(raw)
+            except ValueError:
+                continue
+        parsed[transcript] = values
     return parsed
 
 
@@ -121,7 +161,12 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
         "near_target_count",
         "min_near_fraction",
         "max_missing_fraction",
+        "near_target_left_missing_kmers",
+        "near_target_right_missing_kmers",
+        "near_target_internal_missing_kmers",
+        "near_target_covered_runs",
         "top_transcript_fractions",
+        "top_transcript_gaps",
         "contributing_records",
         "record_ids",
     ]
