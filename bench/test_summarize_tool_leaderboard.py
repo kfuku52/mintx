@@ -167,6 +167,71 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                 "1",
             )
 
+    def test_default_metrics_include_gene_isoform_classification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            mintx = row("seed1", "mintx", "0.80", "1.0", "100", "500")
+            trinity = row("seed1", "trinity", "0.80", "2.0", "200", "600")
+            mintx.update(
+                {
+                    "eval_gene_isoform_called_truth_gene_recall": "1.0",
+                    "eval_gene_isoform_called_truth_transcript_recall": "0.9",
+                    "eval_gene_isoform_output_gene_group_purity": "1.0",
+                    "eval_gene_isoform_output_gene_group_merge_rate": "0.0",
+                    "eval_gene_isoform_truth_gene_split_rate": "0.0",
+                    "eval_gene_isoform_same_output_gene_pair_precision": "1.0",
+                    "eval_gene_isoform_same_truth_gene_pair_recall": "1.0",
+                    "eval_gene_isoform_truth_transcript_overcall_rate": "0.0",
+                    "eval_gene_isoform_multi_isoform_gene_complete_call_recall": "0.75",
+                    "eval_gene_isoform_multi_isoform_gene_mean_best_isoform_fraction": "0.9",
+                }
+            )
+            trinity.update(
+                {
+                    "eval_gene_isoform_called_truth_gene_recall": "1.0",
+                    "eval_gene_isoform_called_truth_transcript_recall": "1.0",
+                    "eval_gene_isoform_output_gene_group_purity": "0.8",
+                    "eval_gene_isoform_output_gene_group_merge_rate": "0.2",
+                    "eval_gene_isoform_truth_gene_split_rate": "0.1",
+                    "eval_gene_isoform_same_output_gene_pair_precision": "0.8",
+                    "eval_gene_isoform_same_truth_gene_pair_recall": "0.9",
+                    "eval_gene_isoform_truth_transcript_overcall_rate": "0.2",
+                    "eval_gene_isoform_multi_isoform_gene_complete_call_recall": "1.0",
+                    "eval_gene_isoform_multi_isoform_gene_mean_best_isoform_fraction": "1.0",
+                }
+            )
+            write_tsv(summary, [mintx, trinity])
+            out = root / "leaderboard.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--quality-metric",
+                    "eval_gene_isoform_multi_isoform_gene_complete_call_recall",
+                ],
+                check=True,
+            )
+
+            rows = {item["tool_label"]: item for item in read_tsv(out)}
+            self.assertEqual(
+                rows["mintx"]["quality_metric"],
+                "eval_gene_isoform_multi_isoform_gene_complete_call_recall",
+            )
+            self.assertEqual(rows["mintx"]["mean_eval_path_full_recall"], "0.8")
+            self.assertEqual(rows["mintx"]["mean_eval_gene_isoform_output_gene_group_purity"], "1")
+            self.assertEqual(rows["mintx"]["win_groups_eval_gene_isoform_output_gene_group_merge_rate"], "1")
+            self.assertEqual(rows["mintx"]["mean_rank_eval_gene_isoform_truth_gene_split_rate"], "1")
+            self.assertEqual(rows["mintx"]["win_groups_eval_gene_isoform_same_truth_gene_pair_recall"], "1")
+            self.assertEqual(
+                rows["trinity"]["win_groups_eval_gene_isoform_multi_isoform_gene_complete_call_recall"],
+                "1",
+            )
+
     def test_pairs_tools_from_split_summary_files_by_dataset_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

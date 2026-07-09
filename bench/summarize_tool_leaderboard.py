@@ -45,6 +45,8 @@ QUALITY_CANDIDATES = [
 
 METRIC_SPECS = [
     ("quality", "higher"),
+    ("eval_full_interval_or_truth_contained_recall", "higher"),
+    ("eval_path_full_recall", "higher"),
     ("eval_interval_covered_recall", "higher"),
     ("eval_interval_covered_25_recall", "higher"),
     ("eval_interval_covered_50_recall", "higher"),
@@ -71,6 +73,16 @@ METRIC_SPECS = [
     ("eval_kmer_multi_gene_record_fraction", "lower"),
     ("eval_kmer_multi_copy_group_record_fraction", "lower"),
     ("eval_path_isoform_inflation", "lower"),
+    ("eval_gene_isoform_called_truth_gene_recall", "higher"),
+    ("eval_gene_isoform_called_truth_transcript_recall", "higher"),
+    ("eval_gene_isoform_output_gene_group_purity", "higher"),
+    ("eval_gene_isoform_output_gene_group_merge_rate", "lower"),
+    ("eval_gene_isoform_truth_gene_split_rate", "lower"),
+    ("eval_gene_isoform_same_output_gene_pair_precision", "higher"),
+    ("eval_gene_isoform_same_truth_gene_pair_recall", "higher"),
+    ("eval_gene_isoform_truth_transcript_overcall_rate", "lower"),
+    ("eval_gene_isoform_multi_isoform_gene_complete_call_recall", "higher"),
+    ("eval_gene_isoform_multi_isoform_gene_mean_best_isoform_fraction", "higher"),
 ]
 
 BASE_FIELDS = [
