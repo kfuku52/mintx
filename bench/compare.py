@@ -1326,6 +1326,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-prune-source-sink-rescue",
+        action="store_true",
+        help="prune pair-rejected source/sink rescue records from final component output",
+    )
+    parser.add_argument(
         "--mintx-component-source-sink-selected-tail-replay",
         action="store_true",
         help=(
@@ -4083,6 +4088,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 ),
                 "--component-source-sink-rescue-restore-min-solid-tail-kmers",
                 str(args.mintx_component_source_sink_rescue_restore_min_solid_tail_kmers),
+                *(
+                    ["--component-prune-source-sink-rescue"]
+                    if args.mintx_component_prune_source_sink_rescue
+                    else []
+                ),
                 *(
                     ["--component-source-sink-selected-tail-replay"]
                     if args.mintx_component_source_sink_selected_tail_replay

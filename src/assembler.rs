@@ -906,6 +906,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_prune_source_sink_short_low_bridge_max_min_bridge_support: u32,
 
+    /// Prune pair-rejected source/sink rescue records from final component output.
+    #[arg(long)]
+    pub component_prune_source_sink_rescue: bool,
+
     /// Prune short source/sink selected-similar-promote records at or below this length. Zero disables.
     #[arg(long, default_value_t = 0)]
     pub component_prune_source_sink_short_selected_similar_promote_max_bases: usize,
@@ -2096,6 +2100,8 @@ struct ComponentPathStats {
     source_sink_short_low_bridge_filtered_paths: usize,
     source_sink_short_low_bridge_max_bases: usize,
     source_sink_short_low_bridge_max_min_bridge_support: u32,
+    source_sink_rescue_filtered_paths: usize,
+    source_sink_rescue_prune_enabled: bool,
     source_sink_short_selected_similar_promote_filtered_paths: usize,
     source_sink_short_selected_similar_promote_max_bases: usize,
     repeated_boundary_join_filtered_paths: usize,
@@ -2420,6 +2426,7 @@ struct ComponentPathWriteConfig<'a> {
     source_sink_rescue_keep_terminal_overhang: bool,
     source_sink_rescue_restore_sequence: bool,
     source_sink_rescue_restore_min_solid_tail_kmers: usize,
+    source_sink_rescue_prune: bool,
     source_sink_selected_tail_replay: bool,
     source_sink_selected_tail_replay_min_bridge_support: u32,
     source_sink_selected_tail_replay_min_bridge_sum: u32,
@@ -3311,6 +3318,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_source_sink_rescue_restore_sequence,
                     source_sink_rescue_restore_min_solid_tail_kmers: args
                         .component_source_sink_rescue_restore_min_solid_tail_kmers,
+                    source_sink_rescue_prune: args.component_prune_source_sink_rescue,
                     source_sink_selected_tail_replay: args
                         .component_source_sink_selected_tail_replay,
                     source_sink_selected_tail_replay_min_bridge_support: args
@@ -8138,6 +8146,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_short_low_bridge_max_min_bridge_support\t{}",
             paths.source_sink_short_low_bridge_max_min_bridge_support
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_filtered_paths\t{}",
+            paths.source_sink_rescue_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_prune_enabled\t{}",
+            paths.source_sink_rescue_prune_enabled
         )?;
         writeln!(
             writer,
@@ -18925,6 +18943,22 @@ fn filter_source_sink_short_low_bridge_path_sequence_records(
     (records, removed)
 }
 
+fn filter_source_sink_rescue_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    enabled: bool,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if !enabled {
+        return (records, 0);
+    }
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .filter(|record| !path_sequence_record_has_source_sink_rescue_annotation(record))
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
+}
+
 fn filter_source_sink_short_selected_similar_promote_path_sequence_records(
     records: Vec<PathSequenceRecord>,
     max_bases: usize,
@@ -19093,6 +19127,12 @@ fn path_sequence_record_has_source_sink_annotation(record: &PathSequenceRecord) 
     record.path.starts_with("source_sink")
         || record.path.contains("|source_sink")
         || record.path.contains(":source_sink")
+}
+
+fn path_sequence_record_has_source_sink_rescue_annotation(record: &PathSequenceRecord) -> bool {
+    record.path.starts_with("source_sink_rescue")
+        || record.path.contains("|source_sink_rescue")
+        || record.path.contains(":source_sink_rescue")
 }
 
 fn path_sequence_record_has_source_sink_selected_similar_promote_annotation(
@@ -32905,6 +32945,12 @@ fn write_component_paths(
     if source_sink_short_low_bridge_filtered_paths > 0 {
         fit_records = component_fit_records(&records, unitigs);
     }
+    let (filtered, source_sink_rescue_filtered_paths) =
+        filter_source_sink_rescue_path_sequence_records(records, config.source_sink_rescue_prune);
+    records = filtered;
+    if source_sink_rescue_filtered_paths > 0 {
+        fit_records = component_fit_records(&records, unitigs);
+    }
     let (filtered, source_sink_short_selected_similar_promote_filtered_paths) =
         filter_source_sink_short_selected_similar_promote_path_sequence_records(
             records,
@@ -33240,6 +33286,8 @@ fn write_component_paths(
         source_sink_short_low_bridge_max_bases: config.source_sink_short_low_bridge_max_bases,
         source_sink_short_low_bridge_max_min_bridge_support: config
             .source_sink_short_low_bridge_max_min_bridge_support,
+        source_sink_rescue_filtered_paths,
+        source_sink_rescue_prune_enabled: config.source_sink_rescue_prune,
         source_sink_short_selected_similar_promote_filtered_paths,
         source_sink_short_selected_similar_promote_max_bases: config
             .source_sink_short_selected_similar_promote_max_bases,
@@ -43296,6 +43344,7 @@ mod tests {
             args.component_prune_source_sink_short_low_bridge_max_min_bridge_support,
             2
         );
+        assert!(!args.component_prune_source_sink_rescue);
         assert_eq!(
             args.component_prune_source_sink_short_selected_similar_promote_max_bases,
             600
@@ -45689,6 +45738,32 @@ mod tests {
         assert!(!filtered
             .iter()
             .any(|record| record.path == "source_sink_rescue:path"));
+    }
+
+    #[test]
+    fn source_sink_rescue_filter_removes_only_rescue_records() {
+        let rescue = test_path_sequence_record(0, b"AAAACCCCGGGG", "source_sink_rescue:path");
+        let selected_tail = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "source_sink_selected_tail_prefix:candidate=1",
+        );
+        let ordinary = test_path_sequence_record(0, b"AAAACCCCGGGG", "ordinary");
+
+        let (filtered, removed) = filter_source_sink_rescue_path_sequence_records(
+            vec![rescue, selected_tail, ordinary],
+            true,
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 2);
+        assert!(!filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:path"));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path.starts_with("source_sink_selected_tail")));
+        assert!(filtered.iter().any(|record| record.path == "ordinary"));
     }
 
     #[test]
@@ -48098,6 +48173,7 @@ mod tests {
             component_source_sink_candidate_records: None,
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
+            component_prune_source_sink_rescue: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -48430,6 +48506,7 @@ mod tests {
             component_source_sink_candidate_records: None,
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
+            component_prune_source_sink_rescue: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -48776,6 +48853,7 @@ mod tests {
             component_source_sink_candidate_records: None,
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
+            component_prune_source_sink_rescue: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,

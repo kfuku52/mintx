@@ -36,6 +36,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-len", type=int, default=200)
     parser.add_argument("--component-preset", choices=COMPONENT_PRESETS, default="degraded-recall")
     parser.add_argument(
+        "--component-prune-source-sink-rescue",
+        action="store_true",
+        help="forward MinTx --component-prune-source-sink-rescue for quality-gate probes",
+    )
+    parser.add_argument(
         "--primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="component-paths",
@@ -172,6 +177,8 @@ def build_mintx_command(
         "--component-preset",
         args.component_preset,
     ]
+    if args.component_prune_source_sink_rescue:
+        cmd.append("--component-prune-source-sink-rescue")
     if args.revcomp_left:
         cmd.append("--revcomp-left")
     if args.revcomp_right:

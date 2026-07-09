@@ -4,6 +4,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle790 implements an opt-in source/sink-rescue pruning probe for the
+gene/isoform SOTA track. The probe is intentionally **not** enabled by the
+default noisy/full-chase preset after the four-seed comparison showed useful
+rescues are mixed with artifacts.
+
+| cycle | mode | seed | records | full+contained recall | partial/full recall | chimeric rate | uncontained | isoform recall | complete multi-iso gene | same-gene pair recall | rescued records filtered |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle790 | baseline | seed7 | 37 | 0.292 | 0.958 | 0.108 | 4 | 0.875 | 0.500 | 0.311 | 0 |
+| Cycle790 | prune probe | seed7 | 35 | 0.292 | 0.958 | 0.057 | 2 | 0.875 | 0.500 | 0.317 | 3 |
+| Cycle790 | baseline | seed773 | 38 | 0.125 | 0.750 | 0.395 | 15 | 0.875 | 0.500 | 0.475 | 0 |
+| Cycle790 | prune probe | seed773 | 30 | 0.125 | 0.750 | 0.233 | 7 | 0.833 | 0.500 | 0.340 | 8 |
+| Cycle790 | baseline | seed11 | 31 | 0.125 | 0.750 | 0.355 | 11 | 0.750 | 0.250 | 0.516 | 0 |
+| Cycle790 | prune probe | seed11 | 23 | 0.125 | 0.750 | 0.130 | 3 | 0.667 | 0.125 | 0.333 | 9 |
+| Cycle790 | baseline | seed13 | 33 | 0.167 | 0.875 | 0.212 | 7 | 0.875 | 0.250 | 0.364 | 0 |
+| Cycle790 | prune probe | seed13 | 30 | 0.167 | 0.875 | 0.133 | 4 | 0.875 | 0.250 | 0.250 | 3 |
+
+The comparison table is
+`work/cycle790_source_sink_rescue_prune/cycle790_baseline_vs_prune_summary.tsv`.
+The probe consistently reduces chimeric rate and uncontained records, but it
+also removes useful isoform signal in seed773 and seed11. The resulting action
+is to keep `--component-prune-source-sink-rescue` as an explicit ablation/probe
+option, expose it through `bench/run_mintx_readext.py` and `bench/compare.py`,
+and leave the default preset unpruned. The next mutating cycle should split
+source-sink rescue records into keep/drop classes using additional
+truth-free evidence: same-component alternative support, isoform index within
+component, terminal support balance, and bridge-support density.
+
 Cycle789 adds a component-path quality diagnostic for the gene/isoform SOTA
 track. The new helper joins `evaluate_sim.py --per-record-out` rows with MinTx
 FASTA header signals and evaluates truth-free filter candidates, without

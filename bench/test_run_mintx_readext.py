@@ -83,6 +83,7 @@ class RunMintxReadextTests(unittest.TestCase):
             bucket_overflow="chunk",
             merge_fan_in=64,
             component_preset="degraded-recall",
+            component_prune_source_sink_rescue=False,
             primary_output_mode="component-paths",
             revcomp_left=False,
             revcomp_right=True,
@@ -98,7 +99,40 @@ class RunMintxReadextTests(unittest.TestCase):
         self.assertIn("--component-paths", cmd)
         self.assertEqual(cmd[cmd.index("--primary-output-mode") + 1], "component-paths")
         self.assertEqual(cmd[cmd.index("--component-preset") + 1], "degraded-recall")
+        self.assertNotIn("--component-prune-source-sink-rescue", cmd)
         self.assertIn("--revcomp-right", cmd)
+
+    def test_mintx_command_forwards_source_sink_rescue_prune_probe(self) -> None:
+        args = argparse.Namespace(
+            mintx_bin="mintx",
+            left="reads_1.fq",
+            right=None,
+            k=25,
+            min_count=4,
+            min_len=200,
+            counter="memory",
+            minimizer_len=12,
+            buckets=256,
+            max_bucket_kmers=1_000_000,
+            split_buckets=16,
+            max_split_depth=8,
+            bucket_overflow="chunk",
+            merge_fan_in=64,
+            component_preset="degraded-recall-full-chase-noisy",
+            component_prune_source_sink_rescue=True,
+            primary_output_mode="component-paths",
+            revcomp_left=False,
+            revcomp_right=False,
+        )
+
+        cmd = MODULE.build_mintx_command(
+            args,
+            Path("out"),
+            Path("raw_component.fa"),
+            Path("raw.report.tsv"),
+        )
+
+        self.assertIn("--component-prune-source-sink-rescue", cmd)
 
 
 if __name__ == "__main__":
