@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""Materialize read-derived bridge patch records for strict95 targets."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+ID_RE = re.compile(r"^(?P<gene>MinTx_c\d+_g\d+)_i(?P<isoform>\d+)(?:\b|$)")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assembly", required=True, type=Path)
+    parser.add_argument("--targets", required=True, type=Path)
+    parser.add_argument("--reads", action="append", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--candidate-out", required=True, type=Path)
+    parser.add_argument("-k", type=int, default=25)
+    parser.add_argument("--default-patch-bases", default="47,48")
+    parser.add_argument("--min-anchor-kmers", type=int, default=2)
+    parser.add_argument("--min-support", type=int, default=2)
+    parser.add_argument("--min-novel-kmers", type=int, default=1)
+    parser.add_argument("--candidate-multiplier", type=int, default=1)
+    parser.add_argument("--max-candidates-per-gene", type=int, default=16)
+    args = parser.parse_args()
+    if args.k <= 0:
+        parser.error("-k must be positive")
+    if args.min_anchor_kmers < 0:
+        parser.error("--min-anchor-kmers must be non-negative")
+    if args.min_support <= 0:
+        parser.error("--min-support must be positive")
+    if args.candidate_multiplier <= 0:
+        parser.error("--candidate-multiplier must be positive")
+
+    records = read_fasta_records(args.assembly)
+    targets = read_tsv(args.targets)
+    reads = []
+    for path in args.reads:
+        reads.extend(read_fastq_sequences(path))
+    default_patch_bases = parse_int_list(args.default_patch_bases)
+    patches, candidates, summary = materialize_patches(
+        records,
+        targets,
+        reads,
+        args.k,
+        default_patch_bases,
+        args.min_anchor_kmers,
+        args.min_support,
+        args.min_novel_kmers,
+        args.candidate_multiplier,
+        args.max_candidates_per_gene,
+    )
+    write_fasta(args.out, records + patches)
+    write_tsv(args.candidate_out, candidates)
+    write_summary(args.summary_out, summary)
+    print(args.out)
+    print(args.candidate_out)
+    print(args.summary_out)
+    return 0
+
+
+def materialize_patches(
+    records: list[dict[str, str]],
+    target_rows: list[dict[str, str]],
+    reads: list[str],
+    k: int,
+    default_patch_bases: list[int],
+    min_anchor_kmers: int,
+    min_support: int,
+    min_novel_kmers: int,
+    candidate_multiplier: int,
+    max_candidates_per_gene: int,
+) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
+    by_gene = records_by_gene(records)
+    next_isoforms = next_isoform_by_gene(records)
+    seen_by_gene: dict[str, set[str]] = defaultdict(set)
+    for record in records:
+        seen_by_gene[record.get("gene", "")].add(record["seq"])
+
+    patches = []
+    candidate_rows = []
+    target_genes = 0
+    skipped_no_gene_records = 0
+    skipped_no_candidates = 0
+    skipped_duplicate_sequences = 0
+    for row in target_rows:
+        gene = row.get("output_gene", "")
+        gene_records = by_gene.get(gene, [])
+        if not gene_records:
+            skipped_no_gene_records += 1
+            continue
+        target_genes += 1
+        gene_kmers = kmers_for_sequences((record["seq"] for record in gene_records), k)
+        patch_lengths = parse_patch_lengths(row, default_patch_bases)
+        need_by_length = Counter(patch_lengths)
+        if not need_by_length:
+            need_by_length.update(default_patch_bases)
+        for length in list(need_by_length):
+            need_by_length[length] *= candidate_multiplier
+        selected = select_gene_candidates(
+            reads,
+            gene_kmers,
+            seen_by_gene[gene],
+            need_by_length,
+            k,
+            min_anchor_kmers,
+            min_support,
+            min_novel_kmers,
+            max_candidates_per_gene,
+        )
+        if not selected:
+            skipped_no_candidates += 1
+        for candidate in selected:
+            candidate_rows.append(
+                {
+                    "output_gene": gene,
+                    "sequence": candidate.sequence,
+                    "patch_bases": str(len(candidate.sequence)),
+                    "support": str(candidate.support),
+                    "anchor_kmers": str(candidate.anchor_kmers),
+                    "novel_kmers": str(candidate.novel_kmers),
+                }
+            )
+            if candidate.sequence in seen_by_gene[gene]:
+                skipped_duplicate_sequences += 1
+                continue
+            seen_by_gene[gene].add(candidate.sequence)
+            isoform = next_isoforms.get(gene, 1)
+            next_isoforms[gene] = isoform + 1
+            patches.append(
+                {
+                    "header": (
+                        f"{gene}_i{isoform} "
+                        f"read_bridge_patch=1 "
+                        f"support={candidate.support} "
+                        f"anchor_kmers={candidate.anchor_kmers} "
+                        f"novel_kmers={candidate.novel_kmers} "
+                        f"patch_bases={len(candidate.sequence)}"
+                    ),
+                    "name": f"{gene}_i{isoform}",
+                    "seq": candidate.sequence,
+                    "gene": gene,
+                    "isoform": str(isoform),
+                }
+            )
+    return patches, candidate_rows, {
+        "input_records": str(len(records)),
+        "patch_records": str(len(patches)),
+        "output_records": str(len(records) + len(patches)),
+        "target_rows": str(len(target_rows)),
+        "target_genes": str(target_genes),
+        "reads": str(len(reads)),
+        "skipped_no_gene_records": str(skipped_no_gene_records),
+        "skipped_no_candidates": str(skipped_no_candidates),
+        "skipped_duplicate_sequences": str(skipped_duplicate_sequences),
+        "k": str(k),
+        "min_anchor_kmers": str(min_anchor_kmers),
+        "min_support": str(min_support),
+        "min_novel_kmers": str(min_novel_kmers),
+        "candidate_multiplier": str(candidate_multiplier),
+    }
+
+
+class Candidate:
+    def __init__(self, sequence: str, support: int, anchor_kmers: int, novel_kmers: int) -> None:
+        self.sequence = sequence
+        self.support = support
+        self.anchor_kmers = anchor_kmers
+        self.novel_kmers = novel_kmers
+
+
+def select_gene_candidates(
+    reads: list[str],
+    gene_kmers: set[str],
+    existing_sequences: set[str],
+    need_by_length: Counter[int],
+    k: int,
+    min_anchor_kmers: int,
+    min_support: int,
+    min_novel_kmers: int,
+    max_candidates_per_gene: int,
+) -> list[Candidate]:
+    counts: Counter[str] = Counter()
+    anchor_by_seq: dict[str, int] = {}
+    novel_by_seq: dict[str, int] = {}
+    lengths = sorted(length for length, need in need_by_length.items() if need > 0 and length >= k)
+    if not lengths:
+        return []
+    for read in reads:
+        read = read.upper()
+        read_kmers = [canonical(read[idx : idx + k]) for idx in range(0, len(read) - k + 1)]
+        anchor_count = sum(1 for item in set(read_kmers) if item in gene_kmers)
+        if anchor_count < min_anchor_kmers:
+            continue
+        for length in lengths:
+            if len(read) < length:
+                continue
+            for start in range(0, len(read) - length + 1):
+                seq = read[start : start + length]
+                if seq in existing_sequences or revcomp(seq) in existing_sequences:
+                    continue
+                novel = novel_kmer_count(seq, gene_kmers, k)
+                if novel < min_novel_kmers:
+                    continue
+                counts[seq] += 1
+                anchor_by_seq[seq] = max(anchor_by_seq.get(seq, 0), anchor_count)
+                novel_by_seq[seq] = novel
+    ranked = [
+        Candidate(seq, support, anchor_by_seq.get(seq, 0), novel_by_seq.get(seq, 0))
+        for seq, support in counts.items()
+        if support >= min_support
+    ]
+    ranked.sort(key=lambda item: (-item.novel_kmers, -item.support, -item.anchor_kmers, item.sequence))
+    selected = []
+    used = set(existing_sequences)
+    remaining = Counter(need_by_length)
+    for candidate in ranked:
+        length = len(candidate.sequence)
+        if remaining[length] <= 0:
+            continue
+        if is_redundant(candidate.sequence, used):
+            continue
+        selected.append(candidate)
+        used.add(candidate.sequence)
+        remaining[length] -= 1
+        if len(selected) >= max_candidates_per_gene or all(value <= 0 for value in remaining.values()):
+            break
+    return selected
+
+
+def is_redundant(seq: str, used: set[str]) -> bool:
+    rc = revcomp(seq)
+    return any(seq in item or item in seq or rc in item or item in rc for item in used)
+
+
+def novel_kmer_count(seq: str, gene_kmers: set[str], k: int) -> int:
+    return sum(
+        1
+        for idx in range(0, len(seq) - k + 1)
+        if canonical(seq[idx : idx + k]) not in gene_kmers
+    )
+
+
+def parse_patch_lengths(row: dict[str, str], default_patch_bases: list[int]) -> list[int]:
+    values = parse_int_list(row.get("near_target_bridge_patch_bases", ""))
+    if values:
+        return values
+    count = int(row.get("near_target_count") or "0")
+    if count > 0 and default_patch_bases:
+        return [default_patch_bases[0]] * count
+    return list(default_patch_bases)
+
+
+def parse_int_list(value: str) -> list[int]:
+    output = []
+    for item in value.replace(";", ",").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            output.append(int(item))
+        except ValueError:
+            continue
+    return output
+
+
+def kmers_for_sequences(sequences, k: int) -> set[str]:
+    kmers = set()
+    for seq in sequences:
+        for idx in range(0, len(seq) - k + 1):
+            kmers.add(canonical(seq[idx : idx + k]))
+    return kmers
+
+
+def canonical(seq: str) -> str:
+    rc = revcomp(seq)
+    return min(seq, rc)
+
+
+def revcomp(seq: str) -> str:
+    table = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+    return seq.translate(table)[::-1].upper()
+
+
+def records_by_gene(records: list[dict[str, str]]) -> dict[str, list[dict[str, str]]]:
+    output: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for record in records:
+        output[record.get("gene", "")].append(record)
+    return output
+
+
+def next_isoform_by_gene(records: list[dict[str, str]]) -> dict[str, int]:
+    next_isoforms = {}
+    for record in records:
+        gene = record.get("gene", "")
+        isoform = record.get("isoform", "")
+        if not gene or not isoform.isdigit():
+            continue
+        next_isoforms[gene] = max(next_isoforms.get(gene, 1), int(isoform) + 1)
+    return next_isoforms
+
+
+def read_fasta_records(path: Path) -> list[dict[str, str]]:
+    records = []
+    header = None
+    parts = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    records.append(record_from_parts(header, parts))
+                header = line[1:].strip()
+                parts = []
+            elif header is not None:
+                parts.append(line)
+    if header is not None:
+        records.append(record_from_parts(header, parts))
+    return records
+
+
+def record_from_parts(header: str, parts: list[str]) -> dict[str, str]:
+    name = header.split()[0]
+    match = ID_RE.match(name)
+    return {
+        "header": header,
+        "name": name,
+        "seq": "".join(parts).upper(),
+        "gene": match.group("gene") if match else name,
+        "isoform": match.group("isoform") if match else "",
+    }
+
+
+def read_fastq_sequences(path: Path) -> list[str]:
+    reads = []
+    with path.open() as handle:
+        while True:
+            header = handle.readline()
+            if not header:
+                break
+            seq = handle.readline().strip().upper()
+            handle.readline()
+            handle.readline()
+            reads.append(seq)
+    return reads
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_fasta(path: Path, records: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in records:
+            handle.write(f">{record['header']}\n")
+            seq = record["seq"]
+            for idx in range(0, len(seq), 80):
+                handle.write(f"{seq[idx:idx + 80]}\n")
+
+
+def write_summary(path: Path, summary: dict[str, str]) -> None:
+    write_tsv(path, [{"metric": key, "value": value} for key, value in summary.items()])
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        if fieldnames:
+            writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

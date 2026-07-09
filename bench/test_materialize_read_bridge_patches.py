@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Tests for materialize_read_bridge_patches.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("materialize_read_bridge_patches.py")
+
+
+class MaterializeReadBridgePatchesTest(unittest.TestCase):
+    def test_appends_supported_novel_read_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            targets = root / "targets.tsv"
+            reads = root / "reads.fq"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n")
+            targets.write_text(
+                "output_gene\tnear_target_bridge_patch_bases\tnear_target_count\n"
+                "MinTx_c1_g1\t6\t1\n"
+            )
+            reads.write_text(
+                "@r1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r2\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r3\nTTTTTTTTTT\n+\nIIIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--targets",
+                    str(targets),
+                    "--reads",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-support",
+                    "2",
+                ],
+                check=True,
+            )
+
+            fasta = read_fasta(out)
+            self.assertEqual(fasta["MinTx_c1_g1_i1"], "AAAACCCC")
+            self.assertEqual(fasta["MinTx_c1_g1_i2"], "AAAGGG")
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["patch_records"], "1")
+            self.assertEqual(metrics["skipped_no_candidates"], "0")
+            rows = read_tsv(candidates)
+            self.assertEqual(rows[0]["sequence"], "AAAGGG")
+            self.assertEqual(rows[0]["support"], "2")
+
+
+def read_fasta(path: Path) -> dict[str, str]:
+    records = {}
+    name = None
+    parts = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if name is not None:
+                    records[name] = "".join(parts)
+                name = line[1:].split()[0]
+                parts = []
+            else:
+                parts.append(line)
+    if name is not None:
+        records[name] = "".join(parts)
+    return records
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def read_metric_tsv(path: Path) -> dict[str, str]:
+    with path.open(newline="") as handle:
+        return {row["metric"]: row["value"] for row in csv.DictReader(handle, delimiter="\t")}
+
+
+if __name__ == "__main__":
+    unittest.main()
