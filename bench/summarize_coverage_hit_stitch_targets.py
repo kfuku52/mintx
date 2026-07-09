@@ -30,19 +30,30 @@ def main() -> int:
         default=0.90,
         help="minimum top transcript fraction to keep as a stitch/extend target",
     )
+    parser.add_argument(
+        "-k",
+        type=int,
+        default=25,
+        help="k-mer size used by the coverage-hit diagnostic",
+    )
     args = parser.parse_args()
     if not 0.0 <= args.near_fraction <= args.target_fraction <= 1.0:
         parser.error("require 0 <= --near-fraction <= --target-fraction <= 1")
 
     rows = []
     for path in args.coverage_hit:
-        rows.extend(target_rows(path, args.target_fraction, args.near_fraction))
+        rows.extend(target_rows(path, args.target_fraction, args.near_fraction, args.k))
     write_tsv(args.out, rows)
     print(args.out)
     return 0
 
 
-def target_rows(path: Path, target_fraction: float, near_fraction: float) -> list[dict[str, str]]:
+def target_rows(
+    path: Path,
+    target_fraction: float,
+    near_fraction: float,
+    k: int,
+) -> list[dict[str, str]]:
     rows = []
     for row in read_tsv(path):
         top = parse_top_transcript_fractions(row.get("top_transcript_fractions", ""))
@@ -58,6 +69,10 @@ def target_rows(path: Path, target_fraction: float, near_fraction: float) -> lis
         supported = parse_list(row.get("supported_transcripts", ""))
         genes = parse_list(row.get("supported_genes", ""))
         record_ids = parse_list(row.get("record_ids", ""))
+        main_spans = [
+            main_internal_span(str(gaps.get(tx, {}).get("internal_spans", "")))
+            for tx, _fraction, _kmers in below
+        ]
         rows.append(
             {
                 "source": source_name(path),
@@ -91,6 +106,16 @@ def target_rows(path: Path, target_fraction: float, near_fraction: float) -> lis
                 "near_target_internal_missing_spans": ";".join(
                     f"{tx}:{gaps.get(tx, {}).get('internal_spans', '')}"
                     for tx, _fraction, _kmers in below
+                ),
+                "near_target_main_internal_spans": ";".join(
+                    f"{tx}:{format_span(span)}"
+                    for (tx, _fraction, _kmers), span in zip(below, main_spans)
+                ),
+                "near_target_main_internal_kmers": ",".join(
+                    str(span_length(span)) for span in main_spans
+                ),
+                "near_target_bridge_patch_bases": ",".join(
+                    str(span_length(span) + k - 1 if span else 0) for span in main_spans
                 ),
                 "recommended_action": recommended_action(
                     [gaps.get(tx, {}) for tx, _fraction, _kmers in below]
@@ -159,6 +184,41 @@ def parse_contributing_records(value: str) -> dict[str, list[str]]:
     return parsed
 
 
+def main_internal_span(value: str) -> tuple[int, int] | None:
+    spans = parse_spans(value)
+    if not spans:
+        return None
+    return max(spans, key=lambda span: (span_length(span), -span[0]))
+
+
+def parse_spans(value: str) -> list[tuple[int, int]]:
+    spans = []
+    for item in value.split(","):
+        if not item or "-" not in item:
+            continue
+        left, right = item.split("-", 1)
+        try:
+            start = int(left)
+            end = int(right)
+        except ValueError:
+            continue
+        if end >= start:
+            spans.append((start, end))
+    return spans
+
+
+def span_length(span: tuple[int, int] | None) -> int:
+    if span is None:
+        return 0
+    return span[1] - span[0] + 1
+
+
+def format_span(span: tuple[int, int] | None) -> str:
+    if span is None:
+        return ""
+    return f"{span[0]}-{span[1]}"
+
+
 def recommended_action(gap_rows: list[dict[str, int | str]]) -> str:
     if any(int(row.get("internal", 0) or 0) > 0 or int(row.get("covered_runs", 0) or 0) > 1 for row in gap_rows):
         return "internal_bridge_or_patch"
@@ -202,6 +262,9 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
         "near_target_internal_missing_kmers",
         "near_target_covered_runs",
         "near_target_internal_missing_spans",
+        "near_target_main_internal_spans",
+        "near_target_main_internal_kmers",
+        "near_target_bridge_patch_bases",
         "recommended_action",
         "near_target_contributing_records",
         "top_transcript_fractions",

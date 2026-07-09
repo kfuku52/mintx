@@ -62,6 +62,8 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
                     "0.95",
                     "--near-fraction",
                     "0.90",
+                    "-k",
+                    "4",
                 ],
                 check=True,
             )
@@ -79,6 +81,9 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
             self.assertEqual(rows[0]["near_target_internal_missing_kmers"], "3")
             self.assertEqual(rows[0]["near_target_covered_runs"], "2")
             self.assertEqual(rows[0]["near_target_internal_missing_spans"], "tx2:5-7")
+            self.assertEqual(rows[0]["near_target_main_internal_spans"], "tx2:5-7")
+            self.assertEqual(rows[0]["near_target_main_internal_kmers"], "3")
+            self.assertEqual(rows[0]["near_target_bridge_patch_bases"], "6")
             self.assertEqual(rows[0]["recommended_action"], "internal_bridge_or_patch")
             self.assertEqual(rows[0]["near_target_contributing_records"], "tx2:r1,r2")
 
