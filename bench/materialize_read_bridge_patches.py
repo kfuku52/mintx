@@ -39,6 +39,8 @@ def main() -> int:
     parser.add_argument("--min-window-flank-anchor-kmers", type=int, default=0)
     parser.add_argument("--min-window-flank-sides", type=int, default=0)
     parser.add_argument("--min-window-flank-support", type=int, default=0)
+    parser.add_argument("--min-window-flank-union-sides", type=int, default=0)
+    parser.add_argument("--min-window-flank-side-support", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -75,9 +77,18 @@ def main() -> int:
         parser.error("--min-window-flank-sides must be 0, 1, or 2")
     if args.min_window_flank_support < 0:
         parser.error("--min-window-flank-support must be non-negative")
+    if not 0 <= args.min_window_flank_union_sides <= 2:
+        parser.error("--min-window-flank-union-sides must be 0, 1, or 2")
+    if args.min_window_flank_side_support < 0:
+        parser.error("--min-window-flank-side-support must be non-negative")
     if (
         args.min_window_flank_anchor_kmers <= 0
-        and (args.min_window_flank_sides or args.min_window_flank_support)
+        and (
+            args.min_window_flank_sides
+            or args.min_window_flank_support
+            or args.min_window_flank_union_sides
+            or args.min_window_flank_side_support
+        )
     ):
         parser.error(
             "--min-window-flank-anchor-kmers must be positive when requiring window flanks"
@@ -119,6 +130,8 @@ def main() -> int:
         args.min_window_flank_anchor_kmers,
         args.min_window_flank_sides,
         args.min_window_flank_support,
+        args.min_window_flank_union_sides,
+        args.min_window_flank_side_support,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -153,6 +166,8 @@ def materialize_patches(
     min_window_flank_anchor_kmers: int,
     min_window_flank_sides: int,
     min_window_flank_support: int,
+    min_window_flank_union_sides: int,
+    min_window_flank_side_support: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -208,6 +223,8 @@ def materialize_patches(
             min_window_flank_anchor_kmers,
             min_window_flank_sides,
             min_window_flank_support,
+            min_window_flank_union_sides,
+            min_window_flank_side_support,
             min_relative_support,
             collapse_overlap_bases,
             collapse_novel_jaccard,
@@ -235,6 +252,8 @@ def materialize_patches(
                     "window_left_flank_support": str(candidate.window_left_flank_support),
                     "window_right_flank_support": str(candidate.window_right_flank_support),
                     "window_both_flank_support": str(candidate.window_both_flank_support),
+                    "window_flank_union_sides": str(candidate.window_flank_union_sides),
+                    "window_flank_min_side_support": str(candidate.window_flank_min_side_support),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -255,6 +274,7 @@ def materialize_patches(
                         f"mate_sides={candidate.mate_sides} "
                         f"pair_mate_anchor_support={candidate.pair_mate_anchor_support} "
                         f"window_both_flank_support={candidate.window_both_flank_support} "
+                        f"window_flank_union_sides={candidate.window_flank_union_sides} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -285,6 +305,8 @@ def materialize_patches(
         "min_window_flank_anchor_kmers": str(min_window_flank_anchor_kmers),
         "min_window_flank_sides": str(min_window_flank_sides),
         "min_window_flank_support": str(min_window_flank_support),
+        "min_window_flank_union_sides": str(min_window_flank_union_sides),
+        "min_window_flank_side_support": str(min_window_flank_side_support),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -305,6 +327,10 @@ def gene_summary_row(
     mate_sides = [candidate.mate_sides for candidate in selected]
     pair_mate_anchor_support = [candidate.pair_mate_anchor_support for candidate in selected]
     window_both_flank_support = [candidate.window_both_flank_support for candidate in selected]
+    window_flank_union_sides = [candidate.window_flank_union_sides for candidate in selected]
+    window_flank_min_side_support = [
+        candidate.window_flank_min_side_support for candidate in selected
+    ]
     by_length = Counter(len(candidate.sequence) for candidate in selected)
     record_lengths = [len(record["seq"]) for record in gene_records]
     return {
@@ -332,6 +358,10 @@ def gene_summary_row(
         "max_pair_mate_anchor_support": str(max(pair_mate_anchor_support) if pair_mate_anchor_support else 0),
         "min_window_both_flank_support": str(min(window_both_flank_support) if window_both_flank_support else 0),
         "max_window_both_flank_support": str(max(window_both_flank_support) if window_both_flank_support else 0),
+        "min_window_flank_union_sides": str(min(window_flank_union_sides) if window_flank_union_sides else 0),
+        "max_window_flank_union_sides": str(max(window_flank_union_sides) if window_flank_union_sides else 0),
+        "min_window_flank_min_side_support": str(min(window_flank_min_side_support) if window_flank_min_side_support else 0),
+        "max_window_flank_min_side_support": str(max(window_flank_min_side_support) if window_flank_min_side_support else 0),
     }
 
 
@@ -364,6 +394,13 @@ class Candidate:
         self.window_left_flank_support = window_left_flank_support
         self.window_right_flank_support = window_right_flank_support
         self.window_both_flank_support = window_both_flank_support
+        self.window_flank_union_sides = int(window_left_flank_support > 0) + int(
+            window_right_flank_support > 0
+        )
+        self.window_flank_min_side_support = min(
+            window_left_flank_support,
+            window_right_flank_support,
+        )
 
 
 def select_gene_candidates(
@@ -382,6 +419,8 @@ def select_gene_candidates(
     min_window_flank_anchor_kmers: int,
     min_window_flank_sides: int,
     min_window_flank_support: int,
+    min_window_flank_union_sides: int,
+    min_window_flank_side_support: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     collapse_novel_jaccard: float,
@@ -507,6 +546,18 @@ def select_gene_candidates(
             for item in ranked
             if item.window_both_flank_support >= min_window_flank_support
         ]
+    if min_window_flank_union_sides:
+        ranked = [
+            item
+            for item in ranked
+            if item.window_flank_union_sides >= min_window_flank_union_sides
+        ]
+    if min_window_flank_side_support:
+        ranked = [
+            item
+            for item in ranked
+            if item.window_flank_min_side_support >= min_window_flank_side_support
+        ]
     if min_relative_support > 0:
         best_support_by_length: dict[int, int] = defaultdict(int)
         for item in ranked:
@@ -525,6 +576,8 @@ def select_gene_candidates(
             item.other_gene_novel_kmers,
             -item.novel_kmers,
             -item.support,
+            -item.window_flank_union_sides,
+            -item.window_flank_min_side_support,
             -item.window_both_flank_support,
             -item.pair_mate_anchor_support,
             -item.mate_sides,
