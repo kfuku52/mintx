@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Summarize coverage-hit groups that are close to a stricter isoform threshold."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from pathlib import Path
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--coverage-hit",
+        action="append",
+        type=Path,
+        required=True,
+        help="*.gene_isoform.coverage_hit.tsv; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--target-fraction",
+        type=float,
+        default=0.95,
+        help="fraction needed to count as robustly covered",
+    )
+    parser.add_argument(
+        "--near-fraction",
+        type=float,
+        default=0.90,
+        help="minimum top transcript fraction to keep as a stitch/extend target",
+    )
+    args = parser.parse_args()
+    if not 0.0 <= args.near_fraction <= args.target_fraction <= 1.0:
+        parser.error("require 0 <= --near-fraction <= --target-fraction <= 1")
+
+    rows = []
+    for path in args.coverage_hit:
+        rows.extend(target_rows(path, args.target_fraction, args.near_fraction))
+    write_tsv(args.out, rows)
+    print(args.out)
+    return 0
+
+
+def target_rows(path: Path, target_fraction: float, near_fraction: float) -> list[dict[str, str]]:
+    rows = []
+    for row in read_tsv(path):
+        top = parse_top_transcript_fractions(row.get("top_transcript_fractions", ""))
+        near = [(tx, fraction, kmers) for tx, fraction, kmers in top if fraction >= near_fraction]
+        below = [(tx, fraction, kmers) for tx, fraction, kmers in near if fraction < target_fraction]
+        if not below:
+            continue
+        supported = parse_list(row.get("supported_transcripts", ""))
+        genes = parse_list(row.get("supported_genes", ""))
+        record_ids = parse_list(row.get("record_ids", ""))
+        rows.append(
+            {
+                "source": source_name(path),
+                "coverage_hit": str(path),
+                "output_gene": row.get("output_gene", ""),
+                "records": row.get("records", str(len(record_ids))),
+                "supported_genes": ",".join(genes),
+                "supported_transcripts": ",".join(supported),
+                "near_target_transcripts": ",".join(tx for tx, _fraction, _kmers in below),
+                "near_target_count": str(len(below)),
+                "min_near_fraction": format_float(min(fraction for _tx, fraction, _kmers in below)),
+                "max_missing_fraction": format_float(
+                    max(target_fraction - fraction for _tx, fraction, _kmers in below)
+                ),
+                "top_transcript_fractions": row.get("top_transcript_fractions", ""),
+                "contributing_records": row.get("contributing_records", ""),
+                "record_ids": ",".join(record_ids),
+            }
+        )
+    return rows
+
+
+def parse_top_transcript_fractions(value: str) -> list[tuple[str, float, int]]:
+    parsed = []
+    for item in value.split(";"):
+        if not item:
+            continue
+        parts = item.rsplit(":", 2)
+        if len(parts) != 3:
+            continue
+        transcript, fraction, kmers = parts
+        try:
+            parsed.append((transcript, float(fraction), int(kmers)))
+        except ValueError:
+            continue
+    return parsed
+
+
+def source_name(path: Path) -> str:
+    name = path.name
+    suffix = ".gene_isoform.coverage_hit.tsv"
+    if name.endswith(suffix):
+        return name[: -len(suffix)]
+    return path.stem
+
+
+def parse_list(value: str) -> list[str]:
+    return [item for item in value.split(",") if item]
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "source",
+        "coverage_hit",
+        "output_gene",
+        "records",
+        "supported_genes",
+        "supported_transcripts",
+        "near_target_transcripts",
+        "near_target_count",
+        "min_near_fraction",
+        "max_missing_fraction",
+        "top_transcript_fractions",
+        "contributing_records",
+        "record_ids",
+    ]
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
