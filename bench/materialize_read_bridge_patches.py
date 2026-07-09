@@ -33,6 +33,7 @@ def main() -> int:
     parser.add_argument("--min-support", type=int, default=2)
     parser.add_argument("--min-novel-kmers", type=int, default=1)
     parser.add_argument("--min-unique-novel-kmers", type=int, default=0)
+    parser.add_argument("--min-mate-sides", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -48,6 +49,8 @@ def main() -> int:
         parser.error("--candidate-multiplier must be positive")
     if args.min_unique_novel_kmers < 0:
         parser.error("--min-unique-novel-kmers must be non-negative")
+    if not 0 <= args.min_mate_sides <= 2:
+        parser.error("--min-mate-sides must be 0, 1, or 2")
     if not 0.0 <= args.min_relative_support <= 1.0:
         parser.error("--min-relative-support must be between 0 and 1")
     if args.collapse_overlap_bases < 0:
@@ -65,8 +68,8 @@ def main() -> int:
         else read_tsv(args.targets)
     )
     reads = []
-    for path in args.reads:
-        reads.extend(read_fastq_sequences(path))
+    for idx, path in enumerate(args.reads, start=1):
+        reads.extend(read_fastq_entries(path, str(idx)))
     patches, candidates, gene_rows, summary = materialize_patches(
         records,
         targets,
@@ -77,6 +80,7 @@ def main() -> int:
         args.min_support,
         args.min_novel_kmers,
         args.min_unique_novel_kmers,
+        args.min_mate_sides,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -104,6 +108,7 @@ def materialize_patches(
     min_support: int,
     min_novel_kmers: int,
     min_unique_novel_kmers: int,
+    min_mate_sides: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -152,6 +157,7 @@ def materialize_patches(
             min_support,
             min_novel_kmers,
             min_unique_novel_kmers,
+            min_mate_sides,
             min_relative_support,
             collapse_overlap_bases,
             max_candidates_per_gene,
@@ -171,6 +177,9 @@ def materialize_patches(
                     "novel_kmers": str(candidate.novel_kmers),
                     "unique_novel_kmers": str(candidate.unique_novel_kmers),
                     "other_gene_novel_kmers": str(candidate.other_gene_novel_kmers),
+                    "mate_sides": str(candidate.mate_sides),
+                    "mate1_support": str(candidate.mate1_support),
+                    "mate2_support": str(candidate.mate2_support),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -188,6 +197,7 @@ def materialize_patches(
                         f"anchor_kmers={candidate.anchor_kmers} "
                         f"novel_kmers={candidate.novel_kmers} "
                         f"unique_novel_kmers={candidate.unique_novel_kmers} "
+                        f"mate_sides={candidate.mate_sides} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -212,6 +222,7 @@ def materialize_patches(
         "min_support": str(min_support),
         "min_novel_kmers": str(min_novel_kmers),
         "min_unique_novel_kmers": str(min_unique_novel_kmers),
+        "min_mate_sides": str(min_mate_sides),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -228,6 +239,7 @@ def gene_summary_row(
     unique_novel_kmers = [candidate.unique_novel_kmers for candidate in selected]
     other_gene_novel_kmers = [candidate.other_gene_novel_kmers for candidate in selected]
     anchor_kmers = [candidate.anchor_kmers for candidate in selected]
+    mate_sides = [candidate.mate_sides for candidate in selected]
     by_length = Counter(len(candidate.sequence) for candidate in selected)
     record_lengths = [len(record["seq"]) for record in gene_records]
     return {
@@ -249,6 +261,8 @@ def gene_summary_row(
         "max_other_gene_novel_kmers": str(max(other_gene_novel_kmers) if other_gene_novel_kmers else 0),
         "min_anchor_kmers": str(min(anchor_kmers) if anchor_kmers else 0),
         "max_anchor_kmers": str(max(anchor_kmers) if anchor_kmers else 0),
+        "min_mate_sides": str(min(mate_sides) if mate_sides else 0),
+        "max_mate_sides": str(max(mate_sides) if mate_sides else 0),
     }
 
 
@@ -261,6 +275,8 @@ class Candidate:
         novel_kmers: int,
         unique_novel_kmers: int,
         other_gene_novel_kmers: int,
+        mate1_support: int,
+        mate2_support: int,
     ) -> None:
         self.sequence = sequence
         self.support = support
@@ -268,6 +284,9 @@ class Candidate:
         self.novel_kmers = novel_kmers
         self.unique_novel_kmers = unique_novel_kmers
         self.other_gene_novel_kmers = other_gene_novel_kmers
+        self.mate1_support = mate1_support
+        self.mate2_support = mate2_support
+        self.mate_sides = int(mate1_support > 0) + int(mate2_support > 0)
 
 
 def select_gene_candidates(
@@ -280,6 +299,7 @@ def select_gene_candidates(
     min_support: int,
     min_novel_kmers: int,
     min_unique_novel_kmers: int,
+    min_mate_sides: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     max_candidates_per_gene: int,
@@ -290,11 +310,12 @@ def select_gene_candidates(
     novel_by_seq: dict[str, int] = {}
     unique_novel_by_seq: dict[str, int] = {}
     other_gene_novel_by_seq: dict[str, int] = {}
+    mate_support_by_seq: dict[str, Counter[str]] = defaultdict(Counter)
     other_gene_kmers_for_gene = other_gene_kmers_for_gene or set()
     lengths = sorted(length for length, need in need_by_length.items() if need > 0 and length >= k)
     if not lengths:
         return []
-    for read in reads:
+    for read, mate in reads:
         read = read.upper()
         read_kmers = [canonical(read[idx : idx + k]) for idx in range(0, len(read) - k + 1)]
         anchor_count = sum(1 for item in set(read_kmers) if item in gene_kmers)
@@ -319,6 +340,7 @@ def select_gene_candidates(
                 if unique_novel < min_unique_novel_kmers:
                     continue
                 counts[seq] += 1
+                mate_support_by_seq[seq][mate] += 1
                 anchor_by_seq[seq] = max(anchor_by_seq.get(seq, 0), anchor_count)
                 novel_by_seq[seq] = novel
                 unique_novel_by_seq[seq] = unique_novel
@@ -331,10 +353,14 @@ def select_gene_candidates(
             novel_by_seq.get(seq, 0),
             unique_novel_by_seq.get(seq, 0),
             other_gene_novel_by_seq.get(seq, 0),
+            mate_support_by_seq[seq].get("1", 0),
+            mate_support_by_seq[seq].get("2", 0),
         )
         for seq, support in counts.items()
         if support >= min_support
     ]
+    if min_mate_sides:
+        ranked = [item for item in ranked if item.mate_sides >= min_mate_sides]
     if min_relative_support > 0:
         best_support_by_length: dict[int, int] = defaultdict(int)
         for item in ranked:
@@ -353,6 +379,7 @@ def select_gene_candidates(
             item.other_gene_novel_kmers,
             -item.novel_kmers,
             -item.support,
+            -item.mate_sides,
             -item.anchor_kmers,
             item.sequence,
         )
@@ -556,6 +583,10 @@ def record_from_parts(header: str, parts: list[str]) -> dict[str, str]:
 
 
 def read_fastq_sequences(path: Path) -> list[str]:
+    return [seq for seq, _mate in read_fastq_entries(path, "")]
+
+
+def read_fastq_entries(path: Path, default_mate: str = "") -> list[tuple[str, str]]:
     reads = []
     with path.open() as handle:
         while True:
@@ -565,8 +596,17 @@ def read_fastq_sequences(path: Path) -> list[str]:
             seq = handle.readline().strip().upper()
             handle.readline()
             handle.readline()
-            reads.append(seq)
+            reads.append((seq, mate_from_header(header, default_mate)))
     return reads
+
+
+def mate_from_header(header: str, default_mate: str = "") -> str:
+    token = header.strip().split()[0]
+    if token.endswith("/1"):
+        return "1"
+    if token.endswith("/2"):
+        return "2"
+    return default_mate
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
