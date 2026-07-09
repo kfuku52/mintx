@@ -15924,26 +15924,115 @@ fn write_path_sequence_records_fasta<W: Write>(
 }
 
 fn component_path_record_ids(records: &[PathSequenceRecord]) -> Vec<String> {
-    let mut next_isoform_by_component = HashMap::<usize, usize>::new();
+    let gene_group_indices = component_path_gene_group_indices(records);
+    let mut next_isoform_by_component_group = HashMap::<(usize, usize), usize>::new();
     records
         .iter()
-        .map(|record| {
-            let isoform_index = next_isoform_by_component
-                .entry(record.component_id)
+        .zip(gene_group_indices.iter())
+        .map(|(record, &gene_group_index)| {
+            let isoform_index = next_isoform_by_component_group
+                .entry((record.component_id, gene_group_index))
                 .and_modify(|next| *next = next.saturating_add(1))
                 .or_insert(1);
-            component_path_record_id(record.component_id, *isoform_index)
+            component_path_record_id(record.component_id, gene_group_index, *isoform_index)
         })
         .collect()
 }
 
-fn component_path_record_id(component_id: usize, isoform_index: usize) -> String {
+const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 200;
+
+fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usize> {
+    let mut gene_group_indices = vec![1_usize; records.len()];
+    for indices in component_record_indices(records).into_values() {
+        if indices.len() <= 1 {
+            continue;
+        }
+        let mut parents: Vec<usize> = (0..indices.len()).collect();
+        for left_local in 0..indices.len() {
+            for right_local in (left_local + 1)..indices.len() {
+                if component_path_records_same_gene_group(
+                    &records[indices[left_local]],
+                    &records[indices[right_local]],
+                ) {
+                    union_component_gene_group(&mut parents, left_local, right_local);
+                }
+            }
+        }
+        let mut next_group_index = 1_usize;
+        let mut group_by_root = HashMap::<usize, usize>::new();
+        for (local_idx, &record_idx) in indices.iter().enumerate() {
+            let root = find_component_gene_group_root(&mut parents, local_idx);
+            let group_index = *group_by_root.entry(root).or_insert_with(|| {
+                let group_index = next_group_index;
+                next_group_index = next_group_index.saturating_add(1);
+                group_index
+            });
+            gene_group_indices[record_idx] = group_index;
+        }
+    }
+    gene_group_indices
+}
+
+fn component_path_records_same_gene_group(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> bool {
+    if component_path_records_share_unitig(left, right)
+        || sequence_contains(&left.seq, &right.seq)
+        || sequence_contains(&right.seq, &left.seq)
+    {
+        return true;
+    }
+    if left.seq.len().min(right.seq.len()) < COMPONENT_GENE_GROUP_MIN_SHARED_BASES {
+        return false;
+    }
+    longest_shared_substring_bases(&left.seq, &right.seq) >= COMPONENT_GENE_GROUP_MIN_SHARED_BASES
+}
+
+fn component_path_records_share_unitig(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> bool {
+    left.unitig_path.iter().any(|left_unitig| {
+        right
+            .unitig_path
+            .iter()
+            .any(|right_unitig| left_unitig == right_unitig)
+    })
+}
+
+fn find_component_gene_group_root(parents: &mut [usize], idx: usize) -> usize {
+    let parent = parents[idx];
+    if parent == idx {
+        return idx;
+    }
+    let root = find_component_gene_group_root(parents, parent);
+    parents[idx] = root;
+    root
+}
+
+fn union_component_gene_group(parents: &mut [usize], left: usize, right: usize) {
+    let left_root = find_component_gene_group_root(parents, left);
+    let right_root = find_component_gene_group_root(parents, right);
+    if left_root != right_root {
+        parents[right_root] = left_root;
+    }
+}
+
+fn component_path_record_id(
+    component_id: usize,
+    gene_group_index: usize,
+    isoform_index: usize,
+) -> String {
     let display_component_id = if component_id == usize::MAX {
         0
     } else {
         component_id
     };
-    format!("MinTx_c{}_g1_i{}", display_component_id, isoform_index)
+    format!(
+        "MinTx_c{}_g{}_i{}",
+        display_component_id, gene_group_index, isoform_index
+    )
 }
 
 fn write_boundary_join_candidate_diagnostics_fasta(
@@ -33879,6 +33968,27 @@ mod tests {
     }
 
     #[test]
+    fn component_path_ids_split_disjoint_records_into_gene_groups() {
+        let left = test_path_sequence_record_with_unitigs(7, &[10], b"AAAACCCCGGGG", "left", 0, 0);
+        let right =
+            test_path_sequence_record_with_unitigs(7, &[20], b"TTTTGGGGCCCC", "right", 0, 0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g2_i1"]);
+    }
+
+    #[test]
+    fn component_path_ids_keep_shared_unitigs_as_isoforms() {
+        let left =
+            test_path_sequence_record_with_unitigs(7, &[10, 11], b"AAAACCCCGGGG", "left", 0, 0);
+        let right =
+            test_path_sequence_record_with_unitigs(7, &[11, 12], b"TTTTGGGGCCCC", "right", 0, 0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
     fn component_confidence_row_reports_pair_evidence() {
         let mut record = test_path_sequence_record(0, b"AAAACCCCGGGG", "pair_supported");
         record.unitig_path = (0..=10).collect();
@@ -33905,7 +34015,7 @@ mod tests {
             0,
             &record,
             fit,
-            &[component_path_record_id(record.component_id, 1)],
+            &[component_path_record_id(record.component_id, 1, 1)],
             &pair_links,
             ComponentInternalDeleteEvidence::default(),
         )
@@ -33952,8 +34062,8 @@ mod tests {
             },
         ];
         let record_ids = [
-            component_path_record_id(soft.component_id, 1),
-            component_path_record_id(hard.component_id, 2),
+            component_path_record_id(soft.component_id, 1, 1),
+            component_path_record_id(hard.component_id, 1, 2),
         ];
         write_component_tier_fasta(
             &mut output,
