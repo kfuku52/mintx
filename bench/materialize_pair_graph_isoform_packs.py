@@ -52,6 +52,7 @@ SUMMARY_FIELDS = [
     "mean_selected_total_pair_link_reads",
     "mean_selected_min_pair_link_reads",
     "max_selected_union_records",
+    "max_selected_max_size_packs",
     "unique_kmer_sum_penalty",
     "spacer_bases",
 ]
@@ -78,6 +79,12 @@ def main() -> int:
         type=int,
         default=0,
         help="maximum distinct records used by selected packs in one output gene; 0 disables",
+    )
+    parser.add_argument(
+        "--max-selected-max-size-packs",
+        type=int,
+        default=0,
+        help="maximum selected packs at --max-pack-records per output gene; 0 disables",
     )
     parser.add_argument(
         "--unique-kmer-sum-penalty",
@@ -107,6 +114,8 @@ def main() -> int:
         parser.error("--max-selected-jaccard must be in 0..1")
     if args.max_selected_union_records < 0:
         parser.error("--max-selected-union-records must be non-negative")
+    if args.max_selected_max_size_packs < 0:
+        parser.error("--max-selected-max-size-packs must be non-negative")
     if args.unique_kmer_sum_penalty < 0.0:
         parser.error("--unique-kmer-sum-penalty must be non-negative")
     if args.spacer_bases <= 0:
@@ -189,6 +198,20 @@ def materialize_pair_graph_packs(
                 row["status"] = "selection_union_filtered"
                 details.append(row)
                 continue
+            if (
+                args.max_selected_max_size_packs
+                and as_int(row["pack_record_count"]) >= args.max_pack_records
+                and sum(
+                    1
+                    for prev in selected
+                    if as_int(prev["pack_record_count"]) >= args.max_pack_records
+                )
+                >= args.max_selected_max_size_packs
+            ):
+                row = dict(row)
+                row["status"] = "selection_max_size_filtered"
+                details.append(row)
+                continue
             selected.append(row)
             if len(selected) >= args.max_packs_per_group:
                 break
@@ -235,6 +258,7 @@ def materialize_pair_graph_packs(
         "mean_selected_total_pair_link_reads": fmt(mean(as_int(row["total_pair_link_reads"]) for row in selected_rows)),
         "mean_selected_min_pair_link_reads": fmt(mean(as_int(row["min_pair_link_reads"]) for row in selected_rows)),
         "max_selected_union_records": str(args.max_selected_union_records),
+        "max_selected_max_size_packs": str(args.max_selected_max_size_packs),
         "unique_kmer_sum_penalty": fmt(args.unique_kmer_sum_penalty),
         "spacer_bases": str(args.spacer_bases),
     }
