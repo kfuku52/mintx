@@ -187,6 +187,9 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                     "eval_gene_isoform_multi_isoform_gene_mean_best_isoform_fraction": "0.9",
                     "eval_gene_isoform_multi_hit_multi_isoform_gene_complete_call_recall": "1.0",
                     "eval_gene_isoform_multi_hit_output_gene_group_merge_rate": "0.0",
+                    "eval_gene_isoform_coverage_hit_multi_isoform_gene_complete_call_recall": "1.0",
+                    "eval_gene_isoform_coverage_hit_output_gene_group_purity": "1.0",
+                    "eval_gene_isoform_coverage_hit_output_gene_group_merge_rate": "0.0",
                 }
             )
             trinity.update(
@@ -203,6 +206,9 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                     "eval_gene_isoform_multi_isoform_gene_mean_best_isoform_fraction": "1.0",
                     "eval_gene_isoform_multi_hit_multi_isoform_gene_complete_call_recall": "1.0",
                     "eval_gene_isoform_multi_hit_output_gene_group_merge_rate": "0.1",
+                    "eval_gene_isoform_coverage_hit_multi_isoform_gene_complete_call_recall": "1.0",
+                    "eval_gene_isoform_coverage_hit_output_gene_group_purity": "0.8",
+                    "eval_gene_isoform_coverage_hit_output_gene_group_merge_rate": "0.1",
                 }
             )
             write_tsv(summary, [mintx, trinity])
@@ -241,6 +247,14 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             )
             self.assertEqual(
                 rows["mintx"]["win_groups_eval_gene_isoform_multi_hit_output_gene_group_merge_rate"],
+                "1",
+            )
+            self.assertEqual(
+                rows["mintx"]["mean_eval_gene_isoform_coverage_hit_multi_isoform_gene_complete_call_recall"],
+                "1",
+            )
+            self.assertEqual(
+                rows["mintx"]["win_groups_eval_gene_isoform_coverage_hit_output_gene_group_merge_rate"],
                 "1",
             )
 

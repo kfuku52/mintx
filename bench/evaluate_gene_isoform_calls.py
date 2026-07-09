@@ -92,11 +92,22 @@ def main(argv: list[str] | None = None) -> int:
         default=0.95,
         help="record k-mer fraction for secondary multi-hit isoform support metrics",
     )
+    parser.add_argument(
+        "--coverage-hit-min-transcript-kmer-fraction",
+        type=float,
+        default=0.90,
+        help=(
+            "transcript k-mer fraction for output-gene union coverage isoform "
+            "support metrics"
+        ),
+    )
     args = parser.parse_args(argv)
     if not 0.0 <= args.min_record_kmer_fraction <= 1.0:
         parser.error("--min-record-kmer-fraction must be between 0 and 1")
     if not 0.0 <= args.multi_hit_min_record_kmer_fraction <= 1.0:
         parser.error("--multi-hit-min-record-kmer-fraction must be between 0 and 1")
+    if not 0.0 <= args.coverage_hit_min_transcript_kmer_fraction <= 1.0:
+        parser.error("--coverage-hit-min-transcript-kmer-fraction must be between 0 and 1")
 
     truth_records = read_fasta_records(Path(args.truth))
     assembly_records = read_fasta_records(Path(args.assembly))
@@ -144,11 +155,17 @@ def main(argv: list[str] | None = None) -> int:
         truth_gene,
         assembly_records,
         calls,
+        truth_kmers,
+        args.k,
+        args.coverage_hit_min_transcript_kmer_fraction,
         multi_hits,
     )
     metrics["tool_id_parser"] = parser_name(args.tool, args.id_parser)
     metrics["min_record_kmer_fraction"] = args.min_record_kmer_fraction
     metrics["multi_hit_min_record_kmer_fraction"] = args.multi_hit_min_record_kmer_fraction
+    metrics["coverage_hit_min_transcript_kmer_fraction"] = (
+        args.coverage_hit_min_transcript_kmer_fraction
+    )
     metrics["k"] = args.k
 
     write_metric_tsv(Path(args.out), metrics)
@@ -312,9 +329,13 @@ def summarize(
     truth_gene: dict[str, str],
     assembly_records: dict[str, FastaRecord],
     calls: dict[str, tuple[str, str]],
+    truth_kmers: dict[str, set[str]] | None = None,
+    k: int = 25,
+    coverage_hit_min_transcript_fraction: float = 0.90,
     multi_hits: list[MultiHit] | None = None,
 ) -> dict[str, int | float]:
     multi_hits = multi_hits or []
+    truth_kmers = truth_kmers or {name: kmers(record.seq, k) for name, record in truth_records.items()}
     truth_transcripts_by_gene = group_values(truth_gene)
     assignments_by_output_gene = group_assignments(assignments, "output_gene")
     assignments_by_truth_gene = group_assignments(assignments, "truth_gene")
@@ -396,6 +417,17 @@ def summarize(
         truth_transcripts_by_gene,
         multi_isoform_genes,
     )
+    coverage_hit_metrics = summarize_coverage_hit_isoform_support(
+        assembly_records,
+        calls,
+        truth_records,
+        truth_gene,
+        truth_kmers,
+        truth_transcripts_by_gene,
+        multi_isoform_genes,
+        k,
+        coverage_hit_min_transcript_fraction,
+    )
 
     metrics = {
         "truth_genes": len(truth_transcripts_by_gene),
@@ -445,6 +477,7 @@ def summarize(
         ),
     }
     metrics.update(multi_hit_metrics)
+    metrics.update(coverage_hit_metrics)
     return metrics
 
 
@@ -506,6 +539,113 @@ def summarize_multi_hit_isoform_support(
         "multi_hit_multi_isoform_gene_mean_best_isoform_fraction": (
             sum(best_isoform_fractions) / len(best_isoform_fractions)
             if best_isoform_fractions
+            else 0.0
+        ),
+    }
+
+
+def summarize_coverage_hit_isoform_support(
+    assembly_records: dict[str, FastaRecord],
+    calls: dict[str, tuple[str, str]],
+    truth_records: dict[str, FastaRecord],
+    truth_gene: dict[str, str],
+    truth_kmers: dict[str, set[str]],
+    truth_transcripts_by_gene: dict[str, list[str]],
+    multi_isoform_genes: dict[str, list[str]],
+    k: int,
+    min_transcript_fraction: float,
+) -> dict[str, int | float]:
+    record_kmers = {name: kmers(record.seq, k) for name, record in assembly_records.items()}
+    records_by_output_gene: dict[str, list[str]] = defaultdict(list)
+    for record, call in calls.items():
+        records_by_output_gene[call[0]].append(record)
+
+    supported_by_group: dict[str, set[str]] = {}
+    transcript_fraction_by_group: dict[str, dict[str, float]] = {}
+    for output_gene, records in records_by_output_gene.items():
+        supported = set()
+        fractions = {}
+        for transcript, tx_kmers in truth_kmers.items():
+            if not tx_kmers:
+                continue
+            covered: set[str] = set()
+            for record in records:
+                covered.update(record_kmers[record] & tx_kmers)
+            fraction = ratio(len(covered), len(tx_kmers))
+            if fraction >= min_transcript_fraction:
+                supported.add(transcript)
+                fractions[transcript] = fraction
+        supported_by_group[output_gene] = supported
+        transcript_fraction_by_group[output_gene] = fractions
+
+    pure_groups = 0
+    merged_groups = 0
+    called_truth_transcripts: set[str] = set()
+    called_truth_genes: set[str] = set()
+    for transcripts in supported_by_group.values():
+        genes = {truth_gene[transcript] for transcript in transcripts}
+        called_truth_transcripts.update(transcripts)
+        called_truth_genes.update(genes)
+        if not transcripts:
+            continue
+        if len(genes) <= 1:
+            pure_groups += 1
+        else:
+            merged_groups += 1
+
+    by_truth_gene: dict[str, set[str]] = defaultdict(set)
+    for output_gene, transcripts in supported_by_group.items():
+        for transcript in transcripts:
+            by_truth_gene[truth_gene[transcript]].add(output_gene)
+    split_truth_genes = sum(len(output_genes) > 1 for output_genes in by_truth_gene.values())
+
+    complete_multi_isoform_genes = 0
+    best_isoform_fractions = []
+    mean_supported_transcript_fractions = []
+    for gene, transcripts in multi_isoform_genes.items():
+        transcript_set = set(transcripts)
+        best = 0
+        best_fractions: list[float] = []
+        for output_gene, supported in supported_by_group.items():
+            genes = {truth_gene[transcript] for transcript in supported}
+            if genes != {gene}:
+                continue
+            called = supported & transcript_set
+            if len(called) > best:
+                best = len(called)
+                best_fractions = [
+                    transcript_fraction_by_group[output_gene][transcript]
+                    for transcript in called
+                ]
+        if best == len(transcript_set):
+            complete_multi_isoform_genes += 1
+        best_isoform_fractions.append(ratio(best, len(transcript_set)))
+        mean_supported_transcript_fractions.extend(best_fractions)
+
+    return {
+        "coverage_hit_called_truth_genes": len(called_truth_genes),
+        "coverage_hit_called_truth_gene_recall": ratio(
+            len(called_truth_genes), len(truth_transcripts_by_gene)
+        ),
+        "coverage_hit_called_truth_transcripts": len(called_truth_transcripts),
+        "coverage_hit_called_truth_transcript_recall": ratio(
+            len(called_truth_transcripts), len(truth_records)
+        ),
+        "coverage_hit_output_gene_group_purity": ratio(pure_groups, len(supported_by_group)),
+        "coverage_hit_output_gene_group_merge_rate": ratio(merged_groups, len(supported_by_group)),
+        "coverage_hit_split_truth_genes": split_truth_genes,
+        "coverage_hit_truth_gene_split_rate": ratio(split_truth_genes, len(by_truth_gene)),
+        "coverage_hit_multi_isoform_gene_complete_call_recall": ratio(
+            complete_multi_isoform_genes, len(multi_isoform_genes)
+        ),
+        "coverage_hit_multi_isoform_gene_mean_best_isoform_fraction": (
+            sum(best_isoform_fractions) / len(best_isoform_fractions)
+            if best_isoform_fractions
+            else 0.0
+        ),
+        "coverage_hit_mean_supported_transcript_fraction": (
+            sum(mean_supported_transcript_fractions) / len(mean_supported_transcript_fractions)
+            if mean_supported_transcript_fractions
             else 0.0
         ),
     }

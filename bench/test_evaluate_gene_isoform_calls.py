@@ -132,6 +132,56 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             "1.0",
         )
         self.assertEqual(metrics["multi_hit_output_gene_group_purity"], "1.0")
+        self.assertEqual(
+            metrics["coverage_hit_multi_isoform_gene_complete_call_recall"],
+            "0.0",
+        )
+
+    def test_coverage_hit_metrics_count_output_gene_union_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            truth = tmpdir / "truth.fa"
+            assembly = tmpdir / "asm.fa"
+            out = tmpdir / "metrics.tsv"
+            truth.write_text(
+                ">g1_i1 gene_id=g1\nAAAACCCCGGGGTTTT\n"
+                ">g1_i2 gene_id=g1\nAAAACCCCGGGGAAAA\n"
+            )
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCCGGGG\n"
+                ">MinTx_c1_g1_i2\nGGGGTTTT\n"
+                ">MinTx_c1_g1_i3\nGGGGAAAA\n"
+            )
+
+            self.assertEqual(
+                eval_calls.main(
+                    [
+                        "--truth",
+                        str(truth),
+                        "--assembly",
+                        str(assembly),
+                        "--tool",
+                        "mintx",
+                        "--out",
+                        str(out),
+                        "-k",
+                        "4",
+                        "--coverage-hit-min-transcript-kmer-fraction",
+                        "0.95",
+                    ]
+                ),
+                0,
+            )
+            metrics = read_metrics(out)
+
+        self.assertEqual(metrics["coverage_hit_called_truth_transcript_recall"], "1.0")
+        self.assertEqual(metrics["coverage_hit_output_gene_group_purity"], "1.0")
+        self.assertEqual(metrics["coverage_hit_output_gene_group_merge_rate"], "0.0")
+        self.assertEqual(metrics["coverage_hit_truth_gene_split_rate"], "0.0")
+        self.assertEqual(
+            metrics["coverage_hit_multi_isoform_gene_complete_call_recall"],
+            "1.0",
+        )
 
     def test_detects_merged_output_gene_group(self) -> None:
         truth_records = {

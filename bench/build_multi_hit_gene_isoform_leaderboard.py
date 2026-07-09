@@ -28,6 +28,11 @@ def main() -> int:
         default=0.95,
     )
     parser.add_argument(
+        "--coverage-hit-min-transcript-kmer-fraction",
+        type=float,
+        default=0.90,
+    )
+    parser.add_argument(
         "--quality-metric",
         default="eval_gene_isoform_multi_hit_multi_isoform_gene_complete_call_recall",
     )
@@ -39,7 +44,16 @@ def main() -> int:
     args.outdir.mkdir(parents=True, exist_ok=True)
     combined = []
     for index, row in enumerate(rows, start=1):
-        combined.append(evaluate_row(row, index, args.outdir, args.k, args.multi_hit_min_record_kmer_fraction))
+        combined.append(
+            evaluate_row(
+                row,
+                index,
+                args.outdir,
+                args.k,
+                args.multi_hit_min_record_kmer_fraction,
+                args.coverage_hit_min_transcript_kmer_fraction,
+            )
+        )
     write_tsv(args.summary_out, combined)
     if args.leaderboard_out:
         run_leaderboard(args.summary_out, args.leaderboard_out, args.quality_metric)
@@ -52,6 +66,7 @@ def evaluate_row(
     outdir: Path,
     k: int,
     multi_hit_min_record_kmer_fraction: float,
+    coverage_hit_min_transcript_kmer_fraction: float,
 ) -> dict[str, str]:
     tool = required(manifest_row, "tool")
     truth = required(manifest_row, "truth")
@@ -76,6 +91,8 @@ def evaluate_row(
         str(k),
         "--multi-hit-min-record-kmer-fraction",
         str(multi_hit_min_record_kmer_fraction),
+        "--coverage-hit-min-transcript-kmer-fraction",
+        str(coverage_hit_min_transcript_kmer_fraction),
     ]
     if manifest_row.get("id_parser"):
         command.extend(["--id-parser", manifest_row["id_parser"]])
