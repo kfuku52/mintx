@@ -41,10 +41,12 @@ class RunMintxReadextTests(unittest.TestCase):
             Path("raw.fa"),
             Path("extended.fa"),
             Path("extension.report.tsv"),
+            Path("extension.records.tsv"),
         )
 
         self.assertIn("--revcomp-right", cmd)
         self.assertEqual(cmd[cmd.index("--right") + 1], "reads_2.fq")
+        self.assertEqual(cmd[cmd.index("--record-report") + 1], "extension.records.tsv")
         self.assertEqual(cmd[cmd.index("--min-raw-kmer-count") + 1], "2")
         self.assertEqual(cmd[cmd.index("--suffix-min-support") + 1], "2")
         self.assertEqual(cmd[cmd.index("--min-novel-kmer-fraction") + 1], "0.12")

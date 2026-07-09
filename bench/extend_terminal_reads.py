@@ -24,6 +24,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--right", help="right paired-end FASTA/FASTQ reads")
     parser.add_argument("--out", required=True, help="extended output FASTA")
     parser.add_argument("--report", help="optional key/value TSV report")
+    parser.add_argument("--record-report", help="optional per-record extension TSV report")
     parser.add_argument("--revcomp-left", action="store_true")
     parser.add_argument("--revcomp-right", action="store_true")
     parser.add_argument("--k", type=int, default=25)
@@ -89,6 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         use_prefix=args.direction in {"suffix", "both"},
         use_suffix=args.direction in {"prefix", "both"},
     )
+    record_rows: list[dict[str, str]] = []
     extended, stats = extend_records(
         records,
         prefix_index,
@@ -107,6 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             suffix_max_add_per_side=args.suffix_max_add_per_side,
             direction=args.direction,
         ),
+        record_rows=record_rows,
     )
     write_fasta(Path(args.out), extended)
     stats.update(
@@ -132,6 +135,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if args.report:
         write_report(Path(args.report), stats)
+    if args.record_report:
+        write_record_report(Path(args.record_report), record_rows)
     return 0
 
 
@@ -255,6 +260,26 @@ def write_report(path: Path, stats: dict[str, str]) -> None:
             writer.writerow([key, stats[key]])
 
 
+def write_record_report(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames = [
+        "record",
+        "original_header",
+        "final_header",
+        "original_bases",
+        "final_bases",
+        "prefix_added_bases",
+        "suffix_added_bases",
+        "total_added_bases",
+        "prefix_steps",
+        "suffix_steps",
+        "changed",
+    ]
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def reverse_complement(seq: str) -> str:
     return seq.translate(DNA_COMPLEMENT)[::-1].upper()
 
@@ -300,6 +325,8 @@ def extend_records(
     suffix_index: dict[str, list[str]],
     raw_kmer_counts: Counter[str],
     config: ExtendConfig,
+    *,
+    record_rows: list[dict[str, str]] | None = None,
 ) -> tuple[list[tuple[str, str]], dict[str, str]]:
     extended_records: list[tuple[str, str]] = []
     changed_records = 0
@@ -311,6 +338,7 @@ def extend_records(
     suffix_steps = 0
 
     for name, original_seq in records:
+        original_name = name
         seq = original_seq
         added_prefix = 0
         added_suffix = 0
@@ -350,6 +378,22 @@ def extend_records(
             suffix_added_bases += added_suffix
             suffix_steps += record_suffix_steps
         extended_records.append((name, seq))
+        if record_rows is not None:
+            record_rows.append(
+                {
+                    "record": original_name.split()[0],
+                    "original_header": original_name,
+                    "final_header": name,
+                    "original_bases": str(len(original_seq)),
+                    "final_bases": str(len(seq)),
+                    "prefix_added_bases": str(added_prefix),
+                    "suffix_added_bases": str(added_suffix),
+                    "total_added_bases": str(added_prefix + added_suffix),
+                    "prefix_steps": str(record_prefix_steps),
+                    "suffix_steps": str(record_suffix_steps),
+                    "changed": "1" if added_prefix or added_suffix else "0",
+                }
+            )
 
     stats = {
         "read_terminal_extend_changed_records": str(changed_records),

@@ -66,6 +66,7 @@ def main() -> int:
     raw_report = outdir / "mintx_readext.raw_mintx.report.tsv"
     final_fasta = outdir / "mintx_readext.fa"
     extension_report = outdir / "mintx_readext.extension.report.tsv"
+    extension_record_report = outdir / "mintx_readext.extension.records.tsv"
     combined_report = outdir / "mintx_readext.report.tsv"
 
     mintx_cmd = build_mintx_command(args, outdir, raw_component, raw_report)
@@ -78,13 +79,16 @@ def main() -> int:
             extension_returncode="",
             mintx_report=raw_report,
             extension_report=extension_report,
+            extension_record_report=extension_record_report,
             mintx_cmd=mintx_cmd,
             extension_cmd=[],
             output_fasta=final_fasta,
         )
         return mintx_proc.returncode
 
-    extension_cmd = build_extension_command(args, raw_component, final_fasta, extension_report)
+    extension_cmd = build_extension_command(
+        args, raw_component, final_fasta, extension_report, extension_record_report
+    )
     extension_proc = subprocess.run(extension_cmd, text=True)
     write_combined_report(
         combined_report,
@@ -93,6 +97,7 @@ def main() -> int:
         extension_returncode=extension_proc.returncode,
         mintx_report=raw_report,
         extension_report=extension_report,
+        extension_record_report=extension_record_report,
         mintx_cmd=mintx_cmd,
         extension_cmd=extension_cmd,
         output_fasta=final_fasta,
@@ -157,6 +162,7 @@ def build_extension_command(
     raw_component: Path,
     final_fasta: Path,
     extension_report: Path,
+    extension_record_report: Path,
 ) -> list[str]:
     script = Path(__file__).with_name("extend_terminal_reads.py")
     cmd = [
@@ -170,6 +176,8 @@ def build_extension_command(
         str(final_fasta),
         "--report",
         str(extension_report),
+        "--record-report",
+        str(extension_record_report),
         "--k",
         str(args.readext_k),
         "--min-anchor",
@@ -210,6 +218,7 @@ def write_combined_report(
     extension_returncode: int | str,
     mintx_report: Path,
     extension_report: Path,
+    extension_record_report: Path,
     mintx_cmd: list[str],
     extension_cmd: list[str],
     output_fasta: Path,
@@ -219,6 +228,7 @@ def write_combined_report(
         "readext_mintx_returncode": str(mintx_returncode),
         "readext_extension_returncode": str(extension_returncode),
         "readext_output_fasta": str(output_fasta),
+        "readext_extension_record_report": str(extension_record_report),
         "readext_mintx_command": " ".join(mintx_cmd),
         "readext_extension_command": " ".join(extension_cmd),
     }

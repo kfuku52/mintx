@@ -40,6 +40,45 @@ class ExtendTerminalReadsTests(unittest.TestCase):
         self.assertEqual(extended[0][1], "AAACCCGGG")
         self.assertEqual(stats["read_terminal_extend_prefix_added_bases"], "3")
 
+    def test_record_rows_capture_per_record_extension_details(self) -> None:
+        reads = ["GGGAAA", "CCCTTT"]
+        records = [("rec1 old_header_note", "AAACCC")]
+        config = MODULE.ExtendConfig(
+            k=3,
+            min_anchor=3,
+            max_overlap=3,
+            min_support=1,
+            min_raw_kmer_count=1,
+            max_iters=4,
+            max_add_per_side=20,
+            direction="both",
+        )
+        prefix_index, suffix_index = MODULE.build_terminal_indexes(
+            reads, config.min_anchor, config.max_overlap, use_prefix=True, use_suffix=True
+        )
+        raw_counts = MODULE.count_raw_kmers(reads, config.k)
+        rows: list[dict[str, str]] = []
+
+        extended, stats = MODULE.extend_records(
+            records,
+            prefix_index,
+            suffix_index,
+            raw_counts,
+            config,
+            record_rows=rows,
+        )
+
+        self.assertEqual(extended[0][1], "GGGAAACCCTTT")
+        self.assertEqual(stats["read_terminal_extend_changed_records"], "1")
+        self.assertEqual(rows[0]["record"], "rec1")
+        self.assertEqual(rows[0]["original_header"], "rec1 old_header_note")
+        self.assertEqual(rows[0]["original_bases"], "6")
+        self.assertEqual(rows[0]["final_bases"], "12")
+        self.assertEqual(rows[0]["prefix_added_bases"], "3")
+        self.assertEqual(rows[0]["suffix_added_bases"], "3")
+        self.assertEqual(rows[0]["total_added_bases"], "6")
+        self.assertEqual(rows[0]["changed"], "1")
+
     def test_raw_kmer_guard_trims_unsupported_outer_prefix_bases(self) -> None:
         reads = ["GAAACCC", "AAACCC", "AAACCC"]
         records = [("rec1", "CCCGGG")]
@@ -152,6 +191,7 @@ class ExtendTerminalReadsTests(unittest.TestCase):
             reads = tmpdir / "reads.fq"
             output = tmpdir / "extended.fa"
             report = tmpdir / "report.tsv"
+            record_report = tmpdir / "records.tsv"
             assembly.write_text(">rec1\nCCCGGG\n")
             reads.write_text("@r1\nAAACCC\n+\nIIIIII\n@r2\nAAACCC\n+\nIIIIII\n")
 
@@ -165,6 +205,8 @@ class ExtendTerminalReadsTests(unittest.TestCase):
                     str(output),
                     "--report",
                     str(report),
+                    "--record-report",
+                    str(record_report),
                     "--k",
                     "3",
                     "--min-anchor",
@@ -179,6 +221,8 @@ class ExtendTerminalReadsTests(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertIn("AAACCCGGG", output.read_text())
             self.assertIn("read_terminal_extend_prefix_added_bases\t3", report.read_text())
+            self.assertIn("prefix_added_bases", record_report.read_text())
+            self.assertIn("rec1\trec1\t", record_report.read_text())
 
 
 if __name__ == "__main__":
