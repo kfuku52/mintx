@@ -31,7 +31,7 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                     "--outdir",
                     str(outdir),
                     "--tools",
-                    "mintx,mintx_precise",
+                    "mintx,mintx_isoform_clean,mintx_precise",
                     "--check-tools-only",
                     "--mintx-bin",
                     str(root / "missing-mintx"),
@@ -43,19 +43,28 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                 row["tool"]: row
                 for row in read_tsv(outdir / "summary.tsv")
             }
-            self.assertEqual(set(rows), {"mintx", "mintx_precise"})
+            self.assertEqual(set(rows), {"mintx", "mintx_isoform_clean", "mintx_precise"})
 
             mintx_cmd = shlex.split(rows["mintx"]["command"])
+            clean_cmd = shlex.split(rows["mintx_isoform_clean"]["command"])
             precise_cmd = shlex.split(rows["mintx_precise"]["command"])
             self.assertEqual(
                 flag_value(mintx_cmd, "--component-preset"),
                 "degraded-recall-full-chase-noisy",
             )
             self.assertEqual(
+                flag_value(clean_cmd, "--component-preset"),
+                "default",
+            )
+            self.assertEqual(
                 flag_value(precise_cmd, "--component-preset"),
                 "degraded-recall",
             )
             self.assertEqual(flag_value(mintx_cmd, "-o"), str(outdir / "mintx.fa"))
+            self.assertEqual(
+                flag_value(clean_cmd, "-o"),
+                str(outdir / "mintx_isoform_clean.fa"),
+            )
             self.assertEqual(
                 flag_value(precise_cmd, "-o"),
                 str(outdir / "mintx_precise.fa"),
@@ -82,7 +91,7 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                     "--outdir",
                     str(outdir),
                     "--tools",
-                    "mintx,mintx_precise",
+                    "mintx,mintx_isoform_clean,mintx_precise",
                     "--check-tools-only",
                     "--mintx-bin",
                     str(root / "missing-mintx"),

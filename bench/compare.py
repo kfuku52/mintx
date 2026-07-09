@@ -39,6 +39,7 @@ MINTX_DEFAULT_COMPONENT_PRESET = "degraded-recall-full-chase-noisy"
 MINTX_PRECISE_COMPONENT_PRESET = "degraded-recall"
 MINTX_DIRECT_TOOLS = {
     "mintx",
+    "mintx_isoform_clean",
     "mintx_precise",
     "mintx_swissprot_diamond",
     "mintx_swissprot_diamond_bowtie2",
@@ -625,7 +626,7 @@ def main() -> int:
         default="mintx,rnaspades,trinity,rnabloom,translig",
         help=(
             "comma-separated tools to include: "
-            "mintx,mintx_precise,mintx_swissprot_diamond,mintx_swissprot_sketch,"
+            "mintx,mintx_isoform_clean,mintx_precise,mintx_swissprot_diamond,mintx_swissprot_sketch,"
             "mintx_swissprot_diamond_bowtie2,mintx_swissprot_diamond_internal,"
             "mintx_swissprot_sketch_bowtie2,mintx_swissprot_sketch_internal,"
             "mintx_remap_bowtie2,mintx_remap_internal,mintx_adaptive,mintx_multimin,"
@@ -3464,6 +3465,8 @@ def mintx_component_preset_for_tool(args: argparse.Namespace, tool: str) -> str:
     requested = getattr(args, "mintx_component_preset", "default")
     if requested != "default":
         return requested
+    if tool == "mintx_isoform_clean":
+        return "default"
     if tool == "mintx_precise":
         return MINTX_PRECISE_COMPONENT_PRESET
     return MINTX_DEFAULT_COMPONENT_PRESET
@@ -4564,6 +4567,12 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
         mintx_version_cmd,
         mintx_profile_variant_command(args, mintx_cmd, outdir, "mintx_precise"),
     )
+    mintx_isoform_clean_tool = (
+        "mintx_isoform_clean",
+        mintx_exe,
+        mintx_version_cmd,
+        mintx_profile_variant_command(args, mintx_cmd, outdir, "mintx_isoform_clean"),
+    )
     mintx_profile_tools = [
         (
             tool,
@@ -4585,6 +4594,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
 
     return [
         mintx_tool,
+        mintx_isoform_clean_tool,
         mintx_precise_tool,
         *mintx_profile_tools,
         (
@@ -14754,6 +14764,7 @@ def resolve_executable(value: str) -> str | None:
 def parse_tool_selection(value: str) -> set[str]:
     known = {
         "mintx",
+        "mintx_isoform_clean",
         "mintx_precise",
         "mintx_swissprot_diamond",
         "mintx_swissprot_diamond_bowtie2",
