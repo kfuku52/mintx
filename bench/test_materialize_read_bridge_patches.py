@@ -291,6 +291,75 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             self.assertEqual(gene_rows["MinTx_c1_g1"]["selected_lengths"], "6:1")
             self.assertEqual(gene_rows["MinTx_c2_g1"]["selected_candidates"], "0")
 
+    def test_scan_all_respects_target_gene_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            allowlist = root / "allowlist.tsv"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            gene_summary = root / "gene_summary.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n>MinTx_c2_g1_i1\nGGGGTTTT\n")
+            reads.write_text(
+                "@r1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r2\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r3\nGGGGAAATTT\n+\nIIIIIIIIII\n"
+                "@r4\nGGGGAAATTT\n+\nIIIIIIIIII\n"
+            )
+            allowlist.write_text(
+                "output_gene\tnear_below_target_count\n"
+                "MinTx_c1_g1\t0\n"
+                "MinTx_c2_g1\t1\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--scan-all-output-genes",
+                    "--target-gene-allowlist",
+                    str(allowlist),
+                    "--target-gene-allowlist-positive-column",
+                    "near_below_target_count",
+                    "--reads",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "--gene-summary-out",
+                    str(gene_summary),
+                    "-k",
+                    "4",
+                    "--default-patch-bases",
+                    "6",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-support",
+                    "2",
+                ],
+                check=True,
+            )
+
+            fasta = read_fasta(out)
+            self.assertNotIn("MinTx_c1_g1_i2", fasta)
+            self.assertEqual(fasta["MinTx_c2_g1_i2"], "AAAGGG")
+            rows = read_tsv(candidates)
+            self.assertEqual([row["output_gene"] for row in rows], ["MinTx_c2_g1"])
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["target_rows"], "2")
+            self.assertEqual(metrics["target_genes"], "1")
+            self.assertEqual(metrics["target_gene_allowlist"], "1")
+            self.assertEqual(metrics["skipped_not_in_allowlist"], "1")
+            gene_rows = {row["output_gene"]: row for row in read_tsv(gene_summary)}
+            self.assertEqual(set(gene_rows), {"MinTx_c2_g1"})
+
     def test_filters_candidates_without_unique_novel_kmers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

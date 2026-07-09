@@ -27,6 +27,18 @@ def main() -> int:
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--candidate-out", required=True, type=Path)
     parser.add_argument("--gene-summary-out", type=Path)
+    parser.add_argument(
+        "--target-gene-allowlist",
+        type=Path,
+        help=(
+            "optional TSV/list of output_gene IDs to scan; useful for "
+            "truth-free coverage-deficit bridge targeting"
+        ),
+    )
+    parser.add_argument(
+        "--target-gene-allowlist-positive-column",
+        help="when reading a TSV allowlist, keep only rows where this numeric column is positive",
+    )
     parser.add_argument("-k", type=int, default=25)
     parser.add_argument("--default-patch-bases", default="47,48")
     parser.add_argument("--min-anchor-kmers", type=int, default=2)
@@ -121,6 +133,14 @@ def main() -> int:
         if args.scan_all_output_genes
         else read_tsv(args.targets)
     )
+    allowlist = (
+        read_gene_allowlist(
+            args.target_gene_allowlist,
+            args.target_gene_allowlist_positive_column,
+        )
+        if args.target_gene_allowlist
+        else None
+    )
     reads = []
     for idx, path in enumerate(args.reads, start=1):
         reads.extend(read_fastq_entries(path, str(idx)))
@@ -150,6 +170,7 @@ def main() -> int:
         args.collapse_overlap_bases,
         args.collapse_novel_jaccard,
         args.max_candidates_per_gene,
+        allowlist,
         "scan_all_output_genes" if args.scan_all_output_genes else "target_tsv",
     )
     write_fasta(args.out, records + patches)
@@ -189,6 +210,7 @@ def materialize_patches(
     collapse_overlap_bases: int,
     collapse_novel_jaccard: float,
     max_candidates_per_gene: int,
+    target_gene_allowlist: set[str] | None = None,
     target_mode: str = "target_tsv",
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
     by_gene = records_by_gene(records)
@@ -206,11 +228,15 @@ def materialize_patches(
     candidate_rows = []
     gene_summary_rows = []
     target_genes = 0
+    skipped_not_in_allowlist = 0
     skipped_no_gene_records = 0
     skipped_no_candidates = 0
     skipped_duplicate_sequences = 0
     for row in target_rows:
         gene = row.get("output_gene", "")
+        if target_gene_allowlist is not None and gene not in target_gene_allowlist:
+            skipped_not_in_allowlist += 1
+            continue
         gene_records = by_gene.get(gene, [])
         if not gene_records:
             skipped_no_gene_records += 1
@@ -329,6 +355,8 @@ def materialize_patches(
         "target_rows": str(len(target_rows)),
         "target_mode": target_mode,
         "target_genes": str(target_genes),
+        "target_gene_allowlist": str(len(target_gene_allowlist) if target_gene_allowlist is not None else 0),
+        "skipped_not_in_allowlist": str(skipped_not_in_allowlist),
         "reads": str(len(reads)),
         "skipped_no_gene_records": str(skipped_no_gene_records),
         "skipped_no_candidates": str(skipped_no_candidates),
@@ -1013,6 +1041,36 @@ def read_identity_from_header(header: str, default_mate: str = "") -> tuple[str,
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def read_gene_allowlist(path: Path, positive_column: str | None = None) -> set[str]:
+    genes: set[str] = set()
+    with path.open(newline="") as handle:
+        sample = handle.readline()
+        if not sample:
+            return genes
+        handle.seek(0)
+        first_fields = sample.rstrip("\n").split("\t")
+        if "output_gene" in first_fields:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                if positive_column and as_float(row.get(positive_column, "0")) <= 0:
+                    continue
+                gene = row.get("output_gene", "").strip()
+                if gene:
+                    genes.add(gene)
+        else:
+            for line in handle:
+                gene = line.strip().split("\t", 1)[0]
+                if gene:
+                    genes.add(gene)
+    return genes
+
+
+def as_float(value: str) -> float:
+    try:
+        return float(value or "0")
+    except ValueError:
+        return 0.0
 
 
 def write_fasta(path: Path, records: list[dict[str, str]]) -> None:
