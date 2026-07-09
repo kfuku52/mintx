@@ -24,6 +24,9 @@ DETAIL_FIELDS = [
     "output_gene",
     "pack_record_count",
     "pack_records",
+    "effective_pack_record_count",
+    "effective_pack_records",
+    "dropped_shared_records",
     "record_pairs",
     "linked_record_pairs",
     "linked_record_pair_fraction",
@@ -76,6 +79,9 @@ SUMMARY_FIELDS = [
     "variable_target_penalty",
     "candidate_core_records_per_group",
     "candidate_core_min_fraction",
+    "drop_selected_shared_records",
+    "min_effective_pack_records",
+    "selected_shared_records_dropped",
     "spacer_bases",
 ]
 
@@ -180,6 +186,17 @@ def main() -> int:
         default=0.50,
         help="minimum candidate occurrence fraction for --candidate-core-records-per-group",
     )
+    parser.add_argument(
+        "--drop-selected-shared-records",
+        action="store_true",
+        help="materialize selected packs after dropping records already assigned to earlier selected packs in the same group",
+    )
+    parser.add_argument(
+        "--min-effective-pack-records",
+        type=int,
+        default=1,
+        help="minimum records retained in a selected pack after --drop-selected-shared-records",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -228,6 +245,8 @@ def main() -> int:
         parser.error("--candidate-core-records-per-group must be non-negative")
     if not 0.0 <= args.candidate_core_min_fraction <= 1.0:
         parser.error("--candidate-core-min-fraction must be in 0..1")
+    if args.min_effective_pack_records <= 0:
+        parser.error("--min-effective-pack-records must be positive")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -256,6 +275,7 @@ def materialize_pair_graph_packs(
     groups = group_records(records)
     duplicate_packs = 0
     candidate_count = 0
+    total_dropped_shared_records = 0
 
     for output_gene, record_ids in sorted(groups.items()):
         pair_support, anchor_reads = score_record_pairs(
@@ -352,8 +372,16 @@ def materialize_pair_graph_packs(
             if len(selected) >= args.max_packs_per_group:
                 break
 
+        dropped_shared_records = assign_effective_selected_pack_records(selected, args)
+        total_dropped_shared_records += dropped_shared_records
         for row in selected:
-            record_ids_ = row["pack_records"].split(",")
+            if as_int(row["effective_pack_record_count"]) < args.min_effective_pack_records:
+                row["status"] = "effective_records_filtered"
+
+        for row in selected:
+            if row["status"] != "ok":
+                continue
+            record_ids_ = row["effective_pack_records"].split(",")
             seq = spacer.join(records[record_id]["seq"] for record_id in record_ids_)
             if seq in seen_sequences:
                 duplicate_packs += 1
@@ -372,6 +400,7 @@ def materialize_pair_graph_packs(
                         f"{pack_id} pair_graph_isoform_pack=1 "
                         f"pack_records={len(record_ids_)} "
                         f"pack_parts={','.join(record_ids_)} "
+                        f"original_pack_parts={row['pack_records']} "
                         f"pack_pair_score={row['score']} "
                         f"pack_total_pair_link_reads={row['total_pair_link_reads']}"
                     ),
@@ -407,6 +436,9 @@ def materialize_pair_graph_packs(
         "variable_target_penalty": fmt(args.variable_target_penalty),
         "candidate_core_records_per_group": str(args.candidate_core_records_per_group),
         "candidate_core_min_fraction": fmt(args.candidate_core_min_fraction),
+        "drop_selected_shared_records": str(bool(args.drop_selected_shared_records)),
+        "min_effective_pack_records": str(args.min_effective_pack_records),
+        "selected_shared_records_dropped": str(total_dropped_shared_records),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary
@@ -500,6 +532,9 @@ def score_candidate(
         "output_gene": output_gene,
         "pack_record_count": str(len(record_ids)),
         "pack_records": ",".join(record_ids),
+        "effective_pack_record_count": str(len(record_ids)),
+        "effective_pack_records": ",".join(record_ids),
+        "dropped_shared_records": "",
         "record_pairs": str(len(pairs)),
         "linked_record_pairs": str(linked_pairs),
         "linked_record_pair_fraction": fmt(linked_fraction),
@@ -658,6 +693,30 @@ def apply_core_features_to_candidate(
     row["variable_record_count"] = str(len(variable_record_ids))
     row["variable_records"] = ",".join(variable_record_ids)
     row["selection_score"] = fmt(selection_score)
+
+
+def assign_effective_selected_pack_records(
+    selected: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> int:
+    seen: set[str] = set()
+    dropped = 0
+    for row in selected:
+        records = row["pack_records"].split(",") if row["pack_records"] else []
+        if args.drop_selected_shared_records:
+            effective = [record_id for record_id in records if record_id not in seen]
+            if not effective and records:
+                effective = [records[0]]
+            dropped_records = [record_id for record_id in records if record_id not in effective]
+        else:
+            effective = records
+            dropped_records = []
+        seen.update(effective)
+        dropped += len(dropped_records)
+        row["effective_pack_record_count"] = str(len(effective))
+        row["effective_pack_records"] = ",".join(effective)
+        row["dropped_shared_records"] = ",".join(dropped_records)
+    return dropped
 
 
 def candidate_external_pair_links(

@@ -871,6 +871,79 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         self.assertEqual(selected[0]["core_record_count"], "2")
         self.assertEqual(selected[0]["variable_record_count"], "1")
 
+    def test_drop_selected_shared_records_materializes_effective_pack_parts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2\nTTTTGGGG\n"
+                ">MinTx_c1_g1_i3\nCCCCAAAA\n"
+                ">MinTx_c1_g1_i4\nGGGGTTTT\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@r2/1\nTTTTGGGG\n+\nFFFFFFFF\n"
+                "@r3/1\nCCCCAAAA\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@r1/2\nTTTTGGGG\n+\nFFFFFFFF\n"
+                "@r2/2\nCCCCAAAA\n+\nFFFFFFFF\n"
+                "@r3/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "2",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "2",
+                    "--max-selected-jaccard",
+                    "1.0",
+                    "--drop-selected-shared-records",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(detail)
+            selected = [row for row in rows if row["status"] == "selected"]
+            duplicate = [row for row in rows if row["status"] == "duplicate_sequence"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(len(duplicate), 1)
+        self.assertEqual(selected[0]["effective_pack_record_count"], "3")
+        self.assertLess(int(duplicate[0]["effective_pack_record_count"]), 3)
+        self.assertNotEqual(duplicate[0]["dropped_shared_records"], "")
+        self.assertEqual(metrics["drop_selected_shared_records"], "True")
+        self.assertGreater(int(metrics["selected_shared_records_dropped"]), 0)
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
