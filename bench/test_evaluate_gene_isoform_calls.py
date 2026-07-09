@@ -23,6 +23,33 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             ("NODE_1_length_200_cov_9.0", "NODE_1_length_200_cov_9.0"),
         )
 
+    def test_parse_external_tool_gene_groups(self) -> None:
+        self.assertEqual(
+            eval_calls.parse_output_call(
+                "NODE_17_length_731_cov_110.93_g4_i2",
+                "rnaspades",
+            ),
+            (
+                "NODE_17_length_731_cov_110.93_g4",
+                "NODE_17_length_731_cov_110.93_g4_i2",
+            ),
+        )
+        self.assertEqual(
+            eval_calls.parse_output_call("rb_E12.L.5", "rnabloom"),
+            ("rb_E12", "rb_E12_i5"),
+        )
+        self.assertEqual(
+            eval_calls.parse_output_call("Graph_42_3_3198.98", "translig"),
+            ("Graph_42", "Graph_42_i3"),
+        )
+        self.assertEqual(eval_calls.parser_name("rna-bloom"), "rnabloom")
+        self.assertEqual(eval_calls.parser_name("TransLiG2"), "translig")
+        self.assertEqual(
+            eval_calls.parse_output_call("rb_E12.L.5", "rnabloom", "record"),
+            ("rb_E12.L.5", "rb_E12.L.5"),
+        )
+        self.assertEqual(eval_calls.parser_name("rnabloom", "record"), "record")
+
     def test_evaluates_pure_multi_isoform_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmpdir = Path(tmp)

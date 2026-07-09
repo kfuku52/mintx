@@ -45,6 +45,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--truth", required=True, help="truth transcript FASTA")
     parser.add_argument("--assembly", required=True, help="assembled FASTA")
     parser.add_argument("--tool", required=True, help="assembler/tool name")
+    parser.add_argument(
+        "--id-parser",
+        choices=["auto", "mintx", "trinity", "rnaspades", "rnabloom", "translig", "record"],
+        default="auto",
+        help="override FASTA ID parser; auto selects from --tool",
+    )
     parser.add_argument("--out", required=True, help="metric TSV")
     parser.add_argument("--per-record-out", help="optional record assignment TSV")
     parser.add_argument(
@@ -70,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     truth_kmers = {name: kmers(record.seq, args.k) for name, record in truth_records.items()}
     calls = {
-        name: parse_output_call(name, args.tool)
+        name: parse_output_call(name, args.tool, args.id_parser)
         for name in assembly_records
     }
     assignments = [
@@ -90,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         is not None
     ]
     metrics = summarize(assignments, truth_records, truth_gene, assembly_records, calls)
-    metrics["tool_id_parser"] = parser_name(args.tool)
+    metrics["tool_id_parser"] = parser_name(args.tool, args.id_parser)
     metrics["min_record_kmer_fraction"] = args.min_record_kmer_fraction
     metrics["k"] = args.k
 
@@ -109,8 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def parse_output_call(record: str, tool: str) -> tuple[str, str]:
-    parser = parser_name(tool)
+def parse_output_call(record: str, tool: str, id_parser: str = "auto") -> tuple[str, str]:
+    parser = parser_name(tool, id_parser)
     if parser == "mintx":
         match = re.match(r"^(MinTx_c\d+_g\d+)_i(\d+)(?:\b|$)", record)
         if match:
@@ -119,15 +125,35 @@ def parse_output_call(record: str, tool: str) -> tuple[str, str]:
         match = re.match(r"^(.+?_g\d+)_i(\d+)(?:\b|$)", record)
         if match:
             return match.group(1), f"{match.group(1)}_i{match.group(2)}"
+    if parser == "rnaspades":
+        match = re.match(r"^(.+?_g\d+)_i(\d+)(?:\b|$)", record)
+        if match:
+            return match.group(1), f"{match.group(1)}_i{match.group(2)}"
+    if parser == "rnabloom":
+        match = re.match(r"^(rb_E\d+)(?:\.[^.]+)?\.(\d+)(?:\b|$)", record)
+        if match:
+            return match.group(1), f"{match.group(1)}_i{match.group(2)}"
+    if parser == "translig":
+        match = re.match(r"^(Graph_\d+)_(\d+)(?:[_\s.]|$)", record)
+        if match:
+            return match.group(1), f"{match.group(1)}_i{match.group(2)}"
     return record, record
 
 
-def parser_name(tool: str) -> str:
+def parser_name(tool: str, id_parser: str = "auto") -> str:
+    if id_parser != "auto":
+        return id_parser
     lowered = tool.lower()
     if lowered.startswith("mintx"):
         return "mintx"
     if lowered == "trinity":
         return "trinity"
+    if lowered in {"rnaspades", "rna_spades", "spades"}:
+        return "rnaspades"
+    if lowered in {"rnabloom", "rna-bloom", "rna_bloom"}:
+        return "rnabloom"
+    if lowered in {"translig", "translig2"}:
+        return "translig"
     return "record"
 
 
