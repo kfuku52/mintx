@@ -41,6 +41,8 @@ def main() -> int:
     parser.add_argument("--min-window-flank-support", type=int, default=0)
     parser.add_argument("--min-window-flank-union-sides", type=int, default=0)
     parser.add_argument("--min-window-flank-side-support", type=int, default=0)
+    parser.add_argument("--rescue-window-flank-side-support", type=int, default=0)
+    parser.add_argument("--rescue-window-flank-pair-mate-support", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -81,6 +83,10 @@ def main() -> int:
         parser.error("--min-window-flank-union-sides must be 0, 1, or 2")
     if args.min_window_flank_side_support < 0:
         parser.error("--min-window-flank-side-support must be non-negative")
+    if args.rescue_window_flank_side_support < 0:
+        parser.error("--rescue-window-flank-side-support must be non-negative")
+    if args.rescue_window_flank_pair_mate_support < 0:
+        parser.error("--rescue-window-flank-pair-mate-support must be non-negative")
     if (
         args.min_window_flank_anchor_kmers <= 0
         and (
@@ -88,6 +94,7 @@ def main() -> int:
             or args.min_window_flank_support
             or args.min_window_flank_union_sides
             or args.min_window_flank_side_support
+            or args.rescue_window_flank_side_support
         )
     ):
         parser.error(
@@ -132,6 +139,8 @@ def main() -> int:
         args.min_window_flank_support,
         args.min_window_flank_union_sides,
         args.min_window_flank_side_support,
+        args.rescue_window_flank_side_support,
+        args.rescue_window_flank_pair_mate_support,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -168,6 +177,8 @@ def materialize_patches(
     min_window_flank_support: int,
     min_window_flank_union_sides: int,
     min_window_flank_side_support: int,
+    rescue_window_flank_side_support: int,
+    rescue_window_flank_pair_mate_support: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -225,6 +236,8 @@ def materialize_patches(
             min_window_flank_support,
             min_window_flank_union_sides,
             min_window_flank_side_support,
+            rescue_window_flank_side_support,
+            rescue_window_flank_pair_mate_support,
             min_relative_support,
             collapse_overlap_bases,
             collapse_novel_jaccard,
@@ -307,6 +320,8 @@ def materialize_patches(
         "min_window_flank_support": str(min_window_flank_support),
         "min_window_flank_union_sides": str(min_window_flank_union_sides),
         "min_window_flank_side_support": str(min_window_flank_side_support),
+        "rescue_window_flank_side_support": str(rescue_window_flank_side_support),
+        "rescue_window_flank_pair_mate_support": str(rescue_window_flank_pair_mate_support),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -421,6 +436,8 @@ def select_gene_candidates(
     min_window_flank_support: int,
     min_window_flank_union_sides: int,
     min_window_flank_side_support: int,
+    rescue_window_flank_side_support: int,
+    rescue_window_flank_pair_mate_support: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     collapse_novel_jaccard: float,
@@ -556,7 +573,12 @@ def select_gene_candidates(
         ranked = [
             item
             for item in ranked
-            if item.window_flank_min_side_support >= min_window_flank_side_support
+            if passes_window_flank_side_support(
+                item,
+                min_window_flank_side_support,
+                rescue_window_flank_side_support,
+                rescue_window_flank_pair_mate_support,
+            )
         ]
     if min_relative_support > 0:
         best_support_by_length: dict[int, int] = defaultdict(int)
@@ -621,6 +643,22 @@ def select_gene_candidates(
 def is_redundant_with_existing(seq: str, used: set[str]) -> bool:
     rc = revcomp(seq)
     return any(seq in item or item in seq or rc in item or item in rc for item in used)
+
+
+def passes_window_flank_side_support(
+    candidate: Candidate,
+    min_side_support: int,
+    rescue_side_support: int,
+    rescue_pair_mate_support: int,
+) -> bool:
+    if candidate.window_flank_min_side_support >= min_side_support:
+        return True
+    return (
+        rescue_side_support > 0
+        and rescue_pair_mate_support > 0
+        and candidate.window_flank_min_side_support >= rescue_side_support
+        and candidate.pair_mate_anchor_support >= rescue_pair_mate_support
+    )
 
 
 def is_redundant_with_candidates(seq: str, used: set[str], overlap_bases: int) -> bool:

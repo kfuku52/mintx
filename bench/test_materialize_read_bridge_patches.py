@@ -567,6 +567,76 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             self.assertEqual(rows[0]["window_flank_union_sides"], "2")
             self.assertEqual(rows[0]["window_flank_min_side_support"], "1")
 
+    def test_rescues_low_side_flank_candidate_with_pair_mate_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            targets = root / "targets.tsv"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n")
+            targets.write_text(
+                "output_gene\tnear_target_bridge_patch_bases\tnear_target_count\n"
+                "MinTx_c1_g1\t4\t1\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCGG\n+\nIIIIIIII\n"
+                "@r2/1\nCCGGCCCC\n+\nIIIIIIII\n"
+            )
+            right.write_text(
+                "@r1/2\nTTTTAAAATTTT\n+\nIIIIIIIIIIII\n"
+                "@r2/2\nTTTTAAAATTTT\n+\nIIIIIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--targets",
+                    str(targets),
+                    "--reads",
+                    str(left),
+                    "--reads",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-support",
+                    "2",
+                    "--min-pair-mate-anchor-kmers",
+                    "1",
+                    "--min-window-flank-anchor-kmers",
+                    "1",
+                    "--min-window-flank-union-sides",
+                    "2",
+                    "--min-window-flank-side-support",
+                    "2",
+                    "--rescue-window-flank-side-support",
+                    "1",
+                    "--rescue-window-flank-pair-mate-support",
+                    "2",
+                ],
+                check=True,
+            )
+
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["patch_records"], "1")
+            rows = read_tsv(candidates)
+            self.assertEqual(rows[0]["window_flank_min_side_support"], "1")
+            self.assertEqual(rows[0]["pair_mate_anchor_support"], "2")
+
 
 def read_fasta(path: Path) -> dict[str, str]:
     records = {}
