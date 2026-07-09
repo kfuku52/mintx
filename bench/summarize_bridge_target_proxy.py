@@ -22,6 +22,8 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--rules-out", type=Path)
     parser.add_argument("--pair-rules-out", type=Path)
+    parser.add_argument("--ranking-out", type=Path)
+    parser.add_argument("--ranking-summary-out", type=Path)
     args = parser.parse_args()
 
     records = read_fasta(args.assembly)
@@ -38,6 +40,14 @@ def main() -> int:
         pair_rules = sweep_pair_rules(rows)
         write_tsv(args.pair_rules_out, pair_rules, PAIR_RULE_FIELDS)
         print(args.pair_rules_out)
+    if args.ranking_out:
+        ranking_rows = score_rankings(rows)
+        write_tsv(args.ranking_out, ranking_rows, RANKING_FIELDS)
+        print(args.ranking_out)
+        if args.ranking_summary_out:
+            summary_rows = summarize_ranking_rows(ranking_rows)
+            write_tsv(args.ranking_summary_out, summary_rows, RANKING_SUMMARY_FIELDS)
+            print(args.ranking_summary_out)
     return 0
 
 
@@ -139,6 +149,125 @@ def sweep_pair_rules(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         )
     )
     return pair_rows
+
+
+def score_rankings(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    scorers = [
+        (
+            "compact_short_candidate",
+            [
+                ("max_record_bases", False, 2.0),
+                ("min_record_bases", False, 1.0),
+                ("candidate_support_span", True, 1.0),
+                ("max_candidate_support", True, 0.5),
+                ("min_candidate_flank_min_side", False, 0.5),
+            ],
+        ),
+        (
+            "short_or_candidate_diverse",
+            [
+                ("min_record_bases", False, 1.0),
+                ("max_record_bases", False, 1.0),
+                ("candidate_support_span", True, 1.0),
+                ("candidate_len47", True, 0.5),
+            ],
+        ),
+        (
+            "bridge_need_score_v1",
+            [
+                ("max_record_bases", False, 1.5),
+                ("record_span_bases", False, 0.5),
+                ("min_record_bases", False, 0.75),
+                ("candidate_support_span", True, 1.0),
+                ("max_candidate_both_flank", True, 0.5),
+                ("min_candidate_support", False, 0.5),
+            ],
+        ),
+    ]
+    rows_out = []
+    for score_name, terms in scorers:
+        scored = []
+        for row in rows:
+            score = sum(
+                percentile_score(rows, row, field, high_is_good) * weight
+                for field, high_is_good, weight in terms
+            )
+            scored.append((score, row))
+        scored.sort(key=lambda item: (-item[0], item[1]["output_gene"]))
+        for rank, (score, row) in enumerate(scored, start=1):
+            rows_out.append(
+                {
+                    "score_name": score_name,
+                    "rank": str(rank),
+                    "score": fmt(score),
+                    "output_gene": row["output_gene"],
+                    "target_gene": row["target_gene"],
+                    "records": row["records"],
+                    "min_record_bases": row["min_record_bases"],
+                    "max_record_bases": row["max_record_bases"],
+                    "candidate_records": row["candidate_records"],
+                    "candidate_support_span": row["candidate_support_span"],
+                    "max_candidate_support": row["max_candidate_support"],
+                    "min_candidate_flank_min_side": row["min_candidate_flank_min_side"],
+                    "max_candidate_both_flank": row["max_candidate_both_flank"],
+                }
+            )
+    return rows_out
+
+
+def summarize_ranking_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    by_score: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_score[row["score_name"]].append(row)
+    summary = []
+    for score_name, score_rows in sorted(by_score.items()):
+        score_rows = sorted(score_rows, key=lambda row: as_float(row["rank"]))
+        positives = [row for row in score_rows if row["target_gene"] == "1"]
+        for k in range(1, len(score_rows) + 1):
+            selected = score_rows[:k]
+            selected_positive = [row for row in selected if row["target_gene"] == "1"]
+            precision = ratio(len(selected_positive), len(selected))
+            recall = ratio(len(selected_positive), len(positives))
+            summary.append(
+                {
+                    "score_name": score_name,
+                    "top_k": str(k),
+                    "selected_target_genes": str(len(selected_positive)),
+                    "all_target_genes": str(len(positives)),
+                    "precision": fmt(precision),
+                    "recall": fmt(recall),
+                    "f1": fmt(ratio(2 * precision * recall, precision + recall)),
+                    "selected_gene_ids": ",".join(row["output_gene"] for row in selected),
+                    "selected_target_gene_ids": ",".join(
+                        row["output_gene"] for row in selected_positive
+                    ),
+                }
+            )
+    summary.sort(
+        key=lambda row: (
+            -as_float(row["f1"]),
+            -as_float(row["precision"]),
+            -as_float(row["recall"]),
+            row["score_name"],
+            as_float(row["top_k"]),
+        )
+    )
+    return summary
+
+
+def percentile_score(
+    rows: list[dict[str, str]],
+    row: dict[str, str],
+    field: str,
+    high_is_good: bool,
+) -> float:
+    values = sorted(as_float(item.get(field, "")) for item in rows)
+    if len(values) <= 1:
+        return 0.0
+    value = as_float(row.get(field, ""))
+    rank = sum(1 for item in values if item <= value) - 1
+    percentile = rank / (len(values) - 1)
+    return percentile if high_is_good else 1.0 - percentile
 
 
 def candidate_rules(rows: list[dict[str, str]]) -> list[tuple[str, str, float]]:
@@ -364,6 +493,36 @@ PAIR_RULE_FIELDS = [
     "right_operator",
     "right_threshold",
     "selected_genes",
+    "selected_target_genes",
+    "all_target_genes",
+    "precision",
+    "recall",
+    "f1",
+    "selected_gene_ids",
+    "selected_target_gene_ids",
+]
+
+
+RANKING_FIELDS = [
+    "score_name",
+    "rank",
+    "score",
+    "output_gene",
+    "target_gene",
+    "records",
+    "min_record_bases",
+    "max_record_bases",
+    "candidate_records",
+    "candidate_support_span",
+    "max_candidate_support",
+    "min_candidate_flank_min_side",
+    "max_candidate_both_flank",
+]
+
+
+RANKING_SUMMARY_FIELDS = [
+    "score_name",
+    "top_k",
     "selected_target_genes",
     "all_target_genes",
     "precision",

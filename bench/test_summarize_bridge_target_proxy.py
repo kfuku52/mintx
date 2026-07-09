@@ -14,6 +14,8 @@ class SummarizeBridgeTargetProxyTest(unittest.TestCase):
             features = root / "features.tsv"
             rules = root / "rules.tsv"
             pair_rules = root / "pair_rules.tsv"
+            ranking = root / "ranking.tsv"
+            ranking_summary = root / "ranking_summary.tsv"
             assembly.write_text(
                 ">MinTx_c1_g1_i1\nAAAACCCC\n"
                 ">MinTx_c1_g1_i2\nAAAAGGGG\n"
@@ -47,6 +49,10 @@ class SummarizeBridgeTargetProxyTest(unittest.TestCase):
                     str(rules),
                     "--pair-rules-out",
                     str(pair_rules),
+                    "--ranking-out",
+                    str(ranking),
+                    "--ranking-summary-out",
+                    str(ranking_summary),
                 ],
                 check=True,
             )
@@ -68,6 +74,19 @@ class SummarizeBridgeTargetProxyTest(unittest.TestCase):
             self.assertEqual(pair_rows[0]["recall"], "1")
             self.assertIn("left_feature", pair_rows[0])
             self.assertIn("right_feature", pair_rows[0])
+
+            ranking_rows = read_tsv(ranking)
+            self.assertEqual(
+                {row["score_name"] for row in ranking_rows},
+                {
+                    "compact_short_candidate",
+                    "short_or_candidate_diverse",
+                    "bridge_need_score_v1",
+                },
+            )
+            summary_rows = read_tsv(ranking_summary)
+            self.assertIn("top_k", summary_rows[0])
+            self.assertIn("f1", summary_rows[0])
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
