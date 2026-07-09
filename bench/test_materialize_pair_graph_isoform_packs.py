@@ -1016,6 +1016,86 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         self.assertEqual(metrics["suppressed_source_records"], "3")
         self.assertEqual(metrics["output_records"], "2")
 
+    def test_selected_pack_kmer_jaccard_filters_sequence_redundant_pack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2\nCCCCGGGG\n"
+                ">MinTx_c1_g1_i3\nGGGGTTTT\n"
+                ">MinTx_c1_g1_i4\nAAAACCCA\n"
+                ">MinTx_c1_g1_i5\nCCCGGGGG\n"
+                ">MinTx_c1_g1_i6\nGGGGTTTA\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@r2/1\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@r3/1\nAAAACCCA\n+\nFFFFFFFF\n"
+                "@r4/1\nCCCGGGGG\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@r1/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@r2/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@r3/2\nCCCGGGGG\n+\nFFFFFFFF\n"
+                "@r4/2\nGGGGTTTA\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "2",
+                    "--max-selected-jaccard",
+                    "1.0",
+                    "--max-selected-pack-kmer-jaccard",
+                    "0.5",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(detail)
+            selected = [row for row in rows if row["status"] == "selected"]
+            filtered = [
+                row
+                for row in rows
+                if row["status"] == "selection_pack_kmer_jaccard_filtered"
+            ]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(len(filtered), 1)
+        self.assertGreater(float(filtered[0]["selected_pack_max_prior_kmer_jaccard"]), 0.5)
+        self.assertEqual(metrics["max_selected_pack_kmer_jaccard"], "0.5")
+        self.assertEqual(metrics["selected_pack_kmer_jaccard_filtered"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

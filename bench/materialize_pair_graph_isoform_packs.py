@@ -27,6 +27,7 @@ DETAIL_FIELDS = [
     "effective_pack_record_count",
     "effective_pack_records",
     "dropped_shared_records",
+    "selected_pack_max_prior_kmer_jaccard",
     "record_pairs",
     "linked_record_pairs",
     "linked_record_pair_fraction",
@@ -67,6 +68,8 @@ SUMMARY_FIELDS = [
     "mean_selected_min_pair_link_reads",
     "max_selected_union_records",
     "max_selected_max_size_packs",
+    "max_selected_pack_kmer_jaccard",
+    "selected_pack_kmer_jaccard_filtered",
     "unique_kmer_sum_penalty",
     "min_pack_overlap_bases",
     "overlap_path_score_bonus",
@@ -115,6 +118,12 @@ def main() -> int:
         type=int,
         default=0,
         help="maximum selected packs at --max-pack-records per output gene; 0 disables",
+    )
+    parser.add_argument(
+        "--max-selected-pack-kmer-jaccard",
+        type=float,
+        default=1.0,
+        help="maximum k-mer Jaccard allowed against earlier selected effective packs; 1 disables",
     )
     parser.add_argument(
         "--unique-kmer-sum-penalty",
@@ -228,6 +237,8 @@ def main() -> int:
         parser.error("--max-selected-union-records must be non-negative")
     if args.max_selected_max_size_packs < 0:
         parser.error("--max-selected-max-size-packs must be non-negative")
+    if not 0.0 <= args.max_selected_pack_kmer_jaccard <= 1.0:
+        parser.error("--max-selected-pack-kmer-jaccard must be in 0..1")
     if args.unique_kmer_sum_penalty < 0.0:
         parser.error("--unique-kmer-sum-penalty must be non-negative")
     if args.min_pack_overlap_bases <= 0:
@@ -288,6 +299,7 @@ def materialize_pair_graph_packs(
     duplicate_packs = 0
     candidate_count = 0
     total_dropped_shared_records = 0
+    total_pack_kmer_jaccard_filtered = 0
     suppressed_records: set[str] = set()
 
     for output_gene, record_ids in sorted(groups.items()):
@@ -387,6 +399,11 @@ def materialize_pair_graph_packs(
 
         dropped_shared_records = assign_effective_selected_pack_records(selected, args)
         total_dropped_shared_records += dropped_shared_records
+        total_pack_kmer_jaccard_filtered += filter_selected_by_pack_kmer_jaccard(
+            selected,
+            records,
+            args,
+        )
         for row in selected:
             if as_int(row["effective_pack_record_count"]) < args.min_effective_pack_records:
                 row["status"] = "effective_records_filtered"
@@ -439,6 +456,8 @@ def materialize_pair_graph_packs(
         "mean_selected_min_pair_link_reads": fmt(mean(as_int(row["min_pair_link_reads"]) for row in selected_rows)),
         "max_selected_union_records": str(args.max_selected_union_records),
         "max_selected_max_size_packs": str(args.max_selected_max_size_packs),
+        "max_selected_pack_kmer_jaccard": fmt(args.max_selected_pack_kmer_jaccard),
+        "selected_pack_kmer_jaccard_filtered": str(total_pack_kmer_jaccard_filtered),
         "unique_kmer_sum_penalty": fmt(args.unique_kmer_sum_penalty),
         "min_pack_overlap_bases": str(args.min_pack_overlap_bases),
         "overlap_path_score_bonus": fmt(args.overlap_path_score_bonus),
@@ -552,6 +571,7 @@ def score_candidate(
         "effective_pack_record_count": str(len(record_ids)),
         "effective_pack_records": ",".join(record_ids),
         "dropped_shared_records": "",
+        "selected_pack_max_prior_kmer_jaccard": "0",
         "record_pairs": str(len(pairs)),
         "linked_record_pairs": str(linked_pairs),
         "linked_record_pair_fraction": fmt(linked_fraction),
@@ -734,6 +754,37 @@ def assign_effective_selected_pack_records(
         row["effective_pack_records"] = ",".join(effective)
         row["dropped_shared_records"] = ",".join(dropped_records)
     return dropped
+
+
+def filter_selected_by_pack_kmer_jaccard(
+    selected: list[dict[str, str]],
+    records: dict[str, dict[str, str]],
+    args: argparse.Namespace,
+) -> int:
+    previous_pack_kmers: list[set[str]] = []
+    filtered = 0
+    for row in selected:
+        if row["status"] != "ok":
+            continue
+        record_ids = (
+            row["effective_pack_records"].split(",")
+            if row["effective_pack_records"]
+            else []
+        )
+        pack_kmers = set().union(
+            *(kmers(records[record_id]["seq"], args.k) for record_id in record_ids)
+        )
+        max_prior_jaccard = max(
+            (jaccard(pack_kmers, prior_kmers) for prior_kmers in previous_pack_kmers),
+            default=0.0,
+        )
+        row["selected_pack_max_prior_kmer_jaccard"] = fmt(max_prior_jaccard)
+        if max_prior_jaccard > args.max_selected_pack_kmer_jaccard:
+            row["status"] = "selection_pack_kmer_jaccard_filtered"
+            filtered += 1
+            continue
+        previous_pack_kmers.append(pack_kmers)
+    return filtered
 
 
 def candidate_external_pair_links(
