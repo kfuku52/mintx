@@ -9,8 +9,8 @@ import bench.run_internal_bridge_replay_panel as panel
 
 
 class RunInternalBridgeReplayPanelTest(unittest.TestCase):
-    def test_replay_command_uses_manifest_paths_and_guard_overrides(self) -> None:
-        args = panel.build_parser().parse_args(
+    def make_args(self):
+        return panel.build_parser().parse_args(
             [
                 "--manifest",
                 "manifest.tsv",
@@ -20,6 +20,9 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
                 "786",
             ]
         )
+
+    def test_replay_command_uses_manifest_paths_and_guard_overrides(self) -> None:
+        args = self.make_args()
         row = {
             "label": "seed7",
             "assembly": "asm.fa",
@@ -43,8 +46,9 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
         self.assertIn("per.tsv", cmd)
 
     def test_panel_and_aggregate_rows_lift_guard_and_quality_metrics(self) -> None:
+        args = self.make_args()
         row = panel.panel_row(
-            786,
+            args,
             "seed7",
             0,
             Path("out/seed7"),
@@ -68,6 +72,7 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
         )
 
         self.assertEqual(row["status"], "pass")
+        self.assertEqual(row["quality_status"], "pass")
         self.assertEqual(row["targets"], "2")
         self.assertEqual(row["same_gene_pair_recall"], "0.771")
 
@@ -77,6 +82,24 @@ class RunInternalBridgeReplayPanelTest(unittest.TestCase):
         self.assertEqual(aggregate["total_targets"], "2")
         self.assertEqual(aggregate["total_full_gain"], "1")
         self.assertEqual(aggregate["mean_same_gene_pair_recall"], "0.771")
+
+    def test_quality_gate_fails_uncontained_or_chimeric_runs(self) -> None:
+        args = self.make_args()
+
+        row = panel.panel_row(
+            args,
+            "seed11",
+            0,
+            Path("out/seed11"),
+            {
+                "guard_guard_status": "pass",
+                "eval_path_chimeric_rate": "0.01",
+                "eval_uncontained_contigs": "1",
+            },
+        )
+
+        self.assertEqual(row["quality_status"], "fail")
+        self.assertEqual(row["status"], "fail")
 
 
 if __name__ == "__main__":

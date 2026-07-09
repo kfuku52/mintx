@@ -19,6 +19,7 @@ PANEL_FIELDS = [
     "targets",
     "applied",
     "guard_status",
+    "quality_status",
     "full",
     "full_contained",
     "partial_full",
@@ -79,7 +80,7 @@ def main() -> int:
             continue
         proc = subprocess.run(cmd, text=True)
         summary = read_first_tsv(run_outdir / "summary.tsv") if (run_outdir / "summary.tsv").exists() else {}
-        panel_rows.append(panel_row(args.cycle, label, proc.returncode, run_outdir, summary))
+        panel_rows.append(panel_row(args, label, proc.returncode, run_outdir, summary))
         if proc.returncode != 0 and args.stop_on_failure:
             break
     write_tsv(args.panel_out or args.outdir / "panel_summary.tsv", PANEL_FIELDS, panel_rows)
@@ -105,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--guard-max-kmer-worsened-rows", type=int, default=0)
     parser.add_argument("--guard-max-status-worsened-rows", type=int, default=0)
     parser.add_argument("--guard-max-full-loss-rows", type=int, default=0)
+    parser.add_argument("--max-chimeric-rate", type=float, default=0.0)
+    parser.add_argument("--max-uncontained", type=int, default=0)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--stop-on-failure", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--panel-out", type=Path)
@@ -159,22 +162,28 @@ def add_guard_int(
 
 
 def panel_row(
-    cycle: int,
+    args: argparse.Namespace,
     label: str,
     returncode: int,
     outdir: Path,
     summary: dict[str, str],
 ) -> dict[str, str]:
     guard_status = summary.get("guard_guard_status", "")
-    status = "pass" if returncode == 0 and guard_status in {"", "pass"} else "fail"
+    quality_status = quality_gate_status(args, summary)
+    status = (
+        "pass"
+        if returncode == 0 and guard_status in {"", "pass"} and quality_status == "pass"
+        else "fail"
+    )
     return {
-        "cycle": f"Cycle{cycle}",
+        "cycle": f"Cycle{args.cycle}",
         "label": label,
         "status": status,
         "returncode": str(returncode),
         "targets": summary.get("target_target_rows", "0"),
         "applied": summary.get("applied_applied_rows", "0"),
         "guard_status": guard_status,
+        "quality_status": quality_status,
         "full": summary.get("eval_full_transcript_recall", ""),
         "full_contained": summary.get("eval_full_interval_or_truth_contained_recall", ""),
         "partial_full": summary.get("eval_partial_or_full_transcript_recall", ""),
@@ -191,6 +200,16 @@ def panel_row(
         "full_loss": summary.get("guard_full_loss_rows", "0"),
         "outdir": str(outdir),
     }
+
+
+def quality_gate_status(args: argparse.Namespace, summary: dict[str, str]) -> str:
+    chimeric = float(summary.get("eval_path_chimeric_rate", "0") or "0")
+    uncontained = int(float(summary.get("eval_uncontained_contigs", "0") or "0"))
+    if chimeric > args.max_chimeric_rate:
+        return "fail"
+    if uncontained > args.max_uncontained:
+        return "fail"
+    return "pass"
 
 
 def aggregate_row(cycle: int, rows: list[dict[str, str]]) -> dict[str, str]:
