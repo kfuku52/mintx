@@ -47,6 +47,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tool", required=True, help="assembler/tool name")
     parser.add_argument("--out", required=True, help="metric TSV")
     parser.add_argument("--per-record-out", help="optional record assignment TSV")
+    parser.add_argument(
+        "--split-diagnostics-out",
+        help="optional truth-assisted gene split diagnostic TSV",
+    )
     parser.add_argument("-k", type=int, default=25)
     parser.add_argument(
         "--min-record-kmer-fraction",
@@ -93,6 +97,15 @@ def main(argv: list[str] | None = None) -> int:
     write_metric_tsv(Path(args.out), metrics)
     if args.per_record_out:
         write_per_record_tsv(Path(args.per_record_out), assembly_records, calls, assignments)
+    if args.split_diagnostics_out:
+        write_split_diagnostics_tsv(
+            Path(args.split_diagnostics_out),
+            assembly_records,
+            assignments,
+            truth_records,
+            truth_gene,
+            args.k,
+        )
     return 0
 
 
@@ -442,6 +455,173 @@ def write_per_record_tsv(
                     "shared_kmers": assignment.shared_kmers if assignment else "",
                 }
             )
+
+
+def write_split_diagnostics_tsv(
+    path: Path,
+    assembly_records: dict[str, FastaRecord],
+    assignments: list[Assignment],
+    truth_records: dict[str, FastaRecord],
+    truth_gene: dict[str, str],
+    k: int,
+) -> None:
+    del truth_records
+    by_truth_gene = group_assignments(assignments, "truth_gene")
+    truth_transcripts_by_gene = group_values(truth_gene)
+    with path.open("w", newline="") as handle:
+        fieldnames = [
+            "truth_gene",
+            "truth_transcripts",
+            "called_truth_transcripts",
+            "output_gene_groups",
+            "components",
+            "records",
+            "split",
+            "best_group_transcripts",
+            "best_group_fraction",
+            "mean_record_fraction",
+            "mean_transcript_fraction",
+            "max_inter_group_shared_kmers",
+            "max_inter_group_shared_kmer_fraction",
+            "max_inter_group_terminal_overlap",
+            "group_records",
+        ]
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        for gene in sorted(truth_transcripts_by_gene):
+            gene_assignments = by_truth_gene.get(gene, [])
+            output_groups = sorted({assignment.output_gene for assignment in gene_assignments})
+            called_transcripts = sorted(
+                {assignment.truth_transcript for assignment in gene_assignments}
+            )
+            components = sorted({component_from_output_gene(group) for group in output_groups})
+            group_to_transcripts = defaultdict(set)
+            group_to_records = defaultdict(list)
+            for assignment in gene_assignments:
+                group_to_transcripts[assignment.output_gene].add(
+                    assignment.truth_transcript
+                )
+                group_to_records[assignment.output_gene].append(assignment)
+            best_group_transcripts = max(
+                (len(transcripts) for transcripts in group_to_transcripts.values()),
+                default=0,
+            )
+            fractions = [
+                assignment.record_fraction
+                for assignment in gene_assignments
+            ]
+            transcript_fractions = [
+                assignment.transcript_fraction
+                for assignment in gene_assignments
+            ]
+            shared = inter_group_sequence_support(
+                assembly_records,
+                gene_assignments,
+                k,
+            )
+            writer.writerow(
+                {
+                    "truth_gene": gene,
+                    "truth_transcripts": len(truth_transcripts_by_gene[gene]),
+                    "called_truth_transcripts": len(called_transcripts),
+                    "output_gene_groups": len(output_groups),
+                    "components": ",".join(components),
+                    "records": len(gene_assignments),
+                    "split": str(len(output_groups) > 1).lower(),
+                    "best_group_transcripts": best_group_transcripts,
+                    "best_group_fraction": format_float(
+                        ratio(best_group_transcripts, len(truth_transcripts_by_gene[gene]))
+                    ),
+                    "mean_record_fraction": format_float(mean(fractions)),
+                    "mean_transcript_fraction": format_float(mean(transcript_fractions)),
+                    "max_inter_group_shared_kmers": shared["max_shared_kmers"],
+                    "max_inter_group_shared_kmer_fraction": format_float(
+                        shared["max_shared_kmer_fraction"]
+                    ),
+                    "max_inter_group_terminal_overlap": shared[
+                        "max_terminal_overlap"
+                    ],
+                    "group_records": format_group_records(group_to_records),
+                }
+            )
+
+
+def component_from_output_gene(output_gene: str) -> str:
+    match = re.match(r"^MinTx_c(\d+)_g\d+$", output_gene)
+    if match:
+        return f"MinTx_c{match.group(1)}"
+    return output_gene
+
+
+def inter_group_sequence_support(
+    assembly_records: dict[str, FastaRecord],
+    assignments: list[Assignment],
+    k: int,
+) -> dict[str, int | float]:
+    best_shared = 0
+    best_fraction = 0.0
+    best_overlap = 0
+    for left_idx, left in enumerate(assignments):
+        left_seq = assembly_records[left.record].seq
+        left_kmers = kmers(left_seq, k)
+        for right in assignments[left_idx + 1 :]:
+            if left.output_gene == right.output_gene:
+                continue
+            right_seq = assembly_records[right.record].seq
+            right_kmers = kmers(right_seq, k)
+            shared = len(left_kmers & right_kmers)
+            denom = min(len(left_kmers), len(right_kmers))
+            fraction = shared / denom if denom else 0.0
+            overlap = max(
+                suffix_prefix_overlap(left_seq, right_seq),
+                suffix_prefix_overlap(right_seq, left_seq),
+            )
+            if shared > best_shared:
+                best_shared = shared
+            if fraction > best_fraction:
+                best_fraction = fraction
+            if overlap > best_overlap:
+                best_overlap = overlap
+    return {
+        "max_shared_kmers": best_shared,
+        "max_shared_kmer_fraction": best_fraction,
+        "max_terminal_overlap": best_overlap,
+    }
+
+
+def suffix_prefix_overlap(left: str, right: str) -> int:
+    max_overlap = min(len(left), len(right))
+    for overlap in range(max_overlap, 0, -1):
+        if left[-overlap:] == right[:overlap]:
+            return overlap
+    return 0
+
+
+def format_group_records(group_to_records: dict[str, list[Assignment]]) -> str:
+    parts = []
+    for group in sorted(group_to_records):
+        records = sorted(
+            group_to_records[group],
+            key=lambda assignment: (assignment.truth_transcript, assignment.record),
+        )
+        record_text = ",".join(
+            (
+                f"{assignment.record}:{assignment.truth_transcript}:"
+                f"{format_float(assignment.record_fraction)}/"
+                f"{format_float(assignment.transcript_fraction)}"
+            )
+            for assignment in records
+        )
+        parts.append(f"{group}={record_text}")
+    return ";".join(parts)
+
+
+def mean(values: list[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
 
 
 if __name__ == "__main__":

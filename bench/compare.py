@@ -10643,6 +10643,7 @@ def run_gene_isoform_call_eval(
 
     eval_path = run_dir / f"{name}.gene_isoform_eval.tsv"
     per_record_path = run_dir / f"{name}.gene_isoform.per_record.tsv"
+    split_diagnostics_path = run_dir / f"{name}.gene_isoform.splits.tsv"
     log_path = run_dir / f"{name}.gene_isoform_eval.log"
     cmd = [
         "python3",
@@ -10657,6 +10658,8 @@ def run_gene_isoform_call_eval(
         str(eval_path),
         "--per-record-out",
         str(per_record_path),
+        "--split-diagnostics-out",
+        str(split_diagnostics_path),
         "-k",
         str(args.eval_k or args.k),
     ]
@@ -10664,6 +10667,7 @@ def run_gene_isoform_call_eval(
         "eval_gene_isoform_status": "",
         "eval_gene_isoform": str(eval_path),
         "eval_gene_isoform_per_record": str(per_record_path),
+        "eval_gene_isoform_split_diagnostics": str(split_diagnostics_path),
         "eval_gene_isoform_log": str(log_path),
         "eval_gene_isoform_command": " ".join(cmd),
     }
@@ -13295,6 +13299,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "eval_gene_isoform_tool_id_parser",
             "eval_gene_isoform",
             "eval_gene_isoform_per_record",
+            "eval_gene_isoform_split_diagnostics",
             "eval_gene_isoform_log",
             "eval_gene_isoform_command",
             "recall_failure_summary_status",

@@ -2952,6 +2952,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     let primary_output_component_paths =
         args.primary_output_mode == PrimaryOutputMode::ComponentPaths;
+    let primary_output_unitigs = args.primary_output_mode == PrimaryOutputMode::Unitigs;
     let component_output_requested = primary_output_component_paths
         || args.component_paths.is_some()
         || args.component_confidence.is_some()
@@ -2990,13 +2991,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let unitigs = build_unitigs(solid, args.k, 1);
     phase_timings.build_unitigs_ms = elapsed_ms(phase_start);
 
-    let phase_start = Instant::now();
-    let mut output_stats = if primary_output_component_paths {
-        OutputStats::default()
-    } else {
-        write_fasta(&args.output, &unitigs, args.min_len)?
-    };
-    phase_timings.write_unitigs_ms = elapsed_ms(phase_start);
+    let mut output_stats = OutputStats::default();
 
     let phase_start = Instant::now();
     let gfa_links = if let Some(path) = &args.gfa {
@@ -3010,6 +3005,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let bridges = if args.bridges.is_some()
         || args.pair_links.is_some()
         || args.components.is_some()
+        || primary_output_unitigs
         || component_inference_requested
         || args.junction_contigs.is_some()
         || args.paths.is_some()
@@ -3029,6 +3025,17 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         write_pair_links(path, &evidence.pair_links, &evidence.bridges, &unitigs)?;
     }
     phase_timings.write_evidence_ms = elapsed_ms(phase_start);
+
+    let phase_start = Instant::now();
+    if primary_output_unitigs {
+        output_stats = write_fasta(
+            &args.output,
+            &unitigs,
+            args.min_len,
+            bridges.as_ref().map(|evidence| &evidence.pair_links),
+        )?;
+    }
+    phase_timings.write_unitigs_ms = elapsed_ms(phase_start);
 
     let phase_start = Instant::now();
     let junction_contig_stats =
@@ -5993,25 +6000,52 @@ fn in_degree(solid: &SolidKmers, node: u64, k: usize) -> usize {
         .count()
 }
 
-fn write_fasta(path: &Path, unitigs: &[Unitig], min_len: usize) -> Result<OutputStats> {
+fn write_fasta(
+    path: &Path,
+    unitigs: &[Unitig],
+    min_len: usize,
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
+) -> Result<OutputStats> {
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     let mut writer = BufWriter::new(file);
     let mut lengths = Vec::new();
-    for (idx, unitig) in unitigs.iter().enumerate() {
-        if unitig.seq.len() < min_len {
-            continue;
-        }
-        lengths.push(unitig.seq.len());
+    let records = unitigs
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, unitig)| {
+            (unitig.seq.len() >= min_len).then(|| PathSequenceRecord {
+                seq: unitig.seq.clone(),
+                component_id: 0,
+                unitig_path: vec![idx],
+                unitigs: 1,
+                bridge_edges: 0,
+                graph_fill_edges: 0,
+                min_bridge_support: 0,
+                bridge_support_sum: 0,
+                cov_weighted: unitig.mean_cov * unitig.kmers as f64,
+                cov_kmers: unitig.kmers,
+                path: unitig_name(idx),
+                parts: 1,
+                component_anchor_parts: 1,
+                junction_parts: 0,
+                stitch_overlaps: Vec::new(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let record_ids = component_path_record_ids_with_pair_links(&records, pair_links);
+    for (record, record_id) in records.iter().zip(record_ids.iter()) {
+        lengths.push(record.seq.len());
         writeln!(
             writer,
-            ">MinTx_u{} len={} kmers={} mean_cov={:.2}",
-            idx + 1,
-            unitig.seq.len(),
-            unitig.kmers,
-            unitig.mean_cov
+            ">{} len={} kmers={} mean_cov={:.2} unitig={}",
+            record_id,
+            record.seq.len(),
+            record.cov_kmers,
+            path_sequence_mean_cov(record),
+            record.path
         )?;
-        for chunk in unitig.seq.chunks(80) {
+        for chunk in record.seq.chunks(80) {
             writer.write_all(chunk)?;
             writer.write_all(b"\n")?;
         }
@@ -15857,8 +15891,10 @@ fn write_path_sequence_records_fasta<W: Write>(
     writer: &mut W,
     prefix: &str,
     records: &[PathSequenceRecord],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
 ) -> Result<()> {
-    let grouped_ids = (prefix == "MinTx_cp").then(|| component_path_record_ids(records));
+    let grouped_ids = (prefix == "MinTx_cp")
+        .then(|| component_path_record_ids_with_pair_links(records, pair_links));
     for (idx, record) in records.iter().enumerate() {
         let record_id = grouped_ids
             .as_ref()
@@ -15923,8 +15959,17 @@ fn write_path_sequence_records_fasta<W: Write>(
     Ok(())
 }
 
+#[cfg(test)]
+#[cfg(test)]
 fn component_path_record_ids(records: &[PathSequenceRecord]) -> Vec<String> {
-    let gene_group_indices = component_path_gene_group_indices(records);
+    component_path_record_ids_with_pair_links(records, None)
+}
+
+fn component_path_record_ids_with_pair_links(
+    records: &[PathSequenceRecord],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
+) -> Vec<String> {
+    let gene_group_indices = component_path_gene_group_indices(records, pair_links);
     let mut next_isoform_by_component_group = HashMap::<(usize, usize), usize>::new();
     records
         .iter()
@@ -15939,10 +15984,16 @@ fn component_path_record_ids(records: &[PathSequenceRecord]) -> Vec<String> {
         .collect()
 }
 
-const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 200;
+const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 50;
 const COMPONENT_GENE_GROUP_SEQUENCE_SEED_BASES: usize = 24;
+const COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES: usize = 25;
+const COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT: u64 = 2;
+const COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO: f64 = 4.0;
 
-fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usize> {
+fn component_path_gene_group_indices(
+    records: &[PathSequenceRecord],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
+) -> Vec<usize> {
     let mut gene_group_indices = vec![1_usize; records.len()];
     for indices in component_record_indices(records).into_values() {
         if indices.len() <= 1 {
@@ -15951,6 +16002,8 @@ fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usiz
         let mut parents: Vec<usize> = (0..indices.len()).collect();
         union_component_gene_groups_by_unitig(records, &indices, &mut parents);
         union_component_gene_groups_by_sequence(records, &indices, &mut parents);
+        union_component_gene_groups_by_terminal_overlap(records, &indices, &mut parents);
+        union_component_gene_groups_by_pair_support(records, &indices, pair_links, &mut parents);
         let mut next_group_index = 1_usize;
         let mut group_by_root = HashMap::<usize, usize>::new();
         for (local_idx, &record_idx) in indices.iter().enumerate() {
@@ -15964,6 +16017,60 @@ fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usiz
         }
     }
     gene_group_indices
+}
+
+fn union_component_gene_groups_by_terminal_overlap(
+    records: &[PathSequenceRecord],
+    indices: &[usize],
+    parents: &mut [usize],
+) {
+    for left_local in 0..indices.len() {
+        for right_local in left_local + 1..indices.len() {
+            let left = &records[indices[left_local]];
+            let right = &records[indices[right_local]];
+            if !component_path_records_have_compatible_mean_cov(left, right) {
+                continue;
+            }
+            if component_path_records_terminal_overlap_bases(left, right)
+                >= COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES
+            {
+                union_component_gene_group(parents, left_local, right_local);
+            }
+        }
+    }
+}
+
+fn union_component_gene_groups_by_pair_support(
+    records: &[PathSequenceRecord],
+    indices: &[usize],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
+    parents: &mut [usize],
+) {
+    let Some(pair_links) = pair_links else {
+        return;
+    };
+    for left_local in 0..indices.len() {
+        for right_local in left_local + 1..indices.len() {
+            let left = &records[indices[left_local]];
+            let right = &records[indices[right_local]];
+            if !component_path_records_have_compatible_mean_cov(left, right) {
+                continue;
+            }
+            let support = path_sequence_cross_pair_support(
+                &left.unitig_path,
+                &right.unitig_path,
+                Some(pair_links),
+            )
+            .saturating_add(path_sequence_cross_pair_support(
+                &right.unitig_path,
+                &left.unitig_path,
+                Some(pair_links),
+            ));
+            if support >= COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT {
+                union_component_gene_group(parents, left_local, right_local);
+            }
+        }
+    }
 }
 
 fn union_component_gene_groups_by_unitig(
@@ -16069,6 +16176,34 @@ fn component_path_records_same_sequence_group(
     longest_shared_substring_bases(&left.seq, &right.seq) >= COMPONENT_GENE_GROUP_MIN_SHARED_BASES
 }
 
+fn component_path_records_terminal_overlap_bases(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> usize {
+    suffix_prefix_overlap_bases(&left.seq, &right.seq)
+        .max(suffix_prefix_overlap_bases(&right.seq, &left.seq))
+}
+
+fn suffix_prefix_overlap_bases(left: &[u8], right: &[u8]) -> usize {
+    let max_overlap = left.len().min(right.len());
+    (1..=max_overlap)
+        .rev()
+        .find(|&overlap| left[left.len() - overlap..] == right[..overlap])
+        .unwrap_or(0)
+}
+
+fn component_path_records_have_compatible_mean_cov(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> bool {
+    let left_cov = path_sequence_mean_cov(left);
+    let right_cov = path_sequence_mean_cov(right);
+    if left_cov <= 0.0 || right_cov <= 0.0 {
+        return true;
+    }
+    left_cov.max(right_cov) / left_cov.min(right_cov) <= COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO
+}
+
 fn find_component_gene_group_root(parents: &mut [usize], idx: usize) -> usize {
     let parent = parents[idx];
     if parent == idx {
@@ -16129,7 +16264,7 @@ fn write_boundary_join_candidate_diagnostics<W: Write>(
             record
         })
         .collect::<Vec<_>>();
-    write_path_sequence_records_fasta(writer, "MinTx_bj", &records)
+    write_path_sequence_records_fasta(writer, "MinTx_bj", &records, None)
 }
 
 fn component_confidence_tier(
@@ -16853,7 +16988,7 @@ fn write_component_confidence_tsv(
     let mut writer = BufWriter::new(file);
     let internal_delete_evidence =
         component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
-    let record_ids = component_path_record_ids(records);
+    let record_ids = component_path_record_ids_with_pair_links(records, Some(pair_links));
     writeln!(
         writer,
         "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tjunction_edges\tdirect_junction_pair_support_sum\tmin_direct_junction_pair_support\tzero_direct_junction_pair_edges\tlow_direct_junction_pair_edges\tspanning_junction_pair_support_sum\tmin_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\tlow_spanning_junction_pair_edges\texact_internal_delete_sources\tbest_exact_internal_delete_source_record_id\tbest_exact_internal_delete_source_target_records\tbest_exact_internal_delete_source_target_abundance_fraction_sum\texact_internal_delete_source_target_to_source_abundance_fraction_ratio\texact_internal_delete_target_fraction_of_source_targets\texact_internal_delete_source_target_abundance_fraction_rank\tmax_exact_internal_delete_bases\tbest_exact_internal_delete_anchor_bases\tbest_exact_internal_delete_source_len\tbest_exact_internal_delete_source_abundance\tbest_exact_internal_delete_source_abundance_fraction\texact_internal_delete_abundance_ratio\texact_internal_delete_abundance_fraction_ratio\tbest_exact_internal_delete_segment_kmers\tbest_exact_internal_delete_segment_component_unique_kmers\tbest_exact_internal_delete_segment_component_shared_kmers\tbest_exact_internal_delete_segment_target_shared_kmers\tbest_exact_internal_delete_segment_component_unique_fraction\tbest_exact_internal_delete_segment_target_shared_fraction\tbest_exact_internal_delete_segment_unitigs\tbest_exact_internal_delete_segment_left_pair_support\tbest_exact_internal_delete_segment_right_pair_support\tbest_exact_internal_delete_segment_min_pair_support\tbest_exact_internal_delete_segment_pair_support_sum\tbest_exact_internal_delete_skip_pair_support\texact_internal_delete_skip_to_segment_pair_support_ratio\texact_internal_delete_fit_error\texact_internal_delete_without_target_fit_error\texact_internal_delete_without_source_fit_error\texact_internal_delete_without_target_fit_error_ratio\texact_internal_delete_without_source_fit_error_ratio\texact_internal_delete_source_to_target_fit_error_ratio\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
@@ -16981,7 +17116,7 @@ fn write_component_tier_fastas(
 ) -> Result<()> {
     let internal_delete_evidence =
         component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
-    let record_ids = component_path_record_ids(records);
+    let record_ids = component_path_record_ids_with_pair_links(records, Some(pair_links));
     for tier in [
         ComponentConfidenceTier::Hard,
         ComponentConfidenceTier::Normal,
@@ -32736,7 +32871,7 @@ fn write_component_paths(
     }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
-        write_path_sequence_records_fasta(writer, "MinTx_cp", &records)?;
+        write_path_sequence_records_fasta(writer, "MinTx_cp", &records, Some(pair_links))?;
     }
     write_timings.write_fasta_ms = elapsed_ms(step_start);
     let step_start = Instant::now();
@@ -33365,7 +33500,7 @@ fn write_component_source_sink_candidates(
         1,
         0,
     );
-    write_path_sequence_records_fasta(&mut writer, "MinTx_s2s", &records)?;
+    write_path_sequence_records_fasta(&mut writer, "MinTx_s2s", &records, None)?;
     Ok(summarize_path_sequence_records(&records))
 }
 
@@ -34068,6 +34203,33 @@ mod tests {
         let left = test_path_sequence_record_with_unitigs(7, &[10], &left_seq, "left", 0, 0);
         let right = test_path_sequence_record_with_unitigs(7, &[20], &right_seq, "right", 0, 0);
         let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_keep_terminal_overlap_records_as_isoforms() {
+        let overlap = vec![b'G'; COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES];
+        let mut left_seq = b"AAAACCCC".to_vec();
+        left_seq.extend(overlap.iter());
+        let mut right_seq = overlap;
+        right_seq.extend(b"TTTTAAAA");
+        let left = test_path_sequence_record_with_unitigs(7, &[10], &left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(7, &[20], &right_seq, "right", 0, 0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_keep_pair_supported_records_as_isoforms() {
+        let left =
+            test_path_sequence_record_with_unitigs(7, &[10, 11], b"AAAACCCCGGGG", "left", 1, 2);
+        let right =
+            test_path_sequence_record_with_unitigs(7, &[20, 21], b"TTTTGGGGCCCC", "right", 1, 2);
+        let mut pair_links = HashMap::new();
+        pair_links.insert((11, 20), COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT as u32);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], Some(&pair_links));
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
     }

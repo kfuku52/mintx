@@ -101,6 +101,49 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
         self.assertEqual(metrics["merged_output_gene_groups"], 1)
         self.assertEqual(metrics["output_gene_group_purity"], 0.0)
 
+    def test_writes_split_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            truth = tmpdir / "truth.fa"
+            assembly = tmpdir / "asm.fa"
+            out = tmpdir / "metrics.tsv"
+            splits = tmpdir / "splits.tsv"
+            truth.write_text(
+                ">g1_i1 gene_id=g1\nAAAACCCCGGGGTTTT\n"
+                ">g1_i2 gene_id=g1\nAAAACCCCGGGGAAAA\n"
+            )
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCCGGGGTTTT\n"
+                ">MinTx_c1_g2_i1\nAAAACCCCGGGGAAAA\n"
+            )
+
+            self.assertEqual(
+                eval_calls.main(
+                    [
+                        "--truth",
+                        str(truth),
+                        "--assembly",
+                        str(assembly),
+                        "--tool",
+                        "mintx",
+                        "--out",
+                        str(out),
+                        "--split-diagnostics-out",
+                        str(splits),
+                        "-k",
+                        "4",
+                    ]
+                ),
+                0,
+            )
+            rows = read_tsv(splits)
+
+        self.assertEqual(rows[0]["truth_gene"], "g1")
+        self.assertEqual(rows[0]["output_gene_groups"], "2")
+        self.assertEqual(rows[0]["split"], "true")
+        self.assertEqual(rows[0]["components"], "MinTx_c1")
+        self.assertGreater(int(rows[0]["max_inter_group_shared_kmers"]), 0)
+
 
 def read_metrics(path: Path) -> dict[str, str]:
     rows = {}
@@ -108,6 +151,15 @@ def read_metrics(path: Path) -> dict[str, str]:
         key, value = line.split("\t")
         rows[key] = value
     return rows
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    lines = path.read_text().splitlines()
+    header = lines[0].split("\t")
+    return [
+        dict(zip(header, line.split("\t")))
+        for line in lines[1:]
+    ]
 
 
 if __name__ == "__main__":
