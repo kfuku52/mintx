@@ -36,6 +36,9 @@ def main() -> int:
     parser.add_argument("--min-mate-sides", type=int, default=0)
     parser.add_argument("--min-pair-mate-anchor-kmers", type=int, default=0)
     parser.add_argument("--min-pair-mate-anchor-support", type=int, default=0)
+    parser.add_argument("--min-window-flank-anchor-kmers", type=int, default=0)
+    parser.add_argument("--min-window-flank-sides", type=int, default=0)
+    parser.add_argument("--min-window-flank-support", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -66,6 +69,19 @@ def main() -> int:
         parser.error("--min-pair-mate-anchor-kmers must be non-negative")
     if args.min_pair_mate_anchor_support < 0:
         parser.error("--min-pair-mate-anchor-support must be non-negative")
+    if args.min_window_flank_anchor_kmers < 0:
+        parser.error("--min-window-flank-anchor-kmers must be non-negative")
+    if not 0 <= args.min_window_flank_sides <= 2:
+        parser.error("--min-window-flank-sides must be 0, 1, or 2")
+    if args.min_window_flank_support < 0:
+        parser.error("--min-window-flank-support must be non-negative")
+    if (
+        args.min_window_flank_anchor_kmers <= 0
+        and (args.min_window_flank_sides or args.min_window_flank_support)
+    ):
+        parser.error(
+            "--min-window-flank-anchor-kmers must be positive when requiring window flanks"
+        )
     if not 0.0 <= args.min_relative_support <= 1.0:
         parser.error("--min-relative-support must be between 0 and 1")
     if args.collapse_overlap_bases < 0:
@@ -100,6 +116,9 @@ def main() -> int:
         args.min_mate_sides,
         args.min_pair_mate_anchor_kmers,
         args.min_pair_mate_anchor_support,
+        args.min_window_flank_anchor_kmers,
+        args.min_window_flank_sides,
+        args.min_window_flank_support,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -131,6 +150,9 @@ def materialize_patches(
     min_mate_sides: int,
     min_pair_mate_anchor_kmers: int,
     min_pair_mate_anchor_support: int,
+    min_window_flank_anchor_kmers: int,
+    min_window_flank_sides: int,
+    min_window_flank_support: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -183,6 +205,9 @@ def materialize_patches(
             min_mate_sides,
             min_pair_mate_anchor_kmers,
             min_pair_mate_anchor_support,
+            min_window_flank_anchor_kmers,
+            min_window_flank_sides,
+            min_window_flank_support,
             min_relative_support,
             collapse_overlap_bases,
             collapse_novel_jaccard,
@@ -207,6 +232,9 @@ def materialize_patches(
                     "mate1_support": str(candidate.mate1_support),
                     "mate2_support": str(candidate.mate2_support),
                     "pair_mate_anchor_support": str(candidate.pair_mate_anchor_support),
+                    "window_left_flank_support": str(candidate.window_left_flank_support),
+                    "window_right_flank_support": str(candidate.window_right_flank_support),
+                    "window_both_flank_support": str(candidate.window_both_flank_support),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -226,6 +254,7 @@ def materialize_patches(
                         f"unique_novel_kmers={candidate.unique_novel_kmers} "
                         f"mate_sides={candidate.mate_sides} "
                         f"pair_mate_anchor_support={candidate.pair_mate_anchor_support} "
+                        f"window_both_flank_support={candidate.window_both_flank_support} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -253,6 +282,9 @@ def materialize_patches(
         "min_mate_sides": str(min_mate_sides),
         "min_pair_mate_anchor_kmers": str(min_pair_mate_anchor_kmers),
         "min_pair_mate_anchor_support": str(min_pair_mate_anchor_support),
+        "min_window_flank_anchor_kmers": str(min_window_flank_anchor_kmers),
+        "min_window_flank_sides": str(min_window_flank_sides),
+        "min_window_flank_support": str(min_window_flank_support),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -272,6 +304,7 @@ def gene_summary_row(
     anchor_kmers = [candidate.anchor_kmers for candidate in selected]
     mate_sides = [candidate.mate_sides for candidate in selected]
     pair_mate_anchor_support = [candidate.pair_mate_anchor_support for candidate in selected]
+    window_both_flank_support = [candidate.window_both_flank_support for candidate in selected]
     by_length = Counter(len(candidate.sequence) for candidate in selected)
     record_lengths = [len(record["seq"]) for record in gene_records]
     return {
@@ -297,6 +330,8 @@ def gene_summary_row(
         "max_mate_sides": str(max(mate_sides) if mate_sides else 0),
         "min_pair_mate_anchor_support": str(min(pair_mate_anchor_support) if pair_mate_anchor_support else 0),
         "max_pair_mate_anchor_support": str(max(pair_mate_anchor_support) if pair_mate_anchor_support else 0),
+        "min_window_both_flank_support": str(min(window_both_flank_support) if window_both_flank_support else 0),
+        "max_window_both_flank_support": str(max(window_both_flank_support) if window_both_flank_support else 0),
     }
 
 
@@ -312,6 +347,9 @@ class Candidate:
         mate1_support: int,
         mate2_support: int,
         pair_mate_anchor_support: int,
+        window_left_flank_support: int,
+        window_right_flank_support: int,
+        window_both_flank_support: int,
     ) -> None:
         self.sequence = sequence
         self.support = support
@@ -323,6 +361,9 @@ class Candidate:
         self.mate2_support = mate2_support
         self.mate_sides = int(mate1_support > 0) + int(mate2_support > 0)
         self.pair_mate_anchor_support = pair_mate_anchor_support
+        self.window_left_flank_support = window_left_flank_support
+        self.window_right_flank_support = window_right_flank_support
+        self.window_both_flank_support = window_both_flank_support
 
 
 def select_gene_candidates(
@@ -338,6 +379,9 @@ def select_gene_candidates(
     min_mate_sides: int,
     min_pair_mate_anchor_kmers: int,
     min_pair_mate_anchor_support: int,
+    min_window_flank_anchor_kmers: int,
+    min_window_flank_sides: int,
+    min_window_flank_support: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     collapse_novel_jaccard: float,
@@ -351,6 +395,9 @@ def select_gene_candidates(
     other_gene_novel_by_seq: dict[str, int] = {}
     mate_support_by_seq: dict[str, Counter[str]] = defaultdict(Counter)
     pair_mate_anchor_support_by_seq: Counter[str] = Counter()
+    window_left_flank_support_by_seq: Counter[str] = Counter()
+    window_right_flank_support_by_seq: Counter[str] = Counter()
+    window_both_flank_support_by_seq: Counter[str] = Counter()
     other_gene_kmers_for_gene = other_gene_kmers_for_gene or set()
     mate_entries = mate_entry_by_pair(reads)
     lengths = sorted(length for length, need in need_by_length.items() if need > 0 and length >= k)
@@ -387,10 +434,43 @@ def select_gene_candidates(
                 )
                 if unique_novel < min_unique_novel_kmers:
                     continue
+                if min_window_flank_anchor_kmers:
+                    left_flank_anchors, right_flank_anchors = window_flank_anchor_counts(
+                        read,
+                        start,
+                        length,
+                        gene_kmers,
+                        k,
+                    )
+                    window_flank_sides = int(
+                        left_flank_anchors >= min_window_flank_anchor_kmers
+                    ) + int(right_flank_anchors >= min_window_flank_anchor_kmers)
+                else:
+                    left_flank_anchors = 0
+                    right_flank_anchors = 0
+                    window_flank_sides = 0
+                if min_window_flank_sides and window_flank_sides < min_window_flank_sides:
+                    continue
                 counts[seq] += 1
                 mate_support_by_seq[seq][mate] += 1
                 if pair_mate_anchor_count >= min_pair_mate_anchor_kmers:
                     pair_mate_anchor_support_by_seq[seq] += 1
+                if (
+                    min_window_flank_anchor_kmers
+                    and left_flank_anchors >= min_window_flank_anchor_kmers
+                ):
+                    window_left_flank_support_by_seq[seq] += 1
+                if (
+                    min_window_flank_anchor_kmers
+                    and right_flank_anchors >= min_window_flank_anchor_kmers
+                ):
+                    window_right_flank_support_by_seq[seq] += 1
+                if (
+                    min_window_flank_anchor_kmers
+                    and left_flank_anchors >= min_window_flank_anchor_kmers
+                    and right_flank_anchors >= min_window_flank_anchor_kmers
+                ):
+                    window_both_flank_support_by_seq[seq] += 1
                 anchor_by_seq[seq] = max(anchor_by_seq.get(seq, 0), anchor_count)
                 novel_by_seq[seq] = novel
                 unique_novel_by_seq[seq] = unique_novel
@@ -406,6 +486,9 @@ def select_gene_candidates(
             mate_support_by_seq[seq].get("1", 0),
             mate_support_by_seq[seq].get("2", 0),
             pair_mate_anchor_support_by_seq.get(seq, 0),
+            window_left_flank_support_by_seq.get(seq, 0),
+            window_right_flank_support_by_seq.get(seq, 0),
+            window_both_flank_support_by_seq.get(seq, 0),
         )
         for seq, support in counts.items()
         if support >= min_support
@@ -417,6 +500,12 @@ def select_gene_candidates(
             item
             for item in ranked
             if item.pair_mate_anchor_support >= min_pair_mate_anchor_support
+        ]
+    if min_window_flank_support:
+        ranked = [
+            item
+            for item in ranked
+            if item.window_both_flank_support >= min_window_flank_support
         ]
     if min_relative_support > 0:
         best_support_by_length: dict[int, int] = defaultdict(int)
@@ -436,6 +525,7 @@ def select_gene_candidates(
             item.other_gene_novel_kmers,
             -item.novel_kmers,
             -item.support,
+            -item.window_both_flank_support,
             -item.pair_mate_anchor_support,
             -item.mate_sides,
             -item.anchor_kmers,
@@ -588,6 +678,31 @@ def paired_mate_anchor_count(
     other_mate = "2" if mate == "1" else "1" if mate == "2" else ""
     seq = mate_entries.get(pair_id, {}).get(other_mate, "")
     if not seq:
+        return 0
+    return sum(
+        1
+        for idx in range(0, len(seq) - k + 1)
+        if canonical(seq[idx : idx + k]) in gene_kmers
+    )
+
+
+def window_flank_anchor_counts(
+    read: str,
+    start: int,
+    length: int,
+    gene_kmers: set[str],
+    k: int,
+) -> tuple[int, int]:
+    left = read[:start]
+    right = read[start + length :]
+    return (
+        sequence_anchor_count(left, gene_kmers, k),
+        sequence_anchor_count(right, gene_kmers, k),
+    )
+
+
+def sequence_anchor_count(seq: str, gene_kmers: set[str], k: int) -> int:
+    if len(seq) < k:
         return 0
     return sum(
         1
