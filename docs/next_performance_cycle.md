@@ -4,6 +4,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle792 tests path-family-aware source/sink-rescue filtering. The goal was to
+rescue Cycle791's seed11 regression by keeping more than one high-index rescue
+when their unitig paths indicate distinct local families.
+
+| cycle | seed | mode | filtered rescue | chimeric rate | uncontained | isoform recall | complete multi-iso gene | same-gene pair recall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle792 | seed7 | keep-isoform1 | 2 | 0.057 | 2 | 0.875 | 0.500 | 0.317 |
+| Cycle792 | seed7 | prefix3 family | 0 | 0.108 | 4 | 0.875 | 0.500 | 0.311 |
+| Cycle792 | seed7 | suffix3 family | 1 | 0.083 | 3 | 0.875 | 0.500 | 0.309 |
+| Cycle792 | seed773 | keep-isoform1 | 7 | 0.258 | 8 | 0.875 | 0.500 | 0.353 |
+| Cycle792 | seed773 | prefix3 family | 3 | 0.343 | 12 | 0.875 | 0.500 | 0.405 |
+| Cycle792 | seed773 | suffix3 family | 5 | 0.303 | 10 | 0.875 | 0.500 | 0.377 |
+| Cycle792 | seed11 | keep-isoform1 | 7 | 0.167 | 4 | 0.708 | 0.125 | 0.333 |
+| Cycle792 | seed11 | prefix3 family | 2 | 0.310 | 9 | 0.750 | 0.250 | 0.449 |
+| Cycle792 | seed11 | suffix3 family | 5 | 0.231 | 6 | 0.708 | 0.125 | 0.378 |
+| Cycle792 | seed13 | keep-isoform1 | 3 | 0.133 | 4 | 0.875 | 0.250 | 0.250 |
+| Cycle792 | seed13 | prefix3 family | 2 | 0.161 | 5 | 0.875 | 0.250 | 0.283 |
+| Cycle792 | seed13 | suffix3 family | 2 | 0.161 | 5 | 0.875 | 0.250 | 0.283 |
+
+The comparison table is
+`work/cycle792_source_sink_rescue_prefix_family/cycle792_path_family_comparison.tsv`.
+Prefix-family grouping preserves seed11 isoform recall and complete multi-iso
+gene recall, but does not reduce artifacts enough on seed7/seed773/seed13.
+Suffix-family grouping is a middle artifact-reduction point, but it loses the
+same seed11 isoform recall as the simpler keep-isoform1 rule. The key new
+evidence is that the useful seed11 high-index rescue can share the same suffix
+family as artifact-prone rescue records while differing in prefix family and
+lower bridge support. A defaultable rule therefore likely needs a top-N or
+diversity-preserving rescue policy per suffix/component, rather than a single
+best record by support.
+
 Cycle791 adds rescue-specific diagnostics and FASTA materialization probes for
 conditional source/sink-rescue filtering. This follows Cycle790's finding that
 dropping all rescue records lowers artifacts but can also remove useful

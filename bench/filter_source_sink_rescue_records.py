@@ -14,6 +14,8 @@ RULES = [
     "drop-all",
     "keep-isoform1",
     "keep-best-rescue-per-component",
+    "keep-best-rescue-per-prefix3",
+    "keep-best-rescue-per-suffix3",
     "drop-stronger-nonrescue-isoform-gt1",
 ]
 
@@ -68,6 +70,8 @@ def record_from_parts(header: str, seq_parts: list[str]) -> dict[str, str]:
         "component": component,
         "isoform": isoform,
         "is_rescue": str(has_source_sink_rescue(header)),
+        "path_family_prefix3": path_family_prefix(header, 3),
+        "path_family_suffix3": path_family_suffix(header, 3),
         "bridge_support_sum": features.get("bridge_support_sum", "0"),
         "mean_cov": features.get("mean_cov", "0"),
     }
@@ -87,6 +91,18 @@ def apply_rule(records: list[dict[str, str]], rule: str) -> list[bool]:
             not is_rescue(record) or record["name"] in keep_rescue
             for record in records
         ]
+    if rule == "keep-best-rescue-per-prefix3":
+        keep_rescue = best_rescue_by_key(records, lambda row: (row["component"], row["path_family_prefix3"]))
+        return [
+            not is_rescue(record) or record["name"] in keep_rescue
+            for record in records
+        ]
+    if rule == "keep-best-rescue-per-suffix3":
+        keep_rescue = best_rescue_by_key(records, lambda row: (row["component"], row["path_family_suffix3"]))
+        return [
+            not is_rescue(record) or record["name"] in keep_rescue
+            for record in records
+        ]
     if rule == "drop-stronger-nonrescue-isoform-gt1":
         stronger = component_stronger_nonrescue(records)
         return [
@@ -101,10 +117,14 @@ def apply_rule(records: list[dict[str, str]], rule: str) -> list[bool]:
 
 
 def best_rescue_by_component(records: list[dict[str, str]]) -> set[str]:
+    return best_rescue_by_key(records, lambda row: (row["component"],))
+
+
+def best_rescue_by_key(records: list[dict[str, str]], key_fn) -> set[str]:
     grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
     for record in records:
         if is_rescue(record):
-            grouped[record["component"]].append(record)
+            grouped[key_fn(record)].append(record)
     keep = set()
     for rows in grouped.values():
         rows.sort(
@@ -119,6 +139,25 @@ def best_rescue_by_component(records: list[dict[str, str]]) -> set[str]:
         )
         keep.add(rows[0]["name"])
     return keep
+
+
+def path_family_prefix(header: str, width: int) -> str:
+    unitigs = path_unitigs(header)
+    return ",".join(unitigs[:width])
+
+
+def path_family_suffix(header: str, width: int) -> str:
+    unitigs = path_unitigs(header)
+    return ",".join(unitigs[-width:])
+
+
+def path_unitigs(header: str) -> list[str]:
+    features = {match.group("key"): match.group("value") for match in HEADER_KV_RE.finditer(header)}
+    path = features.get("path", "")
+    if ":" in path:
+        path = path.split(":", 1)[1]
+    path = path.split("|", 1)[0]
+    return [part for part in path.split(",") if part]
 
 
 def component_stronger_nonrescue(records: list[dict[str, str]]) -> dict[str, bool]:
