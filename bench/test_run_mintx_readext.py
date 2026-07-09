@@ -26,6 +26,7 @@ class RunMintxReadextTests(unittest.TestCase):
         self.assertEqual(args.readext_max_add_per_side, 120)
         self.assertEqual(args.readext_suffix_max_add_per_side, 120)
         self.assertEqual(args.readext_min_total_added_bases, 20)
+        self.assertEqual(args.primary_output_mode, "component-paths")
 
     def test_extension_command_forwards_orientation_and_guards(self) -> None:
         args = argparse.Namespace(
@@ -82,6 +83,7 @@ class RunMintxReadextTests(unittest.TestCase):
             bucket_overflow="chunk",
             merge_fan_in=64,
             component_preset="degraded-recall",
+            primary_output_mode="component-paths",
             revcomp_left=False,
             revcomp_right=True,
         )
@@ -94,6 +96,7 @@ class RunMintxReadextTests(unittest.TestCase):
         )
 
         self.assertIn("--component-paths", cmd)
+        self.assertEqual(cmd[cmd.index("--primary-output-mode") + 1], "component-paths")
         self.assertEqual(cmd[cmd.index("--component-preset") + 1], "degraded-recall")
         self.assertIn("--revcomp-right", cmd)
 

@@ -35,6 +35,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-m", "--min-count", type=int, default=4)
     parser.add_argument("--min-len", type=int, default=200)
     parser.add_argument("--component-preset", choices=COMPONENT_PRESETS, default="degraded-recall")
+    parser.add_argument(
+        "--primary-output-mode",
+        choices=["unitigs", "component-paths"],
+        default="component-paths",
+        help="MinTx primary FASTA output mode used before read extension",
+    )
     parser.add_argument("--counter", choices=["memory", "bucket"], default="memory")
     parser.add_argument("--minimizer-len", type=int, default=12)
     parser.add_argument("--buckets", type=int, default=256)
@@ -159,6 +165,8 @@ def build_mintx_command(
         str(outdir / "mintx_readext.raw.fa"),
         "--report",
         str(raw_report),
+        "--primary-output-mode",
+        args.primary_output_mode,
         "--component-paths",
         str(raw_component),
         "--component-preset",
