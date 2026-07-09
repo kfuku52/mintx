@@ -71,6 +71,59 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             self.assertEqual(rows[0]["sequence"], "AAAGGG")
             self.assertEqual(rows[0]["support"], "2")
 
+    def test_collapses_shifted_selected_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            targets = root / "targets.tsv"
+            reads = root / "reads.fq"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n")
+            targets.write_text(
+                "output_gene\tnear_target_bridge_patch_bases\tnear_target_count\n"
+                "MinTx_c1_g1\t6\t1\n"
+            )
+            reads.write_text(
+                "@r1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r2\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r3\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--targets",
+                    str(targets),
+                    "--reads",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--candidate-multiplier",
+                    "3",
+                    "--collapse-overlap-bases",
+                    "3",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(candidates)
+            self.assertEqual([row["sequence"] for row in rows], ["AAAGGG"])
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["patch_records"], "1")
+
 
 def read_fasta(path: Path) -> dict[str, str]:
     records = {}

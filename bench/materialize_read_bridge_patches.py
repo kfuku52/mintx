@@ -27,6 +27,8 @@ def main() -> int:
     parser.add_argument("--min-support", type=int, default=2)
     parser.add_argument("--min-novel-kmers", type=int, default=1)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
+    parser.add_argument("--min-relative-support", type=float, default=0.0)
+    parser.add_argument("--collapse-overlap-bases", type=int, default=0)
     parser.add_argument("--max-candidates-per-gene", type=int, default=16)
     args = parser.parse_args()
     if args.k <= 0:
@@ -37,6 +39,10 @@ def main() -> int:
         parser.error("--min-support must be positive")
     if args.candidate_multiplier <= 0:
         parser.error("--candidate-multiplier must be positive")
+    if not 0.0 <= args.min_relative_support <= 1.0:
+        parser.error("--min-relative-support must be between 0 and 1")
+    if args.collapse_overlap_bases < 0:
+        parser.error("--collapse-overlap-bases must be non-negative")
 
     records = read_fasta_records(args.assembly)
     targets = read_tsv(args.targets)
@@ -54,6 +60,8 @@ def main() -> int:
         args.min_support,
         args.min_novel_kmers,
         args.candidate_multiplier,
+        args.min_relative_support,
+        args.collapse_overlap_bases,
         args.max_candidates_per_gene,
     )
     write_fasta(args.out, records + patches)
@@ -75,6 +83,8 @@ def materialize_patches(
     min_support: int,
     min_novel_kmers: int,
     candidate_multiplier: int,
+    min_relative_support: float,
+    collapse_overlap_bases: int,
     max_candidates_per_gene: int,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
     by_gene = records_by_gene(records)
@@ -112,6 +122,8 @@ def materialize_patches(
             min_anchor_kmers,
             min_support,
             min_novel_kmers,
+            min_relative_support,
+            collapse_overlap_bases,
             max_candidates_per_gene,
         )
         if not selected:
@@ -164,6 +176,8 @@ def materialize_patches(
         "min_support": str(min_support),
         "min_novel_kmers": str(min_novel_kmers),
         "candidate_multiplier": str(candidate_multiplier),
+        "min_relative_support": str(min_relative_support),
+        "collapse_overlap_bases": str(collapse_overlap_bases),
     }
 
 
@@ -184,6 +198,8 @@ def select_gene_candidates(
     min_anchor_kmers: int,
     min_support: int,
     min_novel_kmers: int,
+    min_relative_support: float,
+    collapse_overlap_bases: int,
     max_candidates_per_gene: int,
 ) -> list[Candidate]:
     counts: Counter[str] = Counter()
@@ -216,27 +232,72 @@ def select_gene_candidates(
         for seq, support in counts.items()
         if support >= min_support
     ]
+    if min_relative_support > 0:
+        best_support_by_length: dict[int, int] = defaultdict(int)
+        for item in ranked:
+            best_support_by_length[len(item.sequence)] = max(
+                best_support_by_length[len(item.sequence)],
+                item.support,
+            )
+        ranked = [
+            item
+            for item in ranked
+            if item.support >= best_support_by_length[len(item.sequence)] * min_relative_support
+        ]
     ranked.sort(key=lambda item: (-item.novel_kmers, -item.support, -item.anchor_kmers, item.sequence))
     selected = []
-    used = set(existing_sequences)
+    used_existing = set(existing_sequences)
+    used_candidates: set[str] = set()
     remaining = Counter(need_by_length)
     for candidate in ranked:
         length = len(candidate.sequence)
         if remaining[length] <= 0:
             continue
-        if is_redundant(candidate.sequence, used):
+        if is_redundant_with_existing(candidate.sequence, used_existing):
+            continue
+        if is_redundant_with_candidates(
+            candidate.sequence,
+            used_candidates,
+            collapse_overlap_bases,
+        ):
             continue
         selected.append(candidate)
-        used.add(candidate.sequence)
+        used_candidates.add(candidate.sequence)
         remaining[length] -= 1
         if len(selected) >= max_candidates_per_gene or all(value <= 0 for value in remaining.values()):
             break
     return selected
 
 
-def is_redundant(seq: str, used: set[str]) -> bool:
+def is_redundant_with_existing(seq: str, used: set[str]) -> bool:
     rc = revcomp(seq)
     return any(seq in item or item in seq or rc in item or item in rc for item in used)
+
+
+def is_redundant_with_candidates(seq: str, used: set[str], overlap_bases: int) -> bool:
+    rc = revcomp(seq)
+    for item in used:
+        item_rc = revcomp(item)
+        if seq in item or item in seq or rc in item or item in rc:
+            return True
+        if overlap_bases and (
+            max_terminal_overlap(seq, item) >= overlap_bases
+            or max_terminal_overlap(rc, item) >= overlap_bases
+            or max_terminal_overlap(seq, item_rc) >= overlap_bases
+        ):
+            return True
+    return False
+
+
+def max_terminal_overlap(left: str, right: str) -> int:
+    best = 0
+    limit = min(len(left), len(right))
+    for size in range(1, limit + 1):
+        if left[-size:] == right[:size]:
+            best = size
+        if right[-size:] == left[:size]:
+            best = size
+    return best
 
 
 def novel_kmer_count(seq: str, gene_kmers: set[str], k: int) -> int:
