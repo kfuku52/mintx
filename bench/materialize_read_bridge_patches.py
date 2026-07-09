@@ -39,6 +39,15 @@ def main() -> int:
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
+    parser.add_argument(
+        "--collapse-novel-jaccard",
+        type=float,
+        default=0.0,
+        help=(
+            "drop selected candidates whose gene-novel k-mer set is this "
+            "similar to an already selected candidate"
+        ),
+    )
     parser.add_argument("--max-candidates-per-gene", type=int, default=16)
     args = parser.parse_args()
     if args.k <= 0:
@@ -61,6 +70,8 @@ def main() -> int:
         parser.error("--min-relative-support must be between 0 and 1")
     if args.collapse_overlap_bases < 0:
         parser.error("--collapse-overlap-bases must be non-negative")
+    if not 0.0 <= args.collapse_novel_jaccard <= 1.0:
+        parser.error("--collapse-novel-jaccard must be between 0 and 1")
     if args.targets is None and not args.scan_all_output_genes:
         parser.error("--targets is required unless --scan-all-output-genes is set")
     if args.targets is not None and args.scan_all_output_genes:
@@ -92,6 +103,7 @@ def main() -> int:
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
+        args.collapse_novel_jaccard,
         args.max_candidates_per_gene,
         "scan_all_output_genes" if args.scan_all_output_genes else "target_tsv",
     )
@@ -122,6 +134,7 @@ def materialize_patches(
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
+    collapse_novel_jaccard: float,
     max_candidates_per_gene: int,
     target_mode: str = "target_tsv",
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
@@ -172,6 +185,7 @@ def materialize_patches(
             min_pair_mate_anchor_support,
             min_relative_support,
             collapse_overlap_bases,
+            collapse_novel_jaccard,
             max_candidates_per_gene,
             other_gene_kmers_by_gene.get(gene, set()),
         )
@@ -242,6 +256,7 @@ def materialize_patches(
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
+        "collapse_novel_jaccard": str(collapse_novel_jaccard),
     }
 
 
@@ -325,6 +340,7 @@ def select_gene_candidates(
     min_pair_mate_anchor_support: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
+    collapse_novel_jaccard: float,
     max_candidates_per_gene: int,
     other_gene_kmers_for_gene: set[str] | None = None,
 ) -> list[Candidate]:
@@ -429,6 +445,7 @@ def select_gene_candidates(
     selected = []
     used_existing = set(existing_sequences)
     used_candidates: set[str] = set()
+    used_novel_kmer_sets: list[set[str]] = []
     remaining = Counter(need_by_length)
     for candidate in ranked:
         length = len(candidate.sequence)
@@ -442,8 +459,16 @@ def select_gene_candidates(
             collapse_overlap_bases,
         ):
             continue
+        novel_kmers = novel_kmer_set(candidate.sequence, gene_kmers, k)
+        if is_redundant_novel_family(
+            novel_kmers,
+            used_novel_kmer_sets,
+            collapse_novel_jaccard,
+        ):
+            continue
         selected.append(candidate)
         used_candidates.add(candidate.sequence)
+        used_novel_kmer_sets.append(novel_kmers)
         remaining[length] -= 1
         if len(selected) >= max_candidates_per_gene or all(value <= 0 for value in remaining.values()):
             break
@@ -487,6 +512,31 @@ def novel_kmer_count(seq: str, gene_kmers: set[str], k: int) -> int:
         for idx in range(0, len(seq) - k + 1)
         if canonical(seq[idx : idx + k]) not in gene_kmers
     )
+
+
+def novel_kmer_set(seq: str, gene_kmers: set[str], k: int) -> set[str]:
+    novel = set()
+    for idx in range(0, len(seq) - k + 1):
+        kmer = canonical(seq[idx : idx + k])
+        if kmer not in gene_kmers:
+            novel.add(kmer)
+    return novel
+
+
+def is_redundant_novel_family(
+    novel_kmers: set[str],
+    used_novel_kmer_sets: list[set[str]],
+    min_jaccard: float,
+) -> bool:
+    if min_jaccard <= 0.0 or not novel_kmers:
+        return False
+    for used in used_novel_kmer_sets:
+        union = novel_kmers | used
+        if not union:
+            continue
+        if len(novel_kmers & used) / len(union) >= min_jaccard:
+            return True
+    return False
 
 
 def unique_novel_counts(
