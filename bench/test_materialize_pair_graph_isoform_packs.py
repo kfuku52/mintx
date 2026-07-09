@@ -275,6 +275,144 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         )
         self.assertEqual(metrics["max_selected_max_size_packs"], "1")
 
+    def test_reports_exact_overlap_path_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2\nCCCCGGGG\n"
+                ">MinTx_c1_g1_i3\nGGGGTTTT\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@r2/1\nCCCCGGGG\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@r1/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@r2/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--min-pack-overlap-bases",
+                    "4",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(detail) if row["status"] == "selected"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["terminal_overlap_edges"], "2")
+        self.assertEqual(selected[0]["max_terminal_overlap_bases"], "4")
+        self.assertEqual(selected[0]["max_overlap_path_records"], "3")
+        self.assertEqual(selected[0]["overlap_path_fraction"], "1")
+        self.assertEqual(metrics["min_pack_overlap_bases"], "4")
+
+    def test_overlap_path_bonus_can_choose_more_path_like_pack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCC\n"
+                ">MinTx_c1_g1_i2\nCCCCGGGG\n"
+                ">MinTx_c1_g1_i3\nGGGGTTTT\n"
+                ">MinTx_c1_g1_i4\nTTTTAAAA\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@r2/1\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@r3/1\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@r4/1\nAAAACCCC\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@r1/2\nCCCCGGGG\n+\nFFFFFFFF\n"
+                "@r2/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+                "@r3/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+                "@r4/2\nTTTTAAAA\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "1",
+                    "--max-selected-jaccard",
+                    "1.0",
+                    "--min-pack-overlap-bases",
+                    "4",
+                    "--overlap-path-score-bonus",
+                    "1000",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(detail) if row["status"] == "selected"]
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(
+            selected[0]["pack_records"],
+            "MinTx_c1_g1_i1,MinTx_c1_g1_i2,MinTx_c1_g1_i3",
+        )
+        self.assertEqual(selected[0]["max_overlap_path_records"], "3")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

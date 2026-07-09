@@ -35,6 +35,11 @@ DETAIL_FIELDS = [
     "min_record_anchor_reads",
     "group_unique_kmers_sum",
     "group_unique_kmers_min",
+    "contained_record_pairs",
+    "terminal_overlap_edges",
+    "max_terminal_overlap_bases",
+    "max_overlap_path_records",
+    "overlap_path_fraction",
     "selection_score",
     "score",
     "status",
@@ -54,6 +59,9 @@ SUMMARY_FIELDS = [
     "max_selected_union_records",
     "max_selected_max_size_packs",
     "unique_kmer_sum_penalty",
+    "min_pack_overlap_bases",
+    "overlap_path_score_bonus",
+    "containment_score_bonus",
     "spacer_bases",
 ]
 
@@ -92,6 +100,24 @@ def main() -> int:
         default=0.0,
         help="subtract this factor times candidate group-unique k-mer sum from selection score",
     )
+    parser.add_argument(
+        "--min-pack-overlap-bases",
+        type=int,
+        default=25,
+        help="minimum exact suffix-prefix overlap used for candidate path-shape diagnostics",
+    )
+    parser.add_argument(
+        "--overlap-path-score-bonus",
+        type=float,
+        default=0.0,
+        help="add this factor times the longest exact-overlap path record count to selection score",
+    )
+    parser.add_argument(
+        "--containment-score-bonus",
+        type=float,
+        default=0.0,
+        help="add this factor times the contained record-pair count to selection score",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -118,6 +144,12 @@ def main() -> int:
         parser.error("--max-selected-max-size-packs must be non-negative")
     if args.unique_kmer_sum_penalty < 0.0:
         parser.error("--unique-kmer-sum-penalty must be non-negative")
+    if args.min_pack_overlap_bases <= 0:
+        parser.error("--min-pack-overlap-bases must be positive")
+    if args.overlap_path_score_bonus < 0.0:
+        parser.error("--overlap-path-score-bonus must be non-negative")
+    if args.containment_score_bonus < 0.0:
+        parser.error("--containment-score-bonus must be non-negative")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -165,7 +197,11 @@ def materialize_pair_graph_packs(
                     pair_support,
                     anchor_reads,
                     unique_kmers,
+                    records,
+                    args.min_pack_overlap_bases,
                     args.unique_kmer_sum_penalty,
+                    args.overlap_path_score_bonus,
+                    args.containment_score_bonus,
                 )
                 if row["status"] != "ok":
                     continue
@@ -260,6 +296,9 @@ def materialize_pair_graph_packs(
         "max_selected_union_records": str(args.max_selected_union_records),
         "max_selected_max_size_packs": str(args.max_selected_max_size_packs),
         "unique_kmer_sum_penalty": fmt(args.unique_kmer_sum_penalty),
+        "min_pack_overlap_bases": str(args.min_pack_overlap_bases),
+        "overlap_path_score_bonus": fmt(args.overlap_path_score_bonus),
+        "containment_score_bonus": fmt(args.containment_score_bonus),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary
@@ -299,7 +338,11 @@ def score_candidate(
     pair_support: dict[tuple[str, str], int],
     anchor_reads: dict[str, int],
     unique_kmers: dict[str, int],
+    records: dict[str, dict[str, str]],
+    min_pack_overlap_bases: int,
     unique_kmer_sum_penalty: float,
+    overlap_path_score_bonus: float,
+    containment_score_bonus: float,
 ) -> dict[str, str]:
     pairs = list(itertools.combinations(sorted(record_ids), 2))
     linked_counts = [pair_support.get(pair, 0) for pair in pairs if pair_support.get(pair, 0) > 0]
@@ -313,7 +356,13 @@ def score_candidate(
     linked_fraction = linked_pairs / len(pairs) if pairs else 1.0
     score = total_links + (1000 if connected else 0) + (100 * min_link) + (10 * linked_pairs)
     unique_sum = sum(unique_counts)
-    selection_score = score - (unique_kmer_sum_penalty * unique_sum)
+    shape = sequence_shape_features(record_ids, records, min_pack_overlap_bases)
+    selection_score = (
+        score
+        - (unique_kmer_sum_penalty * unique_sum)
+        + (overlap_path_score_bonus * shape["max_overlap_path_records"])
+        + (containment_score_bonus * shape["contained_record_pairs"])
+    )
     return {
         "pack_id": "",
         "output_gene": output_gene,
@@ -330,6 +379,11 @@ def score_candidate(
         "min_record_anchor_reads": str(min(anchor_counts, default=0)),
         "group_unique_kmers_sum": str(unique_sum),
         "group_unique_kmers_min": str(min(unique_counts, default=0)),
+        "contained_record_pairs": str(shape["contained_record_pairs"]),
+        "terminal_overlap_edges": str(shape["terminal_overlap_edges"]),
+        "max_terminal_overlap_bases": str(shape["max_terminal_overlap_bases"]),
+        "max_overlap_path_records": str(shape["max_overlap_path_records"]),
+        "overlap_path_fraction": fmt(shape["overlap_path_fraction"]),
         "selection_score": fmt(selection_score),
         "score": fmt(score),
         "status": "ok" if connected else "disconnected",
@@ -337,7 +391,11 @@ def score_candidate(
 
 
 def candidate_sort_key(row: dict[str, str], args: argparse.Namespace) -> tuple[float, int, int, int, float, str]:
-    if args.unique_kmer_sum_penalty > 0.0:
+    if (
+        args.unique_kmer_sum_penalty > 0.0
+        or args.overlap_path_score_bonus > 0.0
+        or args.containment_score_bonus > 0.0
+    ):
         return (
             -as_float(row["selection_score"]),
             -as_int(row["min_pair_link_reads"]),
@@ -369,6 +427,66 @@ def group_unique_kmer_counts(
         )
         out[record_id] = len(kmers_ - other_kmers)
     return out
+
+
+def sequence_shape_features(
+    record_ids: list[str],
+    records: dict[str, dict[str, str]],
+    min_overlap_bases: int,
+) -> dict[str, float | int]:
+    adjacency: dict[str, set[str]] = {record_id: set() for record_id in record_ids}
+    contained_pairs = 0
+    overlap_edges = 0
+    max_overlap = 0
+    for left_id, right_id in itertools.combinations(record_ids, 2):
+        left = records[left_id]["seq"]
+        right = records[right_id]["seq"]
+        if left in right or right in left:
+            contained_pairs += 1
+        forward_overlap = suffix_prefix_overlap(left, right, min_overlap_bases)
+        reverse_overlap = suffix_prefix_overlap(right, left, min_overlap_bases)
+        if forward_overlap:
+            adjacency[left_id].add(right_id)
+            overlap_edges += 1
+            max_overlap = max(max_overlap, forward_overlap)
+        if reverse_overlap:
+            adjacency[right_id].add(left_id)
+            overlap_edges += 1
+            max_overlap = max(max_overlap, reverse_overlap)
+
+    longest_path = longest_simple_path_records(record_ids, adjacency)
+    return {
+        "contained_record_pairs": contained_pairs,
+        "terminal_overlap_edges": overlap_edges,
+        "max_terminal_overlap_bases": max_overlap,
+        "max_overlap_path_records": longest_path,
+        "overlap_path_fraction": longest_path / len(record_ids) if record_ids else 0.0,
+    }
+
+
+def suffix_prefix_overlap(left: str, right: str, min_overlap_bases: int) -> int:
+    limit = min(len(left), len(right))
+    for overlap in range(limit, min_overlap_bases - 1, -1):
+        if left[-overlap:] == right[:overlap]:
+            return overlap
+    return 0
+
+
+def longest_simple_path_records(record_ids: list[str], adjacency: dict[str, set[str]]) -> int:
+    if not record_ids:
+        return 0
+    best = 1
+
+    def visit(record_id: str, seen: set[str]) -> None:
+        nonlocal best
+        best = max(best, len(seen))
+        for next_id in adjacency.get(record_id, set()):
+            if next_id not in seen:
+                visit(next_id, seen | {next_id})
+
+    for record_id in record_ids:
+        visit(record_id, {record_id})
+    return best
 
 
 def graph_connected(record_ids: list[str], linked_pairs: list[tuple[str, str]]) -> bool:
