@@ -91,6 +91,48 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
         self.assertEqual(metrics["truth_gene_split_rate"], "0.0")
         self.assertEqual(metrics["multi_isoform_gene_complete_call_recall"], "1.0")
 
+    def test_multi_hit_metrics_count_shared_isoform_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            truth = tmpdir / "truth.fa"
+            assembly = tmpdir / "asm.fa"
+            out = tmpdir / "metrics.tsv"
+            truth.write_text(
+                ">g1_i1 gene_id=g1\nAAAACCCCGGGGTTTT\n"
+                ">g1_i2 gene_id=g1\nAAAACCCCGGGGAAAA\n"
+            )
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCCGGGG\n"
+            )
+
+            self.assertEqual(
+                eval_calls.main(
+                    [
+                        "--truth",
+                        str(truth),
+                        "--assembly",
+                        str(assembly),
+                        "--tool",
+                        "mintx",
+                        "--out",
+                        str(out),
+                        "-k",
+                        "4",
+                    ]
+                ),
+                0,
+            )
+            metrics = read_metrics(out)
+
+        self.assertEqual(metrics["called_truth_transcript_recall"], "0.5")
+        self.assertEqual(metrics["multi_isoform_gene_complete_call_recall"], "0.0")
+        self.assertEqual(metrics["multi_hit_called_truth_transcript_recall"], "1.0")
+        self.assertEqual(
+            metrics["multi_hit_multi_isoform_gene_complete_call_recall"],
+            "1.0",
+        )
+        self.assertEqual(metrics["multi_hit_output_gene_group_purity"], "1.0")
+
     def test_detects_merged_output_gene_group(self) -> None:
         truth_records = {
             "tx1": eval_calls.FastaRecord("tx1", "AAAACCCCGGGG", {"gene_id": "g1"}),

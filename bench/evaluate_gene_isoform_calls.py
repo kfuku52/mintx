@@ -40,6 +40,28 @@ class Assignment:
         self.shared_kmers = shared_kmers
 
 
+class MultiHit:
+    def __init__(
+        self,
+        record: str,
+        output_gene: str,
+        output_isoform: str,
+        truth_transcript: str,
+        truth_gene: str,
+        record_fraction: float,
+        transcript_fraction: float,
+        shared_kmers: int,
+    ):
+        self.record = record
+        self.output_gene = output_gene
+        self.output_isoform = output_isoform
+        self.truth_transcript = truth_transcript
+        self.truth_gene = truth_gene
+        self.record_fraction = record_fraction
+        self.transcript_fraction = transcript_fraction
+        self.shared_kmers = shared_kmers
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--truth", required=True, help="truth transcript FASTA")
@@ -64,9 +86,17 @@ def main(argv: list[str] | None = None) -> int:
         default=0.20,
         help="minimum record k-mer fraction for assigning a record to truth",
     )
+    parser.add_argument(
+        "--multi-hit-min-record-kmer-fraction",
+        type=float,
+        default=0.95,
+        help="record k-mer fraction for secondary multi-hit isoform support metrics",
+    )
     args = parser.parse_args(argv)
     if not 0.0 <= args.min_record_kmer_fraction <= 1.0:
         parser.error("--min-record-kmer-fraction must be between 0 and 1")
+    if not 0.0 <= args.multi_hit_min_record_kmer_fraction <= 1.0:
+        parser.error("--multi-hit-min-record-kmer-fraction must be between 0 and 1")
 
     truth_records = read_fasta_records(Path(args.truth))
     assembly_records = read_fasta_records(Path(args.assembly))
@@ -95,9 +125,30 @@ def main(argv: list[str] | None = None) -> int:
         )
         is not None
     ]
-    metrics = summarize(assignments, truth_records, truth_gene, assembly_records, calls)
+    multi_hits = [
+        hit
+        for record_name, record in assembly_records.items()
+        for hit in multi_hit_records(
+            record_name,
+            record.seq,
+            calls[record_name],
+            truth_kmers,
+            truth_gene,
+            args.k,
+            args.multi_hit_min_record_kmer_fraction,
+        )
+    ]
+    metrics = summarize(
+        assignments,
+        truth_records,
+        truth_gene,
+        assembly_records,
+        calls,
+        multi_hits,
+    )
     metrics["tool_id_parser"] = parser_name(args.tool, args.id_parser)
     metrics["min_record_kmer_fraction"] = args.min_record_kmer_fraction
+    metrics["multi_hit_min_record_kmer_fraction"] = args.multi_hit_min_record_kmer_fraction
     metrics["k"] = args.k
 
     write_metric_tsv(Path(args.out), metrics)
@@ -196,6 +247,44 @@ def assign_record(
     )
 
 
+def multi_hit_records(
+    record: str,
+    seq: str,
+    call: tuple[str, str],
+    truth_kmers: dict[str, set[str]],
+    truth_gene: dict[str, str],
+    k: int,
+    min_record_fraction: float,
+) -> list[MultiHit]:
+    record_kmers = kmers(seq, k)
+    if not record_kmers:
+        return []
+    hits = []
+    for transcript, tx_kmers in truth_kmers.items():
+        if not tx_kmers:
+            continue
+        shared = len(record_kmers & tx_kmers)
+        if not shared:
+            continue
+        record_fraction = shared / len(record_kmers)
+        if record_fraction < min_record_fraction:
+            continue
+        transcript_fraction = shared / len(tx_kmers)
+        hits.append(
+            MultiHit(
+                record,
+                call[0],
+                call[1],
+                transcript,
+                truth_gene[transcript],
+                record_fraction,
+                transcript_fraction,
+                shared,
+            )
+        )
+    return hits
+
+
 def assignment_better(
     candidate: tuple[str, float, float, int],
     current: tuple[str, float, float, int],
@@ -223,7 +312,9 @@ def summarize(
     truth_gene: dict[str, str],
     assembly_records: dict[str, FastaRecord],
     calls: dict[str, tuple[str, str]],
+    multi_hits: list[MultiHit] | None = None,
 ) -> dict[str, int | float]:
+    multi_hits = multi_hits or []
     truth_transcripts_by_gene = group_values(truth_gene)
     assignments_by_output_gene = group_assignments(assignments, "output_gene")
     assignments_by_truth_gene = group_assignments(assignments, "truth_gene")
@@ -298,7 +389,15 @@ def summarize(
             complete_multi_isoform_genes += 1
         best_isoform_fractions.append(ratio(best, len(transcript_set)))
 
-    return {
+    multi_hit_metrics = summarize_multi_hit_isoform_support(
+        multi_hits,
+        truth_records,
+        truth_gene,
+        truth_transcripts_by_gene,
+        multi_isoform_genes,
+    )
+
+    metrics = {
         "truth_genes": len(truth_transcripts_by_gene),
         "truth_transcripts": len(truth_records),
         "truth_multi_isoform_genes": len(multi_isoform_genes),
@@ -345,6 +444,71 @@ def summarize(
             else 0.0
         ),
     }
+    metrics.update(multi_hit_metrics)
+    return metrics
+
+
+def summarize_multi_hit_isoform_support(
+    multi_hits: list[MultiHit],
+    truth_records: dict[str, FastaRecord],
+    truth_gene: dict[str, str],
+    truth_transcripts_by_gene: dict[str, list[str]],
+    multi_isoform_genes: dict[str, list[str]],
+) -> dict[str, int | float]:
+    by_output_gene = group_objects(multi_hits, "output_gene")
+    pure_groups = 0
+    merged_groups = 0
+    for hits in by_output_gene.values():
+        genes = {hit.truth_gene for hit in hits}
+        if len(genes) <= 1:
+            pure_groups += 1
+        else:
+            merged_groups += 1
+
+    called_truth_transcripts = {hit.truth_transcript for hit in multi_hits}
+    by_truth_gene = group_objects(multi_hits, "truth_gene")
+    split_truth_genes = sum(
+        len({hit.output_gene for hit in hits}) > 1
+        for hits in by_truth_gene.values()
+    )
+
+    complete_multi_isoform_genes = 0
+    best_isoform_fractions = []
+    for gene, transcripts in multi_isoform_genes.items():
+        transcript_set = set(transcripts)
+        best = 0
+        for hits in by_output_gene.values():
+            genes = {hit.truth_gene for hit in hits}
+            if genes != {gene}:
+                continue
+            called = {
+                hit.truth_transcript
+                for hit in hits
+                if hit.truth_transcript in transcript_set
+            }
+            best = max(best, len(called))
+        if best == len(transcript_set):
+            complete_multi_isoform_genes += 1
+        best_isoform_fractions.append(ratio(best, len(transcript_set)))
+
+    return {
+        "multi_hit_called_truth_transcripts": len(called_truth_transcripts),
+        "multi_hit_called_truth_transcript_recall": ratio(
+            len(called_truth_transcripts), len(truth_records)
+        ),
+        "multi_hit_output_gene_group_purity": ratio(pure_groups, len(by_output_gene)),
+        "multi_hit_output_gene_group_merge_rate": ratio(merged_groups, len(by_output_gene)),
+        "multi_hit_split_truth_genes": split_truth_genes,
+        "multi_hit_truth_gene_split_rate": ratio(split_truth_genes, len(by_truth_gene)),
+        "multi_hit_multi_isoform_gene_complete_call_recall": ratio(
+            complete_multi_isoform_genes, len(multi_isoform_genes)
+        ),
+        "multi_hit_multi_isoform_gene_mean_best_isoform_fraction": (
+            sum(best_isoform_fractions) / len(best_isoform_fractions)
+            if best_isoform_fractions
+            else 0.0
+        ),
+    }
 
 
 def group_values(labels: dict[str, str]) -> dict[str, list[str]]:
@@ -358,6 +522,13 @@ def group_assignments(assignments: list[Assignment], attr: str) -> dict[str, lis
     groups: dict[str, list[Assignment]] = defaultdict(list)
     for assignment in assignments:
         groups[getattr(assignment, attr)].append(assignment)
+    return dict(groups)
+
+
+def group_objects(objects: list[object], attr: str) -> dict[str, list[object]]:
+    groups: dict[str, list[object]] = defaultdict(list)
+    for item in objects:
+        groups[getattr(item, attr)].append(item)
     return dict(groups)
 
 
