@@ -1,0 +1,83 @@
+"""Tests for run_internal_bridge_replay_panel.py."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+import bench.run_internal_bridge_replay_panel as panel
+
+
+class RunInternalBridgeReplayPanelTest(unittest.TestCase):
+    def test_replay_command_uses_manifest_paths_and_guard_overrides(self) -> None:
+        args = panel.build_parser().parse_args(
+            [
+                "--manifest",
+                "manifest.tsv",
+                "--outdir",
+                "panel",
+                "--cycle",
+                "786",
+            ]
+        )
+        row = {
+            "label": "seed7",
+            "assembly": "asm.fa",
+            "per_transcript": "per.tsv",
+            "left": "left.fq",
+            "right": "right.fq",
+            "truth": "truth.fa",
+            "guard_min_interval_improved_rows": "0",
+        }
+
+        cmd = panel.replay_command(args, row, Path("panel/seed7"))
+
+        self.assertIn("run_full_kmer_internal_bridge_replay.py", " ".join(cmd))
+        self.assertIn("--guard-deltas", cmd)
+        self.assertIn("--guard-all-transcripts", cmd)
+        self.assertIn("--materialize-output-name-mode", cmd)
+        self.assertIn("endpoint-gene-majority", cmd)
+        self.assertIn("--guard-min-interval-improved-rows", cmd)
+        self.assertEqual(cmd[cmd.index("--guard-min-interval-improved-rows") + 1], "0")
+        self.assertIn("asm.fa", cmd)
+        self.assertIn("per.tsv", cmd)
+
+    def test_panel_and_aggregate_rows_lift_guard_and_quality_metrics(self) -> None:
+        row = panel.panel_row(
+            786,
+            "seed7",
+            0,
+            Path("out/seed7"),
+            {
+                "target_target_rows": "2",
+                "applied_applied_rows": "1",
+                "guard_guard_status": "pass",
+                "eval_full_transcript_recall": "0.0833333",
+                "eval_full_interval_or_truth_contained_recall": "0.0833333",
+                "eval_path_chimeric_rate": "0",
+                "eval_uncontained_contigs": "0",
+                "gene_called_truth_transcript_recall": "0.75",
+                "gene_same_truth_gene_pair_recall": "0.771",
+                "guard_interval_improved_rows": "1",
+                "guard_interval_worsened_rows": "0",
+                "guard_kmer_improved_rows": "3",
+                "guard_kmer_worsened_rows": "0",
+                "guard_full_gain_rows": "1",
+                "guard_full_loss_rows": "0",
+            },
+        )
+
+        self.assertEqual(row["status"], "pass")
+        self.assertEqual(row["targets"], "2")
+        self.assertEqual(row["same_gene_pair_recall"], "0.771")
+
+        aggregate = panel.aggregate_row(786, [row])
+        self.assertEqual(aggregate["cycle"], "Cycle786")
+        self.assertEqual(aggregate["passed_runs"], "1")
+        self.assertEqual(aggregate["total_targets"], "2")
+        self.assertEqual(aggregate["total_full_gain"], "1")
+        self.assertEqual(aggregate["mean_same_gene_pair_recall"], "0.771")
+
+
+if __name__ == "__main__":
+    unittest.main()
