@@ -18,6 +18,7 @@ RULES = [
     "keep-best-rescue-per-suffix3",
     "keep-top2-rescue-per-suffix3",
     "keep-top2-prefix-diverse-rescue-per-suffix3",
+    "keep-jaccard40-rescue-clusters-per-suffix3",
     "drop-stronger-nonrescue-isoform-gt1",
 ]
 
@@ -74,6 +75,7 @@ def record_from_parts(header: str, seq_parts: list[str]) -> dict[str, str]:
         "is_rescue": str(has_source_sink_rescue(header)),
         "path_family_prefix3": path_family_prefix(header, 3),
         "path_family_suffix3": path_family_suffix(header, 3),
+        "path_unitigs": path_unitigs(header),
         "bridge_support_sum": features.get("bridge_support_sum", "0"),
         "mean_cov": features.get("mean_cov", "0"),
     }
@@ -117,6 +119,12 @@ def apply_rule(records: list[dict[str, str]], rule: str) -> list[bool]:
         ]
     if rule == "keep-top2-prefix-diverse-rescue-per-suffix3":
         keep_rescue = top_prefix_diverse_rescue_by_suffix(records, 2)
+        return [
+            not is_rescue(record) or record["name"] in keep_rescue
+            for record in records
+        ]
+    if rule == "keep-jaccard40-rescue-clusters-per-suffix3":
+        keep_rescue = rescue_jaccard_clusters_by_suffix(records, 0.40)
         return [
             not is_rescue(record) or record["name"] in keep_rescue
             for record in records
@@ -177,6 +185,56 @@ def top_prefix_diverse_rescue_by_suffix(records: list[dict[str, str]], limit: in
                 break
             keep.add(row["name"])
     return keep
+
+
+def rescue_jaccard_clusters_by_suffix(records: list[dict[str, str]], threshold: float) -> set[str]:
+    grouped: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for record in records:
+        if is_rescue(record):
+            grouped[(record["component"], record["path_family_suffix3"])].append(record)
+    keep = set()
+    for rows in grouped.values():
+        for cluster in connected_jaccard_clusters(rows, threshold):
+            keep.add(sorted_rescue_records(cluster)[0]["name"])
+    return keep
+
+
+def connected_jaccard_clusters(
+    records: list[dict[str, str]],
+    threshold: float,
+) -> list[list[dict[str, str]]]:
+    parent = {record["name"]: record["name"] for record in records}
+
+    def find(name: str) -> str:
+        while parent[name] != name:
+            parent[name] = parent[parent[name]]
+            name = parent[name]
+        return name
+
+    def union(left: str, right: str) -> None:
+        left_root = find(left)
+        right_root = find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    for idx, left in enumerate(records):
+        for right in records[idx + 1 :]:
+            if unitig_jaccard(left["path_unitigs"], right["path_unitigs"]) >= threshold:
+                union(left["name"], right["name"])
+
+    clusters: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for record in records:
+        clusters[find(record["name"])].append(record)
+    return list(clusters.values())
+
+
+def unitig_jaccard(left: list[str], right: list[str]) -> float:
+    left_set = set(left)
+    right_set = set(right)
+    union = len(left_set | right_set)
+    if union == 0:
+        return 0.0
+    return len(left_set & right_set) / union
 
 
 def sorted_rescue_records(records: list[dict[str, str]]) -> list[dict[str, str]]:
