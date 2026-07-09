@@ -99,6 +99,38 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                     "large-clean",
                 )
 
+    def test_readext_default_profile_uses_primary_guarded_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "compare"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--left",
+                    str(root / "reads_1.fq"),
+                    "--right",
+                    str(root / "reads_2.fq"),
+                    "--outdir",
+                    str(outdir),
+                    "--tools",
+                    "mintx_readext",
+                    "--check-tools-only",
+                    "--mintx-bin",
+                    str(root / "missing-mintx"),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(outdir / "summary.tsv")[0]
+            cmd = shlex.split(row["command"])
+            self.assertEqual(flag_value(cmd, "--component-preset"), "degraded-recall-full-chase-noisy")
+            self.assertEqual(flag_value(cmd, "--readext-input"), "primary")
+            self.assertEqual(flag_value(cmd, "--readext-direction"), "both")
+            self.assertEqual(flag_value(cmd, "--readext-max-add-per-side"), "120")
+            self.assertEqual(flag_value(cmd, "--readext-suffix-max-add-per-side"), "120")
+            self.assertEqual(flag_value(cmd, "--readext-min-total-added-bases"), "20")
+
     def test_swissprot_direct_profiles_select_diamond_or_internal_sketch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

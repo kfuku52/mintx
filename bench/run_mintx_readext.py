@@ -23,7 +23,7 @@ COMPONENT_PRESETS = [
 ]
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--left", required=True)
     parser.add_argument("--right")
@@ -51,20 +51,25 @@ def main() -> int:
     parser.add_argument("--readext-min-raw-kmer-count", type=int, default=2)
     parser.add_argument("--readext-min-novel-kmer-fraction", type=float, default=0.0)
     parser.add_argument("--readext-max-iters", type=int, default=20)
-    parser.add_argument("--readext-max-add-per-side", type=int, default=1000)
-    parser.add_argument("--readext-min-total-added-bases", type=int, default=0)
-    parser.add_argument("--readext-suffix-max-add-per-side", type=int, default=0)
+    parser.add_argument("--readext-max-add-per-side", type=int, default=120)
+    parser.add_argument("--readext-min-total-added-bases", type=int, default=20)
+    parser.add_argument("--readext-suffix-max-add-per-side", type=int, default=120)
     parser.add_argument(
         "--readext-input",
         choices=["component-paths", "primary"],
-        default="component-paths",
+        default="primary",
         help="which MinTx FASTA to extend",
     )
     parser.add_argument(
         "--readext-direction",
         choices=["prefix", "suffix", "both"],
-        default="prefix",
+        default="both",
     )
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
     args = parser.parse_args()
 
     outdir = Path(args.outdir)

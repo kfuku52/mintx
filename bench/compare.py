@@ -1238,18 +1238,18 @@ def main() -> int:
     parser.add_argument("--mintx-readext-min-raw-kmer-count", type=int, default=2)
     parser.add_argument("--mintx-readext-min-novel-kmer-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-readext-max-iters", type=int, default=20)
-    parser.add_argument("--mintx-readext-max-add-per-side", type=int, default=1000)
-    parser.add_argument("--mintx-readext-min-total-added-bases", type=int, default=0)
-    parser.add_argument("--mintx-readext-suffix-max-add-per-side", type=int, default=0)
+    parser.add_argument("--mintx-readext-max-add-per-side", type=int, default=120)
+    parser.add_argument("--mintx-readext-min-total-added-bases", type=int, default=20)
+    parser.add_argument("--mintx-readext-suffix-max-add-per-side", type=int, default=120)
     parser.add_argument(
         "--mintx-readext-input",
         choices=["component-paths", "primary"],
-        default="component-paths",
+        default="primary",
     )
     parser.add_argument(
         "--mintx-readext-direction",
         choices=["prefix", "suffix", "both"],
-        default="prefix",
+        default="both",
     )
     parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="memory")
     parser.add_argument("--mintx-minimizer-len", type=int, default=12)

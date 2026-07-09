@@ -17,6 +17,16 @@ SPEC.loader.exec_module(MODULE)
 
 
 class RunMintxReadextTests(unittest.TestCase):
+    def test_parser_defaults_are_primary_guarded_readext(self) -> None:
+        parser = MODULE.build_parser()
+        args = parser.parse_args(["--left", "reads_1.fq", "--outdir", "out"])
+
+        self.assertEqual(args.readext_input, "primary")
+        self.assertEqual(args.readext_direction, "both")
+        self.assertEqual(args.readext_max_add_per_side, 120)
+        self.assertEqual(args.readext_suffix_max_add_per_side, 120)
+        self.assertEqual(args.readext_min_total_added_bases, 20)
+
     def test_extension_command_forwards_orientation_and_guards(self) -> None:
         args = argparse.Namespace(
             left="reads_1.fq",
