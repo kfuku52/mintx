@@ -79,6 +79,7 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             reads = root / "reads.fq"
             out = root / "patched.fa"
             candidates = root / "candidates.tsv"
+            gene_summary = root / "gene_summary.tsv"
             summary = root / "summary.tsv"
             assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n")
             targets.write_text(
@@ -107,6 +108,8 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
                     str(summary),
                     "--candidate-out",
                     str(candidates),
+                    "--gene-summary-out",
+                    str(gene_summary),
                     "-k",
                     "4",
                     "--min-anchor-kmers",
@@ -131,8 +134,9 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             reads = root / "reads.fq"
             out = root / "patched.fa"
             candidates = root / "candidates.tsv"
+            gene_summary = root / "gene_summary.tsv"
             summary = root / "summary.tsv"
-            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n>MinTx_c2_g1_i1\nTTTTGGGG\n")
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n>MinTx_c2_g1_i1\nTATATATA\n")
             reads.write_text(
                 "@r1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
                 "@r2\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
@@ -153,6 +157,8 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
                     str(summary),
                     "--candidate-out",
                     str(candidates),
+                    "--gene-summary-out",
+                    str(gene_summary),
                     "-k",
                     "4",
                     "--default-patch-bases",
@@ -172,6 +178,10 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             metrics = read_metric_tsv(summary)
             self.assertEqual(metrics["target_mode"], "scan_all_output_genes")
             self.assertEqual(metrics["target_rows"], "2")
+            gene_rows = {row["output_gene"]: row for row in read_tsv(gene_summary)}
+            self.assertEqual(gene_rows["MinTx_c1_g1"]["selected_candidates"], "1")
+            self.assertEqual(gene_rows["MinTx_c1_g1"]["selected_lengths"], "6:1")
+            self.assertEqual(gene_rows["MinTx_c2_g1"]["selected_candidates"], "0")
 
 
 def read_fasta(path: Path) -> dict[str, str]:

@@ -26,6 +26,7 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--candidate-out", required=True, type=Path)
+    parser.add_argument("--gene-summary-out", type=Path)
     parser.add_argument("-k", type=int, default=25)
     parser.add_argument("--default-patch-bases", default="47,48")
     parser.add_argument("--min-anchor-kmers", type=int, default=2)
@@ -63,7 +64,7 @@ def main() -> int:
     reads = []
     for path in args.reads:
         reads.extend(read_fastq_sequences(path))
-    patches, candidates, summary = materialize_patches(
+    patches, candidates, gene_rows, summary = materialize_patches(
         records,
         targets,
         reads,
@@ -80,6 +81,8 @@ def main() -> int:
     )
     write_fasta(args.out, records + patches)
     write_tsv(args.candidate_out, candidates)
+    if args.gene_summary_out:
+        write_tsv(args.gene_summary_out, gene_rows)
     write_summary(args.summary_out, summary)
     print(args.out)
     print(args.candidate_out)
@@ -101,7 +104,7 @@ def materialize_patches(
     collapse_overlap_bases: int,
     max_candidates_per_gene: int,
     target_mode: str = "target_tsv",
-) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
     by_gene = records_by_gene(records)
     next_isoforms = next_isoform_by_gene(records)
     seen_by_gene: dict[str, set[str]] = defaultdict(set)
@@ -110,6 +113,7 @@ def materialize_patches(
 
     patches = []
     candidate_rows = []
+    gene_summary_rows = []
     target_genes = 0
     skipped_no_gene_records = 0
     skipped_no_candidates = 0
@@ -143,6 +147,7 @@ def materialize_patches(
         )
         if not selected:
             skipped_no_candidates += 1
+        gene_summary_rows.append(gene_summary_row(gene, gene_records, selected))
         for candidate in selected:
             candidate_rows.append(
                 {
@@ -176,7 +181,7 @@ def materialize_patches(
                     "isoform": str(isoform),
                 }
             )
-    return patches, candidate_rows, {
+    return patches, candidate_rows, gene_summary_rows, {
         "input_records": str(len(records)),
         "patch_records": str(len(patches)),
         "output_records": str(len(records) + len(patches)),
@@ -194,6 +199,34 @@ def materialize_patches(
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
+    }
+
+
+def gene_summary_row(
+    gene: str,
+    gene_records: list[dict[str, str]],
+    selected: list["Candidate"],
+) -> dict[str, str]:
+    supports = [candidate.support for candidate in selected]
+    novel_kmers = [candidate.novel_kmers for candidate in selected]
+    anchor_kmers = [candidate.anchor_kmers for candidate in selected]
+    by_length = Counter(len(candidate.sequence) for candidate in selected)
+    record_lengths = [len(record["seq"]) for record in gene_records]
+    return {
+        "output_gene": gene,
+        "input_records": str(len(gene_records)),
+        "input_max_record_bases": str(max(record_lengths) if record_lengths else 0),
+        "input_min_record_bases": str(min(record_lengths) if record_lengths else 0),
+        "selected_candidates": str(len(selected)),
+        "selected_lengths": ",".join(
+            f"{length}:{count}" for length, count in sorted(by_length.items())
+        ),
+        "min_support": str(min(supports) if supports else 0),
+        "max_support": str(max(supports) if supports else 0),
+        "min_novel_kmers": str(min(novel_kmers) if novel_kmers else 0),
+        "max_novel_kmers": str(max(novel_kmers) if novel_kmers else 0),
+        "min_anchor_kmers": str(min(anchor_kmers) if anchor_kmers else 0),
+        "max_anchor_kmers": str(max(anchor_kmers) if anchor_kmers else 0),
     }
 
 
