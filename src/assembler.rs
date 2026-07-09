@@ -16042,7 +16042,7 @@ fn component_path_record_ids_with_pair_links(
 ) -> Vec<String> {
     let gene_group_indices = component_path_gene_group_indices(records, pair_links);
     if cross_component_gene_groups {
-        return component_path_cross_component_record_ids(records, &gene_group_indices);
+        return component_path_cross_component_record_ids(records, &gene_group_indices, pair_links);
     }
     let mut next_isoform_by_component_group = HashMap::<(usize, usize), usize>::new();
     records
@@ -16061,6 +16061,7 @@ fn component_path_record_ids_with_pair_links(
 fn component_path_cross_component_record_ids(
     records: &[PathSequenceRecord],
     gene_group_indices: &[usize],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
 ) -> Vec<String> {
     let mut parents: Vec<usize> = (0..records.len()).collect();
     let mut first_by_component_group = HashMap::<(usize, usize), usize>::new();
@@ -16095,6 +16096,7 @@ fn component_path_cross_component_record_ids(
         }
     }
     union_cross_component_gene_groups_by_terminal_overlap(records, &mut parents);
+    union_cross_component_gene_groups_by_pair_support(records, pair_links, &mut parents);
 
     let mut indices_by_root = HashMap::<usize, Vec<usize>>::new();
     for idx in 0..records.len() {
@@ -16123,6 +16125,41 @@ fn component_path_cross_component_record_ids(
         }
     }
     ids
+}
+
+fn union_cross_component_gene_groups_by_pair_support(
+    records: &[PathSequenceRecord],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
+    parents: &mut [usize],
+) {
+    let Some(pair_links) = pair_links else {
+        return;
+    };
+    for left_idx in 0..records.len() {
+        for right_idx in left_idx + 1..records.len() {
+            let left = &records[left_idx];
+            let right = &records[right_idx];
+            if left.component_id == right.component_id {
+                continue;
+            }
+            if !component_path_records_have_compatible_mean_cov(left, right) {
+                continue;
+            }
+            let support = path_sequence_cross_pair_support(
+                &left.unitig_path,
+                &right.unitig_path,
+                Some(pair_links),
+            )
+            .saturating_add(path_sequence_cross_pair_support(
+                &right.unitig_path,
+                &left.unitig_path,
+                Some(pair_links),
+            ));
+            if support >= COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT {
+                union_component_gene_group(parents, left_idx, right_idx);
+            }
+        }
+    }
 }
 
 fn union_cross_component_gene_groups_by_terminal_overlap(
@@ -34811,6 +34848,45 @@ mod tests {
         let left = test_path_sequence_record_with_unitigs(7, &[10], &left_seq, "left", 0, 0);
         let right = test_path_sequence_record_with_unitigs(8, &[20], &right_seq, "right", 0, 0);
         let ids = component_path_record_ids_with_pair_links(&[left, right], None, false);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
+    }
+
+    #[test]
+    fn component_path_ids_can_group_cross_component_pair_supported_records() {
+        let left =
+            test_path_sequence_record_with_unitigs(7, &[10, 11], b"AAAACCCCGGGG", "left", 1, 2);
+        let right =
+            test_path_sequence_record_with_unitigs(8, &[20, 21], b"TTTTGGGGCCCC", "right", 1, 2);
+        let mut pair_links = HashMap::new();
+        pair_links.insert((11, 20), COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT as u32);
+        let ids =
+            component_path_record_ids_with_pair_links(&[left, right], Some(&pair_links), true);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_do_not_cross_group_pair_supported_records_without_option() {
+        let left =
+            test_path_sequence_record_with_unitigs(7, &[10, 11], b"AAAACCCCGGGG", "left", 1, 2);
+        let right =
+            test_path_sequence_record_with_unitigs(8, &[20, 21], b"TTTTGGGGCCCC", "right", 1, 2);
+        let mut pair_links = HashMap::new();
+        pair_links.insert((11, 20), COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT as u32);
+        let ids =
+            component_path_record_ids_with_pair_links(&[left, right], Some(&pair_links), false);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
+    }
+
+    #[test]
+    fn component_path_ids_do_not_cross_group_records_without_pair_support() {
+        let left =
+            test_path_sequence_record_with_unitigs(7, &[10, 11], b"AAAACCCCGGGG", "left", 1, 2);
+        let right =
+            test_path_sequence_record_with_unitigs(8, &[20, 21], b"TTTTGGGGCCCC", "right", 1, 2);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], None, true);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
     }
