@@ -246,8 +246,23 @@ def materialize_patches(
         )
         if not selected:
             skipped_no_candidates += 1
-        gene_summary_rows.append(gene_summary_row(gene, gene_records, selected))
+        gene_summary_rows.append(
+            gene_summary_row(
+                gene,
+                gene_records,
+                selected,
+                min_window_flank_side_support,
+                rescue_window_flank_side_support,
+                rescue_window_flank_pair_mate_support,
+            )
+        )
         for candidate in selected:
+            flank_side_support_rescued = is_window_flank_side_support_rescued(
+                candidate,
+                min_window_flank_side_support,
+                rescue_window_flank_side_support,
+                rescue_window_flank_pair_mate_support,
+            )
             candidate_rows.append(
                 {
                     "output_gene": gene,
@@ -267,6 +282,7 @@ def materialize_patches(
                     "window_both_flank_support": str(candidate.window_both_flank_support),
                     "window_flank_union_sides": str(candidate.window_flank_union_sides),
                     "window_flank_min_side_support": str(candidate.window_flank_min_side_support),
+                    "flank_side_support_rescued": str(int(flank_side_support_rescued)),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -288,6 +304,7 @@ def materialize_patches(
                         f"pair_mate_anchor_support={candidate.pair_mate_anchor_support} "
                         f"window_both_flank_support={candidate.window_both_flank_support} "
                         f"window_flank_union_sides={candidate.window_flank_union_sides} "
+                        f"flank_side_support_rescued={int(flank_side_support_rescued)} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -333,6 +350,9 @@ def gene_summary_row(
     gene: str,
     gene_records: list[dict[str, str]],
     selected: list["Candidate"],
+    min_window_flank_side_support: int = 0,
+    rescue_window_flank_side_support: int = 0,
+    rescue_window_flank_pair_mate_support: int = 0,
 ) -> dict[str, str]:
     supports = [candidate.support for candidate in selected]
     novel_kmers = [candidate.novel_kmers for candidate in selected]
@@ -345,6 +365,16 @@ def gene_summary_row(
     window_flank_union_sides = [candidate.window_flank_union_sides for candidate in selected]
     window_flank_min_side_support = [
         candidate.window_flank_min_side_support for candidate in selected
+    ]
+    flank_side_support_rescued = [
+        candidate
+        for candidate in selected
+        if is_window_flank_side_support_rescued(
+            candidate,
+            min_window_flank_side_support,
+            rescue_window_flank_side_support,
+            rescue_window_flank_pair_mate_support,
+        )
     ]
     by_length = Counter(len(candidate.sequence) for candidate in selected)
     record_lengths = [len(record["seq"]) for record in gene_records]
@@ -377,6 +407,7 @@ def gene_summary_row(
         "max_window_flank_union_sides": str(max(window_flank_union_sides) if window_flank_union_sides else 0),
         "min_window_flank_min_side_support": str(min(window_flank_min_side_support) if window_flank_min_side_support else 0),
         "max_window_flank_min_side_support": str(max(window_flank_min_side_support) if window_flank_min_side_support else 0),
+        "flank_side_support_rescued_candidates": str(len(flank_side_support_rescued)),
     }
 
 
@@ -653,9 +684,25 @@ def passes_window_flank_side_support(
 ) -> bool:
     if candidate.window_flank_min_side_support >= min_side_support:
         return True
+    return is_window_flank_side_support_rescued(
+        candidate,
+        min_side_support,
+        rescue_side_support,
+        rescue_pair_mate_support,
+    )
+
+
+def is_window_flank_side_support_rescued(
+    candidate: Candidate,
+    min_side_support: int,
+    rescue_side_support: int,
+    rescue_pair_mate_support: int,
+) -> bool:
     return (
-        rescue_side_support > 0
+        min_side_support > 0
+        and rescue_side_support > 0
         and rescue_pair_mate_support > 0
+        and candidate.window_flank_min_side_support < min_side_support
         and candidate.window_flank_min_side_support >= rescue_side_support
         and candidate.pair_mate_anchor_support >= rescue_pair_mate_support
     )

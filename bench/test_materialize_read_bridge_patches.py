@@ -636,6 +636,7 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             rows = read_tsv(candidates)
             self.assertEqual(rows[0]["window_flank_min_side_support"], "1")
             self.assertEqual(rows[0]["pair_mate_anchor_support"], "2")
+            self.assertEqual(rows[0]["flank_side_support_rescued"], "1")
 
 
 def read_fasta(path: Path) -> dict[str, str]:
