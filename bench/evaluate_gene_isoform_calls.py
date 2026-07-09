@@ -587,6 +587,10 @@ def summarize_coverage_hit_isoform_support(
         row["output_gene"]: dict(row["supported_transcript_fractions"])
         for row in group_rows
     }
+    cover_counts_by_group = {
+        row["output_gene"]: dict(row["supported_transcript_min_cover_records"])
+        for row in group_rows
+    }
 
     pure_groups = 0
     merged_groups = 0
@@ -612,10 +616,12 @@ def summarize_coverage_hit_isoform_support(
     complete_multi_isoform_genes = 0
     best_isoform_fractions = []
     mean_supported_transcript_fractions = []
+    supported_transcript_cover_counts = []
     for gene, transcripts in multi_isoform_genes.items():
         transcript_set = set(transcripts)
         best = 0
         best_fractions: list[float] = []
+        best_cover_counts: list[int] = []
         for output_gene, supported in supported_by_group.items():
             genes = {truth_gene[transcript] for transcript in supported}
             if genes != {gene}:
@@ -627,10 +633,15 @@ def summarize_coverage_hit_isoform_support(
                     transcript_fraction_by_group[output_gene][transcript]
                     for transcript in called
                 ]
+                best_cover_counts = [
+                    cover_counts_by_group[output_gene][transcript]
+                    for transcript in called
+                ]
         if best == len(transcript_set):
             complete_multi_isoform_genes += 1
         best_isoform_fractions.append(ratio(best, len(transcript_set)))
         mean_supported_transcript_fractions.extend(best_fractions)
+        supported_transcript_cover_counts.extend(best_cover_counts)
 
     return {
         "coverage_hit_called_truth_genes": len(called_truth_genes),
@@ -658,6 +669,21 @@ def summarize_coverage_hit_isoform_support(
             if mean_supported_transcript_fractions
             else 0.0
         ),
+        "coverage_hit_mean_records_per_supported_transcript": (
+            sum(supported_transcript_cover_counts) / len(supported_transcript_cover_counts)
+            if supported_transcript_cover_counts
+            else 0.0
+        ),
+        "coverage_hit_single_record_supported_transcript_fraction": ratio(
+            sum(1 for count in supported_transcript_cover_counts if count <= 1),
+            len(supported_transcript_cover_counts),
+        ),
+        "coverage_hit_mean_extra_records_per_supported_transcript": (
+            sum(max(0, count - 1) for count in supported_transcript_cover_counts)
+            / len(supported_transcript_cover_counts)
+            if supported_transcript_cover_counts
+            else 0.0
+        ),
     }
 
 
@@ -680,16 +706,19 @@ def coverage_hit_group_rows(
         records = records_by_output_gene[output_gene]
         all_fractions = {}
         supported_fractions = {}
+        supported_min_cover_records = {}
         for transcript, tx_kmers in truth_kmers.items():
             if not tx_kmers:
                 continue
             covered: set[str] = set()
             contributing_records = []
+            record_shared_kmers: list[tuple[str, set[str]]] = []
             for record in records:
                 shared = record_kmers[record] & tx_kmers
                 if shared:
                     covered.update(shared)
                     contributing_records.append(record)
+                    record_shared_kmers.append((record, shared))
             fraction = ratio(len(covered), len(tx_kmers))
             if fraction > 0:
                 gaps = coverage_gap_summary(
@@ -703,10 +732,12 @@ def coverage_hit_group_rows(
                     fraction,
                     len(covered),
                     contributing_records,
+                    greedy_min_cover_record_count(record_shared_kmers, covered),
                     gaps,
                 )
             if fraction >= min_transcript_fraction:
                 supported_fractions[transcript] = fraction
+                supported_min_cover_records[transcript] = all_fractions[transcript][3]
         supported_transcripts = set(supported_fractions)
         supported_genes = {truth_gene[transcript] for transcript in supported_transcripts}
         rows.append(
@@ -716,6 +747,7 @@ def coverage_hit_group_rows(
                 "supported_transcripts": supported_transcripts,
                 "supported_genes": supported_genes,
                 "supported_transcript_fractions": supported_fractions,
+                "supported_transcript_min_cover_records": supported_min_cover_records,
                 "all_transcript_fractions": all_fractions,
                 "pure": len(supported_genes) <= 1,
                 "merged": len(supported_genes) > 1,
@@ -723,6 +755,28 @@ def coverage_hit_group_rows(
             }
         )
     return rows
+
+
+def greedy_min_cover_record_count(
+    record_shared_kmers: list[tuple[str, set[str]]],
+    covered_kmers: set[str],
+) -> int:
+    """Estimate the fewest records needed to explain a group's covered transcript kmers."""
+    remaining = set(covered_kmers)
+    candidates = [(record, set(shared)) for record, shared in record_shared_kmers if shared]
+    used = 0
+    while remaining and candidates:
+        best_idx = max(
+            range(len(candidates)),
+            key=lambda idx: (len(candidates[idx][1] & remaining), candidates[idx][0]),
+        )
+        newly_covered = candidates[best_idx][1] & remaining
+        if not newly_covered:
+            break
+        remaining -= newly_covered
+        used += 1
+        candidates.pop(best_idx)
+    return used
 
 
 def group_values(labels: dict[str, str]) -> dict[str, list[str]]:
@@ -1061,7 +1115,10 @@ def write_coverage_hit_diagnostics_tsv(
         "merged",
         "min_transcript_fraction",
         "mean_supported_transcript_fraction",
+        "mean_min_cover_records_per_supported_transcript",
+        "single_record_supported_transcript_fraction",
         "supported_transcript_fractions",
+        "supported_transcript_min_cover_records",
         "top_transcript_fractions",
         "top_transcript_gaps",
         "contributing_records",
@@ -1075,8 +1132,15 @@ def write_coverage_hit_diagnostics_tsv(
             supported_transcripts = sorted(row["supported_transcripts"])
             supported_genes = sorted(row["supported_genes"])
             supported_fractions: dict[str, float] = row["supported_transcript_fractions"]
-            all_fractions: dict[str, tuple[float, int, list[str], dict[str, int]]] = row[
+            supported_min_cover_records: dict[str, int] = row[
+                "supported_transcript_min_cover_records"
+            ]
+            all_fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]] = row[
                 "all_transcript_fractions"
+            ]
+            supported_cover_counts = [
+                supported_min_cover_records[transcript]
+                for transcript in supported_transcripts
             ]
             writer.writerow(
                 {
@@ -1093,8 +1157,20 @@ def write_coverage_hit_diagnostics_tsv(
                     "mean_supported_transcript_fraction": format_float(
                         mean(list(supported_fractions.values()))
                     ),
+                    "mean_min_cover_records_per_supported_transcript": format_float(
+                        mean(supported_cover_counts)
+                    ),
+                    "single_record_supported_transcript_fraction": format_float(
+                        ratio(
+                            sum(1 for count in supported_cover_counts if count <= 1),
+                            len(supported_cover_counts),
+                        )
+                    ),
                     "supported_transcript_fractions": format_transcript_fractions(
                         supported_fractions
+                    ),
+                    "supported_transcript_min_cover_records": format_transcript_ints(
+                        supported_min_cover_records
                     ),
                     "top_transcript_fractions": format_top_transcript_fractions(
                         all_fractions
@@ -1118,8 +1194,15 @@ def format_transcript_fractions(fractions: dict[str, float]) -> str:
     )
 
 
+def format_transcript_ints(values: dict[str, int]) -> str:
+    return ";".join(
+        f"{transcript}:{value}"
+        for transcript, value in sorted(values.items())
+    )
+
+
 def format_top_transcript_fractions(
-    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1127,13 +1210,13 @@ def format_top_transcript_fractions(
         key=lambda item: (-item[1][0], item[0]),
     )
     return ";".join(
-        f"{transcript}:{format_float(fraction)}:{covered_kmers}"
-        for transcript, (fraction, covered_kmers, _records, _gaps) in ranked[:limit]
+        f"{transcript}:{format_float(fraction)}:{covered_kmers}:cover_records={cover_records}"
+        for transcript, (fraction, covered_kmers, _records, cover_records, _gaps) in ranked[:limit]
     )
 
 
 def format_top_transcript_gaps(
-    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1148,25 +1231,25 @@ def format_top_transcript_gaps(
             f"covered_runs={gaps['covered_runs']}:"
             f"internal_spans={gaps['internal_missing_spans']}"
         )
-        for transcript, (_fraction, _covered_kmers, _records, gaps) in ranked[:limit]
+        for transcript, (_fraction, _covered_kmers, _records, _cover_records, gaps) in ranked[:limit]
     )
 
 
 def format_contributing_records(
-    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
     supported_transcripts: list[str],
 ) -> str:
     return ";".join(
         f"{transcript}:{','.join(records)}"
         for transcript in supported_transcripts
-        for _fraction, _covered_kmers, records, _gaps in [
-            fractions.get(transcript, (0.0, 0, [], empty_gap_summary()))
+        for _fraction, _covered_kmers, records, _cover_records, _gaps in [
+            fractions.get(transcript, (0.0, 0, [], 0, empty_gap_summary()))
         ]
     )
 
 
 def format_top_contributing_records(
-    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
+    fractions: dict[str, tuple[float, int, list[str], int, dict[str, int]]],
     limit: int = 8,
 ) -> str:
     ranked = sorted(
@@ -1175,7 +1258,7 @@ def format_top_contributing_records(
     )
     return ";".join(
         f"{transcript}:{','.join(records)}"
-        for transcript, (_fraction, _covered_kmers, records, _gaps) in ranked[:limit]
+        for transcript, (_fraction, _covered_kmers, records, _cover_records, _gaps) in ranked[:limit]
     )
 
 

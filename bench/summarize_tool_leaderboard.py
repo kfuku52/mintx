@@ -97,6 +97,9 @@ METRIC_SPECS = [
     ("eval_gene_isoform_coverage_hit_multi_isoform_gene_complete_call_recall", "higher"),
     ("eval_gene_isoform_coverage_hit_multi_isoform_gene_mean_best_isoform_fraction", "higher"),
     ("eval_gene_isoform_coverage_hit_mean_supported_transcript_fraction", "higher"),
+    ("eval_gene_isoform_coverage_hit_mean_records_per_supported_transcript", "lower"),
+    ("eval_gene_isoform_coverage_hit_single_record_supported_transcript_fraction", "higher"),
+    ("eval_gene_isoform_coverage_hit_mean_extra_records_per_supported_transcript", "lower"),
 ]
 
 BASE_FIELDS = [

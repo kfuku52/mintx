@@ -90,6 +90,11 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
         self.assertEqual(metrics["output_gene_group_merge_rate"], "0.0")
         self.assertEqual(metrics["truth_gene_split_rate"], "0.0")
         self.assertEqual(metrics["multi_isoform_gene_complete_call_recall"], "1.0")
+        self.assertEqual(metrics["coverage_hit_mean_records_per_supported_transcript"], "1.0")
+        self.assertEqual(
+            metrics["coverage_hit_single_record_supported_transcript_fraction"],
+            "1.0",
+        )
 
     def test_multi_hit_metrics_count_shared_isoform_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,10 +192,24 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             metrics["coverage_hit_multi_isoform_gene_complete_call_recall"],
             "1.0",
         )
+        self.assertEqual(metrics["coverage_hit_mean_records_per_supported_transcript"], "1.5")
+        self.assertEqual(
+            metrics["coverage_hit_single_record_supported_transcript_fraction"],
+            "0.5",
+        )
+        self.assertEqual(metrics["coverage_hit_mean_extra_records_per_supported_transcript"], "0.5")
         self.assertEqual(coverage_rows[0]["output_gene"], "MinTx_c1_g1")
         self.assertEqual(coverage_rows[0]["supported_transcript_count"], "2")
         self.assertEqual(coverage_rows[0]["supported_genes"], "g1")
         self.assertEqual(coverage_rows[0]["merged"], "false")
+        self.assertEqual(
+            coverage_rows[0]["supported_transcript_min_cover_records"],
+            "g1_i1:1;g1_i2:2",
+        )
+        self.assertEqual(
+            coverage_rows[0]["mean_min_cover_records_per_supported_transcript"],
+            "1.5",
+        )
         self.assertIn("g1_i1:", coverage_rows[0]["supported_transcript_fractions"])
         self.assertIn("MinTx_c1_g1_i2", coverage_rows[0]["contributing_records"])
         self.assertIn("g1_i1:left=0:right=0:internal=0", coverage_rows[0]["top_transcript_gaps"])
