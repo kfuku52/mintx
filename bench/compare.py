@@ -3361,6 +3361,7 @@ def main() -> int:
                         assembly,
                     )
                     row.update(eval_result)
+                    row.update(run_gene_isoform_call_eval(args, name, run_dir, assembly))
                     if record_details_path is not None and record_details_path.exists():
                         component_per_record_path = record_details_path
                 if name in MINTX_DIRECT_TOOLS:
@@ -3411,6 +3412,7 @@ def main() -> int:
                                 assembly,
                             )
                             row.update(eval_result)
+                            row.update(run_gene_isoform_call_eval(args, name, run_dir, assembly))
             row.update(assembly_efficiency_stats(row))
             rows.append(row)
 
@@ -10630,6 +10632,50 @@ def run_tool_truth_eval(
     return result, details_path, record_details_path
 
 
+def run_gene_isoform_call_eval(
+    args: argparse.Namespace,
+    name: str,
+    run_dir: Path,
+    assembly: Path | None,
+) -> dict[str, str]:
+    if assembly is None:
+        return {"eval_gene_isoform_status": "missing_assembly"}
+
+    eval_path = run_dir / f"{name}.gene_isoform_eval.tsv"
+    per_record_path = run_dir / f"{name}.gene_isoform.per_record.tsv"
+    log_path = run_dir / f"{name}.gene_isoform_eval.log"
+    cmd = [
+        "python3",
+        str(Path(__file__).with_name("evaluate_gene_isoform_calls.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(assembly),
+        "--tool",
+        name,
+        "--out",
+        str(eval_path),
+        "--per-record-out",
+        str(per_record_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    result = {
+        "eval_gene_isoform_status": "",
+        "eval_gene_isoform": str(eval_path),
+        "eval_gene_isoform_per_record": str(per_record_path),
+        "eval_gene_isoform_log": str(log_path),
+        "eval_gene_isoform_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result["eval_gene_isoform_status"] = "ok" if proc.returncode == 0 else "failed"
+    if proc.returncode != 0:
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    result.update(prefix_keys(read_metric_tsv(eval_path), "eval_gene_isoform_"))
+    return result
+
+
 def read_terminal_candidate_summary_command(
     args: argparse.Namespace,
     candidates_path: Path,
@@ -13227,6 +13273,30 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "eval_mean_largest_gap_bases",
             "eval_per_transcript",
             "eval_per_record",
+            "eval_gene_isoform_status",
+            "eval_gene_isoform_truth_genes",
+            "eval_gene_isoform_truth_transcripts",
+            "eval_gene_isoform_truth_multi_isoform_genes",
+            "eval_gene_isoform_assembly_records",
+            "eval_gene_isoform_output_gene_groups",
+            "eval_gene_isoform_output_isoforms",
+            "eval_gene_isoform_assigned_records",
+            "eval_gene_isoform_assigned_record_fraction",
+            "eval_gene_isoform_called_truth_gene_recall",
+            "eval_gene_isoform_called_truth_transcript_recall",
+            "eval_gene_isoform_output_gene_group_purity",
+            "eval_gene_isoform_output_gene_group_merge_rate",
+            "eval_gene_isoform_truth_gene_split_rate",
+            "eval_gene_isoform_same_output_gene_pair_precision",
+            "eval_gene_isoform_same_truth_gene_pair_recall",
+            "eval_gene_isoform_truth_transcript_overcall_rate",
+            "eval_gene_isoform_multi_isoform_gene_complete_call_recall",
+            "eval_gene_isoform_multi_isoform_gene_mean_best_isoform_fraction",
+            "eval_gene_isoform_tool_id_parser",
+            "eval_gene_isoform",
+            "eval_gene_isoform_per_record",
+            "eval_gene_isoform_log",
+            "eval_gene_isoform_command",
             "recall_failure_summary_status",
             "recall_failure_summary",
             "recall_failure_opportunities",

@@ -18,9 +18,11 @@ RUN apt-get update \
 RUN curl -L -o /tmp/TransLiG_1.3.tar.gz "$TRANSLIG_URL" \
     && tar -C /opt -xzf /tmp/TransLiG_1.3.tar.gz \
     && cd /opt/TransLiG_1.3 \
-    && ./configure --with-boost=/usr \
+    && cp /usr/share/misc/config.guess build-aux/config.guess \
+    && cp /usr/share/misc/config.sub build-aux/config.sub \
+    && boost_cv_lib_version=1_74 ./configure --with-boost=/usr \
     && make \
-    && chmod +x /opt/TransLiG_1.3/TransLiG \
+    && chmod -R a+rX /opt/TransLiG_1.3 \
     && rm -f /tmp/TransLiG_1.3.tar.gz
 
 WORKDIR /work
