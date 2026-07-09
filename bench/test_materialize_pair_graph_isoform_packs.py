@@ -944,6 +944,78 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         self.assertEqual(metrics["drop_selected_shared_records"], "True")
         self.assertGreater(int(metrics["selected_shared_records_dropped"]), 0)
 
+    def test_suppress_packed_source_records_omits_materialized_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCCGGGG\n"
+                ">MinTx_c1_g1_i2\nTTTTGGGGCCCC\n"
+                ">MinTx_c1_g1_i3\nCCCCAAAATTTT\n"
+                ">MinTx_c2_g1_i1\nGGGGAAAACCCC\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@r2/1\nTTTTGGGG\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@r1/2\nTTTTGGGG\n+\nFFFFFFFF\n"
+                "@r2/2\nCCCCAAAA\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "2",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "1",
+                    "--min-linked-pair-fraction",
+                    "0.5",
+                    "--spacer-bases",
+                    "4",
+                    "--suppress-packed-source-records",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            metrics = read_tsv(summary)[0]
+
+        self.assertNotIn("MinTx_c1_g1_i1", records)
+        self.assertNotIn("MinTx_c1_g1_i2", records)
+        self.assertNotIn("MinTx_c1_g1_i3", records)
+        self.assertIn("MinTx_c2_g1_i1", records)
+        self.assertIn("MinTx_c1_g1_i4", records)
+        self.assertEqual(metrics["suppress_packed_source_records"], "True")
+        self.assertEqual(metrics["suppressed_source_records"], "3")
+        self.assertEqual(metrics["output_records"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

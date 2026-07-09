@@ -82,6 +82,8 @@ SUMMARY_FIELDS = [
     "drop_selected_shared_records",
     "min_effective_pack_records",
     "selected_shared_records_dropped",
+    "suppress_packed_source_records",
+    "suppressed_source_records",
     "spacer_bases",
 ]
 
@@ -197,6 +199,11 @@ def main() -> int:
         default=1,
         help="minimum records retained in a selected pack after --drop-selected-shared-records",
     )
+    parser.add_argument(
+        "--suppress-packed-source-records",
+        action="store_true",
+        help="omit original assembly records that are used by selected materialized packs",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -252,8 +259,13 @@ def main() -> int:
 
     records = read_fasta(args.assembly)
     reads = read_pairs(args.left, args.right, args.scan_revcomp_reads)
-    packed, details, summary = materialize_pair_graph_packs(records, reads, args)
-    write_fasta(args.out, list(records.values()) + packed)
+    packed, details, summary, suppressed_records = materialize_pair_graph_packs(records, reads, args)
+    source_records = [
+        record
+        for name, record in records.items()
+        if name not in suppressed_records
+    ]
+    write_fasta(args.out, source_records + packed)
     write_tsv(args.detail_out, details, DETAIL_FIELDS)
     write_tsv(args.summary_out, [summary], SUMMARY_FIELDS)
     print(args.out)
@@ -266,7 +278,7 @@ def materialize_pair_graph_packs(
     records: dict[str, dict[str, str]],
     reads: list[tuple[str, str]],
     args: argparse.Namespace,
-) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
+) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, str], set[str]]:
     next_isoform = next_isoform_indices(records)
     seen_sequences = {record["seq"] for record in records.values()}
     spacer = "N" * args.spacer_bases
@@ -276,6 +288,7 @@ def materialize_pair_graph_packs(
     duplicate_packs = 0
     candidate_count = 0
     total_dropped_shared_records = 0
+    suppressed_records: set[str] = set()
 
     for output_gene, record_ids in sorted(groups.items()):
         pair_support, anchor_reads = score_record_pairs(
@@ -393,6 +406,8 @@ def materialize_pair_graph_packs(
             pack_id = f"{output_gene}_i{isoform}"
             row["pack_id"] = pack_id
             row["status"] = "selected"
+            if args.suppress_packed_source_records:
+                suppressed_records.update(record_ids_)
             packed.append(
                 {
                     "name": pack_id,
@@ -413,7 +428,7 @@ def materialize_pair_graph_packs(
     selected_rows = [row for row in details if row["status"] == "selected"]
     summary = {
         "input_records": str(len(records)),
-        "output_records": str(len(records) + len(packed)),
+        "output_records": str(len(records) - len(suppressed_records) + len(packed)),
         "groups": str(len(groups)),
         "candidate_packs": str(candidate_count),
         "selected_packs": str(len(selected_rows)),
@@ -439,9 +454,11 @@ def materialize_pair_graph_packs(
         "drop_selected_shared_records": str(bool(args.drop_selected_shared_records)),
         "min_effective_pack_records": str(args.min_effective_pack_records),
         "selected_shared_records_dropped": str(total_dropped_shared_records),
+        "suppress_packed_source_records": str(bool(args.suppress_packed_source_records)),
+        "suppressed_source_records": str(len(suppressed_records)),
         "spacer_bases": str(args.spacer_bases),
     }
-    return packed, details, summary
+    return packed, details, summary, suppressed_records
 
 
 def score_record_pairs(
