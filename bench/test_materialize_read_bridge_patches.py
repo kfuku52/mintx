@@ -180,6 +180,61 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             self.assertEqual(metrics["patch_records"], "1")
             self.assertEqual(metrics["collapse_novel_jaccard"], "0.5")
 
+    def test_filters_candidates_without_marginal_novel_kmers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            targets = root / "targets.tsv"
+            reads = root / "reads.fq"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n")
+            targets.write_text(
+                "output_gene\tnear_target_bridge_patch_bases\tnear_target_count\n"
+                "MinTx_c1_g1\t6\t1\n"
+            )
+            reads.write_text(
+                "@r1\nAAAAGGG\n+\nIIIIIII\n"
+                "@r2\nAAAAGGG\n+\nIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--targets",
+                    str(targets),
+                    "--reads",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--candidate-multiplier",
+                    "2",
+                    "--min-marginal-novel-kmers",
+                    "1",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(candidates)
+            self.assertEqual([row["sequence"] for row in rows], ["AAAGGG"])
+            self.assertEqual(rows[0]["selection_ordinal"], "1")
+            self.assertEqual(rows[0]["marginal_novel_kmers"], "3")
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["patch_records"], "1")
+            self.assertEqual(metrics["min_marginal_novel_kmers"], "1")
+
     def test_scans_all_output_genes_without_target_tsv(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

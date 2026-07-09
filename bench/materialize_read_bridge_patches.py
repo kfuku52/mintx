@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--min-window-flank-side-support", type=int, default=0)
     parser.add_argument("--rescue-window-flank-side-support", type=int, default=0)
     parser.add_argument("--rescue-window-flank-pair-mate-support", type=int, default=0)
+    parser.add_argument("--min-marginal-novel-kmers", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -87,6 +88,8 @@ def main() -> int:
         parser.error("--rescue-window-flank-side-support must be non-negative")
     if args.rescue_window_flank_pair_mate_support < 0:
         parser.error("--rescue-window-flank-pair-mate-support must be non-negative")
+    if args.min_marginal_novel_kmers < 0:
+        parser.error("--min-marginal-novel-kmers must be non-negative")
     if (
         args.min_window_flank_anchor_kmers <= 0
         and (
@@ -141,6 +144,7 @@ def main() -> int:
         args.min_window_flank_side_support,
         args.rescue_window_flank_side_support,
         args.rescue_window_flank_pair_mate_support,
+        args.min_marginal_novel_kmers,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -179,6 +183,7 @@ def materialize_patches(
     min_window_flank_side_support: int,
     rescue_window_flank_side_support: int,
     rescue_window_flank_pair_mate_support: int,
+    min_marginal_novel_kmers: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -238,6 +243,7 @@ def materialize_patches(
             min_window_flank_side_support,
             rescue_window_flank_side_support,
             rescue_window_flank_pair_mate_support,
+            min_marginal_novel_kmers,
             min_relative_support,
             collapse_overlap_bases,
             collapse_novel_jaccard,
@@ -283,6 +289,8 @@ def materialize_patches(
                     "window_flank_union_sides": str(candidate.window_flank_union_sides),
                     "window_flank_min_side_support": str(candidate.window_flank_min_side_support),
                     "flank_side_support_rescued": str(int(flank_side_support_rescued)),
+                    "selection_ordinal": str(candidate.selection_ordinal),
+                    "marginal_novel_kmers": str(candidate.marginal_novel_kmers),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -305,6 +313,7 @@ def materialize_patches(
                         f"window_both_flank_support={candidate.window_both_flank_support} "
                         f"window_flank_union_sides={candidate.window_flank_union_sides} "
                         f"flank_side_support_rescued={int(flank_side_support_rescued)} "
+                        f"marginal_novel_kmers={candidate.marginal_novel_kmers} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -339,6 +348,7 @@ def materialize_patches(
         "min_window_flank_side_support": str(min_window_flank_side_support),
         "rescue_window_flank_side_support": str(rescue_window_flank_side_support),
         "rescue_window_flank_pair_mate_support": str(rescue_window_flank_pair_mate_support),
+        "min_marginal_novel_kmers": str(min_marginal_novel_kmers),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -366,6 +376,7 @@ def gene_summary_row(
     window_flank_min_side_support = [
         candidate.window_flank_min_side_support for candidate in selected
     ]
+    marginal_novel_kmers = [candidate.marginal_novel_kmers for candidate in selected]
     flank_side_support_rescued = [
         candidate
         for candidate in selected
@@ -408,6 +419,8 @@ def gene_summary_row(
         "min_window_flank_min_side_support": str(min(window_flank_min_side_support) if window_flank_min_side_support else 0),
         "max_window_flank_min_side_support": str(max(window_flank_min_side_support) if window_flank_min_side_support else 0),
         "flank_side_support_rescued_candidates": str(len(flank_side_support_rescued)),
+        "min_marginal_novel_kmers": str(min(marginal_novel_kmers) if marginal_novel_kmers else 0),
+        "max_marginal_novel_kmers": str(max(marginal_novel_kmers) if marginal_novel_kmers else 0),
     }
 
 
@@ -447,6 +460,8 @@ class Candidate:
             window_left_flank_support,
             window_right_flank_support,
         )
+        self.selection_ordinal = 0
+        self.marginal_novel_kmers = 0
 
 
 def select_gene_candidates(
@@ -469,6 +484,7 @@ def select_gene_candidates(
     min_window_flank_side_support: int,
     rescue_window_flank_side_support: int,
     rescue_window_flank_pair_mate_support: int,
+    min_marginal_novel_kmers: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     collapse_novel_jaccard: float,
@@ -642,6 +658,7 @@ def select_gene_candidates(
     used_existing = set(existing_sequences)
     used_candidates: set[str] = set()
     used_novel_kmer_sets: list[set[str]] = []
+    used_novel_kmers: set[str] = set()
     remaining = Counter(need_by_length)
     for candidate in ranked:
         length = len(candidate.sequence)
@@ -662,9 +679,15 @@ def select_gene_candidates(
             collapse_novel_jaccard,
         ):
             continue
+        marginal_novel_kmers = len(novel_kmers - used_novel_kmers)
+        if marginal_novel_kmers < min_marginal_novel_kmers:
+            continue
+        candidate.selection_ordinal = len(selected) + 1
+        candidate.marginal_novel_kmers = marginal_novel_kmers
         selected.append(candidate)
         used_candidates.add(candidate.sequence)
         used_novel_kmer_sets.append(novel_kmers)
+        used_novel_kmers.update(novel_kmers)
         remaining[length] -= 1
         if len(selected) >= max_candidates_per_gene or all(value <= 0 for value in remaining.values()):
             break
