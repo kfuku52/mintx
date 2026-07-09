@@ -48,6 +48,7 @@ SUMMARY_FIELDS = [
     "mean_selected_pack_records",
     "mean_selected_total_pair_link_reads",
     "mean_selected_min_pair_link_reads",
+    "max_selected_union_records",
     "spacer_bases",
 ]
 
@@ -68,6 +69,12 @@ def main() -> int:
     parser.add_argument("--min-linked-pair-fraction", type=float, default=0.50)
     parser.add_argument("--min-total-pair-link-reads", type=int, default=1)
     parser.add_argument("--max-selected-jaccard", type=float, default=0.80)
+    parser.add_argument(
+        "--max-selected-union-records",
+        type=int,
+        default=0,
+        help="maximum distinct records used by selected packs in one output gene; 0 disables",
+    )
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument("--scan-revcomp-reads", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
@@ -88,6 +95,8 @@ def main() -> int:
         parser.error("--min-total-pair-link-reads must be non-negative")
     if not 0.0 <= args.max_selected_jaccard <= 1.0:
         parser.error("--max-selected-jaccard must be in 0..1")
+    if args.max_selected_union_records < 0:
+        parser.error("--max-selected-union-records must be non-negative")
     if args.spacer_bases <= 0:
         parser.error("--spacer-bases must be positive")
 
@@ -148,6 +157,18 @@ def materialize_pair_graph_packs(
                 row["status"] = "selection_jaccard_filtered"
                 details.append(row)
                 continue
+            selected_union = set().union(
+                *(set(prev["pack_records"].split(",")) for prev in selected),
+                row_set,
+            )
+            if (
+                args.max_selected_union_records
+                and len(selected_union) > args.max_selected_union_records
+            ):
+                row = dict(row)
+                row["status"] = "selection_union_filtered"
+                details.append(row)
+                continue
             selected.append(row)
             if len(selected) >= args.max_packs_per_group:
                 break
@@ -193,6 +214,7 @@ def materialize_pair_graph_packs(
         "mean_selected_pack_records": fmt(mean(as_int(row["pack_record_count"]) for row in selected_rows)),
         "mean_selected_total_pair_link_reads": fmt(mean(as_int(row["total_pair_link_reads"]) for row in selected_rows)),
         "mean_selected_min_pair_link_reads": fmt(mean(as_int(row["min_pair_link_reads"]) for row in selected_rows)),
+        "max_selected_union_records": str(args.max_selected_union_records),
         "spacer_bases": str(args.spacer_bases),
     }
     return packed, details, summary

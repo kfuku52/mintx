@@ -137,6 +137,73 @@ class MaterializePairGraphIsoformPacksTest(unittest.TestCase):
         self.assertEqual(selected, [])
         self.assertEqual(metrics["selected_packs"], "0")
 
+    def test_caps_selected_union_records_per_gene(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "asm.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "packs.fa"
+            detail = root / "detail.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1\nAAAACCCCGGGG\n"
+                ">MinTx_c1_g1_i2\nTTTTGGGGCCCC\n"
+                ">MinTx_c1_g1_i3\nCCCCAAAATTTT\n"
+                ">MinTx_c1_g1_i4\nGGGGTTTTAAAA\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\nFFFFFFFF\n"
+                "@r2/1\nTTTTGGGG\n+\nFFFFFFFF\n"
+                "@r3/1\nCCCCAAAA\n+\nFFFFFFFF\n"
+            )
+            right.write_text(
+                "@r1/2\nTTTTGGGG\n+\nFFFFFFFF\n"
+                "@r2/2\nCCCCAAAA\n+\nFFFFFFFF\n"
+                "@r3/2\nGGGGTTTT\n+\nFFFFFFFF\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--detail-out",
+                    str(detail),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "2",
+                    "--min-pack-records",
+                    "3",
+                    "--max-pack-records",
+                    "3",
+                    "--max-packs-per-group",
+                    "2",
+                    "--max-selected-union-records",
+                    "3",
+                    "--no-scan-revcomp-reads",
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(detail) if row["status"] == "selected"]
+            filtered = [row for row in read_tsv(detail) if row["status"] == "selection_union_filtered"]
+            metrics = read_tsv(summary)[0]
+
+        self.assertEqual(len(selected), 1)
+        self.assertGreaterEqual(len(filtered), 1)
+        self.assertEqual(metrics["selected_packs"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
