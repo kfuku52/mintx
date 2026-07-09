@@ -918,6 +918,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: bool,
 
+    /// Relabel component-path output gene groups across components when records share strong sequence-seed evidence.
+    #[arg(long)]
+    pub component_cross_component_gene_groups: bool,
+
     /// Prune short source/sink selected-similar-promote records at or below this length. Zero disables.
     #[arg(long, default_value_t = 0)]
     pub component_prune_source_sink_short_selected_similar_promote_max_bases: usize,
@@ -2440,6 +2444,7 @@ struct ComponentPathWriteConfig<'a> {
     source_sink_rescue_prune: bool,
     source_sink_rescue_jaccard_cluster_min_unitig_jaccard: f64,
     source_sink_rescue_jaccard_cluster_protect_prefix3: bool,
+    cross_component_gene_groups: bool,
     source_sink_selected_tail_replay: bool,
     source_sink_selected_tail_replay_min_bridge_support: u32,
     source_sink_selected_tail_replay_min_bridge_sum: u32,
@@ -3336,6 +3341,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_source_sink_rescue_jaccard_clusters,
                     source_sink_rescue_jaccard_cluster_protect_prefix3: args
                         .component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3,
+                    cross_component_gene_groups: args.component_cross_component_gene_groups,
                     source_sink_selected_tail_replay: args
                         .component_source_sink_selected_tail_replay,
                     source_sink_selected_tail_replay_min_bridge_support: args
@@ -6065,7 +6071,7 @@ fn write_fasta(
             })
         })
         .collect::<Vec<_>>();
-    let record_ids = component_path_record_ids_with_pair_links(&records, pair_links);
+    let record_ids = component_path_record_ids_with_pair_links(&records, pair_links, false);
     for (record, record_id) in records.iter().zip(record_ids.iter()) {
         lengths.push(record.seq.len());
         writeln!(
@@ -6241,6 +6247,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         writer,
         "component_prune_exact_delete_preset\t{}",
         component_exact_delete_prune_preset_name(args.component_prune_exact_delete_preset)
+    )?;
+    writeln!(
+        writer,
+        "component_cross_component_gene_groups\t{}",
+        args.component_cross_component_gene_groups
     )?;
     writeln!(
         writer,
@@ -15949,9 +15960,11 @@ fn write_path_sequence_records_fasta<W: Write>(
     prefix: &str,
     records: &[PathSequenceRecord],
     pair_links: Option<&HashMap<(usize, usize), u32>>,
+    cross_component_gene_groups: bool,
 ) -> Result<()> {
-    let grouped_ids = (prefix == "MinTx_cp")
-        .then(|| component_path_record_ids_with_pair_links(records, pair_links));
+    let grouped_ids = (prefix == "MinTx_cp").then(|| {
+        component_path_record_ids_with_pair_links(records, pair_links, cross_component_gene_groups)
+    });
     for (idx, record) in records.iter().enumerate() {
         let record_id = grouped_ids
             .as_ref()
@@ -16019,14 +16032,18 @@ fn write_path_sequence_records_fasta<W: Write>(
 #[cfg(test)]
 #[cfg(test)]
 fn component_path_record_ids(records: &[PathSequenceRecord]) -> Vec<String> {
-    component_path_record_ids_with_pair_links(records, None)
+    component_path_record_ids_with_pair_links(records, None, false)
 }
 
 fn component_path_record_ids_with_pair_links(
     records: &[PathSequenceRecord],
     pair_links: Option<&HashMap<(usize, usize), u32>>,
+    cross_component_gene_groups: bool,
 ) -> Vec<String> {
     let gene_group_indices = component_path_gene_group_indices(records, pair_links);
+    if cross_component_gene_groups {
+        return component_path_cross_component_record_ids(records, &gene_group_indices);
+    }
     let mut next_isoform_by_component_group = HashMap::<(usize, usize), usize>::new();
     records
         .iter()
@@ -16039,6 +16056,72 @@ fn component_path_record_ids_with_pair_links(
             component_path_record_id(record.component_id, gene_group_index, *isoform_index)
         })
         .collect()
+}
+
+fn component_path_cross_component_record_ids(
+    records: &[PathSequenceRecord],
+    gene_group_indices: &[usize],
+) -> Vec<String> {
+    let mut parents: Vec<usize> = (0..records.len()).collect();
+    let mut first_by_component_group = HashMap::<(usize, usize), usize>::new();
+    for (idx, record) in records.iter().enumerate() {
+        let key = (record.component_id, gene_group_indices[idx]);
+        if let Some(&first_idx) = first_by_component_group.get(&key) {
+            union_component_gene_group(&mut parents, first_idx, idx);
+        } else {
+            first_by_component_group.insert(key, idx);
+        }
+    }
+
+    let mut postings_by_seed = HashMap::<u64, Vec<usize>>::new();
+    let mut seen_pairs = HashSet::<(usize, usize)>::new();
+    for (idx, record) in records.iter().enumerate() {
+        for seed in component_gene_group_sequence_seeds(&record.seq) {
+            let postings = postings_by_seed.entry(seed).or_default();
+            for &other_idx in postings.iter() {
+                let pair = sorted_local_pair(idx, other_idx);
+                if !seen_pairs.insert(pair) {
+                    continue;
+                }
+                let left = &records[pair.0];
+                let right = &records[pair.1];
+                if left.component_id != right.component_id
+                    && component_path_records_same_sequence_group(left, right)
+                {
+                    union_component_gene_group(&mut parents, pair.0, pair.1);
+                }
+            }
+            postings.push(idx);
+        }
+    }
+
+    let mut indices_by_root = HashMap::<usize, Vec<usize>>::new();
+    for idx in 0..records.len() {
+        let root = find_component_gene_group_root(&mut parents, idx);
+        indices_by_root.entry(root).or_default().push(idx);
+    }
+    let mut groups = indices_by_root.into_values().collect::<Vec<_>>();
+    groups.sort_by_key(|indices| indices.iter().copied().min().unwrap_or(usize::MAX));
+
+    let mut ids = vec![String::new(); records.len()];
+    let mut next_gene_by_component = HashMap::<usize, usize>::new();
+    for indices in groups {
+        let display_component_id = indices
+            .iter()
+            .filter_map(|&idx| {
+                (records[idx].component_id != usize::MAX).then_some(records[idx].component_id)
+            })
+            .min()
+            .unwrap_or(0);
+        let gene_index = next_gene_by_component
+            .entry(display_component_id)
+            .and_modify(|next| *next = next.saturating_add(1))
+            .or_insert(1);
+        for (offset, idx) in indices.into_iter().enumerate() {
+            ids[idx] = component_path_record_id(display_component_id, *gene_index, offset + 1);
+        }
+    }
+    ids
 }
 
 const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 50;
@@ -16417,7 +16500,7 @@ fn write_boundary_join_candidate_diagnostics<W: Write>(
             record
         })
         .collect::<Vec<_>>();
-    write_path_sequence_records_fasta(writer, "MinTx_bj", &records, None)
+    write_path_sequence_records_fasta(writer, "MinTx_bj", &records, None, false)
 }
 
 fn component_confidence_tier(
@@ -17141,7 +17224,7 @@ fn write_component_confidence_tsv(
     let mut writer = BufWriter::new(file);
     let internal_delete_evidence =
         component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
-    let record_ids = component_path_record_ids_with_pair_links(records, Some(pair_links));
+    let record_ids = component_path_record_ids_with_pair_links(records, Some(pair_links), false);
     writeln!(
         writer,
         "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tjunction_edges\tdirect_junction_pair_support_sum\tmin_direct_junction_pair_support\tzero_direct_junction_pair_edges\tlow_direct_junction_pair_edges\tspanning_junction_pair_support_sum\tmin_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\tlow_spanning_junction_pair_edges\texact_internal_delete_sources\tbest_exact_internal_delete_source_record_id\tbest_exact_internal_delete_source_target_records\tbest_exact_internal_delete_source_target_abundance_fraction_sum\texact_internal_delete_source_target_to_source_abundance_fraction_ratio\texact_internal_delete_target_fraction_of_source_targets\texact_internal_delete_source_target_abundance_fraction_rank\tmax_exact_internal_delete_bases\tbest_exact_internal_delete_anchor_bases\tbest_exact_internal_delete_source_len\tbest_exact_internal_delete_source_abundance\tbest_exact_internal_delete_source_abundance_fraction\texact_internal_delete_abundance_ratio\texact_internal_delete_abundance_fraction_ratio\tbest_exact_internal_delete_segment_kmers\tbest_exact_internal_delete_segment_component_unique_kmers\tbest_exact_internal_delete_segment_component_shared_kmers\tbest_exact_internal_delete_segment_target_shared_kmers\tbest_exact_internal_delete_segment_component_unique_fraction\tbest_exact_internal_delete_segment_target_shared_fraction\tbest_exact_internal_delete_segment_unitigs\tbest_exact_internal_delete_segment_left_pair_support\tbest_exact_internal_delete_segment_right_pair_support\tbest_exact_internal_delete_segment_min_pair_support\tbest_exact_internal_delete_segment_pair_support_sum\tbest_exact_internal_delete_skip_pair_support\texact_internal_delete_skip_to_segment_pair_support_ratio\texact_internal_delete_fit_error\texact_internal_delete_without_target_fit_error\texact_internal_delete_without_source_fit_error\texact_internal_delete_without_target_fit_error_ratio\texact_internal_delete_without_source_fit_error_ratio\texact_internal_delete_source_to_target_fit_error_ratio\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
@@ -17269,7 +17352,7 @@ fn write_component_tier_fastas(
 ) -> Result<()> {
     let internal_delete_evidence =
         component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
-    let record_ids = component_path_record_ids_with_pair_links(records, Some(pair_links));
+    let record_ids = component_path_record_ids_with_pair_links(records, Some(pair_links), false);
     for tier in [
         ComponentConfidenceTier::Hard,
         ComponentConfidenceTier::Normal,
@@ -33216,7 +33299,13 @@ fn write_component_paths(
     }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
-        write_path_sequence_records_fasta(writer, "MinTx_cp", &records, Some(pair_links))?;
+        write_path_sequence_records_fasta(
+            writer,
+            "MinTx_cp",
+            &records,
+            Some(pair_links),
+            config.cross_component_gene_groups,
+        )?;
     }
     write_timings.write_fasta_ms = elapsed_ms(step_start);
     let step_start = Instant::now();
@@ -33852,7 +33941,7 @@ fn write_component_source_sink_candidates(
         1,
         0,
     );
-    write_path_sequence_records_fasta(&mut writer, "MinTx_s2s", &records, None)?;
+    write_path_sequence_records_fasta(&mut writer, "MinTx_s2s", &records, None, false)?;
     Ok(summarize_path_sequence_records(&records))
 }
 
@@ -34645,9 +34734,33 @@ mod tests {
             test_path_sequence_record_with_unitigs(7, &[20, 21], b"TTTTGGGGCCCC", "right", 1, 2);
         let mut pair_links = HashMap::new();
         pair_links.insert((11, 20), COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT as u32);
-        let ids = component_path_record_ids_with_pair_links(&[left, right], Some(&pair_links));
+        let ids =
+            component_path_record_ids_with_pair_links(&[left, right], Some(&pair_links), false);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_can_group_cross_component_shared_seed_records() {
+        let left_seq =
+            b"TCCCTTGACAGGCTCAATAGCGCCTTATAGATAGACCAGGAACCCAACATCCCCGAGCAGCCCCGCAGATATCAAAGTATAAGTAGCCTCCGAAAGACTTG";
+        let right_seq =
+            b"CTAAGGTTTCAGGGAATACTTGCTTGTGCTAGCAGTCAAGTCTTTCGGAGGCTACTTATACTTTGATATCTGCGGGGCTGCTCGGGG";
+        let left = test_path_sequence_record_with_unitigs(7, &[10], left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(8, &[20], right_seq, "right", 0, 0);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], None, true);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_do_not_cross_group_without_option() {
+        let seq = b"AAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTT";
+        let left = test_path_sequence_record_with_unitigs(7, &[10], seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(8, &[20], seq, "right", 0, 0);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], None, false);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
     }
 
     #[test]
@@ -48475,6 +48588,7 @@ mod tests {
             component_prune_source_sink_rescue: false,
             component_prune_source_sink_rescue_jaccard_clusters: 0.0,
             component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: false,
+            component_cross_component_gene_groups: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -48810,6 +48924,7 @@ mod tests {
             component_prune_source_sink_rescue: false,
             component_prune_source_sink_rescue_jaccard_clusters: 0.0,
             component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: false,
+            component_cross_component_gene_groups: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -49159,6 +49274,7 @@ mod tests {
             component_prune_source_sink_rescue: false,
             component_prune_source_sink_rescue_jaccard_clusters: 0.0,
             component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: false,
+            component_cross_component_gene_groups: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,

@@ -1348,6 +1348,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-cross-component-gene-groups",
+        action="store_true",
+        help=(
+            "relabel component-path output gene groups across components when "
+            "records share strong sequence-seed evidence"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-source-sink-selected-tail-replay",
         action="store_true",
         help=(
@@ -4122,6 +4130,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     ["--component-prune-source-sink-rescue-jaccard-clusters-protect-prefix3"]
                     if args.mintx_component_prune_source_sink_rescue_jaccard_clusters > 0.0
                     and args.mintx_component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3
+                    else []
+                ),
+                *(
+                    ["--component-cross-component-gene-groups"]
+                    if args.mintx_component_cross_component_gene_groups
                     else []
                 ),
                 *(
@@ -12334,6 +12347,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_primary_output_mode",
             "report_component_preset",
             "report_component_prune_exact_delete_preset",
+            "report_component_cross_component_gene_groups",
             "report_component_terminal_trim_preset",
             "report_component_read_terminal_extend_preset",
             "report_component_read_terminal_extend_select",
@@ -14096,6 +14110,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_adaptive_revcomp_right",
         "report_component_preset",
         "report_component_prune_exact_delete_preset",
+        "report_component_cross_component_gene_groups",
         "report_component_terminal_trim_preset",
         "report_component_read_terminal_extend_preset",
         "report_component_read_terminal_extend_select",
