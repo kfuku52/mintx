@@ -15988,10 +15988,13 @@ const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 50;
 const COMPONENT_GENE_GROUP_SEQUENCE_SEED_BASES: usize = 24;
 const COMPONENT_GENE_GROUP_MIN_SHARED_SEEDS: usize = 24;
 const COMPONENT_GENE_GROUP_MIN_SHARED_SEED_FRACTION: f64 = 0.60;
+const COMPONENT_GENE_GROUP_MIN_SECONDARY_SHARED_SEEDS: usize = 20;
+const COMPONENT_GENE_GROUP_MIN_SECONDARY_SHARED_SEED_FRACTION: f64 = 0.35;
 const COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES: usize = 25;
 const COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT: u64 = 1;
 const COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO: f64 = 4.0;
 const COMPONENT_GENE_GROUP_MAX_SHARED_SEED_MEAN_COV_RATIO: f64 = 6.0;
+const COMPONENT_GENE_GROUP_MAX_SECONDARY_SHARED_SEED_MEAN_COV_RATIO: f64 = 8.0;
 
 fn component_path_gene_group_indices(
     records: &[PathSequenceRecord],
@@ -16191,6 +16194,12 @@ fn component_path_records_same_sequence_group(
             right,
             COMPONENT_GENE_GROUP_MAX_SHARED_SEED_MEAN_COV_RATIO,
         )
+        || component_path_records_have_secondary_shared_seed_fraction(left, right)
+            && component_path_records_have_mean_cov_ratio_at_most(
+                left,
+                right,
+                COMPONENT_GENE_GROUP_MAX_SECONDARY_SHARED_SEED_MEAN_COV_RATIO,
+            )
 }
 
 fn component_path_records_terminal_overlap_bases(
@@ -16205,6 +16214,32 @@ fn component_path_records_have_shared_seed_fraction(
     left: &PathSequenceRecord,
     right: &PathSequenceRecord,
 ) -> bool {
+    component_path_records_have_shared_seed_fraction_at_least(
+        left,
+        right,
+        COMPONENT_GENE_GROUP_MIN_SHARED_SEEDS,
+        COMPONENT_GENE_GROUP_MIN_SHARED_SEED_FRACTION,
+    )
+}
+
+fn component_path_records_have_secondary_shared_seed_fraction(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> bool {
+    component_path_records_have_shared_seed_fraction_at_least(
+        left,
+        right,
+        COMPONENT_GENE_GROUP_MIN_SECONDARY_SHARED_SEEDS,
+        COMPONENT_GENE_GROUP_MIN_SECONDARY_SHARED_SEED_FRACTION,
+    )
+}
+
+fn component_path_records_have_shared_seed_fraction_at_least(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+    min_shared_seeds: usize,
+    min_shared_seed_fraction: f64,
+) -> bool {
     let left_seeds = component_gene_group_sequence_seeds(&left.seq);
     let right_seeds = component_gene_group_sequence_seeds(&right.seq);
     let min_seeds = left_seeds.len().min(right_seeds.len());
@@ -16212,8 +16247,7 @@ fn component_path_records_have_shared_seed_fraction(
         return false;
     }
     let shared = sorted_intersection_count(&left_seeds, &right_seeds);
-    shared >= COMPONENT_GENE_GROUP_MIN_SHARED_SEEDS
-        && (shared as f64 / min_seeds as f64) >= COMPONENT_GENE_GROUP_MIN_SHARED_SEED_FRACTION
+    shared >= min_shared_seeds && (shared as f64 / min_seeds as f64) >= min_shared_seed_fraction
 }
 
 fn sorted_intersection_count(left: &[u64], right: &[u64]) -> usize {
@@ -34301,6 +34335,36 @@ mod tests {
         let ids = component_path_record_ids(&[left, right]);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_group_secondary_shared_seed_matches() {
+        let left_seq =
+            b"TCCCTTGACAGGCTCAATAGCGCCTTATAGATAGACCAGGAACCCAACATCCCCGAGCAGCCCCGCAGATATCAAAGTATAAGTAGCCTCCGAAAGACTTG";
+        let right_seq =
+            b"CTAAGGTTTCAGGGAATACTTGCTTGTGCTAGCAGTCAAGTCTTTCGGAGGCTACTTATACTTTGATATCTGCGGGGCTGCTCGGGG";
+        let left = test_path_sequence_record_with_unitigs(7, &[10], left_seq, "left", 0, 0);
+        let mut right = test_path_sequence_record_with_unitigs(7, &[20], right_seq, "right", 0, 0);
+        right.cov_weighted =
+            left.cov_weighted * (COMPONENT_GENE_GROUP_MAX_SHARED_SEED_MEAN_COV_RATIO + 1.0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_do_not_group_high_coverage_secondary_seed_matches() {
+        let left_seq =
+            b"TCCCTTGACAGGCTCAATAGCGCCTTATAGATAGACCAGGAACCCAACATCCCCGAGCAGCCCCGCAGATATCAAAGTATAAGTAGCCTCCGAAAGACTTG";
+        let right_seq =
+            b"CTAAGGTTTCAGGGAATACTTGCTTGTGCTAGCAGTCAAGTCTTTCGGAGGCTACTTATACTTTGATATCTGCGGGGCTGCTCGGGG";
+        let left = test_path_sequence_record_with_unitigs(7, &[10], left_seq, "left", 0, 0);
+        let mut right = test_path_sequence_record_with_unitigs(7, &[20], right_seq, "right", 0, 0);
+        right.cov_weighted = left.cov_weighted
+            * (COMPONENT_GENE_GROUP_MAX_SECONDARY_SHARED_SEED_MEAN_COV_RATIO + 1.0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g2_i1"]);
     }
 
     #[test]
