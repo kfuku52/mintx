@@ -15940,6 +15940,7 @@ fn component_path_record_ids(records: &[PathSequenceRecord]) -> Vec<String> {
 }
 
 const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 200;
+const COMPONENT_GENE_GROUP_SEQUENCE_SEED_BASES: usize = 24;
 
 fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usize> {
     let mut gene_group_indices = vec![1_usize; records.len()];
@@ -15948,16 +15949,8 @@ fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usiz
             continue;
         }
         let mut parents: Vec<usize> = (0..indices.len()).collect();
-        for left_local in 0..indices.len() {
-            for right_local in (left_local + 1)..indices.len() {
-                if component_path_records_same_gene_group(
-                    &records[indices[left_local]],
-                    &records[indices[right_local]],
-                ) {
-                    union_component_gene_group(&mut parents, left_local, right_local);
-                }
-            }
-        }
+        union_component_gene_groups_by_unitig(records, &indices, &mut parents);
+        union_component_gene_groups_by_sequence(records, &indices, &mut parents);
         let mut next_group_index = 1_usize;
         let mut group_by_root = HashMap::<usize, usize>::new();
         for (local_idx, &record_idx) in indices.iter().enumerate() {
@@ -15973,32 +15966,107 @@ fn component_path_gene_group_indices(records: &[PathSequenceRecord]) -> Vec<usiz
     gene_group_indices
 }
 
-fn component_path_records_same_gene_group(
+fn union_component_gene_groups_by_unitig(
+    records: &[PathSequenceRecord],
+    indices: &[usize],
+    parents: &mut [usize],
+) {
+    let mut first_local_by_unitig = HashMap::<usize, usize>::new();
+    for (local_idx, &record_idx) in indices.iter().enumerate() {
+        for &unitig in &records[record_idx].unitig_path {
+            if let Some(&first_local) = first_local_by_unitig.get(&unitig) {
+                union_component_gene_group(parents, first_local, local_idx);
+            } else {
+                first_local_by_unitig.insert(unitig, local_idx);
+            }
+        }
+    }
+}
+
+fn union_component_gene_groups_by_sequence(
+    records: &[PathSequenceRecord],
+    indices: &[usize],
+    parents: &mut [usize],
+) {
+    let mut postings_by_seed = HashMap::<u64, Vec<usize>>::new();
+    let mut seen_pairs = HashSet::<(usize, usize)>::new();
+    let mut unseeded_locals = Vec::<usize>::new();
+    for (local_idx, &record_idx) in indices.iter().enumerate() {
+        let seeds = component_gene_group_sequence_seeds(&records[record_idx].seq);
+        if seeds.is_empty() {
+            unseeded_locals.push(local_idx);
+            continue;
+        }
+        for seed in seeds {
+            let postings = postings_by_seed.entry(seed).or_default();
+            for &other_local in postings.iter() {
+                let pair = sorted_local_pair(local_idx, other_local);
+                if seen_pairs.insert(pair)
+                    && component_path_records_same_sequence_group(
+                        &records[indices[pair.0]],
+                        &records[indices[pair.1]],
+                    )
+                {
+                    union_component_gene_group(parents, pair.0, pair.1);
+                }
+            }
+            postings.push(local_idx);
+        }
+    }
+
+    for &local_idx in &unseeded_locals {
+        for other_local in 0..indices.len() {
+            if local_idx == other_local {
+                continue;
+            }
+            let pair = sorted_local_pair(local_idx, other_local);
+            if seen_pairs.insert(pair)
+                && component_path_records_same_sequence_group(
+                    &records[indices[pair.0]],
+                    &records[indices[pair.1]],
+                )
+            {
+                union_component_gene_group(parents, pair.0, pair.1);
+            }
+        }
+    }
+}
+
+fn sorted_local_pair(left: usize, right: usize) -> (usize, usize) {
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
+fn component_gene_group_sequence_seeds(seq: &[u8]) -> Vec<u64> {
+    if seq.len() < COMPONENT_GENE_GROUP_SEQUENCE_SEED_BASES {
+        return Vec::new();
+    }
+    if seq.iter().any(|&base| dna_base_index(base).is_none()) {
+        return Vec::new();
+    }
+    let mut seeds = seq
+        .windows(COMPONENT_GENE_GROUP_SEQUENCE_SEED_BASES)
+        .filter_map(canonical_kmer_code)
+        .collect::<Vec<_>>();
+    seeds.sort_unstable();
+    seeds.dedup();
+    seeds
+}
+
+fn component_path_records_same_sequence_group(
     left: &PathSequenceRecord,
     right: &PathSequenceRecord,
 ) -> bool {
-    if component_path_records_share_unitig(left, right)
-        || sequence_contains(&left.seq, &right.seq)
-        || sequence_contains(&right.seq, &left.seq)
-    {
+    if sequence_contains(&left.seq, &right.seq) || sequence_contains(&right.seq, &left.seq) {
         return true;
     }
     if left.seq.len().min(right.seq.len()) < COMPONENT_GENE_GROUP_MIN_SHARED_BASES {
         return false;
     }
     longest_shared_substring_bases(&left.seq, &right.seq) >= COMPONENT_GENE_GROUP_MIN_SHARED_BASES
-}
-
-fn component_path_records_share_unitig(
-    left: &PathSequenceRecord,
-    right: &PathSequenceRecord,
-) -> bool {
-    left.unitig_path.iter().any(|left_unitig| {
-        right
-            .unitig_path
-            .iter()
-            .any(|right_unitig| left_unitig == right_unitig)
-    })
 }
 
 fn find_component_gene_group_root(parents: &mut [usize], idx: usize) -> usize {
@@ -33986,6 +34054,59 @@ mod tests {
         let ids = component_path_record_ids(&[left, right]);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_keep_long_sequence_shared_records_as_isoforms() {
+        let shared = vec![b'G'; COMPONENT_GENE_GROUP_MIN_SHARED_BASES];
+        let mut left_seq = b"AAAACCCC".to_vec();
+        left_seq.extend(shared.iter());
+        left_seq.extend(b"TTTTAAAA");
+        let mut right_seq = b"CCCCAAAA".to_vec();
+        right_seq.extend(shared.iter());
+        right_seq.extend(b"GGGGTTTT");
+        let left = test_path_sequence_record_with_unitigs(7, &[10], &left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(7, &[20], &right_seq, "right", 0, 0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_keep_short_contained_records_as_isoforms() {
+        let left = test_path_sequence_record_with_unitigs(7, &[10], b"AAAACCCCGGGG", "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(7, &[20], b"CCCC", "right", 0, 0);
+        let ids = component_path_record_ids(&[left, right]);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_handle_many_disjoint_records() {
+        let mut records = Vec::new();
+        for idx in 0..128 {
+            let mut seq = Vec::new();
+            let mut state = (idx as u64)
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            for _ in 0..48 {
+                state = state.rotate_left(7).wrapping_mul(2862933555777941757);
+                seq.push(b"ACGT"[(state & 3) as usize]);
+            }
+            records.push(test_path_sequence_record_with_unitigs(
+                7,
+                &[idx + 1000],
+                &seq,
+                "disjoint",
+                0,
+                0,
+            ));
+        }
+        let ids = component_path_record_ids(&records);
+
+        assert_eq!(ids.len(), records.len());
+        assert_eq!(ids.first().unwrap(), "MinTx_c7_g1_i1");
+        assert_eq!(ids.last().unwrap(), "MinTx_c7_g128_i1");
     }
 
     #[test]
