@@ -1039,6 +1039,7 @@ def write_coverage_hit_diagnostics_tsv(
         "top_transcript_fractions",
         "top_transcript_gaps",
         "contributing_records",
+        "top_transcript_contributing_records",
     ]
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -1076,6 +1077,9 @@ def write_coverage_hit_diagnostics_tsv(
                     "contributing_records": format_contributing_records(
                         all_fractions,
                         supported_transcripts,
+                    ),
+                    "top_transcript_contributing_records": format_top_contributing_records(
+                        all_fractions,
                     ),
                 }
             )
@@ -1131,6 +1135,20 @@ def format_contributing_records(
         for _fraction, _covered_kmers, records, _gaps in [
             fractions.get(transcript, (0.0, 0, [], empty_gap_summary()))
         ]
+    )
+
+
+def format_top_contributing_records(
+    fractions: dict[str, tuple[float, int, list[str], dict[str, int]]],
+    limit: int = 8,
+) -> str:
+    ranked = sorted(
+        fractions.items(),
+        key=lambda item: (-item[1][0], item[0]),
+    )
+    return ";".join(
+        f"{transcript}:{','.join(records)}"
+        for transcript, (_fraction, _covered_kmers, records, _gaps) in ranked[:limit]
     )
 
 

@@ -47,6 +47,10 @@ def target_rows(path: Path, target_fraction: float, near_fraction: float) -> lis
     for row in read_tsv(path):
         top = parse_top_transcript_fractions(row.get("top_transcript_fractions", ""))
         gaps = parse_top_transcript_gaps(row.get("top_transcript_gaps", ""))
+        contributing = parse_contributing_records(
+            row.get("top_transcript_contributing_records", "")
+            or row.get("contributing_records", "")
+        )
         near = [(tx, fraction, kmers) for tx, fraction, kmers in top if fraction >= near_fraction]
         below = [(tx, fraction, kmers) for tx, fraction, kmers in near if fraction < target_fraction]
         if not below:
@@ -84,9 +88,19 @@ def target_rows(path: Path, target_fraction: float, near_fraction: float) -> lis
                     str(gaps.get(tx, {}).get("covered_runs", ""))
                     for tx, _fraction, _kmers in below
                 ),
+                "recommended_action": recommended_action(
+                    [gaps.get(tx, {}) for tx, _fraction, _kmers in below]
+                ),
+                "near_target_contributing_records": ";".join(
+                    f"{tx}:{','.join(contributing.get(tx, []))}"
+                    for tx, _fraction, _kmers in below
+                ),
                 "top_transcript_fractions": row.get("top_transcript_fractions", ""),
                 "top_transcript_gaps": row.get("top_transcript_gaps", ""),
                 "contributing_records": row.get("contributing_records", ""),
+                "top_transcript_contributing_records": row.get(
+                    "top_transcript_contributing_records", ""
+                ),
                 "record_ids": ",".join(record_ids),
             }
         )
@@ -131,6 +145,24 @@ def parse_top_transcript_gaps(value: str) -> dict[str, dict[str, int]]:
     return parsed
 
 
+def parse_contributing_records(value: str) -> dict[str, list[str]]:
+    parsed = {}
+    for item in value.split(";"):
+        if not item or ":" not in item:
+            continue
+        transcript, records = item.split(":", 1)
+        parsed[transcript] = parse_list(records)
+    return parsed
+
+
+def recommended_action(gap_rows: list[dict[str, int]]) -> str:
+    if any(row.get("internal", 0) > 0 or row.get("covered_runs", 0) > 1 for row in gap_rows):
+        return "internal_bridge_or_patch"
+    if any(row.get("left", 0) > 0 or row.get("right", 0) > 0 for row in gap_rows):
+        return "terminal_extend"
+    return "coverage_polish"
+
+
 def source_name(path: Path) -> str:
     name = path.name
     suffix = ".gene_isoform.coverage_hit.tsv"
@@ -165,9 +197,12 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
         "near_target_right_missing_kmers",
         "near_target_internal_missing_kmers",
         "near_target_covered_runs",
+        "recommended_action",
+        "near_target_contributing_records",
         "top_transcript_fractions",
         "top_transcript_gaps",
         "contributing_records",
+        "top_transcript_contributing_records",
         "record_ids",
     ]
     with path.open("w", newline="") as handle:

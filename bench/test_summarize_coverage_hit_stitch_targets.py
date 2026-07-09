@@ -35,6 +35,7 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
                             "tx2:left=1:right=2:internal=3:covered_runs=2"
                         ),
                         "contributing_records": "tx1:r1;tx2:r1,r2",
+                        "top_transcript_contributing_records": "tx1:r1;tx2:r1,r2;tx3:r3",
                     },
                     {
                         "output_gene": "MinTx_c2_g1",
@@ -77,6 +78,8 @@ class SummarizeCoverageHitStitchTargetsTest(unittest.TestCase):
             self.assertEqual(rows[0]["near_target_right_missing_kmers"], "2")
             self.assertEqual(rows[0]["near_target_internal_missing_kmers"], "3")
             self.assertEqual(rows[0]["near_target_covered_runs"], "2")
+            self.assertEqual(rows[0]["recommended_action"], "internal_bridge_or_patch")
+            self.assertEqual(rows[0]["near_target_contributing_records"], "tx2:r1,r2")
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
