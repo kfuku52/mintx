@@ -41,6 +41,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="forward MinTx --component-prune-source-sink-rescue for quality-gate probes",
     )
     parser.add_argument(
+        "--component-prune-source-sink-rescue-jaccard-clusters",
+        type=float,
+        default=0.0,
+        help="forward MinTx --component-prune-source-sink-rescue-jaccard-clusters",
+    )
+    parser.add_argument(
         "--primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="component-paths",
@@ -179,6 +185,13 @@ def build_mintx_command(
     ]
     if args.component_prune_source_sink_rescue:
         cmd.append("--component-prune-source-sink-rescue")
+    if args.component_prune_source_sink_rescue_jaccard_clusters > 0.0:
+        cmd.extend(
+            [
+                "--component-prune-source-sink-rescue-jaccard-clusters",
+                f"{args.component_prune_source_sink_rescue_jaccard_clusters:.12g}",
+            ]
+        )
     if args.revcomp_left:
         cmd.append("--revcomp-left")
     if args.revcomp_right:

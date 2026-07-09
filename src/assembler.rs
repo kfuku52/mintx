@@ -910,6 +910,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_prune_source_sink_rescue: bool,
 
+    /// Collapse source/sink rescue records sharing a suffix family when their unitig Jaccard is at least this value. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_prune_source_sink_rescue_jaccard_clusters: f64,
+
     /// Prune short source/sink selected-similar-promote records at or below this length. Zero disables.
     #[arg(long, default_value_t = 0)]
     pub component_prune_source_sink_short_selected_similar_promote_max_bases: usize,
@@ -2102,6 +2106,8 @@ struct ComponentPathStats {
     source_sink_short_low_bridge_max_min_bridge_support: u32,
     source_sink_rescue_filtered_paths: usize,
     source_sink_rescue_prune_enabled: bool,
+    source_sink_rescue_jaccard_cluster_filtered_paths: usize,
+    source_sink_rescue_jaccard_cluster_min_unitig_jaccard: f64,
     source_sink_short_selected_similar_promote_filtered_paths: usize,
     source_sink_short_selected_similar_promote_max_bases: usize,
     repeated_boundary_join_filtered_paths: usize,
@@ -2427,6 +2433,7 @@ struct ComponentPathWriteConfig<'a> {
     source_sink_rescue_restore_sequence: bool,
     source_sink_rescue_restore_min_solid_tail_kmers: usize,
     source_sink_rescue_prune: bool,
+    source_sink_rescue_jaccard_cluster_min_unitig_jaccard: f64,
     source_sink_selected_tail_replay: bool,
     source_sink_selected_tail_replay_min_bridge_support: u32,
     source_sink_selected_tail_replay_min_bridge_sum: u32,
@@ -3319,6 +3326,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     source_sink_rescue_restore_min_solid_tail_kmers: args
                         .component_source_sink_rescue_restore_min_solid_tail_kmers,
                     source_sink_rescue_prune: args.component_prune_source_sink_rescue,
+                    source_sink_rescue_jaccard_cluster_min_unitig_jaccard: args
+                        .component_prune_source_sink_rescue_jaccard_clusters,
                     source_sink_selected_tail_replay: args
                         .component_source_sink_selected_tail_replay,
                     source_sink_selected_tail_replay_min_bridge_support: args
@@ -4479,6 +4488,13 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
         || args.component_prune_exact_delete_max_abundance_fraction_ratio < 0.0
     {
         bail!("--component-prune-exact-delete-max-abundance-fraction-ratio must be finite and non-negative");
+    }
+    if !args
+        .component_prune_source_sink_rescue_jaccard_clusters
+        .is_finite()
+        || !(0.0..=1.0).contains(&args.component_prune_source_sink_rescue_jaccard_clusters)
+    {
+        bail!("--component-prune-source-sink-rescue-jaccard-clusters must be a finite value in 0.0..=1.0");
     }
     if !args
         .component_prune_read_terminal_source_sink_tail_alt_min_unitig_jaccard
@@ -8156,6 +8172,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_rescue_prune_enabled\t{}",
             paths.source_sink_rescue_prune_enabled
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_jaccard_cluster_filtered_paths\t{}",
+            paths.source_sink_rescue_jaccard_cluster_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_jaccard_cluster_min_unitig_jaccard\t{:.3}",
+            paths.source_sink_rescue_jaccard_cluster_min_unitig_jaccard
         )?;
         writeln!(
             writer,
@@ -18957,6 +18983,122 @@ fn filter_source_sink_rescue_path_sequence_records(
         .collect::<Vec<_>>();
     let removed = original_len.saturating_sub(records.len());
     (records, removed)
+}
+
+fn filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    min_unitig_jaccard: f64,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if records.len() <= 1 || min_unitig_jaccard <= 0.0 || !min_unitig_jaccard.is_finite() {
+        return (records, 0);
+    }
+
+    let mut groups: HashMap<(usize, Vec<usize>), Vec<usize>> = HashMap::new();
+    let unitig_sets = records
+        .iter()
+        .map(|record| record.unitig_path.iter().copied().collect::<HashSet<_>>())
+        .collect::<Vec<_>>();
+    for (idx, record) in records.iter().enumerate() {
+        if !path_sequence_record_has_source_sink_rescue_annotation(record)
+            || record.unitig_path.is_empty()
+        {
+            continue;
+        }
+        let suffix_start = record.unitig_path.len().saturating_sub(3);
+        groups
+            .entry((record.component_id, record.unitig_path[suffix_start..].to_vec()))
+            .or_default()
+            .push(idx);
+    }
+
+    let mut keep = vec![true; records.len()];
+    for indices in groups.values() {
+        if indices.len() <= 1 {
+            continue;
+        }
+        for cluster in source_sink_rescue_jaccard_clusters(indices, &unitig_sets, min_unitig_jaccard)
+        {
+            if cluster.len() <= 1 {
+                continue;
+            }
+            let representative = cluster
+                .iter()
+                .copied()
+                .max_by(|&left, &right| compare_source_sink_rescue_representatives(
+                    &records[left],
+                    &records[right],
+                ))
+                .unwrap_or(cluster[0]);
+            for idx in cluster {
+                if idx != representative {
+                    keep[idx] = false;
+                }
+            }
+        }
+    }
+
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep_record)| keep_record.then_some(record))
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
+}
+
+fn source_sink_rescue_jaccard_clusters(
+    indices: &[usize],
+    unitig_sets: &[HashSet<usize>],
+    min_unitig_jaccard: f64,
+) -> Vec<Vec<usize>> {
+    let mut parent = (0..indices.len()).collect::<Vec<_>>();
+
+    fn find(parent: &mut [usize], idx: usize) -> usize {
+        if parent[idx] != idx {
+            let root = find(parent, parent[idx]);
+            parent[idx] = root;
+        }
+        parent[idx]
+    }
+
+    for left_pos in 0..indices.len() {
+        for right_pos in left_pos + 1..indices.len() {
+            let left_idx = indices[left_pos];
+            let right_idx = indices[right_pos];
+            if unitig_set_jaccard(&unitig_sets[left_idx], &unitig_sets[right_idx])
+                >= min_unitig_jaccard
+            {
+                let left_root = find(&mut parent, left_pos);
+                let right_root = find(&mut parent, right_pos);
+                if left_root != right_root {
+                    parent[right_root] = left_root;
+                }
+            }
+        }
+    }
+
+    let mut clusters: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (pos, &idx) in indices.iter().enumerate() {
+        let root = find(&mut parent, pos);
+        clusters.entry(root).or_default().push(idx);
+    }
+    clusters.into_values().collect()
+}
+
+fn compare_source_sink_rescue_representatives(
+    left: &PathSequenceRecord,
+    right: &PathSequenceRecord,
+) -> Ordering {
+    left.bridge_support_sum
+        .cmp(&right.bridge_support_sum)
+        .then_with(|| {
+            path_sequence_mean_cov(left)
+                .partial_cmp(&path_sequence_mean_cov(right))
+                .unwrap_or(Ordering::Equal)
+        })
+        .then_with(|| left.seq.len().cmp(&right.seq.len()))
+        .then_with(|| right.path.cmp(&left.path))
 }
 
 fn filter_source_sink_short_selected_similar_promote_path_sequence_records(
@@ -32951,6 +33093,15 @@ fn write_component_paths(
     if source_sink_rescue_filtered_paths > 0 {
         fit_records = component_fit_records(&records, unitigs);
     }
+    let (filtered, source_sink_rescue_jaccard_cluster_filtered_paths) =
+        filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
+            records,
+            config.source_sink_rescue_jaccard_cluster_min_unitig_jaccard,
+        );
+    records = filtered;
+    if source_sink_rescue_jaccard_cluster_filtered_paths > 0 {
+        fit_records = component_fit_records(&records, unitigs);
+    }
     let (filtered, source_sink_short_selected_similar_promote_filtered_paths) =
         filter_source_sink_short_selected_similar_promote_path_sequence_records(
             records,
@@ -33288,6 +33439,9 @@ fn write_component_paths(
             .source_sink_short_low_bridge_max_min_bridge_support,
         source_sink_rescue_filtered_paths,
         source_sink_rescue_prune_enabled: config.source_sink_rescue_prune,
+        source_sink_rescue_jaccard_cluster_filtered_paths,
+        source_sink_rescue_jaccard_cluster_min_unitig_jaccard: config
+            .source_sink_rescue_jaccard_cluster_min_unitig_jaccard,
         source_sink_short_selected_similar_promote_filtered_paths,
         source_sink_short_selected_similar_promote_max_bases: config
             .source_sink_short_selected_similar_promote_max_bases,
@@ -45767,6 +45921,61 @@ mod tests {
     }
 
     #[test]
+    fn source_sink_rescue_jaccard_cluster_filter_keeps_divergent_prefix_family() {
+        let mut strong_duplicate = test_path_sequence_record_with_unitigs(
+            1,
+            &[1, 2, 3, 7, 8, 9],
+            b"AAAACCCCGGGG",
+            "source_sink_rescue:strong_duplicate",
+            2,
+            40,
+        );
+        strong_duplicate.cov_weighted = 20.0;
+        let weak_duplicate = test_path_sequence_record_with_unitigs(
+            1,
+            &[6, 2, 3, 7, 8, 9],
+            b"AAAACCCCGG",
+            "source_sink_rescue:weak_duplicate",
+            2,
+            30,
+        );
+        let divergent_prefix = test_path_sequence_record_with_unitigs(
+            1,
+            &[10, 11, 12, 7, 8, 9],
+            b"TTTTCCCCGGGG",
+            "source_sink_rescue:divergent_prefix",
+            2,
+            20,
+        );
+        let ordinary = test_path_sequence_record_with_unitigs(
+            1,
+            &[6, 2, 3, 7, 8, 9],
+            b"GGGGCCCCAAAA",
+            "ordinary",
+            2,
+            100,
+        );
+
+        let (filtered, removed) = filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
+            vec![strong_duplicate, weak_duplicate, divergent_prefix, ordinary],
+            0.40,
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 3);
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:strong_duplicate"));
+        assert!(!filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:weak_duplicate"));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:divergent_prefix"));
+        assert!(filtered.iter().any(|record| record.path == "ordinary"));
+    }
+
+    #[test]
     fn source_sink_short_selected_similar_promote_filter_targets_short_records() {
         let short_promote = test_path_sequence_record(
             0,
@@ -48174,6 +48383,7 @@ mod tests {
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_prune_source_sink_rescue: false,
+            component_prune_source_sink_rescue_jaccard_clusters: 0.0,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -48507,6 +48717,7 @@ mod tests {
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_prune_source_sink_rescue: false,
+            component_prune_source_sink_rescue_jaccard_clusters: 0.0,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -48854,6 +49065,7 @@ mod tests {
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_prune_source_sink_rescue: false,
+            component_prune_source_sink_rescue_jaccard_clusters: 0.0,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,

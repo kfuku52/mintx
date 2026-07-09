@@ -1331,6 +1331,15 @@ def main() -> int:
         help="prune pair-rejected source/sink rescue records from final component output",
     )
     parser.add_argument(
+        "--mintx-component-prune-source-sink-rescue-jaccard-clusters",
+        type=float,
+        default=0.0,
+        help=(
+            "collapse source/sink rescue records sharing a suffix family when "
+            "their unitig Jaccard is at least this value; set 0 to disable"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-source-sink-selected-tail-replay",
         action="store_true",
         help=(
@@ -4091,6 +4100,14 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 *(
                     ["--component-prune-source-sink-rescue"]
                     if args.mintx_component_prune_source_sink_rescue
+                    else []
+                ),
+                *(
+                    [
+                        "--component-prune-source-sink-rescue-jaccard-clusters",
+                        str(args.mintx_component_prune_source_sink_rescue_jaccard_clusters),
+                    ]
+                    if args.mintx_component_prune_source_sink_rescue_jaccard_clusters > 0.0
                     else []
                 ),
                 *(
@@ -13039,6 +13056,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_short_relative_max_len_fraction",
             "report_component_path_short_relative_min_longer_paths",
             "report_component_path_short_relative_max_bridge_cov_ratio",
+            "report_component_path_source_sink_rescue_jaccard_cluster_filtered_paths",
+            "report_component_path_source_sink_rescue_jaccard_cluster_min_unitig_jaccard",
             "report_component_path_junction_stitch_input_paths",
             "report_component_path_junction_stitched_paths",
             "report_component_path_junction_stitch_edges",
@@ -13621,6 +13640,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_short_relative_max_len_fraction",
         "report_component_path_short_relative_min_longer_paths",
         "report_component_path_short_relative_max_bridge_cov_ratio",
+        "report_component_path_source_sink_rescue_jaccard_cluster_filtered_paths",
+        "report_component_path_source_sink_rescue_jaccard_cluster_min_unitig_jaccard",
         "report_component_path_junction_stitch_input_paths",
         "report_component_path_junction_stitched_paths",
         "report_component_path_junction_stitch_edges",
