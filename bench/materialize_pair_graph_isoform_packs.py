@@ -50,6 +50,7 @@ DETAIL_FIELDS = [
     "max_terminal_overlap_bases",
     "max_overlap_path_records",
     "overlap_path_fraction",
+    "stitch_member_count",
     "selection_score",
     "score",
     "status",
@@ -481,14 +482,19 @@ def materialize_pair_graph_packs(
             row["status"] = "selected"
             if args.suppress_packed_source_records:
                 suppressed_records.update(record_ids_)
+            stitched_flag = "1" if row.get("stitch_member_count", "0") != "0" else "0"
             packed.append(
                 {
                     "name": pack_id,
                     "header": (
                         f"{pack_id} pair_graph_isoform_pack=1 "
+                        f"pair_graph_stitched_pack={stitched_flag} "
                         f"pack_records={len(record_ids_)} "
                         f"pack_parts={','.join(record_ids_)} "
                         f"original_pack_parts={row['pack_records']} "
+                        f"stitch_member_count={row.get('stitch_member_count', '0')} "
+                        f"stitch_overlap_edges={row['terminal_overlap_edges']} "
+                        f"stitch_overlap_path_records={row['max_overlap_path_records']} "
                         f"pack_pair_score={row['score']} "
                         f"pack_total_pair_link_reads={row['total_pair_link_reads']}"
                     ),
@@ -656,6 +662,7 @@ def score_candidate(
         "max_terminal_overlap_bases": str(shape["max_terminal_overlap_bases"]),
         "max_overlap_path_records": str(shape["max_overlap_path_records"]),
         "overlap_path_fraction": fmt(shape["overlap_path_fraction"]),
+        "stitch_member_count": "0",
         "selection_score": fmt(selection_score),
         "score": fmt(score),
         "status": "ok" if connected else "disconnected",
@@ -1010,6 +1017,7 @@ def make_stitched_pack_row(
             sum(as_float(row["selection_score"]) for row in member_rows) + stitch_links
         ),
         "score": fmt(sum(as_float(row["score"]) for row in member_rows) + stitch_links),
+        "stitch_member_count": str(len(member_rows)),
         "status": "ok",
     }
 
