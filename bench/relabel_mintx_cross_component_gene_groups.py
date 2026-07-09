@@ -36,6 +36,18 @@ def main() -> int:
     parser.add_argument("--min-shared-seeds", type=int, default=24)
     parser.add_argument("--min-shared-seed-fraction", type=float, default=0.60)
     parser.add_argument(
+        "--group-min-shared-seeds",
+        type=int,
+        default=0,
+        help="merge current gene groups whose unioned seeds share at least this many seeds; 0 disables",
+    )
+    parser.add_argument(
+        "--group-min-shared-seed-fraction",
+        type=float,
+        default=0.0,
+        help="minimum shared-seed fraction over the smaller current gene group seed union",
+    )
+    parser.add_argument(
         "--terminal-overlap-bases",
         type=int,
         default=25,
@@ -54,6 +66,10 @@ def main() -> int:
         parser.error("--min-shared-seeds must be non-negative")
     if not 0.0 <= args.min_shared_seed_fraction <= 1.0:
         parser.error("--min-shared-seed-fraction must be in 0.0..=1.0")
+    if args.group_min_shared_seeds < 0:
+        parser.error("--group-min-shared-seeds must be non-negative")
+    if not 0.0 <= args.group_min_shared_seed_fraction <= 1.0:
+        parser.error("--group-min-shared-seed-fraction must be in 0.0..=1.0")
     if args.terminal_overlap_bases < 0:
         parser.error("--terminal-overlap-bases must be non-negative")
     if args.max_mean_cov_ratio < 0.0:
@@ -149,6 +165,9 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
                     union(parent, left_idx, right_idx)
                     if before:
                         terminal_overlap_links += 1
+    group_sequence_links = 0
+    if args.group_min_shared_seeds > 0:
+        group_sequence_links = merge_group_shared_seed_records(parent, records, seeds, args)
 
     groups: dict[int, list[int]] = defaultdict(list)
     for idx in range(len(records)):
@@ -192,15 +211,102 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
         "renamed_records": changed,
         "sequence_links": sequence_links,
         "terminal_overlap_links": terminal_overlap_links,
+        "group_sequence_links": group_sequence_links,
         "merged_cross_component_groups": merged_cross_component_groups,
         "seed_bases": args.seed_bases,
         "min_shared_seeds": args.min_shared_seeds,
         "min_shared_seed_fraction": args.min_shared_seed_fraction,
+        "group_min_shared_seeds": args.group_min_shared_seeds,
+        "group_min_shared_seed_fraction": args.group_min_shared_seed_fraction,
         "terminal_overlap_bases": args.terminal_overlap_bases,
         "max_mean_cov_ratio": args.max_mean_cov_ratio,
         "component_scope": args.component_scope,
     }
     return relabeled, summary
+
+
+def merge_group_shared_seed_records(
+    parent: list[int],
+    records: list[dict[str, object]],
+    seeds: list[set[int]],
+    args: argparse.Namespace,
+) -> int:
+    links = 0
+    while True:
+        groups: dict[int, list[int]] = defaultdict(list)
+        for idx in range(len(records)):
+            groups[find(parent, idx)].append(idx)
+        group_items = list(groups.items())
+        merged = False
+        for left_pos in range(len(group_items)):
+            left_root, left_indices = group_items[left_pos]
+            for right_root, right_indices in group_items[left_pos + 1 :]:
+                if (
+                    args.component_scope == "cross-component-only"
+                    and group_components(records, left_indices)
+                    & group_components(records, right_indices)
+                ):
+                    continue
+                if not compatible_group_mean_cov(
+                    records,
+                    left_indices,
+                    right_indices,
+                    args.max_mean_cov_ratio,
+                ):
+                    continue
+                left_seeds = group_seed_union(seeds, left_indices)
+                right_seeds = group_seed_union(seeds, right_indices)
+                min_seeds = min(len(left_seeds), len(right_seeds))
+                if min_seeds == 0:
+                    continue
+                shared = len(left_seeds & right_seeds)
+                if (
+                    shared >= args.group_min_shared_seeds
+                    and shared / min_seeds >= args.group_min_shared_seed_fraction
+                ):
+                    union(parent, left_root, right_root)
+                    links += 1
+                    merged = True
+        if not merged:
+            return links
+
+
+def group_components(records: list[dict[str, object]], indices: list[int]) -> set[int]:
+    return {
+        int(records[idx]["component"])
+        for idx in indices
+        if records[idx]["component"] is not None
+    }
+
+
+def group_seed_union(seeds: list[set[int]], indices: list[int]) -> set[int]:
+    out: set[int] = set()
+    for idx in indices:
+        out.update(seeds[idx])
+    return out
+
+
+def compatible_group_mean_cov(
+    records: list[dict[str, object]],
+    left_indices: list[int],
+    right_indices: list[int],
+    max_ratio: float,
+) -> bool:
+    if max_ratio <= 0.0:
+        return True
+    left_cov = group_median_mean_cov(records, left_indices)
+    right_cov = group_median_mean_cov(records, right_indices)
+    if left_cov <= 0.0 or right_cov <= 0.0:
+        return True
+    return max(left_cov, right_cov) / min(left_cov, right_cov) <= max_ratio
+
+
+def group_median_mean_cov(records: list[dict[str, object]], indices: list[int]) -> float:
+    values = sorted(float(records[idx].get("mean_cov") or 0.0) for idx in indices)
+    values = [value for value in values if value > 0.0]
+    if not values:
+        return 0.0
+    return values[len(values) // 2]
 
 
 def should_link(

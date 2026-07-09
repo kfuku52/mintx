@@ -16097,6 +16097,7 @@ fn component_path_cross_component_record_ids(
     }
     union_cross_component_gene_groups_by_terminal_overlap(records, &mut parents);
     union_cross_component_gene_groups_by_pair_support(records, pair_links, &mut parents);
+    union_cross_component_gene_groups_by_group_sequence(records, &mut parents);
 
     let mut indices_by_root = HashMap::<usize, Vec<usize>>::new();
     for idx in 0..records.len() {
@@ -16125,6 +16126,136 @@ fn component_path_cross_component_record_ids(
         }
     }
     ids
+}
+
+fn union_cross_component_gene_groups_by_group_sequence(
+    records: &[PathSequenceRecord],
+    parents: &mut [usize],
+) {
+    loop {
+        let groups = component_gene_group_root_indices(records, parents);
+        let mut merged = false;
+        for left_group in 0..groups.len() {
+            for right_group in left_group + 1..groups.len() {
+                if component_gene_group_records_share_component(
+                    records,
+                    &groups[left_group],
+                    &groups[right_group],
+                ) {
+                    continue;
+                }
+                if !component_gene_group_records_have_compatible_mean_cov(
+                    records,
+                    &groups[left_group],
+                    &groups[right_group],
+                    COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO,
+                ) {
+                    continue;
+                }
+                if component_gene_groups_have_shared_seed_fraction(
+                    records,
+                    &groups[left_group],
+                    &groups[right_group],
+                ) {
+                    union_component_gene_group(
+                        parents,
+                        groups[left_group][0],
+                        groups[right_group][0],
+                    );
+                    merged = true;
+                }
+            }
+        }
+        if !merged {
+            break;
+        }
+    }
+}
+
+fn component_gene_group_root_indices(
+    records: &[PathSequenceRecord],
+    parents: &mut [usize],
+) -> Vec<Vec<usize>> {
+    let mut indices_by_root = HashMap::<usize, Vec<usize>>::new();
+    for idx in 0..records.len() {
+        let root = find_component_gene_group_root(parents, idx);
+        indices_by_root.entry(root).or_default().push(idx);
+    }
+    let mut groups = indices_by_root.into_values().collect::<Vec<_>>();
+    groups.sort_by_key(|indices| indices.iter().copied().min().unwrap_or(usize::MAX));
+    groups
+}
+
+fn component_gene_group_records_share_component(
+    records: &[PathSequenceRecord],
+    left_indices: &[usize],
+    right_indices: &[usize],
+) -> bool {
+    let mut left_components = HashSet::<usize>::new();
+    for &idx in left_indices {
+        left_components.insert(records[idx].component_id);
+    }
+    right_indices
+        .iter()
+        .any(|&idx| left_components.contains(&records[idx].component_id))
+}
+
+fn component_gene_group_records_have_compatible_mean_cov(
+    records: &[PathSequenceRecord],
+    left_indices: &[usize],
+    right_indices: &[usize],
+    max_ratio: f64,
+) -> bool {
+    let left_cov = component_gene_group_median_mean_cov(records, left_indices);
+    let right_cov = component_gene_group_median_mean_cov(records, right_indices);
+    if left_cov <= 0.0 || right_cov <= 0.0 {
+        return true;
+    }
+    left_cov.max(right_cov) / left_cov.min(right_cov) <= max_ratio
+}
+
+fn component_gene_group_median_mean_cov(records: &[PathSequenceRecord], indices: &[usize]) -> f64 {
+    let mut values = indices
+        .iter()
+        .filter_map(|&idx| {
+            let cov = path_sequence_mean_cov(&records[idx]);
+            (cov > 0.0).then_some(cov)
+        })
+        .collect::<Vec<_>>();
+    if values.is_empty() {
+        return 0.0;
+    }
+    values.sort_by(|left, right| left.total_cmp(right));
+    values[values.len() / 2]
+}
+
+fn component_gene_groups_have_shared_seed_fraction(
+    records: &[PathSequenceRecord],
+    left_indices: &[usize],
+    right_indices: &[usize],
+) -> bool {
+    let left_seeds = component_gene_group_sequence_seed_union(records, left_indices);
+    let right_seeds = component_gene_group_sequence_seed_union(records, right_indices);
+    let min_seeds = left_seeds.len().min(right_seeds.len());
+    if min_seeds == 0 {
+        return false;
+    }
+    let shared = sorted_intersection_count(&left_seeds, &right_seeds);
+    shared >= COMPONENT_GENE_GROUP_MIN_GROUP_SHARED_SEEDS
+        && (shared as f64 / min_seeds as f64) >= COMPONENT_GENE_GROUP_MIN_GROUP_SHARED_SEED_FRACTION
+}
+
+fn component_gene_group_sequence_seed_union(
+    records: &[PathSequenceRecord],
+    indices: &[usize],
+) -> Vec<u64> {
+    let mut seeds = indices
+        .iter()
+        .flat_map(|&idx| component_gene_group_sequence_seeds(&records[idx].seq))
+        .collect::<Vec<_>>();
+    seeds.sort_unstable();
+    seeds.dedup();
+    seeds
 }
 
 fn union_cross_component_gene_groups_by_pair_support(
@@ -16193,6 +16324,8 @@ const COMPONENT_GENE_GROUP_MIN_SECONDARY_SHARED_SEEDS: usize = 20;
 const COMPONENT_GENE_GROUP_MIN_SECONDARY_SHARED_SEED_FRACTION: f64 = 0.35;
 const COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES: usize = 25;
 const COMPONENT_GENE_GROUP_MIN_PAIR_SUPPORT: u64 = 1;
+const COMPONENT_GENE_GROUP_MIN_GROUP_SHARED_SEEDS: usize = 80;
+const COMPONENT_GENE_GROUP_MIN_GROUP_SHARED_SEED_FRACTION: f64 = 0.20;
 const COMPONENT_GENE_GROUP_MAX_MEAN_COV_RATIO: f64 = 4.0;
 const COMPONENT_GENE_GROUP_MAX_SHARED_SEED_MEAN_COV_RATIO: f64 = 6.0;
 const COMPONENT_GENE_GROUP_MAX_SECONDARY_SHARED_SEED_MEAN_COV_RATIO: f64 = 8.0;
@@ -34460,6 +34593,18 @@ mod tests {
         record
     }
 
+    fn test_gene_group_shared_segment(seed: u64, len: usize) -> Vec<u8> {
+        let mut state = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let mut seq = Vec::with_capacity(len);
+        for _ in 0..len {
+            state = state.rotate_left(9).wrapping_mul(2862933555777941757);
+            seq.push(b"ACGT"[(state & 3) as usize]);
+        }
+        seq
+    }
+
     fn test_source_sink_selected_tail_sequence(
         component_id: usize,
         candidate_idx: usize,
@@ -34887,6 +35032,51 @@ mod tests {
         let right =
             test_path_sequence_record_with_unitigs(8, &[20, 21], b"TTTTGGGGCCCC", "right", 1, 2);
         let ids = component_path_record_ids_with_pair_links(&[left, right], None, true);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
+    }
+
+    #[test]
+    fn component_path_ids_can_group_cross_component_group_shared_seed_records() {
+        let mut records = Vec::new();
+        for idx in 0..5 {
+            let segment = test_gene_group_shared_segment(idx as u64 + 1, 41);
+            let mut left_seq = test_gene_group_shared_segment(idx as u64 + 101, 36);
+            left_seq.extend(segment.iter());
+            let mut right_seq = segment;
+            right_seq.extend(test_gene_group_shared_segment(idx as u64 + 201, 36));
+            records.push(test_path_sequence_record_with_unitigs(
+                7,
+                &[10, 11],
+                &left_seq,
+                "left",
+                0,
+                0,
+            ));
+            records.push(test_path_sequence_record_with_unitigs(
+                8,
+                &[20, 21],
+                &right_seq,
+                "right",
+                0,
+                0,
+            ));
+        }
+        let ids = component_path_record_ids_with_pair_links(&records, None, true);
+
+        assert!(ids.iter().all(|id| id.starts_with("MinTx_c7_g1_i")));
+    }
+
+    #[test]
+    fn component_path_ids_do_not_cross_group_group_shared_seed_records_without_option() {
+        let segment = test_gene_group_shared_segment(1, 41);
+        let mut left_seq = test_gene_group_shared_segment(101, 36);
+        left_seq.extend(segment.iter());
+        let mut right_seq = segment;
+        right_seq.extend(test_gene_group_shared_segment(201, 36));
+        let left = test_path_sequence_record_with_unitigs(7, &[10, 11], &left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(8, &[20, 21], &right_seq, "right", 0, 0);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], None, false);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
     }

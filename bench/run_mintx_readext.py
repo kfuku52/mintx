@@ -92,6 +92,18 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["prefix", "suffix", "both"],
         default="both",
     )
+    parser.add_argument(
+        "--no-post-extension-gene-regroup",
+        action="store_true",
+        help="disable final truth-free cross-component gene regrouping after read extension",
+    )
+    parser.add_argument("--post-regroup-seed-bases", type=int, default=24)
+    parser.add_argument("--post-regroup-min-shared-seeds", type=int, default=24)
+    parser.add_argument("--post-regroup-min-shared-seed-fraction", type=float, default=0.60)
+    parser.add_argument("--post-regroup-terminal-overlap-bases", type=int, default=25)
+    parser.add_argument("--post-regroup-group-min-shared-seeds", type=int, default=80)
+    parser.add_argument("--post-regroup-group-min-shared-seed-fraction", type=float, default=0.20)
+    parser.add_argument("--post-regroup-max-mean-cov-ratio", type=float, default=4.0)
     return parser
 
 
@@ -107,6 +119,7 @@ def main() -> int:
     final_fasta = outdir / "mintx_readext.fa"
     extension_report = outdir / "mintx_readext.extension.report.tsv"
     extension_record_report = outdir / "mintx_readext.extension.records.tsv"
+    post_regroup_report = outdir / "mintx_readext.post_regroup.report.tsv"
     combined_report = outdir / "mintx_readext.report.tsv"
 
     mintx_cmd = build_mintx_command(args, outdir, raw_component, raw_report)
@@ -117,11 +130,14 @@ def main() -> int:
             status="failed",
             mintx_returncode=mintx_proc.returncode,
             extension_returncode="",
+            post_regroup_returncode="",
             mintx_report=raw_report,
             extension_report=extension_report,
             extension_record_report=extension_record_report,
+            post_regroup_report=post_regroup_report,
             mintx_cmd=mintx_cmd,
             extension_cmd=[],
+            post_regroup_cmd=[],
             output_fasta=final_fasta,
         )
         return mintx_proc.returncode
@@ -131,19 +147,39 @@ def main() -> int:
         args, extension_input, final_fasta, extension_report, extension_record_report
     )
     extension_proc = subprocess.run(extension_cmd, text=True)
+    post_regroup_cmd: list[str] = []
+    post_regroup_returncode: int | str = ""
+    if extension_proc.returncode == 0 and not args.no_post_extension_gene_regroup:
+        post_regroup_fasta = outdir / "mintx_readext.post_regroup.fa"
+        post_regroup_cmd = build_post_regroup_command(
+            args, final_fasta, post_regroup_fasta, post_regroup_report
+        )
+        post_regroup_proc = subprocess.run(post_regroup_cmd, text=True)
+        post_regroup_returncode = post_regroup_proc.returncode
+        if post_regroup_proc.returncode == 0:
+            post_regroup_fasta.replace(final_fasta)
     write_combined_report(
         combined_report,
-        status="ok" if extension_proc.returncode == 0 else "failed",
+        status="ok"
+        if extension_proc.returncode == 0 and post_regroup_returncode in ("", 0)
+        else "failed",
         mintx_returncode=mintx_proc.returncode,
         extension_returncode=extension_proc.returncode,
+        post_regroup_returncode=post_regroup_returncode,
         mintx_report=raw_report,
         extension_report=extension_report,
         extension_record_report=extension_record_report,
+        post_regroup_report=post_regroup_report,
         mintx_cmd=mintx_cmd,
         extension_cmd=extension_cmd,
+        post_regroup_cmd=post_regroup_cmd,
         output_fasta=final_fasta,
     )
-    return extension_proc.returncode
+    if extension_proc.returncode != 0:
+        return extension_proc.returncode
+    if isinstance(post_regroup_returncode, int) and post_regroup_returncode != 0:
+        return post_regroup_returncode
+    return 0
 
 
 def build_mintx_command(
@@ -268,33 +304,80 @@ def build_extension_command(
     return cmd
 
 
+def build_post_regroup_command(
+    args: argparse.Namespace,
+    final_fasta: Path,
+    post_regroup_fasta: Path,
+    post_regroup_report: Path,
+) -> list[str]:
+    script = Path(__file__).with_name("relabel_mintx_cross_component_gene_groups.py")
+    return [
+        "python3",
+        str(script),
+        "--assembly",
+        str(final_fasta),
+        "--out",
+        str(post_regroup_fasta),
+        "--summary-out",
+        str(post_regroup_report),
+        "--seed-bases",
+        str(args.post_regroup_seed_bases),
+        "--min-shared-seeds",
+        str(args.post_regroup_min_shared_seeds),
+        "--min-shared-seed-fraction",
+        str(args.post_regroup_min_shared_seed_fraction),
+        "--terminal-overlap-bases",
+        str(args.post_regroup_terminal_overlap_bases),
+        "--group-min-shared-seeds",
+        str(args.post_regroup_group_min_shared_seeds),
+        "--group-min-shared-seed-fraction",
+        str(args.post_regroup_group_min_shared_seed_fraction),
+        "--max-mean-cov-ratio",
+        str(args.post_regroup_max_mean_cov_ratio),
+        "--component-scope",
+        "cross-component-only",
+    ]
+
+
 def write_combined_report(
     path: Path,
     *,
     status: str,
     mintx_returncode: int | str,
     extension_returncode: int | str,
+    post_regroup_returncode: int | str,
     mintx_report: Path,
     extension_report: Path,
     extension_record_report: Path,
+    post_regroup_report: Path,
     mintx_cmd: list[str],
     extension_cmd: list[str],
+    post_regroup_cmd: list[str],
     output_fasta: Path,
 ) -> None:
     rows: dict[str, str] = {
         "readext_status": status,
         "readext_mintx_returncode": str(mintx_returncode),
         "readext_extension_returncode": str(extension_returncode),
+        "readext_post_regroup_returncode": str(post_regroup_returncode),
         "readext_output_fasta": str(output_fasta),
         "readext_extension_record_report": str(extension_record_report),
+        "readext_post_regroup_report": str(post_regroup_report),
         "readext_extension_input": extension_cmd[extension_cmd.index("--assembly") + 1]
         if "--assembly" in extension_cmd
         else "",
         "readext_mintx_command": " ".join(mintx_cmd),
         "readext_extension_command": " ".join(extension_cmd),
+        "readext_post_regroup_command": " ".join(post_regroup_cmd),
     }
     rows.update({f"base_{key}": value for key, value in read_metric_tsv(mintx_report).items()})
     rows.update(read_metric_tsv(extension_report))
+    rows.update(
+        {
+            f"post_regroup_{key}": value
+            for key, value in read_metric_tsv(post_regroup_report).items()
+        }
+    )
     with path.open("w", newline="") as handle:
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(["metric", "value"])
