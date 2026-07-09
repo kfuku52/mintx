@@ -4,6 +4,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 ## Current Evidence
 
+Cycle789 adds a component-path quality diagnostic for the gene/isoform SOTA
+track. The new helper joins `evaluate_sim.py --per-record-out` rows with MinTx
+FASTA header signals and evaluates truth-free filter candidates, without
+changing promoted assembly output.
+
+| cycle | seed | quality rule | dropped records | dropped uncontained | dropped truth-contained | kept uncontained | kept truth-contained |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cycle789 | seed7 | source_sink_rescue | 0 | 0 | 0 | 0 | 44 |
+| Cycle789 | seed773 | source_sink_rescue | 0 | 0 | 0 | 0 | 48 |
+| Cycle789 | seed11 | source_sink_rescue | 8 | 8 | 0 | 3 | 20 |
+| Cycle789 | seed13 | source_sink_rescue | 3 | 3 | 0 | 4 | 26 |
+| Cycle789 | seed11 | min_bridge_support<=2 | 12 | 11 | 1 | 0 | 19 |
+| Cycle789 | seed13 | min_bridge_support<=2 | 8 | 7 | 1 | 0 | 25 |
+| Cycle789 | seed11 | isoform_index>1 | 16 | 8 | 8 | 3 | 12 |
+| Cycle789 | seed13 | isoform_index>1 | 13 | 3 | 10 | 4 | 16 |
+
+The diagnostic outputs are under
+`work/cycle789_gene_isoform_quality_gate_diagnostic/`. The strongest current
+signal is `source_sink_rescue`: it removes all source-sink-rescue uncontained
+records in the noisy fixed component-path runs while dropping no
+truth-contained records, and it does not fire on the two quality-passing replay
+seeds. A raw `min_bridge_support<=2` gate removes all uncontained records in
+seed11/seed13, but it also drops one truth-contained record in each noisy seed
+and depends on header support fields being present. A blanket
+`isoform_index>1` rule is not viable because it discards many truth-contained
+isoforms. The next mutating cycle should implement a conservative
+source-sink-rescue acceptance gate or demotion path, then re-run the four-seed
+quality panel and gene/isoform comparison to check whether chimeric/uncontained
+fall without losing isoform recall.
+
 Cycle768 adds a pair-span override audit for blocked risky gap-closest probes.
 The audit quantifies how far the gap-closest candidate is from overriding the
 pair-span-best repeat copy, including support deficits to tie/win and median
