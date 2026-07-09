@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -108,6 +109,7 @@ SUMMARY_FIELDS = [
     "junction_read_kmer_safety_k",
     "max_junction_novel_read_kmers",
     "min_junction_read_kmer_support_fraction",
+    "output_name_mode",
     "out",
     "applied_out",
 ]
@@ -260,6 +262,15 @@ def main() -> int:
         default=True,
         help="include observed and reverse-complement read orientations in final-junction safety",
     )
+    parser.add_argument(
+        "--output-name-mode",
+        choices=["legacy", "endpoint-gene-majority"],
+        default="legacy",
+        help=(
+            "naming policy for added bridge records; endpoint-gene-majority emits "
+            "a MinTx_c*_g*_i* ID in the larger endpoint gene-like group"
+        ),
+    )
     args = parser.parse_args()
 
     if args.junction_read_kmer_safety_k < 0:
@@ -343,6 +354,7 @@ def materialize(
     reports: list[dict[str, str]] = []
     used_records: set[str] = set()
     used_output_names = set(by_name)
+    mintx_gene_group_counts = count_mintx_gene_groups(records)
     applied_count = 0
     for row in selected_rows:
         left = row.get("left_record", "")
@@ -489,8 +501,18 @@ def materialize(
         used_records.add(left)
         used_records.add(right)
         applied_count += 1
-        output_name = next_output_name(applied_count, used_output_names)
+        output_name = next_output_name(
+            applied_count,
+            used_output_names,
+            args.output_name_mode,
+            left,
+            right,
+            mintx_gene_group_counts,
+        )
         used_output_names.add(output_name)
+        output_gene = mintx_gene_prefix(output_name)
+        if output_gene:
+            mintx_gene_group_counts[output_gene] = mintx_gene_group_counts.get(output_gene, 0) + 1
         existing_sequences.add(seq)
         reports.append(
             report_row(
@@ -520,13 +542,63 @@ def materialize(
     return out, reports
 
 
-def next_output_name(start_index: int, used_names: set[str]) -> str:
+def next_output_name(
+    start_index: int,
+    used_names: set[str],
+    output_name_mode: str = "legacy",
+    left_record: str = "",
+    right_record: str = "",
+    mintx_gene_group_counts: dict[str, int] | None = None,
+) -> str:
+    if output_name_mode == "endpoint-gene-majority":
+        name = next_endpoint_gene_majority_name(
+            used_names,
+            left_record,
+            right_record,
+            mintx_gene_group_counts or {},
+        )
+        if name:
+            return name
     idx = start_index
     while True:
         name = f"partial_internal_bridge_{idx}"
         if name not in used_names:
             return name
         idx += 1
+
+
+def next_endpoint_gene_majority_name(
+    used_names: set[str],
+    left_record: str,
+    right_record: str,
+    mintx_gene_group_counts: dict[str, int],
+) -> str:
+    prefixes = [
+        prefix
+        for prefix in [mintx_gene_prefix(left_record), mintx_gene_prefix(right_record)]
+        if prefix
+    ]
+    if not prefixes:
+        return ""
+    prefix = max(prefixes, key=lambda item: (mintx_gene_group_counts.get(item, 0), item))
+    idx = 1
+    while f"{prefix}_i{idx}" in used_names:
+        idx += 1
+    return f"{prefix}_i{idx}"
+
+
+def count_mintx_gene_groups(records: list[FastaRecord]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for record in records:
+        prefix = mintx_gene_prefix(record.name)
+        if prefix:
+            counts[prefix] = counts.get(prefix, 0) + 1
+    return counts
+
+
+def mintx_gene_prefix(record_name: str) -> str:
+    match = re.match(r"^(MinTx_c\d+_g\d+)_i\d+(?:\b|$)", record_name)
+    return match.group(1) if match else ""
 
 
 def report_row(
@@ -719,6 +791,7 @@ def summary_row(
         "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),
         "max_junction_novel_read_kmers": str(args.max_junction_novel_read_kmers),
         "min_junction_read_kmer_support_fraction": str(args.min_junction_read_kmer_support_fraction),
+        "output_name_mode": args.output_name_mode,
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }

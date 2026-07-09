@@ -87,6 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=50)
+    parser.add_argument(
+        "--materialize-output-name-mode",
+        choices=["legacy", "endpoint-gene-majority"],
+        default="legacy",
+    )
     return parser
 
 
@@ -241,6 +246,8 @@ def materialize_command(
             "0",
             "--min-junction-read-kmer-support-fraction",
             "1.0",
+            "--output-name-mode",
+            args.materialize_output_name_mode,
             "--out",
             str(out),
             "--applied-out",

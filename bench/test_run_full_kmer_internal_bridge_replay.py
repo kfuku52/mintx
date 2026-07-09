@@ -35,6 +35,7 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         self.assertEqual(args.pair_max_windows_per_target, 5)
         self.assertEqual(args.walk_k, 21)
         self.assertEqual(args.max_states, 200000)
+        self.assertEqual(args.materialize_output_name_mode, "legacy")
 
     def test_commands_wire_full_kmer_pairwalk_and_materialization_guards(self) -> None:
         args = runner.build_parser().parse_args(
@@ -90,6 +91,8 @@ class RunFullKmerInternalBridgeReplayTest(unittest.TestCase):
         )
         self.assertIn("--max-junction-novel-read-kmers", materialize_cmd)
         self.assertIn("--min-junction-read-kmer-support-fraction", materialize_cmd)
+        self.assertIn("--output-name-mode", materialize_cmd)
+        self.assertIn("legacy", materialize_cmd)
 
     def test_prefix_metrics_accepts_metric_value_and_row_tsv(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

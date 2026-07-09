@@ -223,6 +223,57 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertIn("partial_internal_bridge_2", record_names)
             self.assertEqual(read_tsv(applied)[0]["output_record_name"], "partial_internal_bridge_2")
 
+    def test_endpoint_gene_majority_name_uses_larger_mintx_endpoint_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">MinTx_c0_g1_i1\n"
+                "AAAACCCC\n"
+                ">MinTx_c0_g2_i1\n"
+                "GGGGTTTT\n"
+                ">MinTx_c0_g2_i2\n"
+                "GGGGAAAA\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tMinTx_c0_g1_i1\tMinTx_c0_g2_i1\tTT\t2\t2\t"
+                "8\t2\t1\t1\t1\t0\t1\ttx1\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--output-name-mode",
+                    "endpoint-gene-majority",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            record_names = [record[0].split()[0] for record in read_fasta(out)]
+            self.assertEqual(record_names[1], "MinTx_c0_g2_i3")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["output_record_name"], "MinTx_c0_g2_i3")
+            self.assertEqual(read_tsv(summary)[0]["output_name_mode"], "endpoint-gene-majority")
+
     def test_materializes_reverse_oriented_left_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
