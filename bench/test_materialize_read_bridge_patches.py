@@ -283,6 +283,67 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             metrics = read_metric_tsv(summary)
             self.assertEqual(metrics["patch_records"], "0")
 
+    def test_counts_paired_mate_gene_anchor_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            targets = root / "targets.tsv"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n")
+            targets.write_text(
+                "output_gene\tnear_target_bridge_patch_bases\tnear_target_count\n"
+                "MinTx_c1_g1\t6\t1\n"
+            )
+            left.write_text(
+                "@r1/1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r2/1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+            )
+            right.write_text(
+                "@r1/2\nTTTTAAAATTTT\n+\nIIIIIIIIIIII\n"
+                "@r2/2\nTTTTAAAATTTT\n+\nIIIIIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--targets",
+                    str(targets),
+                    "--reads",
+                    str(left),
+                    "--reads",
+                    str(right),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-support",
+                    "2",
+                    "--min-pair-mate-anchor-kmers",
+                    "1",
+                    "--min-pair-mate-anchor-support",
+                    "2",
+                ],
+                check=True,
+            )
+
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["patch_records"], "1")
+            rows = read_tsv(candidates)
+            self.assertEqual(rows[0]["pair_mate_anchor_support"], "2")
+
 
 def read_fasta(path: Path) -> dict[str, str]:
     records = {}

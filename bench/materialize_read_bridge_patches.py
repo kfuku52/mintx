@@ -34,6 +34,8 @@ def main() -> int:
     parser.add_argument("--min-novel-kmers", type=int, default=1)
     parser.add_argument("--min-unique-novel-kmers", type=int, default=0)
     parser.add_argument("--min-mate-sides", type=int, default=0)
+    parser.add_argument("--min-pair-mate-anchor-kmers", type=int, default=0)
+    parser.add_argument("--min-pair-mate-anchor-support", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -51,6 +53,10 @@ def main() -> int:
         parser.error("--min-unique-novel-kmers must be non-negative")
     if not 0 <= args.min_mate_sides <= 2:
         parser.error("--min-mate-sides must be 0, 1, or 2")
+    if args.min_pair_mate_anchor_kmers < 0:
+        parser.error("--min-pair-mate-anchor-kmers must be non-negative")
+    if args.min_pair_mate_anchor_support < 0:
+        parser.error("--min-pair-mate-anchor-support must be non-negative")
     if not 0.0 <= args.min_relative_support <= 1.0:
         parser.error("--min-relative-support must be between 0 and 1")
     if args.collapse_overlap_bases < 0:
@@ -81,6 +87,8 @@ def main() -> int:
         args.min_novel_kmers,
         args.min_unique_novel_kmers,
         args.min_mate_sides,
+        args.min_pair_mate_anchor_kmers,
+        args.min_pair_mate_anchor_support,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -101,7 +109,7 @@ def main() -> int:
 def materialize_patches(
     records: list[dict[str, str]],
     target_rows: list[dict[str, str]],
-    reads: list[str],
+    reads: list[tuple[str, str, str]],
     k: int,
     default_patch_bases: list[int],
     min_anchor_kmers: int,
@@ -109,6 +117,8 @@ def materialize_patches(
     min_novel_kmers: int,
     min_unique_novel_kmers: int,
     min_mate_sides: int,
+    min_pair_mate_anchor_kmers: int,
+    min_pair_mate_anchor_support: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -158,6 +168,8 @@ def materialize_patches(
             min_novel_kmers,
             min_unique_novel_kmers,
             min_mate_sides,
+            min_pair_mate_anchor_kmers,
+            min_pair_mate_anchor_support,
             min_relative_support,
             collapse_overlap_bases,
             max_candidates_per_gene,
@@ -180,6 +192,7 @@ def materialize_patches(
                     "mate_sides": str(candidate.mate_sides),
                     "mate1_support": str(candidate.mate1_support),
                     "mate2_support": str(candidate.mate2_support),
+                    "pair_mate_anchor_support": str(candidate.pair_mate_anchor_support),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -198,6 +211,7 @@ def materialize_patches(
                         f"novel_kmers={candidate.novel_kmers} "
                         f"unique_novel_kmers={candidate.unique_novel_kmers} "
                         f"mate_sides={candidate.mate_sides} "
+                        f"pair_mate_anchor_support={candidate.pair_mate_anchor_support} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -223,6 +237,8 @@ def materialize_patches(
         "min_novel_kmers": str(min_novel_kmers),
         "min_unique_novel_kmers": str(min_unique_novel_kmers),
         "min_mate_sides": str(min_mate_sides),
+        "min_pair_mate_anchor_kmers": str(min_pair_mate_anchor_kmers),
+        "min_pair_mate_anchor_support": str(min_pair_mate_anchor_support),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -240,6 +256,7 @@ def gene_summary_row(
     other_gene_novel_kmers = [candidate.other_gene_novel_kmers for candidate in selected]
     anchor_kmers = [candidate.anchor_kmers for candidate in selected]
     mate_sides = [candidate.mate_sides for candidate in selected]
+    pair_mate_anchor_support = [candidate.pair_mate_anchor_support for candidate in selected]
     by_length = Counter(len(candidate.sequence) for candidate in selected)
     record_lengths = [len(record["seq"]) for record in gene_records]
     return {
@@ -263,6 +280,8 @@ def gene_summary_row(
         "max_anchor_kmers": str(max(anchor_kmers) if anchor_kmers else 0),
         "min_mate_sides": str(min(mate_sides) if mate_sides else 0),
         "max_mate_sides": str(max(mate_sides) if mate_sides else 0),
+        "min_pair_mate_anchor_support": str(min(pair_mate_anchor_support) if pair_mate_anchor_support else 0),
+        "max_pair_mate_anchor_support": str(max(pair_mate_anchor_support) if pair_mate_anchor_support else 0),
     }
 
 
@@ -277,6 +296,7 @@ class Candidate:
         other_gene_novel_kmers: int,
         mate1_support: int,
         mate2_support: int,
+        pair_mate_anchor_support: int,
     ) -> None:
         self.sequence = sequence
         self.support = support
@@ -287,10 +307,11 @@ class Candidate:
         self.mate1_support = mate1_support
         self.mate2_support = mate2_support
         self.mate_sides = int(mate1_support > 0) + int(mate2_support > 0)
+        self.pair_mate_anchor_support = pair_mate_anchor_support
 
 
 def select_gene_candidates(
-    reads: list[str],
+    reads: list[tuple[str, str, str]],
     gene_kmers: set[str],
     existing_sequences: set[str],
     need_by_length: Counter[int],
@@ -300,6 +321,8 @@ def select_gene_candidates(
     min_novel_kmers: int,
     min_unique_novel_kmers: int,
     min_mate_sides: int,
+    min_pair_mate_anchor_kmers: int,
+    min_pair_mate_anchor_support: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     max_candidates_per_gene: int,
@@ -311,16 +334,25 @@ def select_gene_candidates(
     unique_novel_by_seq: dict[str, int] = {}
     other_gene_novel_by_seq: dict[str, int] = {}
     mate_support_by_seq: dict[str, Counter[str]] = defaultdict(Counter)
+    pair_mate_anchor_support_by_seq: Counter[str] = Counter()
     other_gene_kmers_for_gene = other_gene_kmers_for_gene or set()
+    mate_entries = mate_entry_by_pair(reads)
     lengths = sorted(length for length, need in need_by_length.items() if need > 0 and length >= k)
     if not lengths:
         return []
-    for read, mate in reads:
+    for read, mate, pair_id in reads:
         read = read.upper()
         read_kmers = [canonical(read[idx : idx + k]) for idx in range(0, len(read) - k + 1)]
         anchor_count = sum(1 for item in set(read_kmers) if item in gene_kmers)
         if anchor_count < min_anchor_kmers:
             continue
+        pair_mate_anchor_count = paired_mate_anchor_count(
+            pair_id,
+            mate,
+            mate_entries,
+            gene_kmers,
+            k,
+        )
         for length in lengths:
             if len(read) < length:
                 continue
@@ -341,6 +373,8 @@ def select_gene_candidates(
                     continue
                 counts[seq] += 1
                 mate_support_by_seq[seq][mate] += 1
+                if pair_mate_anchor_count >= min_pair_mate_anchor_kmers:
+                    pair_mate_anchor_support_by_seq[seq] += 1
                 anchor_by_seq[seq] = max(anchor_by_seq.get(seq, 0), anchor_count)
                 novel_by_seq[seq] = novel
                 unique_novel_by_seq[seq] = unique_novel
@@ -355,12 +389,19 @@ def select_gene_candidates(
             other_gene_novel_by_seq.get(seq, 0),
             mate_support_by_seq[seq].get("1", 0),
             mate_support_by_seq[seq].get("2", 0),
+            pair_mate_anchor_support_by_seq.get(seq, 0),
         )
         for seq, support in counts.items()
         if support >= min_support
     ]
     if min_mate_sides:
         ranked = [item for item in ranked if item.mate_sides >= min_mate_sides]
+    if min_pair_mate_anchor_support:
+        ranked = [
+            item
+            for item in ranked
+            if item.pair_mate_anchor_support >= min_pair_mate_anchor_support
+        ]
     if min_relative_support > 0:
         best_support_by_length: dict[int, int] = defaultdict(int)
         for item in ranked:
@@ -379,6 +420,7 @@ def select_gene_candidates(
             item.other_gene_novel_kmers,
             -item.novel_kmers,
             -item.support,
+            -item.pair_mate_anchor_support,
             -item.mate_sides,
             -item.anchor_kmers,
             item.sequence,
@@ -474,6 +516,34 @@ def other_gene_kmers(kmers_by_gene: dict[str, set[str]]) -> dict[str, set[str]]:
         gene: {kmer for kmer, count in counts.items() if count > (1 if kmer in gene_kmers else 0)}
         for gene, gene_kmers in kmers_by_gene.items()
     }
+
+
+def mate_entry_by_pair(reads: list[tuple[str, str, str]]) -> dict[str, dict[str, str]]:
+    pairs: dict[str, dict[str, str]] = defaultdict(dict)
+    for seq, mate, pair_id in reads:
+        if pair_id and mate:
+            pairs[pair_id][mate] = seq
+    return pairs
+
+
+def paired_mate_anchor_count(
+    pair_id: str,
+    mate: str,
+    mate_entries: dict[str, dict[str, str]],
+    gene_kmers: set[str],
+    k: int,
+) -> int:
+    if not pair_id or not mate:
+        return 0
+    other_mate = "2" if mate == "1" else "1" if mate == "2" else ""
+    seq = mate_entries.get(pair_id, {}).get(other_mate, "")
+    if not seq:
+        return 0
+    return sum(
+        1
+        for idx in range(0, len(seq) - k + 1)
+        if canonical(seq[idx : idx + k]) in gene_kmers
+    )
 
 
 def parse_patch_lengths(row: dict[str, str], default_patch_bases: list[int]) -> list[int]:
@@ -583,10 +653,10 @@ def record_from_parts(header: str, parts: list[str]) -> dict[str, str]:
 
 
 def read_fastq_sequences(path: Path) -> list[str]:
-    return [seq for seq, _mate in read_fastq_entries(path, "")]
+    return [seq for seq, _mate, _pair_id in read_fastq_entries(path, "")]
 
 
-def read_fastq_entries(path: Path, default_mate: str = "") -> list[tuple[str, str]]:
+def read_fastq_entries(path: Path, default_mate: str = "") -> list[tuple[str, str, str]]:
     reads = []
     with path.open() as handle:
         while True:
@@ -596,17 +666,22 @@ def read_fastq_entries(path: Path, default_mate: str = "") -> list[tuple[str, st
             seq = handle.readline().strip().upper()
             handle.readline()
             handle.readline()
-            reads.append((seq, mate_from_header(header, default_mate)))
+            mate, pair_id = read_identity_from_header(header, default_mate)
+            reads.append((seq, mate, pair_id))
     return reads
 
 
 def mate_from_header(header: str, default_mate: str = "") -> str:
-    token = header.strip().split()[0]
+    return read_identity_from_header(header, default_mate)[0]
+
+
+def read_identity_from_header(header: str, default_mate: str = "") -> tuple[str, str]:
+    token = header.strip().split()[0].lstrip("@")
     if token.endswith("/1"):
-        return "1"
+        return "1", token[:-2]
     if token.endswith("/2"):
-        return "2"
-    return default_mate
+        return "2", token[:-2]
+    return default_mate, token
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
