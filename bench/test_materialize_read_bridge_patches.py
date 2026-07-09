@@ -183,6 +183,56 @@ class MaterializeReadBridgePatchesTest(unittest.TestCase):
             self.assertEqual(gene_rows["MinTx_c1_g1"]["selected_lengths"], "6:1")
             self.assertEqual(gene_rows["MinTx_c2_g1"]["selected_candidates"], "0")
 
+    def test_filters_candidates_without_unique_novel_kmers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            targets = root / "targets.tsv"
+            reads = root / "reads.fq"
+            out = root / "patched.fa"
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            assembly.write_text(">MinTx_c1_g1_i1\nAAAACCCC\n>MinTx_c2_g1_i1\nAAGGAGGG\n")
+            targets.write_text(
+                "output_gene\tnear_target_bridge_patch_bases\tnear_target_count\n"
+                "MinTx_c1_g1\t6\t1\n"
+            )
+            reads.write_text(
+                "@r1\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+                "@r2\nAAAAGGGCCC\n+\nIIIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--targets",
+                    str(targets),
+                    "--reads",
+                    str(reads),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidate-out",
+                    str(candidates),
+                    "-k",
+                    "4",
+                    "--min-anchor-kmers",
+                    "1",
+                    "--min-support",
+                    "2",
+                    "--min-unique-novel-kmers",
+                    "4",
+                ],
+                check=True,
+            )
+
+            metrics = read_metric_tsv(summary)
+            self.assertEqual(metrics["patch_records"], "0")
+
 
 def read_fasta(path: Path) -> dict[str, str]:
     records = {}

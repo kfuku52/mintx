@@ -32,6 +32,7 @@ def main() -> int:
     parser.add_argument("--min-anchor-kmers", type=int, default=2)
     parser.add_argument("--min-support", type=int, default=2)
     parser.add_argument("--min-novel-kmers", type=int, default=1)
+    parser.add_argument("--min-unique-novel-kmers", type=int, default=0)
     parser.add_argument("--candidate-multiplier", type=int, default=1)
     parser.add_argument("--min-relative-support", type=float, default=0.0)
     parser.add_argument("--collapse-overlap-bases", type=int, default=0)
@@ -45,6 +46,8 @@ def main() -> int:
         parser.error("--min-support must be positive")
     if args.candidate_multiplier <= 0:
         parser.error("--candidate-multiplier must be positive")
+    if args.min_unique_novel_kmers < 0:
+        parser.error("--min-unique-novel-kmers must be non-negative")
     if not 0.0 <= args.min_relative_support <= 1.0:
         parser.error("--min-relative-support must be between 0 and 1")
     if args.collapse_overlap_bases < 0:
@@ -73,6 +76,7 @@ def main() -> int:
         args.min_anchor_kmers,
         args.min_support,
         args.min_novel_kmers,
+        args.min_unique_novel_kmers,
         args.candidate_multiplier,
         args.min_relative_support,
         args.collapse_overlap_bases,
@@ -99,6 +103,7 @@ def materialize_patches(
     min_anchor_kmers: int,
     min_support: int,
     min_novel_kmers: int,
+    min_unique_novel_kmers: int,
     candidate_multiplier: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
@@ -106,6 +111,11 @@ def materialize_patches(
     target_mode: str = "target_tsv",
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]], dict[str, str]]:
     by_gene = records_by_gene(records)
+    kmers_by_gene = {
+        gene: kmers_for_sequences((record["seq"] for record in gene_records), k)
+        for gene, gene_records in by_gene.items()
+    }
+    other_gene_kmers_by_gene = other_gene_kmers(kmers_by_gene)
     next_isoforms = next_isoform_by_gene(records)
     seen_by_gene: dict[str, set[str]] = defaultdict(set)
     for record in records:
@@ -125,7 +135,7 @@ def materialize_patches(
             skipped_no_gene_records += 1
             continue
         target_genes += 1
-        gene_kmers = kmers_for_sequences((record["seq"] for record in gene_records), k)
+        gene_kmers = kmers_by_gene[gene]
         patch_lengths = parse_patch_lengths(row, default_patch_bases)
         need_by_length = Counter(patch_lengths)
         if not need_by_length:
@@ -141,9 +151,11 @@ def materialize_patches(
             min_anchor_kmers,
             min_support,
             min_novel_kmers,
+            min_unique_novel_kmers,
             min_relative_support,
             collapse_overlap_bases,
             max_candidates_per_gene,
+            other_gene_kmers_by_gene.get(gene, set()),
         )
         if not selected:
             skipped_no_candidates += 1
@@ -157,6 +169,8 @@ def materialize_patches(
                     "support": str(candidate.support),
                     "anchor_kmers": str(candidate.anchor_kmers),
                     "novel_kmers": str(candidate.novel_kmers),
+                    "unique_novel_kmers": str(candidate.unique_novel_kmers),
+                    "other_gene_novel_kmers": str(candidate.other_gene_novel_kmers),
                 }
             )
             if candidate.sequence in seen_by_gene[gene]:
@@ -173,6 +187,7 @@ def materialize_patches(
                         f"support={candidate.support} "
                         f"anchor_kmers={candidate.anchor_kmers} "
                         f"novel_kmers={candidate.novel_kmers} "
+                        f"unique_novel_kmers={candidate.unique_novel_kmers} "
                         f"patch_bases={len(candidate.sequence)}"
                     ),
                     "name": f"{gene}_i{isoform}",
@@ -196,6 +211,7 @@ def materialize_patches(
         "min_anchor_kmers": str(min_anchor_kmers),
         "min_support": str(min_support),
         "min_novel_kmers": str(min_novel_kmers),
+        "min_unique_novel_kmers": str(min_unique_novel_kmers),
         "candidate_multiplier": str(candidate_multiplier),
         "min_relative_support": str(min_relative_support),
         "collapse_overlap_bases": str(collapse_overlap_bases),
@@ -209,6 +225,8 @@ def gene_summary_row(
 ) -> dict[str, str]:
     supports = [candidate.support for candidate in selected]
     novel_kmers = [candidate.novel_kmers for candidate in selected]
+    unique_novel_kmers = [candidate.unique_novel_kmers for candidate in selected]
+    other_gene_novel_kmers = [candidate.other_gene_novel_kmers for candidate in selected]
     anchor_kmers = [candidate.anchor_kmers for candidate in selected]
     by_length = Counter(len(candidate.sequence) for candidate in selected)
     record_lengths = [len(record["seq"]) for record in gene_records]
@@ -225,17 +243,31 @@ def gene_summary_row(
         "max_support": str(max(supports) if supports else 0),
         "min_novel_kmers": str(min(novel_kmers) if novel_kmers else 0),
         "max_novel_kmers": str(max(novel_kmers) if novel_kmers else 0),
+        "min_unique_novel_kmers": str(min(unique_novel_kmers) if unique_novel_kmers else 0),
+        "max_unique_novel_kmers": str(max(unique_novel_kmers) if unique_novel_kmers else 0),
+        "min_other_gene_novel_kmers": str(min(other_gene_novel_kmers) if other_gene_novel_kmers else 0),
+        "max_other_gene_novel_kmers": str(max(other_gene_novel_kmers) if other_gene_novel_kmers else 0),
         "min_anchor_kmers": str(min(anchor_kmers) if anchor_kmers else 0),
         "max_anchor_kmers": str(max(anchor_kmers) if anchor_kmers else 0),
     }
 
 
 class Candidate:
-    def __init__(self, sequence: str, support: int, anchor_kmers: int, novel_kmers: int) -> None:
+    def __init__(
+        self,
+        sequence: str,
+        support: int,
+        anchor_kmers: int,
+        novel_kmers: int,
+        unique_novel_kmers: int,
+        other_gene_novel_kmers: int,
+    ) -> None:
         self.sequence = sequence
         self.support = support
         self.anchor_kmers = anchor_kmers
         self.novel_kmers = novel_kmers
+        self.unique_novel_kmers = unique_novel_kmers
+        self.other_gene_novel_kmers = other_gene_novel_kmers
 
 
 def select_gene_candidates(
@@ -247,13 +279,18 @@ def select_gene_candidates(
     min_anchor_kmers: int,
     min_support: int,
     min_novel_kmers: int,
+    min_unique_novel_kmers: int,
     min_relative_support: float,
     collapse_overlap_bases: int,
     max_candidates_per_gene: int,
+    other_gene_kmers_for_gene: set[str] | None = None,
 ) -> list[Candidate]:
     counts: Counter[str] = Counter()
     anchor_by_seq: dict[str, int] = {}
     novel_by_seq: dict[str, int] = {}
+    unique_novel_by_seq: dict[str, int] = {}
+    other_gene_novel_by_seq: dict[str, int] = {}
+    other_gene_kmers_for_gene = other_gene_kmers_for_gene or set()
     lengths = sorted(length for length, need in need_by_length.items() if need > 0 and length >= k)
     if not lengths:
         return []
@@ -273,11 +310,28 @@ def select_gene_candidates(
                 novel = novel_kmer_count(seq, gene_kmers, k)
                 if novel < min_novel_kmers:
                     continue
+                unique_novel, other_gene_novel = unique_novel_counts(
+                    seq,
+                    gene_kmers,
+                    other_gene_kmers_for_gene,
+                    k,
+                )
+                if unique_novel < min_unique_novel_kmers:
+                    continue
                 counts[seq] += 1
                 anchor_by_seq[seq] = max(anchor_by_seq.get(seq, 0), anchor_count)
                 novel_by_seq[seq] = novel
+                unique_novel_by_seq[seq] = unique_novel
+                other_gene_novel_by_seq[seq] = other_gene_novel
     ranked = [
-        Candidate(seq, support, anchor_by_seq.get(seq, 0), novel_by_seq.get(seq, 0))
+        Candidate(
+            seq,
+            support,
+            anchor_by_seq.get(seq, 0),
+            novel_by_seq.get(seq, 0),
+            unique_novel_by_seq.get(seq, 0),
+            other_gene_novel_by_seq.get(seq, 0),
+        )
         for seq, support in counts.items()
         if support >= min_support
     ]
@@ -293,7 +347,16 @@ def select_gene_candidates(
             for item in ranked
             if item.support >= best_support_by_length[len(item.sequence)] * min_relative_support
         ]
-    ranked.sort(key=lambda item: (-item.novel_kmers, -item.support, -item.anchor_kmers, item.sequence))
+    ranked.sort(
+        key=lambda item: (
+            -item.unique_novel_kmers,
+            item.other_gene_novel_kmers,
+            -item.novel_kmers,
+            -item.support,
+            -item.anchor_kmers,
+            item.sequence,
+        )
+    )
     selected = []
     used_existing = set(existing_sequences)
     used_candidates: set[str] = set()
@@ -355,6 +418,35 @@ def novel_kmer_count(seq: str, gene_kmers: set[str], k: int) -> int:
         for idx in range(0, len(seq) - k + 1)
         if canonical(seq[idx : idx + k]) not in gene_kmers
     )
+
+
+def unique_novel_counts(
+    seq: str,
+    gene_kmers: set[str],
+    other_gene_kmers_for_gene: set[str],
+    k: int,
+) -> tuple[int, int]:
+    unique = 0
+    other_gene = 0
+    for idx in range(0, len(seq) - k + 1):
+        kmer = canonical(seq[idx : idx + k])
+        if kmer in gene_kmers:
+            continue
+        if kmer in other_gene_kmers_for_gene:
+            other_gene += 1
+        else:
+            unique += 1
+    return unique, other_gene
+
+
+def other_gene_kmers(kmers_by_gene: dict[str, set[str]]) -> dict[str, set[str]]:
+    counts: Counter[str] = Counter()
+    for gene_kmers in kmers_by_gene.values():
+        counts.update(gene_kmers)
+    return {
+        gene: {kmer for kmer, count in counts.items() if count > (1 if kmer in gene_kmers else 0)}
+        for gene, gene_kmers in kmers_by_gene.items()
+    }
 
 
 def parse_patch_lengths(row: dict[str, str], default_patch_bases: list[int]) -> list[int]:
