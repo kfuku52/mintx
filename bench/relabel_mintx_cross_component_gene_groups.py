@@ -36,6 +36,13 @@ def main() -> int:
     parser.add_argument("--min-shared-seeds", type=int, default=24)
     parser.add_argument("--min-shared-seed-fraction", type=float, default=0.60)
     parser.add_argument(
+        "--terminal-overlap-bases",
+        type=int,
+        default=25,
+        help="also link records with exact suffix/prefix overlap at least this long; 0 disables",
+    )
+    parser.add_argument("--max-mean-cov-ratio", type=float, default=4.0)
+    parser.add_argument(
         "--component-scope",
         choices=["cross-component-only", "all"],
         default="cross-component-only",
@@ -47,6 +54,10 @@ def main() -> int:
         parser.error("--min-shared-seeds must be non-negative")
     if not 0.0 <= args.min_shared_seed_fraction <= 1.0:
         parser.error("--min-shared-seed-fraction must be in 0.0..=1.0")
+    if args.terminal_overlap_bases < 0:
+        parser.error("--terminal-overlap-bases must be non-negative")
+    if args.max_mean_cov_ratio < 0.0:
+        parser.error("--max-mean-cov-ratio must be non-negative")
 
     records = read_fasta(args.assembly)
     relabeled, summary = relabel_records(records, args)
@@ -88,6 +99,7 @@ def record_from_parts(header: str, seq_parts: list[str]) -> dict[str, object]:
         "isoform": int(match.group("isoform")) if match else None,
         "output_gene": match.group(1) if match else name,
         "suffix": match.group("rest") if match else "",
+        "mean_cov": parse_header_float(header, "mean_cov"),
     }
 
 
@@ -117,6 +129,26 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
                     union(parent, pair[0], pair[1])
                     sequence_links += 1
             posting[seed].append(idx)
+    terminal_overlap_links = 0
+    if args.terminal_overlap_bases > 0:
+        for left_idx in range(len(records)):
+            for right_idx in range(left_idx + 1, len(records)):
+                if (
+                    args.component_scope == "cross-component-only"
+                    and records[left_idx]["component"] == records[right_idx]["component"]
+                ):
+                    continue
+                if not compatible_mean_cov(records[left_idx], records[right_idx], args.max_mean_cov_ratio):
+                    continue
+                overlap = terminal_overlap_bases(
+                    str(records[left_idx]["seq"]),
+                    str(records[right_idx]["seq"]),
+                )
+                if overlap >= args.terminal_overlap_bases:
+                    before = find(parent, left_idx) != find(parent, right_idx)
+                    union(parent, left_idx, right_idx)
+                    if before:
+                        terminal_overlap_links += 1
 
     groups: dict[int, list[int]] = defaultdict(list)
     for idx in range(len(records)):
@@ -159,10 +191,13 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
         "output_gene_groups": len(group_order),
         "renamed_records": changed,
         "sequence_links": sequence_links,
+        "terminal_overlap_links": terminal_overlap_links,
         "merged_cross_component_groups": merged_cross_component_groups,
         "seed_bases": args.seed_bases,
         "min_shared_seeds": args.min_shared_seeds,
         "min_shared_seed_fraction": args.min_shared_seed_fraction,
+        "terminal_overlap_bases": args.terminal_overlap_bases,
+        "max_mean_cov_ratio": args.max_mean_cov_ratio,
         "component_scope": args.component_scope,
     }
     return relabeled, summary
@@ -177,6 +212,8 @@ def should_link(
 ) -> bool:
     if args.component_scope == "cross-component-only" and left["component"] == right["component"]:
         return False
+    if not compatible_mean_cov(left, right, args.max_mean_cov_ratio):
+        return False
     min_seeds = min(len(left_seeds), len(right_seeds))
     if min_seeds == 0:
         return False
@@ -185,6 +222,34 @@ def should_link(
         shared >= args.min_shared_seeds
         and shared / min_seeds >= args.min_shared_seed_fraction
     )
+
+
+def terminal_overlap_bases(left: str, right: str) -> int:
+    max_overlap = min(len(left), len(right))
+    for overlap in range(max_overlap, 0, -1):
+        if left[-overlap:] == right[:overlap] or right[-overlap:] == left[:overlap]:
+            return overlap
+    return 0
+
+
+def compatible_mean_cov(left: dict[str, object], right: dict[str, object], max_ratio: float) -> bool:
+    if max_ratio <= 0.0:
+        return True
+    left_cov = float(left.get("mean_cov") or 0.0)
+    right_cov = float(right.get("mean_cov") or 0.0)
+    if left_cov <= 0.0 or right_cov <= 0.0:
+        return True
+    return max(left_cov, right_cov) / min(left_cov, right_cov) <= max_ratio
+
+
+def parse_header_float(header: str, key: str) -> float | None:
+    match = re.search(rf"(?:^|\\s){re.escape(key)}=([-+0-9.eE]+)(?:\\s|$)", header)
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
 
 
 def canonical_seed_set(seq: str, seed_bases: int) -> set[int]:

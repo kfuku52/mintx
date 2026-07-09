@@ -16094,6 +16094,7 @@ fn component_path_cross_component_record_ids(
             postings.push(idx);
         }
     }
+    union_cross_component_gene_groups_by_terminal_overlap(records, &mut parents);
 
     let mut indices_by_root = HashMap::<usize, Vec<usize>>::new();
     for idx in 0..records.len() {
@@ -16122,6 +16123,29 @@ fn component_path_cross_component_record_ids(
         }
     }
     ids
+}
+
+fn union_cross_component_gene_groups_by_terminal_overlap(
+    records: &[PathSequenceRecord],
+    parents: &mut [usize],
+) {
+    for left_idx in 0..records.len() {
+        for right_idx in left_idx + 1..records.len() {
+            let left = &records[left_idx];
+            let right = &records[right_idx];
+            if left.component_id == right.component_id {
+                continue;
+            }
+            if !component_path_records_have_compatible_mean_cov(left, right) {
+                continue;
+            }
+            if component_path_records_terminal_overlap_bases(left, right)
+                >= COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES
+            {
+                union_component_gene_group(parents, left_idx, right_idx);
+            }
+        }
+    }
 }
 
 const COMPONENT_GENE_GROUP_MIN_SHARED_BASES: usize = 50;
@@ -34758,6 +34782,34 @@ mod tests {
         let seq = b"AAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTTAAAACCCCGGGGTTTT";
         let left = test_path_sequence_record_with_unitigs(7, &[10], seq, "left", 0, 0);
         let right = test_path_sequence_record_with_unitigs(8, &[20], seq, "right", 0, 0);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], None, false);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
+    }
+
+    #[test]
+    fn component_path_ids_can_group_cross_component_terminal_overlap_records() {
+        let overlap = vec![b'G'; COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES];
+        let mut left_seq = b"AAAACCCC".to_vec();
+        left_seq.extend(overlap.iter());
+        let mut right_seq = overlap;
+        right_seq.extend(b"TTTTAAAA");
+        let left = test_path_sequence_record_with_unitigs(7, &[10], &left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(8, &[20], &right_seq, "right", 0, 0);
+        let ids = component_path_record_ids_with_pair_links(&[left, right], None, true);
+
+        assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c7_g1_i2"]);
+    }
+
+    #[test]
+    fn component_path_ids_do_not_cross_group_terminal_overlap_without_option() {
+        let overlap = vec![b'G'; COMPONENT_GENE_GROUP_TERMINAL_OVERLAP_BASES];
+        let mut left_seq = b"AAAACCCC".to_vec();
+        left_seq.extend(overlap.iter());
+        let mut right_seq = overlap;
+        right_seq.extend(b"TTTTAAAA");
+        let left = test_path_sequence_record_with_unitigs(7, &[10], &left_seq, "left", 0, 0);
+        let right = test_path_sequence_record_with_unitigs(8, &[20], &right_seq, "right", 0, 0);
         let ids = component_path_record_ids_with_pair_links(&[left, right], None, false);
 
         assert_eq!(ids, ["MinTx_c7_g1_i1", "MinTx_c8_g1_i1"]);
