@@ -914,6 +914,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_source_sink_rescue_jaccard_clusters: f64,
 
+    /// Protect the best source/sink rescue record per component prefix3 family while applying Jaccard-cluster pruning.
+    #[arg(long)]
+    pub component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: bool,
+
     /// Prune short source/sink selected-similar-promote records at or below this length. Zero disables.
     #[arg(long, default_value_t = 0)]
     pub component_prune_source_sink_short_selected_similar_promote_max_bases: usize,
@@ -2108,6 +2112,7 @@ struct ComponentPathStats {
     source_sink_rescue_prune_enabled: bool,
     source_sink_rescue_jaccard_cluster_filtered_paths: usize,
     source_sink_rescue_jaccard_cluster_min_unitig_jaccard: f64,
+    source_sink_rescue_jaccard_cluster_protect_prefix3: bool,
     source_sink_short_selected_similar_promote_filtered_paths: usize,
     source_sink_short_selected_similar_promote_max_bases: usize,
     repeated_boundary_join_filtered_paths: usize,
@@ -2434,6 +2439,7 @@ struct ComponentPathWriteConfig<'a> {
     source_sink_rescue_restore_min_solid_tail_kmers: usize,
     source_sink_rescue_prune: bool,
     source_sink_rescue_jaccard_cluster_min_unitig_jaccard: f64,
+    source_sink_rescue_jaccard_cluster_protect_prefix3: bool,
     source_sink_selected_tail_replay: bool,
     source_sink_selected_tail_replay_min_bridge_support: u32,
     source_sink_selected_tail_replay_min_bridge_sum: u32,
@@ -3328,6 +3334,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     source_sink_rescue_prune: args.component_prune_source_sink_rescue,
                     source_sink_rescue_jaccard_cluster_min_unitig_jaccard: args
                         .component_prune_source_sink_rescue_jaccard_clusters,
+                    source_sink_rescue_jaccard_cluster_protect_prefix3: args
+                        .component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3,
                     source_sink_selected_tail_replay: args
                         .component_source_sink_selected_tail_replay,
                     source_sink_selected_tail_replay_min_bridge_support: args
@@ -8182,6 +8190,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_rescue_jaccard_cluster_min_unitig_jaccard\t{:.3}",
             paths.source_sink_rescue_jaccard_cluster_min_unitig_jaccard
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_jaccard_cluster_protect_prefix3\t{}",
+            paths.source_sink_rescue_jaccard_cluster_protect_prefix3
         )?;
         writeln!(
             writer,
@@ -18988,6 +19001,7 @@ fn filter_source_sink_rescue_path_sequence_records(
 fn filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
     records: Vec<PathSequenceRecord>,
     min_unitig_jaccard: f64,
+    protect_prefix3: bool,
 ) -> (Vec<PathSequenceRecord>, usize) {
     if records.len() <= 1 || min_unitig_jaccard <= 0.0 || !min_unitig_jaccard.is_finite() {
         return (records, 0);
@@ -19006,7 +19020,10 @@ fn filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
         }
         let suffix_start = record.unitig_path.len().saturating_sub(3);
         groups
-            .entry((record.component_id, record.unitig_path[suffix_start..].to_vec()))
+            .entry((
+                record.component_id,
+                record.unitig_path[suffix_start..].to_vec(),
+            ))
             .or_default()
             .push(idx);
     }
@@ -19016,7 +19033,8 @@ fn filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
         if indices.len() <= 1 {
             continue;
         }
-        for cluster in source_sink_rescue_jaccard_clusters(indices, &unitig_sets, min_unitig_jaccard)
+        for cluster in
+            source_sink_rescue_jaccard_clusters(indices, &unitig_sets, min_unitig_jaccard)
         {
             if cluster.len() <= 1 {
                 continue;
@@ -19024,16 +19042,20 @@ fn filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
             let representative = cluster
                 .iter()
                 .copied()
-                .max_by(|&left, &right| compare_source_sink_rescue_representatives(
-                    &records[left],
-                    &records[right],
-                ))
+                .max_by(|&left, &right| {
+                    compare_source_sink_rescue_representatives(&records[left], &records[right])
+                })
                 .unwrap_or(cluster[0]);
             for idx in cluster {
                 if idx != representative {
                     keep[idx] = false;
                 }
             }
+        }
+    }
+    if protect_prefix3 {
+        for idx in source_sink_rescue_prefix3_representatives(&records) {
+            keep[idx] = true;
         }
     }
 
@@ -19045,6 +19067,35 @@ fn filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
         .collect::<Vec<_>>();
     let removed = original_len.saturating_sub(records.len());
     (records, removed)
+}
+
+fn source_sink_rescue_prefix3_representatives(records: &[PathSequenceRecord]) -> Vec<usize> {
+    let mut representatives: HashMap<(usize, Vec<usize>), usize> = HashMap::new();
+    for (idx, record) in records.iter().enumerate() {
+        if !path_sequence_record_has_source_sink_rescue_annotation(record)
+            || record.unitig_path.is_empty()
+        {
+            continue;
+        }
+        let prefix_end = record.unitig_path.len().min(3);
+        let key = (
+            record.component_id,
+            record.unitig_path[..prefix_end].to_vec(),
+        );
+        match representatives.get_mut(&key) {
+            Some(best_idx) => {
+                if compare_source_sink_rescue_representatives(record, &records[*best_idx])
+                    == Ordering::Greater
+                {
+                    *best_idx = idx;
+                }
+            }
+            None => {
+                representatives.insert(key, idx);
+            }
+        }
+    }
+    representatives.into_values().collect()
 }
 
 fn source_sink_rescue_jaccard_clusters(
@@ -33097,6 +33148,7 @@ fn write_component_paths(
         filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
             records,
             config.source_sink_rescue_jaccard_cluster_min_unitig_jaccard,
+            config.source_sink_rescue_jaccard_cluster_protect_prefix3,
         );
     records = filtered;
     if source_sink_rescue_jaccard_cluster_filtered_paths > 0 {
@@ -33442,6 +33494,8 @@ fn write_component_paths(
         source_sink_rescue_jaccard_cluster_filtered_paths,
         source_sink_rescue_jaccard_cluster_min_unitig_jaccard: config
             .source_sink_rescue_jaccard_cluster_min_unitig_jaccard,
+        source_sink_rescue_jaccard_cluster_protect_prefix3: config
+            .source_sink_rescue_jaccard_cluster_protect_prefix3,
         source_sink_short_selected_similar_promote_filtered_paths,
         source_sink_short_selected_similar_promote_max_bases: config
             .source_sink_short_selected_similar_promote_max_bases,
@@ -45959,6 +46013,7 @@ mod tests {
         let (filtered, removed) = filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
             vec![strong_duplicate, weak_duplicate, divergent_prefix, ordinary],
             0.40,
+            false,
         );
 
         assert_eq!(removed, 1);
@@ -45973,6 +46028,41 @@ mod tests {
             .iter()
             .any(|record| record.path == "source_sink_rescue:divergent_prefix"));
         assert!(filtered.iter().any(|record| record.path == "ordinary"));
+    }
+
+    #[test]
+    fn source_sink_rescue_jaccard_cluster_filter_can_protect_prefix_representatives() {
+        let strong_duplicate = test_path_sequence_record_with_unitigs(
+            1,
+            &[1, 2, 3, 7, 8, 9],
+            b"AAAACCCCGGGG",
+            "source_sink_rescue:strong_duplicate",
+            2,
+            40,
+        );
+        let prefix_family = test_path_sequence_record_with_unitigs(
+            1,
+            &[6, 2, 3, 7, 8, 9],
+            b"GGGGCCCCAAAA",
+            "source_sink_rescue:prefix_family",
+            2,
+            30,
+        );
+
+        let (filtered, removed) = filter_source_sink_rescue_jaccard_cluster_path_sequence_records(
+            vec![strong_duplicate, prefix_family],
+            0.40,
+            true,
+        );
+
+        assert_eq!(removed, 0);
+        assert_eq!(filtered.len(), 2);
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:strong_duplicate"));
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:prefix_family"));
     }
 
     #[test]
@@ -48384,6 +48474,7 @@ mod tests {
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_prune_source_sink_rescue: false,
             component_prune_source_sink_rescue_jaccard_clusters: 0.0,
+            component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -48718,6 +48809,7 @@ mod tests {
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_prune_source_sink_rescue: false,
             component_prune_source_sink_rescue_jaccard_clusters: 0.0,
+            component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
@@ -49066,6 +49158,7 @@ mod tests {
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_prune_source_sink_rescue: false,
             component_prune_source_sink_rescue_jaccard_clusters: 0.0,
+            component_prune_source_sink_rescue_jaccard_clusters_protect_prefix3: false,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,

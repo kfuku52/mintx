@@ -19,6 +19,7 @@ RULES = [
     "keep-top2-rescue-per-suffix3",
     "keep-top2-prefix-diverse-rescue-per-suffix3",
     "keep-jaccard40-rescue-clusters-per-suffix3",
+    "keep-jaccard40-rescue-clusters-per-suffix3-protect-prefix3",
     "drop-stronger-nonrescue-isoform-gt1",
 ]
 
@@ -125,6 +126,18 @@ def apply_rule(records: list[dict[str, str]], rule: str) -> list[bool]:
         ]
     if rule == "keep-jaccard40-rescue-clusters-per-suffix3":
         keep_rescue = rescue_jaccard_clusters_by_suffix(records, 0.40)
+        return [
+            not is_rescue(record) or record["name"] in keep_rescue
+            for record in records
+        ]
+    if rule == "keep-jaccard40-rescue-clusters-per-suffix3-protect-prefix3":
+        keep_rescue = rescue_jaccard_clusters_by_suffix(records, 0.40)
+        keep_rescue.update(
+            best_rescue_by_key(
+                records,
+                lambda row: (row["component"], row["path_family_prefix3"]),
+            )
+        )
         return [
             not is_rescue(record) or record["name"] in keep_rescue
             for record in records
