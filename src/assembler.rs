@@ -15858,7 +15858,12 @@ fn write_path_sequence_records_fasta<W: Write>(
     prefix: &str,
     records: &[PathSequenceRecord],
 ) -> Result<()> {
+    let grouped_ids = (prefix == "MinTx_cp").then(|| component_path_record_ids(records));
     for (idx, record) in records.iter().enumerate() {
+        let record_id = grouped_ids
+            .as_ref()
+            .map(|ids| ids[idx].as_str())
+            .unwrap_or_else(|| "");
         let stitch_edges = record.parts.saturating_sub(1);
         let overlaps = if record.stitch_overlaps.is_empty() {
             "none".to_string()
@@ -15870,31 +15875,75 @@ fn write_path_sequence_records_fasta<W: Write>(
                 .collect::<Vec<_>>()
                 .join(",")
         };
-        writeln!(
-            writer,
-            ">{}{} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} min_bridge_support={} bridge_support_sum={} mean_cov={:.2} path={}",
-            prefix,
-            idx + 1,
-            record.seq.len(),
-            record.unitigs,
-            record.parts,
-            record.component_anchor_parts,
-            record.junction_parts,
-            stitch_edges,
-            overlaps,
-            record.bridge_edges,
-            record.graph_fill_edges,
-            record.min_bridge_support,
-            record.bridge_support_sum,
-            path_sequence_mean_cov(record),
-            record.path
-        )?;
+        if grouped_ids.is_some() {
+            writeln!(
+                writer,
+                ">{} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} min_bridge_support={} bridge_support_sum={} mean_cov={:.2} path={}",
+                record_id,
+                record.seq.len(),
+                record.unitigs,
+                record.parts,
+                record.component_anchor_parts,
+                record.junction_parts,
+                stitch_edges,
+                overlaps,
+                record.bridge_edges,
+                record.graph_fill_edges,
+                record.min_bridge_support,
+                record.bridge_support_sum,
+                path_sequence_mean_cov(record),
+                record.path
+            )?;
+        } else {
+            writeln!(
+                writer,
+                ">{}{} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} min_bridge_support={} bridge_support_sum={} mean_cov={:.2} path={}",
+                prefix,
+                idx + 1,
+                record.seq.len(),
+                record.unitigs,
+                record.parts,
+                record.component_anchor_parts,
+                record.junction_parts,
+                stitch_edges,
+                overlaps,
+                record.bridge_edges,
+                record.graph_fill_edges,
+                record.min_bridge_support,
+                record.bridge_support_sum,
+                path_sequence_mean_cov(record),
+                record.path
+            )?;
+        }
         for chunk in record.seq.chunks(80) {
             writer.write_all(chunk)?;
             writer.write_all(b"\n")?;
         }
     }
     Ok(())
+}
+
+fn component_path_record_ids(records: &[PathSequenceRecord]) -> Vec<String> {
+    let mut next_isoform_by_component = HashMap::<usize, usize>::new();
+    records
+        .iter()
+        .map(|record| {
+            let isoform_index = next_isoform_by_component
+                .entry(record.component_id)
+                .and_modify(|next| *next = next.saturating_add(1))
+                .or_insert(1);
+            component_path_record_id(record.component_id, *isoform_index)
+        })
+        .collect()
+}
+
+fn component_path_record_id(component_id: usize, isoform_index: usize) -> String {
+    let display_component_id = if component_id == usize::MAX {
+        0
+    } else {
+        component_id
+    };
+    format!("MinTx_c{}_g1_i{}", display_component_id, isoform_index)
 }
 
 fn write_boundary_join_candidate_diagnostics_fasta(
@@ -16647,6 +16696,7 @@ fn write_component_confidence_tsv(
     let mut writer = BufWriter::new(file);
     let internal_delete_evidence =
         component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
+    let record_ids = component_path_record_ids(records);
     writeln!(
         writer,
         "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tjunction_edges\tdirect_junction_pair_support_sum\tmin_direct_junction_pair_support\tzero_direct_junction_pair_edges\tlow_direct_junction_pair_edges\tspanning_junction_pair_support_sum\tmin_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\tlow_spanning_junction_pair_edges\texact_internal_delete_sources\tbest_exact_internal_delete_source_record_id\tbest_exact_internal_delete_source_target_records\tbest_exact_internal_delete_source_target_abundance_fraction_sum\texact_internal_delete_source_target_to_source_abundance_fraction_ratio\texact_internal_delete_target_fraction_of_source_targets\texact_internal_delete_source_target_abundance_fraction_rank\tmax_exact_internal_delete_bases\tbest_exact_internal_delete_anchor_bases\tbest_exact_internal_delete_source_len\tbest_exact_internal_delete_source_abundance\tbest_exact_internal_delete_source_abundance_fraction\texact_internal_delete_abundance_ratio\texact_internal_delete_abundance_fraction_ratio\tbest_exact_internal_delete_segment_kmers\tbest_exact_internal_delete_segment_component_unique_kmers\tbest_exact_internal_delete_segment_component_shared_kmers\tbest_exact_internal_delete_segment_target_shared_kmers\tbest_exact_internal_delete_segment_component_unique_fraction\tbest_exact_internal_delete_segment_target_shared_fraction\tbest_exact_internal_delete_segment_unitigs\tbest_exact_internal_delete_segment_left_pair_support\tbest_exact_internal_delete_segment_right_pair_support\tbest_exact_internal_delete_segment_min_pair_support\tbest_exact_internal_delete_segment_pair_support_sum\tbest_exact_internal_delete_skip_pair_support\texact_internal_delete_skip_to_segment_pair_support_ratio\texact_internal_delete_fit_error\texact_internal_delete_without_target_fit_error\texact_internal_delete_without_source_fit_error\texact_internal_delete_without_target_fit_error_ratio\texact_internal_delete_without_source_fit_error_ratio\texact_internal_delete_source_to_target_fit_error_ratio\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
@@ -16657,6 +16707,7 @@ fn write_component_confidence_tsv(
             idx,
             record,
             fit,
+            &record_ids,
             pair_links,
             internal_delete_evidence
                 .get(idx)
@@ -16672,6 +16723,7 @@ fn write_component_confidence_row<W: Write>(
     idx: usize,
     record: &PathSequenceRecord,
     fit: ComponentFitRecord,
+    record_ids: &[String],
     pair_links: &HashMap<(usize, usize), u32>,
     internal_delete_evidence: ComponentInternalDeleteEvidence,
 ) -> Result<()> {
@@ -16681,12 +16733,15 @@ fn write_component_confidence_row<W: Write>(
     let safe_path = record.path.replace('\t', " ");
     let best_internal_delete_source_record_id = internal_delete_evidence
         .best_source_index
-        .map(|source_idx| format!("MinTx_cp{}", source_idx + 1))
+        .and_then(|source_idx| record_ids.get(source_idx).cloned())
         .unwrap_or_default();
     writeln!(
         writer,
-        "MinTx_cp{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
-        idx + 1,
+        "{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
+        record_ids
+            .get(idx)
+            .map(|id| id.as_str())
+            .unwrap_or("MinTx_c0_g1_i0"),
         component_confidence_tier_name(tier),
         component_confidence_score(record, fit, pair_evidence),
         record.seq.len(),
@@ -16769,6 +16824,7 @@ fn write_component_tier_fastas(
 ) -> Result<()> {
     let internal_delete_evidence =
         component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
+    let record_ids = component_path_record_ids(records);
     for tier in [
         ComponentConfidenceTier::Hard,
         ComponentConfidenceTier::Normal,
@@ -16785,6 +16841,7 @@ fn write_component_tier_fastas(
             fits,
             pair_links,
             &internal_delete_evidence,
+            &record_ids,
         )?;
     }
     Ok(())
@@ -16803,6 +16860,7 @@ fn write_component_tier_fasta<W: Write>(
     fits: &[ComponentFitRecord],
     pair_links: &HashMap<(usize, usize), u32>,
     internal_delete_evidence: &[ComponentInternalDeleteEvidence],
+    record_ids: &[String],
 ) -> Result<()> {
     for (idx, (record, fit)) in records.iter().zip(fits.iter().copied()).enumerate() {
         if component_confidence_tier(record, fit) != tier {
@@ -16827,12 +16885,15 @@ fn write_component_tier_fasta<W: Write>(
         };
         let best_internal_delete_source_record_id = internal_delete
             .best_source_index
-            .map(|source_idx| format!("MinTx_cp{}", source_idx + 1))
+            .and_then(|source_idx| record_ids.get(source_idx).cloned())
             .unwrap_or_else(|| "none".to_string());
         writeln!(
             writer,
-            ">MinTx_cp{} tier={} score={:.6} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} graph_fill_fraction={:.6} min_bridge_support={} bridge_support_sum={} bridge_support_density={:.6} pair_consistency_support={} pair_consistency_rate={:.6} long_pair_support={} long_pair_rate={:.6} junction_edges={} direct_junction_pair_support_sum={} min_direct_junction_pair_support={} zero_direct_junction_pair_edges={} low_direct_junction_pair_edges={} spanning_junction_pair_support_sum={} min_spanning_junction_pair_support={} zero_spanning_junction_pair_edges={} low_spanning_junction_pair_edges={} exact_internal_delete_sources={} best_exact_internal_delete_source_record_id={} best_exact_internal_delete_source_target_records={} best_exact_internal_delete_source_target_abundance_fraction_sum={:.6} exact_internal_delete_source_target_to_source_abundance_fraction_ratio={:.6} exact_internal_delete_target_fraction_of_source_targets={:.6} exact_internal_delete_source_target_abundance_fraction_rank={} max_exact_internal_delete_bases={} best_exact_internal_delete_anchor_bases={} best_exact_internal_delete_source_len={} best_exact_internal_delete_source_abundance={:.6} best_exact_internal_delete_source_abundance_fraction={:.6} exact_internal_delete_abundance_ratio={:.6} exact_internal_delete_abundance_fraction_ratio={:.6} best_exact_internal_delete_segment_kmers={} best_exact_internal_delete_segment_component_unique_kmers={} best_exact_internal_delete_segment_component_shared_kmers={} best_exact_internal_delete_segment_target_shared_kmers={} best_exact_internal_delete_segment_component_unique_fraction={:.6} best_exact_internal_delete_segment_target_shared_fraction={:.6} best_exact_internal_delete_segment_unitigs={} best_exact_internal_delete_segment_left_pair_support={} best_exact_internal_delete_segment_right_pair_support={} best_exact_internal_delete_segment_min_pair_support={} best_exact_internal_delete_segment_pair_support_sum={} best_exact_internal_delete_skip_pair_support={} exact_internal_delete_skip_to_segment_pair_support_ratio={:.6} exact_internal_delete_fit_error={:.6} exact_internal_delete_without_target_fit_error={:.6} exact_internal_delete_without_source_fit_error={:.6} exact_internal_delete_without_target_fit_error_ratio={:.6} exact_internal_delete_without_source_fit_error_ratio={:.6} exact_internal_delete_source_to_target_fit_error_ratio={:.6} mean_cov={:.2} fit_abundance={:.6} fit_abundance_fraction={:.6} fit_predicted_mean_cov={:.6} fit_residual_fraction={:.6} patch_class={} path={}",
-            idx + 1,
+            ">{} tier={} score={:.6} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} graph_fill_fraction={:.6} min_bridge_support={} bridge_support_sum={} bridge_support_density={:.6} pair_consistency_support={} pair_consistency_rate={:.6} long_pair_support={} long_pair_rate={:.6} junction_edges={} direct_junction_pair_support_sum={} min_direct_junction_pair_support={} zero_direct_junction_pair_edges={} low_direct_junction_pair_edges={} spanning_junction_pair_support_sum={} min_spanning_junction_pair_support={} zero_spanning_junction_pair_edges={} low_spanning_junction_pair_edges={} exact_internal_delete_sources={} best_exact_internal_delete_source_record_id={} best_exact_internal_delete_source_target_records={} best_exact_internal_delete_source_target_abundance_fraction_sum={:.6} exact_internal_delete_source_target_to_source_abundance_fraction_ratio={:.6} exact_internal_delete_target_fraction_of_source_targets={:.6} exact_internal_delete_source_target_abundance_fraction_rank={} max_exact_internal_delete_bases={} best_exact_internal_delete_anchor_bases={} best_exact_internal_delete_source_len={} best_exact_internal_delete_source_abundance={:.6} best_exact_internal_delete_source_abundance_fraction={:.6} exact_internal_delete_abundance_ratio={:.6} exact_internal_delete_abundance_fraction_ratio={:.6} best_exact_internal_delete_segment_kmers={} best_exact_internal_delete_segment_component_unique_kmers={} best_exact_internal_delete_segment_component_shared_kmers={} best_exact_internal_delete_segment_target_shared_kmers={} best_exact_internal_delete_segment_component_unique_fraction={:.6} best_exact_internal_delete_segment_target_shared_fraction={:.6} best_exact_internal_delete_segment_unitigs={} best_exact_internal_delete_segment_left_pair_support={} best_exact_internal_delete_segment_right_pair_support={} best_exact_internal_delete_segment_min_pair_support={} best_exact_internal_delete_segment_pair_support_sum={} best_exact_internal_delete_skip_pair_support={} exact_internal_delete_skip_to_segment_pair_support_ratio={:.6} exact_internal_delete_fit_error={:.6} exact_internal_delete_without_target_fit_error={:.6} exact_internal_delete_without_source_fit_error={:.6} exact_internal_delete_without_target_fit_error_ratio={:.6} exact_internal_delete_without_source_fit_error_ratio={:.6} exact_internal_delete_source_to_target_fit_error_ratio={:.6} mean_cov={:.2} fit_abundance={:.6} fit_abundance_fraction={:.6} fit_predicted_mean_cov={:.6} fit_residual_fraction={:.6} patch_class={} path={}",
+            record_ids
+                .get(idx)
+                .map(|id| id.as_str())
+                .unwrap_or("MinTx_c0_g1_i0"),
             component_confidence_tier_name(tier),
             component_confidence_score(record, fit, pair_evidence),
             record.seq.len(),
@@ -33844,6 +33905,7 @@ mod tests {
             0,
             &record,
             fit,
+            &[component_path_record_id(record.component_id, 1)],
             &pair_links,
             ComponentInternalDeleteEvidence::default(),
         )
@@ -33862,7 +33924,7 @@ mod tests {
     }
 
     #[test]
-    fn component_tier_fasta_preserves_original_record_ids() {
+    fn component_tier_fasta_uses_grouped_component_isoform_ids() {
         let mut soft = test_path_sequence_record(0, b"AAAACCCC", "soft");
         soft.cov_weighted = 1.0;
         soft.cov_kmers = 1;
@@ -33889,6 +33951,10 @@ mod tests {
                 residual_fraction: 0.05,
             },
         ];
+        let record_ids = [
+            component_path_record_id(soft.component_id, 1),
+            component_path_record_id(hard.component_id, 2),
+        ];
         write_component_tier_fasta(
             &mut output,
             ComponentConfidenceTier::Hard,
@@ -33896,12 +33962,13 @@ mod tests {
             &fits,
             &HashMap::new(),
             &[ComponentInternalDeleteEvidence::default(); 2],
+            &record_ids,
         )
         .unwrap();
         let text = String::from_utf8(output).unwrap();
 
-        assert!(text.starts_with(">MinTx_cp2 tier=hard"));
-        assert!(!text.contains("MinTx_cp1"));
+        assert!(text.starts_with(">MinTx_c0_g1_i2 tier=hard"));
+        assert!(!text.contains("MinTx_c0_g1_i1"));
     }
 
     #[test]
