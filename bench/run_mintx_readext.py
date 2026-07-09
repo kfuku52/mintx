@@ -104,6 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--post-regroup-group-min-shared-seeds", type=int, default=80)
     parser.add_argument("--post-regroup-group-min-shared-seed-fraction", type=float, default=0.20)
     parser.add_argument("--post-regroup-max-mean-cov-ratio", type=float, default=4.0)
+    parser.add_argument("--post-regroup-terminal-pair-anchor-bases", type=int, default=24)
+    parser.add_argument("--post-regroup-terminal-pair-max-offset", type=int, default=80)
+    parser.add_argument("--post-regroup-terminal-pair-min-support", type=int, default=2)
     return parser
 
 
@@ -311,7 +314,7 @@ def build_post_regroup_command(
     post_regroup_report: Path,
 ) -> list[str]:
     script = Path(__file__).with_name("relabel_mintx_cross_component_gene_groups.py")
-    return [
+    cmd = [
         "python3",
         str(script),
         "--assembly",
@@ -337,6 +340,22 @@ def build_post_regroup_command(
         "--component-scope",
         "cross-component-only",
     ]
+    if args.right and args.post_regroup_terminal_pair_min_support > 0:
+        cmd.extend(
+            [
+                "--terminal-pair-left",
+                args.left,
+                "--terminal-pair-right",
+                args.right,
+                "--terminal-pair-anchor-bases",
+                str(args.post_regroup_terminal_pair_anchor_bases),
+                "--terminal-pair-max-offset",
+                str(args.post_regroup_terminal_pair_max_offset),
+                "--terminal-pair-min-support",
+                str(args.post_regroup_terminal_pair_min_support),
+            ]
+        )
+    return cmd
 
 
 def write_combined_report(

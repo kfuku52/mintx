@@ -124,6 +124,56 @@ class RelabelMintxCrossComponentGeneGroupsTest(unittest.TestCase):
             self.assertEqual(rows["output_gene_groups"], "1")
             self.assertEqual(rows["terminal_overlap_links"], "1")
 
+    def test_merges_cross_component_terminal_pair_supported_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            left = root / "left.fq"
+            right = root / "right.fq"
+            out = root / "out.fa"
+            summary = root / "summary.tsv"
+            assembly.write_text(
+                ">MinTx_c1_g1_i1 len=28\nAAAACCCCGGGGTTTTAAAACCCC\n"
+                ">MinTx_c2_g1_i1 len=28\nTTTTGGGGCCCCAAAATTTTGGGG\n"
+            )
+            left.write_text("@r1/1\nAAAACCCCGGGG\n+\n############\n")
+            right.write_text("@r1/2\nTTTTGGGGCCCC\n+\n############\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--min-shared-seeds",
+                    "100",
+                    "--terminal-overlap-bases",
+                    "100",
+                    "--terminal-pair-left",
+                    str(left),
+                    "--terminal-pair-right",
+                    str(right),
+                    "--terminal-pair-anchor-bases",
+                    "12",
+                    "--terminal-pair-max-offset",
+                    "0",
+                    "--terminal-pair-min-support",
+                    "1",
+                ],
+                check=True,
+            )
+
+            text = out.read_text()
+            self.assertIn(">MinTx_c1_g1_i1 len=28", text)
+            self.assertIn(">MinTx_c1_g1_i2 len=28", text)
+            rows = {row["metric"]: row["value"] for row in read_tsv(summary)}
+            self.assertEqual(rows["output_gene_groups"], "1")
+            self.assertEqual(rows["terminal_pair_links"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

@@ -54,6 +54,11 @@ def main() -> int:
         help="also link records with exact suffix/prefix overlap at least this long; 0 disables",
     )
     parser.add_argument("--max-mean-cov-ratio", type=float, default=4.0)
+    parser.add_argument("--terminal-pair-left", type=Path)
+    parser.add_argument("--terminal-pair-right", type=Path)
+    parser.add_argument("--terminal-pair-anchor-bases", type=int, default=24)
+    parser.add_argument("--terminal-pair-max-offset", type=int, default=80)
+    parser.add_argument("--terminal-pair-min-support", type=int, default=0)
     parser.add_argument(
         "--component-scope",
         choices=["cross-component-only", "all"],
@@ -74,6 +79,14 @@ def main() -> int:
         parser.error("--terminal-overlap-bases must be non-negative")
     if args.max_mean_cov_ratio < 0.0:
         parser.error("--max-mean-cov-ratio must be non-negative")
+    if bool(args.terminal_pair_left) != bool(args.terminal_pair_right):
+        parser.error("--terminal-pair-left and --terminal-pair-right must be supplied together")
+    if args.terminal_pair_anchor_bases <= 0:
+        parser.error("--terminal-pair-anchor-bases must be positive")
+    if args.terminal_pair_max_offset < 0:
+        parser.error("--terminal-pair-max-offset must be non-negative")
+    if args.terminal_pair_min_support < 0:
+        parser.error("--terminal-pair-min-support must be non-negative")
 
     records = read_fasta(args.assembly)
     relabeled, summary = relabel_records(records, args)
@@ -168,6 +181,9 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
     group_sequence_links = 0
     if args.group_min_shared_seeds > 0:
         group_sequence_links = merge_group_shared_seed_records(parent, records, seeds, args)
+    terminal_pair_links = 0
+    if args.terminal_pair_left and args.terminal_pair_min_support > 0:
+        terminal_pair_links = merge_terminal_pair_supported_groups(parent, records, args)
 
     groups: dict[int, list[int]] = defaultdict(list)
     for idx in range(len(records)):
@@ -212,6 +228,7 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
         "sequence_links": sequence_links,
         "terminal_overlap_links": terminal_overlap_links,
         "group_sequence_links": group_sequence_links,
+        "terminal_pair_links": terminal_pair_links,
         "merged_cross_component_groups": merged_cross_component_groups,
         "seed_bases": args.seed_bases,
         "min_shared_seeds": args.min_shared_seeds,
@@ -219,10 +236,144 @@ def relabel_records(records: list[dict[str, object]], args: argparse.Namespace) 
         "group_min_shared_seeds": args.group_min_shared_seeds,
         "group_min_shared_seed_fraction": args.group_min_shared_seed_fraction,
         "terminal_overlap_bases": args.terminal_overlap_bases,
+        "terminal_pair_anchor_bases": args.terminal_pair_anchor_bases,
+        "terminal_pair_max_offset": args.terminal_pair_max_offset,
+        "terminal_pair_min_support": args.terminal_pair_min_support,
         "max_mean_cov_ratio": args.max_mean_cov_ratio,
         "component_scope": args.component_scope,
     }
     return relabeled, summary
+
+
+def merge_terminal_pair_supported_groups(
+    parent: list[int],
+    records: list[dict[str, object]],
+    args: argparse.Namespace,
+) -> int:
+    terminal_index = build_terminal_record_index(
+        records,
+        args.terminal_pair_anchor_bases,
+        args.terminal_pair_max_offset,
+    )
+    pair_support = defaultdict(int)
+    for left_seq, right_seq in zip(
+        read_fastx(args.terminal_pair_left), read_fastx(args.terminal_pair_right)
+    ):
+        left_records = terminal_indexed_records(
+            left_seq, terminal_index, args.terminal_pair_anchor_bases
+        )
+        right_records = terminal_indexed_records(
+            right_seq, terminal_index, args.terminal_pair_anchor_bases
+        )
+        seen_pairs = set()
+        for left_idx in left_records:
+            for right_idx in right_records:
+                if left_idx == right_idx:
+                    continue
+                left_root = find(parent, left_idx)
+                right_root = find(parent, right_idx)
+                if left_root == right_root:
+                    continue
+                pair = tuple(sorted((left_root, right_root)))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                pair_support[pair] += 1
+
+    links = 0
+    for (left_root, right_root), support in sorted(pair_support.items()):
+        if support < args.terminal_pair_min_support:
+            continue
+        left_indices = [idx for idx in range(len(records)) if find(parent, idx) == left_root]
+        right_indices = [idx for idx in range(len(records)) if find(parent, idx) == right_root]
+        if not left_indices or not right_indices:
+            continue
+        if (
+            args.component_scope == "cross-component-only"
+            and group_components(records, left_indices) & group_components(records, right_indices)
+        ):
+            continue
+        if not compatible_group_mean_cov(
+            records,
+            left_indices,
+            right_indices,
+            args.max_mean_cov_ratio,
+        ):
+            continue
+        before = find(parent, left_indices[0]) != find(parent, right_indices[0])
+        union(parent, left_indices[0], right_indices[0])
+        if before:
+            links += 1
+    return links
+
+
+def build_terminal_record_index(
+    records: list[dict[str, object]],
+    anchor_bases: int,
+    max_offset: int,
+) -> dict[str, set[int]]:
+    index: dict[str, set[int]] = defaultdict(set)
+    for idx, record in enumerate(records):
+        seq = str(record["seq"])
+        for kmer in terminal_kmers(seq, anchor_bases, max_offset):
+            index[kmer].add(idx)
+            index[reverse_complement(kmer)].add(idx)
+    return index
+
+
+def terminal_kmers(seq: str, anchor_bases: int, max_offset: int) -> set[str]:
+    if len(seq) < anchor_bases:
+        return set()
+    out = set()
+    max_offset = min(max_offset, len(seq) - anchor_bases)
+    for offset in range(max_offset + 1):
+        out.add(seq[offset : offset + anchor_bases].upper())
+        end = len(seq) - offset
+        out.add(seq[end - anchor_bases : end].upper())
+    return {kmer for kmer in out if all(base in BASE_TO_BITS for base in kmer)}
+
+
+def terminal_indexed_records(seq: str, index: dict[str, set[int]], anchor_bases: int) -> set[int]:
+    out = set()
+    for kmer in read_kmers(seq.upper(), anchor_bases):
+        out.update(index.get(kmer, set()))
+        out.update(index.get(reverse_complement(kmer), set()))
+    return out
+
+
+def read_kmers(seq: str, anchor_bases: int) -> set[str]:
+    if len(seq) < anchor_bases:
+        return set()
+    return {
+        seq[start : start + anchor_bases]
+        for start in range(len(seq) - anchor_bases + 1)
+        if all(base in BASE_TO_BITS for base in seq[start : start + anchor_bases])
+    }
+
+
+def read_fastx(path: Path):
+    with path.open() as handle:
+        pending_header = None
+        while True:
+            line = handle.readline()
+            if not line:
+                if pending_header is not None:
+                    yield pending_header
+                return
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("@"):
+                seq = handle.readline().strip()
+                handle.readline()
+                handle.readline()
+                yield seq
+            elif line.startswith(">"):
+                if pending_header is not None:
+                    yield pending_header
+                pending_header = ""
+            elif pending_header is not None:
+                pending_header += line
 
 
 def merge_group_shared_seed_records(
@@ -385,6 +536,11 @@ def reverse_complement_code(code: int, bases: int) -> int:
         rc = (rc << 2) | (3 - (code & 3))
         code >>= 2
     return rc
+
+
+def reverse_complement(seq: str) -> str:
+    table = str.maketrans("ACGTacgt", "TGCAtgca")
+    return seq.translate(table)[::-1].upper()
 
 
 def find(parent: list[int], idx: int) -> int:
