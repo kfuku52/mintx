@@ -110,6 +110,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_adaptive_read_anchor: bool,
 
+    /// Keep the pre-Cycle903 continuous-full selector for long reads.
+    #[arg(long)]
+    pub no_continuous_full_component_spanning: bool,
+
     /// Optional key/value report path.
     #[arg(long)]
     pub report: Option<PathBuf>,
@@ -3708,6 +3712,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             &summary_output,
             args.k,
             !args.no_continuous_full_adaptive_read_anchor,
+            !args.no_continuous_full_component_spanning,
         )?;
         rename(&temporary_output, &args.output).with_context(|| {
             format!(
@@ -49045,6 +49050,7 @@ mod tests {
             output: PathBuf::from("out.fa"),
             primary_output_mode: PrimaryOutputMode::Unitigs,
             no_continuous_full_adaptive_read_anchor: false,
+            no_continuous_full_component_spanning: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
@@ -49383,6 +49389,7 @@ mod tests {
             output: PathBuf::from("out.fa"),
             primary_output_mode: PrimaryOutputMode::Unitigs,
             no_continuous_full_adaptive_read_anchor: false,
+            no_continuous_full_component_spanning: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
@@ -49735,6 +49742,7 @@ mod tests {
             output: PathBuf::from("out.fa"),
             primary_output_mode: PrimaryOutputMode::Unitigs,
             no_continuous_full_adaptive_read_anchor: false,
+            no_continuous_full_component_spanning: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,

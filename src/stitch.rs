@@ -133,6 +133,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_bridge_records",
     "component_spanning_completed_paths",
     "component_spanning_candidate_paths",
+    "component_spanning_selection_requested",
+    "component_spanning_selection_applied",
+    "component_spanning_selection_min_read_length",
+    "component_spanning_selection_candidate_min_kmer_count",
+    "component_spanning_selection_incumbent_max_low_count_kmers",
+    "component_spanning_selection_max_paths_per_group",
+    "component_spanning_selection_incumbents",
+    "component_spanning_selection_incumbents_filtered",
+    "component_spanning_selection_candidates_filtered",
+    "component_spanning_selection_groups",
+    "component_spanning_selection_selected_incumbents",
+    "component_spanning_selection_selected_candidates",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -231,6 +243,9 @@ pub struct StitchArgs {
     /// Optional diagnostic FASTA of low-count, component-spanning path candidates.
     #[arg(long)]
     pub component_spanning_candidates_out: Option<PathBuf>,
+    /// Keep the pre-Cycle903 continuous-full selector for long reads.
+    #[arg(long)]
+    pub no_component_spanning_selection: bool,
     /// Minimum read k-mer count used only by component-spanning candidate recovery.
     #[arg(long, default_value_t = 2)]
     pub component_spanning_min_count: u32,
@@ -437,6 +452,13 @@ struct SpanningPathValue {
     members: Vec<String>,
 }
 
+#[derive(Clone, Debug)]
+struct ComponentSelectionCandidate {
+    record: Record,
+    incumbent: bool,
+    kmers: HashSet<u64>,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ComponentSpanningStats {
     distinct_read_kmers: usize,
@@ -445,7 +467,20 @@ struct ComponentSpanningStats {
     bridge_records: usize,
     completed_paths: usize,
     candidate_paths: usize,
+    selection_requested: bool,
+    selection_applied: bool,
+    selection_incumbents: usize,
+    selection_incumbents_filtered: usize,
+    selection_candidates_filtered: usize,
+    selection_groups: usize,
+    selection_selected_incumbents: usize,
+    selection_selected_candidates: usize,
 }
+
+const COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH: usize = 140;
+const COMPONENT_SPANNING_SELECTION_CANDIDATE_MIN_KMER_COUNT: u32 = 5;
+const COMPONENT_SPANNING_SELECTION_INCUMBENT_MAX_LOW_COUNT_KMERS: usize = 2;
+const COMPONENT_SPANNING_SELECTION_MAX_PATHS_PER_GROUP: usize = 3;
 
 #[derive(Clone, Copy, Debug)]
 struct EndpointRef {
@@ -487,6 +522,7 @@ pub(crate) fn run_continuous_full(
     summary_out: &Path,
     k: usize,
     adaptive_read_anchor: bool,
+    component_spanning_selection: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
         stitch_preset: StitchPreset::ContinuousFull,
@@ -527,6 +563,7 @@ pub(crate) fn run_continuous_full(
         max_materialized_paths_per_group: 3,
         materialized_paths_only: false,
         component_spanning_candidates_out: None,
+        no_component_spanning_selection: !component_spanning_selection,
         component_spanning_min_count: 2,
         component_spanning_max_bridge_edges: 360,
         component_spanning_beam_width: 128,
@@ -574,6 +611,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
     let mut terminal_base_counts = HashMap::<TerminalBaseKey, u32>::new();
     let mut component_read_kmer_counts = HashMap::<u64, u32>::new();
+    let component_spanning_selection_requested =
+        args.stitch_preset == StitchPreset::ContinuousFull && !args.no_component_spanning_selection;
+    let component_spanning_selection_applied = component_spanning_selection_requested
+        && read_anchor_stats.observed_read_length >= COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH;
+    let component_spanning_generation_enabled =
+        args.component_spanning_candidates_out.is_some() || component_spanning_selection_applied;
     score_read_pairs(
         &args,
         &postings,
@@ -585,20 +628,30 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &mut read_thread_counts,
         &mut terminal_base_counts,
         &mut component_read_kmer_counts,
+        component_spanning_generation_enabled,
     )?;
-    let component_spanning_stats = if let Some(path) = &args.component_spanning_candidates_out {
-        let distinct_read_kmers = component_read_kmer_counts.len();
-        component_read_kmer_counts.retain(|_, count| *count >= args.component_spanning_min_count);
-        let solid_read_kmers = component_read_kmer_counts.len();
-        let (candidates, mut stats) =
-            generate_component_spanning_candidates(&records, &component_read_kmer_counts, &args);
-        stats.distinct_read_kmers = distinct_read_kmers;
-        stats.solid_read_kmers = solid_read_kmers;
-        write_component_spanning_candidates(path, &candidates)?;
-        stats
-    } else {
-        ComponentSpanningStats::default()
-    };
+    let (component_spanning_candidates, mut component_spanning_stats) =
+        if component_spanning_generation_enabled {
+            let distinct_read_kmers = component_read_kmer_counts.len();
+            component_read_kmer_counts
+                .retain(|_, count| *count >= args.component_spanning_min_count);
+            let solid_read_kmers = component_read_kmer_counts.len();
+            let (candidates, mut stats) = generate_component_spanning_candidates(
+                &records,
+                &component_read_kmer_counts,
+                &args,
+            );
+            stats.distinct_read_kmers = distinct_read_kmers;
+            stats.solid_read_kmers = solid_read_kmers;
+            if let Some(path) = &args.component_spanning_candidates_out {
+                write_component_spanning_candidates(path, &candidates)?;
+            }
+            (candidates, stats)
+        } else {
+            (Vec::new(), ComponentSpanningStats::default())
+        };
+    component_spanning_stats.selection_requested = component_spanning_selection_requested;
+    component_spanning_stats.selection_applied = component_spanning_selection_applied;
     let read_thread_candidate_edges = read_thread_counts.len();
     let read_thread_bridges = supported_read_thread_bridges(
         read_thread_counts,
@@ -1021,20 +1074,27 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                 && selected_groups.contains(record.gene.as_str())
         })
         .count();
-    let output_records = retained_sources.len() + retained_packed.len();
-    let output_stats = stitch_output_stats(
-        retained_sources
-            .iter()
-            .copied()
-            .chain(retained_packed.iter().copied()),
-    );
-    write_fasta(
-        &args.out,
-        retained_sources
-            .iter()
-            .copied()
-            .chain(retained_packed.iter().copied()),
-    )?;
+    let current_records: Vec<Record> = retained_sources
+        .iter()
+        .copied()
+        .chain(retained_packed.iter().copied())
+        .cloned()
+        .collect();
+    let final_records = if component_spanning_selection_applied {
+        select_component_spanning_output(
+            current_records,
+            &component_spanning_candidates,
+            &records,
+            &component_read_kmer_counts,
+            args.k,
+            &mut component_spanning_stats,
+        )
+    } else {
+        current_records
+    };
+    let output_records = final_records.len();
+    let output_stats = stitch_output_stats(final_records.iter());
+    write_fasta(&args.out, final_records.iter())?;
     write_details(&args.detail_out, &details, &groups, &records)?;
     write_summary(
         &args.summary_out,
@@ -1306,6 +1366,7 @@ fn score_read_pairs(
     read_thread_counts: &mut HashMap<ReadThreadKey, u32>,
     terminal_base_counts: &mut HashMap<TerminalBaseKey, u32>,
     component_read_kmer_counts: &mut HashMap<u64, u32>,
+    collect_component_read_kmers: bool,
 ) -> Result<()> {
     let mut left_reader = FastxReader::from_path(&args.left)?;
     let mut right_reader = args
@@ -1327,7 +1388,7 @@ fn score_read_pairs(
         } else {
             right.clear();
         }
-        if args.component_spanning_candidates_out.is_some() {
+        if collect_component_read_kmers {
             count_canonical_kmers(&left, args.k, component_read_kmer_counts);
             count_canonical_kmers(&right, args.k, component_read_kmer_counts);
         }
@@ -2655,6 +2716,196 @@ fn low_count_bridge_order(
         .then_with(|| left.seq.cmp(&right.seq))
 }
 
+fn select_component_spanning_output(
+    incumbents: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    sources: &[Record],
+    read_kmers: &HashMap<u64, u32>,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    stats.selection_incumbents = incumbents.len();
+    let mut grouped = BTreeMap::<String, Vec<ComponentSelectionCandidate>>::new();
+    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+
+    for record in incumbents {
+        if !seen_sequences.insert(record.seq.clone()) {
+            continue;
+        }
+        if low_read_kmer_count(&record.seq, k, read_kmers, 2)
+            > COMPONENT_SPANNING_SELECTION_INCUMBENT_MAX_LOW_COUNT_KMERS
+        {
+            stats.selection_incumbents_filtered += 1;
+            continue;
+        }
+        grouped
+            .entry(record.gene.clone())
+            .or_default()
+            .push(ComponentSelectionCandidate {
+                kmers: canonical_kmer_set(&record.seq, k),
+                record,
+                incumbent: true,
+            });
+    }
+
+    for (index, candidate) in candidates.iter().enumerate() {
+        if !seen_sequences.insert(candidate.seq.clone()) {
+            continue;
+        }
+        if minimum_read_kmer_count(&candidate.seq, k, read_kmers)
+            < COMPONENT_SPANNING_SELECTION_CANDIDATE_MIN_KMER_COUNT
+        {
+            stats.selection_candidates_filtered += 1;
+            continue;
+        }
+        let Some(gene) = dominant_source_gene(&candidate.seq, sources) else {
+            stats.selection_candidates_filtered += 1;
+            continue;
+        };
+        grouped
+            .entry(gene.clone())
+            .or_default()
+            .push(ComponentSelectionCandidate {
+                record: Record {
+                    name: format!("{}_candidate{}", candidate.component, index + 1),
+                    header: format!(
+                        "{}_candidate{} component_spanning_candidate=1 path_record_count={} \
+                         path_records={}",
+                        candidate.component,
+                        index + 1,
+                        candidate.members.len(),
+                        candidate.members.join(",")
+                    ),
+                    seq: candidate.seq.clone(),
+                    gene,
+                    component: candidate.component.clone(),
+                    isoform: 0,
+                },
+                kmers: canonical_kmer_set(&candidate.seq, k),
+                incumbent: false,
+            });
+    }
+
+    stats.selection_groups = grouped.len();
+    let mut selected = Vec::<Record>::new();
+    for (gene, mut available) in grouped {
+        let mut covered = HashSet::<u64>::new();
+        let limit = COMPONENT_SPANNING_SELECTION_MAX_PATHS_PER_GROUP.min(available.len());
+        let mut group_selected = Vec::<ComponentSelectionCandidate>::new();
+        for _ in 0..limit {
+            let best = available
+                .iter()
+                .enumerate()
+                .max_by(|(_, left), (_, right)| component_selection_order(left, right, &covered))
+                .map(|(index, _)| index)
+                .expect("component selection has available candidate");
+            let candidate = available.swap_remove(best);
+            covered.extend(candidate.kmers.iter().copied());
+            group_selected.push(candidate);
+        }
+        for (offset, mut candidate) in group_selected.into_iter().enumerate() {
+            let original = candidate.record.name.clone();
+            let name = format!("{}_i{}", gene, offset + 1);
+            candidate.record.name.clone_from(&name);
+            candidate.record.header = format!(
+                "{name} component_spanning_selected=1 selection_source={} original_record={original}",
+                if candidate.incumbent {
+                    "incumbent"
+                } else {
+                    "low_count_candidate"
+                }
+            );
+            candidate.record.isoform = offset + 1;
+            if candidate.incumbent {
+                stats.selection_selected_incumbents += 1;
+            } else {
+                stats.selection_selected_candidates += 1;
+            }
+            selected.push(candidate.record);
+        }
+    }
+    selected
+}
+
+fn component_selection_order(
+    left: &ComponentSelectionCandidate,
+    right: &ComponentSelectionCandidate,
+    covered: &HashSet<u64>,
+) -> Ordering {
+    let left_novel = left
+        .kmers
+        .iter()
+        .filter(|marker| !covered.contains(marker))
+        .count();
+    let right_novel = right
+        .kmers
+        .iter()
+        .filter(|marker| !covered.contains(marker))
+        .count();
+    left_novel
+        .cmp(&right_novel)
+        .then_with(|| left.record.seq.len().cmp(&right.record.seq.len()))
+        .then_with(|| left.incumbent.cmp(&right.incumbent))
+        .then_with(|| left.record.name.cmp(&right.record.name))
+}
+
+fn low_read_kmer_count(
+    sequence: &[u8],
+    k: usize,
+    read_kmers: &HashMap<u64, u32>,
+    maximum: u32,
+) -> usize {
+    if sequence.len() < k {
+        return 0;
+    }
+    sequence
+        .windows(k)
+        .filter(|window| {
+            let Some(forward) = dna::encode_kmer(window) else {
+                return true;
+            };
+            read_kmers
+                .get(&canonical_kmer_code(forward, k))
+                .copied()
+                .unwrap_or(0)
+                <= maximum
+        })
+        .count()
+}
+
+fn minimum_read_kmer_count(sequence: &[u8], k: usize, read_kmers: &HashMap<u64, u32>) -> u32 {
+    if sequence.len() < k {
+        return 0;
+    }
+    sequence
+        .windows(k)
+        .map(|window| {
+            dna::encode_kmer(window)
+                .and_then(|forward| read_kmers.get(&canonical_kmer_code(forward, k)).copied())
+                .unwrap_or(0)
+        })
+        .min()
+        .unwrap_or(0)
+}
+
+fn dominant_source_gene(sequence: &[u8], sources: &[Record]) -> Option<String> {
+    let reverse = dna::revcomp(sequence);
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for source in sources {
+        if contains(sequence, &source.seq) || contains(&reverse, &source.seq) {
+            *counts.entry(source.gene.as_str()).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .max_by(|(left_gene, left_count), (right_gene, right_count)| {
+            left_count
+                .cmp(right_count)
+                .then_with(|| left_gene.cmp(right_gene))
+        })
+        .map(|(gene, _)| gene.to_string())
+}
+
 fn collect_component_spanning_paths(
     records: &[VirtualSpanningRecord],
     min_overlap: usize,
@@ -3346,6 +3597,18 @@ fn write_summary(
         component_spanning.bridge_records.to_string(),
         component_spanning.completed_paths.to_string(),
         component_spanning.candidate_paths.to_string(),
+        py_bool(component_spanning.selection_requested).to_string(),
+        py_bool(component_spanning.selection_applied).to_string(),
+        COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH.to_string(),
+        COMPONENT_SPANNING_SELECTION_CANDIDATE_MIN_KMER_COUNT.to_string(),
+        COMPONENT_SPANNING_SELECTION_INCUMBENT_MAX_LOW_COUNT_KMERS.to_string(),
+        COMPONENT_SPANNING_SELECTION_MAX_PATHS_PER_GROUP.to_string(),
+        component_spanning.selection_incumbents.to_string(),
+        component_spanning.selection_incumbents_filtered.to_string(),
+        component_spanning.selection_candidates_filtered.to_string(),
+        component_spanning.selection_groups.to_string(),
+        component_spanning.selection_selected_incumbents.to_string(),
+        component_spanning.selection_selected_candidates.to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -3657,6 +3920,49 @@ mod tests {
         assert!(paths.iter().any(|path| path.seq == b"AAAACCCCGGGGTTTT"));
     }
 
+    #[test]
+    fn component_selector_filters_low_support_and_keeps_novel_candidate() {
+        let sources = vec![Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: b"AAACCC".to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        }];
+        let incumbents = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCTTT"),
+            test_group_record("MinTx_c0_g1_i3", b"NNNNNNNNN"),
+        ];
+        let candidates = vec![ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: b"AAACCCAAA".to_vec(),
+            members: vec!["bridge".to_string()],
+        }];
+        let mut read_kmers = HashMap::new();
+        for sequence in [b"AAACCCGGG".as_slice(), b"AAACCCTTT", b"AAACCCAAA"] {
+            for window in sequence.windows(3) {
+                let code = dna::encode_kmer(window).unwrap();
+                read_kmers.insert(canonical_kmer_code(code, 3), 10);
+            }
+        }
+        let mut stats = ComponentSpanningStats::default();
+        let selected = select_component_spanning_output(
+            incumbents,
+            &candidates,
+            &sources,
+            &read_kmers,
+            3,
+            &mut stats,
+        );
+        assert_eq!(selected.len(), 3);
+        assert_eq!(stats.selection_incumbents_filtered, 1);
+        assert_eq!(stats.selection_selected_incumbents, 2);
+        assert_eq!(stats.selection_selected_candidates, 1);
+        assert!(selected.iter().all(|record| record.gene == "MinTx_c0_g1"));
+    }
+
     fn test_record(name: &str, seq: &[u8]) -> Record {
         Record {
             name: name.to_string(),
@@ -3675,6 +3981,17 @@ mod tests {
             seq: seq.to_vec(),
             gene: gene.to_string(),
             component: gene.to_string(),
+            isoform: 0,
+        }
+    }
+
+    fn test_group_record(name: &str, seq: &[u8]) -> Record {
+        Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq: seq.to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
             isoform: 0,
         }
     }
