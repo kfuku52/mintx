@@ -17,6 +17,8 @@ use crate::swissprot::{
 };
 
 const READ_TERMINAL_LOCAL_PREFIX_TRIM_MIN_ADD_CAP: usize = 11;
+const CONTINUOUS_FULL_HIGH_ERROR_RATIO: f64 = 18.0;
+const CONTINUOUS_FULL_HIGH_ERROR_MIN_COUNT: u32 = 8;
 
 #[derive(Args, Debug, Clone)]
 pub struct AssembleArgs {
@@ -35,6 +37,10 @@ pub struct AssembleArgs {
     /// Minimum k-mer count retained as solid sequence.
     #[arg(short = 'm', long, default_value_t = 4)]
     pub min_count: u32,
+
+    /// Keep --min-count fixed instead of raising it for a high-error continuous-full k-mer spectrum.
+    #[arg(long)]
+    pub no_continuous_full_adaptive_solid: bool,
 
     /// Minimum output contig length.
     #[arg(short = 'l', long, default_value_t = 200)]
@@ -2832,6 +2838,7 @@ struct PhaseTimings {
 struct AssemblyStats {
     phase_timings: PhaseTimings,
     auto_degraded: Option<AutoDegradedStats>,
+    continuous_full_solid: Option<ContinuousFullSolidStats>,
     reads: usize,
     read_bases: usize,
     distinct_kmers: usize,
@@ -2857,6 +2864,14 @@ struct AssemblyStats {
     assembled_bases: usize,
     n50: usize,
     max_len: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ContinuousFullSolidStats {
+    requested_min_count: u32,
+    selected_min_count: u32,
+    distinct_solid_ratio: f64,
+    decision_reason: &'static str,
 }
 
 #[derive(Debug, Clone)]
@@ -2911,6 +2926,10 @@ impl SolidKmers {
 
     fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    fn retain_min_count(&mut self, min_count: u32) {
+        self.entries.retain(|&(_, count)| count >= min_count);
     }
 
     fn kmers(&self) -> impl Iterator<Item = u64> + '_ {
@@ -3004,7 +3023,22 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let mut phase_timings = PhaseTimings::default();
 
     let phase_start = Instant::now();
-    let counts = count_kmers(&args)?;
+    let mut counts = count_kmers(&args)?;
+    let continuous_full_solid = if primary_output_continuous_full {
+        let stats = select_continuous_full_solid_threshold(
+            requested_min_count,
+            counts.distinct_kmers,
+            counts.solid.len(),
+            !args.no_continuous_full_adaptive_solid,
+        );
+        if stats.selected_min_count > args.min_count {
+            counts.solid.retain_min_count(stats.selected_min_count);
+            args.min_count = stats.selected_min_count;
+        }
+        Some(stats)
+    } else {
+        None
+    };
     phase_timings.count_kmers_ms = elapsed_ms(phase_start);
     let solid = &counts.solid;
 
@@ -3013,6 +3047,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         let mut stats = summarize_counts(&counts);
         stats.phase_timings = phase_timings;
         stats.auto_degraded = auto_degraded;
+        stats.continuous_full_solid = continuous_full_solid;
         if let Some(path) = &args.report {
             write_report(path, &args, &stats)?;
         }
@@ -3728,6 +3763,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     stats.component_path_stats = component_path_stats;
     stats.swissprot_stats = swissprot_stats;
     stats.auto_degraded = auto_degraded;
+    stats.continuous_full_solid = continuous_full_solid;
     if let Some(path) = &args.report {
         write_report(path, &args, &stats)?;
     }
@@ -6229,6 +6265,7 @@ fn summarize(
     AssemblyStats {
         phase_timings: PhaseTimings::default(),
         auto_degraded: None,
+        continuous_full_solid: None,
         reads: counts.read_stats.records,
         read_bases: counts.read_stats.bases,
         distinct_kmers: counts.distinct_kmers,
@@ -6275,6 +6312,37 @@ fn elapsed_ms(start: Instant) -> u128 {
     start.elapsed().as_millis()
 }
 
+fn select_continuous_full_solid_threshold(
+    requested_min_count: u32,
+    distinct_kmers: usize,
+    solid_kmers: usize,
+    adaptive: bool,
+) -> ContinuousFullSolidStats {
+    let distinct_solid_ratio = if solid_kmers == 0 {
+        f64::INFINITY
+    } else {
+        distinct_kmers as f64 / solid_kmers as f64
+    };
+    let (selected_min_count, decision_reason) = if !adaptive {
+        (requested_min_count, "adaptive_disabled")
+    } else if requested_min_count == 4 && distinct_solid_ratio >= CONTINUOUS_FULL_HIGH_ERROR_RATIO {
+        (
+            CONTINUOUS_FULL_HIGH_ERROR_MIN_COUNT,
+            "high_distinct_solid_ratio",
+        )
+    } else if requested_min_count != 4 {
+        (requested_min_count, "explicit_min_count")
+    } else {
+        (requested_min_count, "standard_distinct_solid_ratio")
+    };
+    ContinuousFullSolidStats {
+        requested_min_count,
+        selected_min_count,
+        distinct_solid_ratio,
+        decision_reason,
+    }
+}
+
 fn nanos_to_ms(nanos: u128) -> u128 {
     nanos / 1_000_000
 }
@@ -6286,6 +6354,28 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
     writeln!(writer, "metric\tvalue")?;
     writeln!(writer, "k\t{}", args.k)?;
     writeln!(writer, "min_count\t{}", args.min_count)?;
+    if let Some(solid) = stats.continuous_full_solid {
+        writeln!(
+            writer,
+            "continuous_full_requested_min_count\t{}",
+            solid.requested_min_count
+        )?;
+        writeln!(
+            writer,
+            "continuous_full_selected_min_count\t{}",
+            solid.selected_min_count
+        )?;
+        writeln!(
+            writer,
+            "continuous_full_distinct_solid_ratio\t{:.12}",
+            solid.distinct_solid_ratio
+        )?;
+        writeln!(
+            writer,
+            "continuous_full_solid_decision_reason\t{}",
+            solid.decision_reason
+        )?;
+    }
     writeln!(writer, "min_len\t{}", args.min_len)?;
     writeln!(
         writer,
@@ -43942,6 +44032,25 @@ mod tests {
     }
 
     #[test]
+    fn continuous_full_solid_threshold_targets_high_error_spectrum() {
+        let standard = select_continuous_full_solid_threshold(4, 69_648, 8_176, true);
+        assert_eq!(standard.selected_min_count, 4);
+        assert_eq!(standard.decision_reason, "standard_distinct_solid_ratio");
+
+        let high_error = select_continuous_full_solid_threshold(4, 179_534, 8_562, true);
+        assert_eq!(high_error.selected_min_count, 8);
+        assert_eq!(high_error.decision_reason, "high_distinct_solid_ratio");
+
+        let explicit = select_continuous_full_solid_threshold(6, 179_534, 8_028, true);
+        assert_eq!(explicit.selected_min_count, 6);
+        assert_eq!(explicit.decision_reason, "explicit_min_count");
+
+        let disabled = select_continuous_full_solid_threshold(4, 179_534, 8_562, false);
+        assert_eq!(disabled.selected_min_count, 4);
+        assert_eq!(disabled.decision_reason, "adaptive_disabled");
+    }
+
+    #[test]
     fn degraded_recall_component_preset_enables_selected_tail_replay() {
         #[derive(clap::Parser)]
         struct TestCli {
@@ -48913,6 +49022,7 @@ mod tests {
             right: None,
             k,
             min_count: 1,
+            no_continuous_full_adaptive_solid: false,
             min_len: 1,
             min_path_len: 0,
             counter: CounterMode::Bucket,
@@ -49249,6 +49359,7 @@ mod tests {
             right: None,
             k,
             min_count: 1,
+            no_continuous_full_adaptive_solid: false,
             min_len: 1,
             min_path_len: 0,
             counter: CounterMode::Bucket,
@@ -49599,6 +49710,7 @@ mod tests {
             right: None,
             k,
             min_count: 1,
+            no_continuous_full_adaptive_solid: false,
             min_len: 1,
             min_path_len: 0,
             counter: CounterMode::Bucket,
