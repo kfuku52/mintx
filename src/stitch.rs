@@ -533,6 +533,21 @@ struct SingletonTerminalBridge {
     nodes: Vec<u64>,
 }
 
+#[derive(Clone, Debug)]
+struct CanonicalTerminalState {
+    bases: Vec<u8>,
+    node: u64,
+    visited: Vec<u64>,
+    used_singleton: bool,
+    branched: bool,
+}
+
+#[derive(Clone, Debug)]
+struct CanonicalTerminalPath {
+    bases: Vec<u8>,
+    dead_end: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ComponentSpanningStats {
     distinct_read_kmers: usize,
@@ -729,9 +744,19 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &mut component_read_unitig_kmer_counts,
         component_spanning_generation_enabled,
     )?;
+    let mut component_spanning_singleton_kmers = HashSet::<u64>::new();
     let (component_spanning_candidates, mut component_spanning_stats) =
         if component_spanning_generation_enabled {
             let distinct_read_kmers = component_read_kmer_counts.len();
+            if args.component_spanning_singleton_terminal_walk
+                && args.component_spanning_proper_mate_selection
+            {
+                component_spanning_singleton_kmers.extend(
+                    component_read_kmer_counts
+                        .iter()
+                        .filter_map(|(&kmer, &count)| (count == 1).then_some(kmer)),
+                );
+            }
             component_read_kmer_counts
                 .retain(|_, count| *count >= args.component_spanning_min_count);
             let solid_read_kmers = component_read_kmer_counts.len();
@@ -1210,6 +1235,8 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &component_spanning_candidates,
             &component_spanning_proper_mate_support,
             &records,
+            &component_read_kmer_counts,
+            &component_spanning_singleton_kmers,
             &args,
             &mut component_spanning_stats,
         )
@@ -3068,6 +3095,194 @@ fn terminal_graph_neighbors(
     neighbors
 }
 
+const CANONICAL_TERMINAL_BUBBLE_MAX_BASES: usize = 8;
+const CANONICAL_TERMINAL_BUBBLE_MAX_PATH_RECORDS: usize = 3;
+const CANONICAL_TERMINAL_BUBBLE_MIN_BRANCH_RATIO_PERCENT: u64 = 50;
+
+fn canonical_terminal_graph_neighbors(
+    node: u64,
+    prefix: bool,
+    min_count: u32,
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Vec<(u8, u64, u32)> {
+    let mut neighbors = Vec::with_capacity(4);
+    for base in 0..4_u64 {
+        let next = if prefix {
+            dna::predecessor(node, k, base)
+        } else {
+            dna::successor(node, k, base)
+        };
+        let canonical = canonical_kmer_code(next, k);
+        let count = solid_read_kmers
+            .get(&canonical)
+            .copied()
+            .or_else(|| singleton_read_kmers.contains(&canonical).then_some(1))
+            .unwrap_or(0);
+        if count >= min_count {
+            neighbors.push((dna::dec_base(base), next, count));
+        }
+    }
+    neighbors
+}
+
+fn canonical_terminal_path_options(
+    sequence: &[u8],
+    prefix: bool,
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Option<Vec<CanonicalTerminalPath>> {
+    if sequence.len() < k {
+        return None;
+    }
+    let terminal = if prefix {
+        &sequence[..k]
+    } else {
+        &sequence[sequence.len() - k..]
+    };
+    let start = dna::encode_kmer(terminal)?;
+    let mut active = vec![CanonicalTerminalState {
+        bases: Vec::new(),
+        node: start,
+        visited: vec![start],
+        used_singleton: false,
+        branched: false,
+    }];
+    let mut completed = Vec::<CanonicalTerminalPath>::new();
+
+    for _ in 0..CANONICAL_TERMINAL_BUBBLE_MAX_BASES {
+        let active_count = active.len();
+        let mut next = Vec::<CanonicalTerminalState>::new();
+        for state in std::mem::take(&mut active) {
+            let solid = canonical_terminal_graph_neighbors(
+                state.node,
+                prefix,
+                2,
+                solid_read_kmers,
+                singleton_read_kmers,
+                k,
+            );
+            let choices = if solid.is_empty() {
+                let low_count = canonical_terminal_graph_neighbors(
+                    state.node,
+                    prefix,
+                    1,
+                    solid_read_kmers,
+                    singleton_read_kmers,
+                    k,
+                );
+                if low_count.is_empty() {
+                    completed.push(CanonicalTerminalPath {
+                        bases: state.bases,
+                        dead_end: true,
+                    });
+                    continue;
+                }
+                if state.used_singleton || low_count.len() != 1 || low_count[0].2 != 1 {
+                    return None;
+                }
+                low_count
+            } else {
+                if solid.len() > 2 || (solid.len() == 2 && (state.branched || active_count != 1)) {
+                    return None;
+                }
+                if solid.len() == 2 {
+                    let low = solid[0].2.min(solid[1].2) as u64;
+                    let high = solid[0].2.max(solid[1].2) as u64;
+                    if low.saturating_mul(100)
+                        < high.saturating_mul(CANONICAL_TERMINAL_BUBBLE_MIN_BRANCH_RATIO_PERCENT)
+                    {
+                        return None;
+                    }
+                }
+                solid
+            };
+            let branched = state.branched || choices.len() == 2;
+            let used_singleton = state.used_singleton || choices[0].2 == 1;
+            for (base, node, _) in choices {
+                if state.visited.contains(&node) {
+                    return None;
+                }
+                let mut bases = state.bases.clone();
+                bases.push(base);
+                let mut visited = state.visited.clone();
+                visited.push(node);
+                next.push(CanonicalTerminalState {
+                    bases,
+                    node,
+                    visited,
+                    used_singleton,
+                    branched,
+                });
+            }
+        }
+        if next.is_empty() {
+            active.clear();
+            break;
+        }
+        active = next;
+    }
+    completed.extend(active.into_iter().map(|state| CanonicalTerminalPath {
+        bases: state.bases,
+        dead_end: false,
+    }));
+    if prefix {
+        for path in &mut completed {
+            path.bases.reverse();
+        }
+    }
+    completed.sort_by(|left, right| left.bases.cmp(&right.bases));
+    completed.dedup_by(|left, right| left.bases == right.bases);
+    (!completed.is_empty() && completed.len() <= 2).then_some(completed)
+}
+
+fn canonical_terminal_bubble_variants(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Vec<Vec<u8>> {
+    let Some(prefixes) =
+        canonical_terminal_path_options(sequence, true, solid_read_kmers, singleton_read_kmers, k)
+    else {
+        return Vec::new();
+    };
+    let Some(suffixes) =
+        canonical_terminal_path_options(sequence, false, solid_read_kmers, singleton_read_kmers, k)
+    else {
+        return Vec::new();
+    };
+    let eligible = (prefixes.len() == 1
+        && prefixes[0].dead_end
+        && !prefixes[0].bases.is_empty()
+        && suffixes.len() == 2)
+        || (suffixes.len() == 1
+            && suffixes[0].dead_end
+            && !suffixes[0].bases.is_empty()
+            && prefixes.len() == 2);
+    if !eligible {
+        return Vec::new();
+    }
+    let mut variants = Vec::<Vec<u8>>::new();
+    for prefix in &prefixes {
+        for suffix in &suffixes {
+            let mut variant =
+                Vec::with_capacity(prefix.bases.len() + sequence.len() + suffix.bases.len());
+            variant.extend_from_slice(&prefix.bases);
+            variant.extend_from_slice(sequence);
+            variant.extend_from_slice(&suffix.bases);
+            variants.push(variant);
+        }
+    }
+    variants.sort();
+    variants.dedup();
+    (variants.len() == 2)
+        .then_some(variants)
+        .unwrap_or_default()
+}
+
 fn component_read_unitigs(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
@@ -3394,6 +3609,8 @@ fn add_component_spanning_proper_mate_candidates(
     candidates: &[ComponentSpanningPath],
     support: &[u32],
     sources: &[Record],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
     args: &StitchArgs,
     stats: &mut ComponentSpanningStats,
 ) -> Vec<Record> {
@@ -3443,34 +3660,64 @@ fn add_component_spanning_proper_mate_candidates(
                     .then_with(|| candidates[left].seq.cmp(&candidates[right].seq))
             },
         );
-        for (index, count, _) in available
+        for (index, count, foreign_sources) in available
             .into_iter()
             .take(args.component_spanning_proper_mate_max_paths_per_group)
         {
             let candidate = &candidates[index];
-            let canonical = canonical_sequence(&candidate.seq);
-            if !seen_sequences.insert(canonical) {
-                continue;
+            let variants = if foreign_sources == 0
+                && candidate.members.len() <= CANONICAL_TERMINAL_BUBBLE_MAX_PATH_RECORDS
+                && args.component_spanning_singleton_terminal_walk
+            {
+                canonical_terminal_bubble_variants(
+                    &candidate.seq,
+                    solid_read_kmers,
+                    singleton_read_kmers,
+                    args.k,
+                )
+            } else {
+                Vec::new()
+            };
+            let terminal_bubble = !variants.is_empty();
+            let sequences = if terminal_bubble {
+                variants
+            } else {
+                vec![candidate.seq.clone()]
+            };
+            for (variant_index, seq) in sequences.into_iter().enumerate() {
+                let canonical = canonical_sequence(&seq);
+                if !seen_sequences.insert(canonical) {
+                    continue;
+                }
+                let isoform = *next_isoform.entry(gene.clone()).or_insert(1);
+                *next_isoform
+                    .get_mut(&gene)
+                    .expect("proper-mate gene inserted") += 1;
+                let name = format!("{gene}_i{isoform}");
+                incumbents.push(Record {
+                    name: name.clone(),
+                    header: format!(
+                        "{name} component_spanning_proper_mate_selected=1 proper_mate_support={count} \
+                         original_candidate={}_candidate{}{}",
+                        candidate.component,
+                        index + 1,
+                        if terminal_bubble {
+                            format!(
+                                " component_spanning_terminal_bubble_variant=1 \
+                                 terminal_bubble_variant_index={}",
+                                variant_index + 1
+                            )
+                        } else {
+                            String::new()
+                        }
+                    ),
+                    seq,
+                    gene: gene.clone(),
+                    component: candidate.component.clone(),
+                    isoform,
+                });
+                stats.proper_mate_selected_candidates += 1;
             }
-            let isoform = *next_isoform.entry(gene.clone()).or_insert(1);
-            *next_isoform
-                .get_mut(&gene)
-                .expect("proper-mate gene inserted") += 1;
-            let name = format!("{gene}_i{isoform}");
-            incumbents.push(Record {
-                name: name.clone(),
-                header: format!(
-                    "{name} component_spanning_proper_mate_selected=1 proper_mate_support={count} \
-                     original_candidate={}_candidate{}",
-                    candidate.component,
-                    index + 1
-                ),
-                seq: candidate.seq.clone(),
-                gene: gene.clone(),
-                component: candidate.component.clone(),
-                isoform,
-            });
-            stats.proper_mate_selected_candidates += 1;
         }
     }
     incumbents
@@ -4882,6 +5129,37 @@ mod tests {
             (1, 6, 3)
         );
         assert_eq!(candidates[0].seq, truth);
+    }
+
+    #[test]
+    fn canonical_terminal_bubble_requires_fixed_dead_end_and_two_close_branches() {
+        let sequence = b"TTGGCCCAGTGTGAATCGCTTAAG";
+        let k = 9;
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut singletons = HashSet::<u64>::new();
+
+        let mut prefix_node = dna::encode_kmer(&sequence[..k]).unwrap();
+        prefix_node = dna::predecessor(prefix_node, k, dna::enc_base(b'G').unwrap());
+        solid.insert(canonical_kmer_code(prefix_node, k), 2);
+        prefix_node = dna::predecessor(prefix_node, k, dna::enc_base(b'G').unwrap());
+        singletons.insert(canonical_kmer_code(prefix_node, k));
+
+        for (branch, count) in [(b"TTAAGTAA".as_slice(), 4), (b"GTGTGATG".as_slice(), 3)] {
+            let mut node = dna::encode_kmer(&sequence[sequence.len() - k..]).unwrap();
+            for &base in branch {
+                node = dna::successor(node, k, dna::enc_base(base).unwrap());
+                solid.insert(canonical_kmer_code(node, k), count);
+            }
+        }
+
+        let variants = canonical_terminal_bubble_variants(sequence, &solid, &singletons, k);
+        assert_eq!(
+            variants,
+            vec![
+                b"GGTTGGCCCAGTGTGAATCGCTTAAGGTGTGATG".to_vec(),
+                b"GGTTGGCCCAGTGTGAATCGCTTAAGTTAAGTAA".to_vec()
+            ]
+        );
     }
 
     #[test]
