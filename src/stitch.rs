@@ -548,6 +548,14 @@ struct CanonicalTerminalPath {
     dead_end: bool,
 }
 
+#[derive(Clone, Debug)]
+struct CanonicalLongTerminalState {
+    bases: Vec<u8>,
+    node: u64,
+    visited: Vec<u64>,
+    branch_events: usize,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ComponentSpanningStats {
     distinct_read_kmers: usize,
@@ -1243,6 +1251,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     } else {
         final_records
     };
+    let final_records = add_read_thread_long_terminal_variants(
+        final_records,
+        &component_read_kmer_counts,
+        &component_spanning_singleton_kmers,
+        &args,
+    );
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -3283,6 +3297,149 @@ fn canonical_terminal_bubble_variants(
         .unwrap_or_default()
 }
 
+const CANONICAL_LONG_TERMINAL_MAX_BASES: usize = 192;
+const CANONICAL_LONG_TERMINAL_MIN_BASES: usize = 128;
+const CANONICAL_LONG_TERMINAL_MAX_PATHS: usize = 4;
+const CANONICAL_LONG_TERMINAL_MAX_BRANCH_EVENTS: usize = 2;
+const CANONICAL_LONG_TERMINAL_MIN_BRANCH_RATIO_PERCENT: u64 = 20;
+
+fn canonical_long_terminal_path_options(
+    sequence: &[u8],
+    prefix: bool,
+    solid_read_kmers: &HashMap<u64, u32>,
+    k: usize,
+) -> Option<Vec<CanonicalTerminalPath>> {
+    if sequence.len() < k {
+        return None;
+    }
+    let terminal = if prefix {
+        &sequence[..k]
+    } else {
+        &sequence[sequence.len() - k..]
+    };
+    let start = dna::encode_kmer(terminal)?;
+    let empty_singletons = HashSet::new();
+    let mut active = vec![CanonicalLongTerminalState {
+        bases: Vec::new(),
+        node: start,
+        visited: vec![start],
+        branch_events: 0,
+    }];
+    let mut completed = Vec::<CanonicalTerminalPath>::new();
+
+    for _ in 0..CANONICAL_LONG_TERMINAL_MAX_BASES {
+        let mut next = Vec::<CanonicalLongTerminalState>::new();
+        for state in std::mem::take(&mut active) {
+            let choices = canonical_terminal_graph_neighbors(
+                state.node,
+                prefix,
+                2,
+                solid_read_kmers,
+                &empty_singletons,
+                k,
+            );
+            if choices.is_empty() {
+                completed.push(CanonicalTerminalPath {
+                    bases: state.bases,
+                    dead_end: true,
+                });
+                continue;
+            }
+            let branch_events = state.branch_events + usize::from(choices.len() > 1);
+            if choices.len() > CANONICAL_LONG_TERMINAL_MAX_PATHS
+                || branch_events > CANONICAL_LONG_TERMINAL_MAX_BRANCH_EVENTS
+                || completed.len() + next.len() + choices.len() > CANONICAL_LONG_TERMINAL_MAX_PATHS
+            {
+                return None;
+            }
+            if choices.len() > 1 {
+                let low = choices.iter().map(|choice| choice.2).min().unwrap_or(0) as u64;
+                let high = choices.iter().map(|choice| choice.2).max().unwrap_or(0) as u64;
+                if low.saturating_mul(100)
+                    < high.saturating_mul(CANONICAL_LONG_TERMINAL_MIN_BRANCH_RATIO_PERCENT)
+                {
+                    return None;
+                }
+            }
+            for (base, node, _) in choices {
+                if state.visited.contains(&node) {
+                    return None;
+                }
+                let mut bases = state.bases.clone();
+                bases.push(base);
+                let mut visited = state.visited.clone();
+                visited.push(node);
+                next.push(CanonicalLongTerminalState {
+                    bases,
+                    node,
+                    visited,
+                    branch_events,
+                });
+            }
+        }
+        if next.is_empty() {
+            active.clear();
+            break;
+        }
+        active = next;
+    }
+    completed.extend(active.into_iter().map(|state| CanonicalTerminalPath {
+        bases: state.bases,
+        dead_end: false,
+    }));
+    if prefix {
+        for path in &mut completed {
+            path.bases.reverse();
+        }
+    }
+    completed.sort_by(|left, right| left.bases.cmp(&right.bases));
+    completed.dedup_by(|left, right| left.bases == right.bases);
+    (completed.len() >= 2
+        && completed.len() <= CANONICAL_LONG_TERMINAL_MAX_PATHS
+        && completed
+            .iter()
+            .any(|path| path.dead_end && path.bases.len() >= CANONICAL_LONG_TERMINAL_MIN_BASES))
+    .then_some(completed)
+}
+
+fn canonical_long_terminal_variants(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Vec<Vec<u8>> {
+    let prefix_paths = canonical_long_terminal_path_options(sequence, true, solid_read_kmers, k);
+    let suffix_paths = canonical_long_terminal_path_options(sequence, false, solid_read_kmers, k);
+    let fixed_prefix =
+        canonical_terminal_path_options(sequence, true, solid_read_kmers, singleton_read_kmers, k)
+            .filter(|paths| paths.len() == 1 && paths[0].dead_end);
+    let fixed_suffix =
+        canonical_terminal_path_options(sequence, false, solid_read_kmers, singleton_read_kmers, k)
+            .filter(|paths| paths.len() == 1 && paths[0].dead_end);
+
+    let (prefixes, suffixes) = match (prefix_paths, suffix_paths, fixed_prefix, fixed_suffix) {
+        (Some(prefixes), None, _, Some(suffixes)) => (prefixes, suffixes),
+        (None, Some(suffixes), Some(prefixes), _) => (prefixes, suffixes),
+        _ => return Vec::new(),
+    };
+    let mut variants = Vec::<Vec<u8>>::new();
+    for prefix in prefixes {
+        for suffix in &suffixes {
+            let mut variant =
+                Vec::with_capacity(prefix.bases.len() + sequence.len() + suffix.bases.len());
+            variant.extend_from_slice(&prefix.bases);
+            variant.extend_from_slice(sequence);
+            variant.extend_from_slice(&suffix.bases);
+            variants.push(variant);
+        }
+    }
+    variants.sort();
+    variants.dedup();
+    (variants.len() >= 2 && variants.len() <= CANONICAL_LONG_TERMINAL_MAX_PATHS)
+        .then_some(variants)
+        .unwrap_or_default()
+}
+
 fn component_read_unitigs(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
@@ -3665,10 +3822,10 @@ fn add_component_spanning_proper_mate_candidates(
             .take(args.component_spanning_proper_mate_max_paths_per_group)
         {
             let candidate = &candidates[index];
-            let variants = if foreign_sources == 0
+            let eligible = foreign_sources == 0
                 && candidate.members.len() <= CANONICAL_TERMINAL_BUBBLE_MAX_PATH_RECORDS
-                && args.component_spanning_singleton_terminal_walk
-            {
+                && args.component_spanning_singleton_terminal_walk;
+            let variants = if eligible {
                 canonical_terminal_bubble_variants(
                     &candidate.seq,
                     solid_read_kmers,
@@ -3704,8 +3861,7 @@ fn add_component_spanning_proper_mate_candidates(
                         if terminal_bubble {
                             format!(
                                 " component_spanning_terminal_bubble_variant=1 \
-                                 terminal_bubble_variant_index={}",
-                                variant_index + 1
+                                 terminal_bubble_variant_index={}", variant_index + 1
                             )
                         } else {
                             String::new()
@@ -3721,6 +3877,78 @@ fn add_component_spanning_proper_mate_candidates(
         }
     }
     incumbents
+}
+
+fn header_usize(header: &str, key: &str) -> Option<usize> {
+    header
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix(key).and_then(|value| value.parse().ok()))
+}
+
+fn add_read_thread_long_terminal_variants(
+    records: Vec<Record>,
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    args: &StitchArgs,
+) -> Vec<Record> {
+    if !args.component_spanning_singleton_terminal_walk {
+        return records;
+    }
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    let mut seen_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for record in &records {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|next| *next = (*next).max(record.isoform + 1))
+            .or_insert(record.isoform + 1);
+    }
+    let mut output = Vec::<Record>::with_capacity(records.len());
+    for record in records {
+        let eligible = record.header.contains("read_thread_path=1")
+            && header_usize(&record.header, "path_record_count=")
+                .is_some_and(|count| count <= CANONICAL_TERMINAL_BUBBLE_MAX_PATH_RECORDS);
+        let variants = if eligible {
+            canonical_long_terminal_variants(
+                &record.seq,
+                solid_read_kmers,
+                singleton_read_kmers,
+                args.k,
+            )
+        } else {
+            Vec::new()
+        };
+        if variants.is_empty() {
+            output.push(record);
+            continue;
+        }
+        seen_sequences.remove(&canonical_sequence(&record.seq));
+        for (variant_index, seq) in variants.into_iter().enumerate() {
+            if !seen_sequences.insert(canonical_sequence(&seq)) {
+                continue;
+            }
+            let mut variant = record.clone();
+            if variant_index > 0 {
+                variant.isoform = *next_isoform.entry(variant.gene.clone()).or_insert(1);
+                *next_isoform
+                    .get_mut(&variant.gene)
+                    .expect("read-thread variant gene inserted") += 1;
+                variant.name = format!("{}_i{}", variant.gene, variant.isoform);
+            }
+            variant.header = format!(
+                "{} component_spanning_long_terminal_variant=1 long_terminal_variant_index={} \
+                 original_record={}",
+                variant.name,
+                variant_index + 1,
+                record.name
+            );
+            variant.seq = seq;
+            output.push(variant);
+        }
+    }
+    output
 }
 
 fn select_component_spanning_output(
@@ -5160,6 +5388,46 @@ mod tests {
                 b"GGTTGGCCCAGTGTGAATCGCTTAAGTTAAGTAA".to_vec()
             ]
         );
+    }
+
+    #[test]
+    fn canonical_long_terminal_requires_a_long_dead_end_path() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    b"ACGT"[((state >> 32) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let sequence = pseudo_bases(7, 60);
+        let k = 25;
+        let mut dead_end_branch = pseudo_bases(11, 130);
+        let mut continuing_branch = pseudo_bases(13, CANONICAL_LONG_TERMINAL_MAX_BASES);
+        dead_end_branch[0] = b'A';
+        continuing_branch[0] = b'C';
+        let mut solid = HashMap::<u64, u32>::new();
+        for (branch, count) in [(&dead_end_branch, 5), (&continuing_branch, 4)] {
+            let mut node = dna::encode_kmer(&sequence[..k]).unwrap();
+            for &base in branch {
+                node = dna::predecessor(node, k, dna::enc_base(base).unwrap());
+                solid.insert(canonical_kmer_code(node, k), count);
+            }
+        }
+
+        let variants = canonical_long_terminal_variants(&sequence, &solid, &HashSet::new(), k);
+        let mut expected_dead_end = dead_end_branch;
+        expected_dead_end.reverse();
+        expected_dead_end.extend_from_slice(&sequence);
+        let mut expected_continuing = continuing_branch;
+        expected_continuing.reverse();
+        expected_continuing.extend_from_slice(&sequence);
+        let mut expected = vec![expected_dead_end, expected_continuing];
+        expected.sort();
+        assert_eq!(variants, expected);
     }
 
     #[test]
