@@ -133,6 +133,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_endpoint_pairs",
     "component_spanning_bridge_records",
     "component_spanning_completed_paths",
+    "component_spanning_productive_starts",
+    "component_spanning_path_cap_rebalanced",
     "component_spanning_candidate_paths",
     "component_spanning_selection_requested",
     "component_spanning_selection_applied",
@@ -470,6 +472,8 @@ struct ComponentSpanningStats {
     endpoint_pairs: usize,
     bridge_records: usize,
     completed_paths: usize,
+    productive_starts: usize,
+    path_cap_rebalanced: bool,
     candidate_paths: usize,
     selection_requested: bool,
     selection_applied: bool,
@@ -2603,8 +2607,7 @@ fn generate_component_spanning_candidates(
     }
 
     let endpoint_pairs = found.len();
-    let mut bridges = Vec::<LowCountBridgeCandidate>::new();
-    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    let mut bridge_candidates = Vec::<LowCountBridgeCandidate>::new();
     for candidates in found.values_mut() {
         candidates.sort_by(low_count_bridge_order);
         let mut kept = 0_usize;
@@ -2617,18 +2620,17 @@ fn generate_component_spanning_candidates(
             seq.extend_from_slice(&left.seq);
             seq.extend_from_slice(&candidate.seq);
             seq.extend_from_slice(&right.seq[args.k..]);
-            let canonical = canonical_sequence(&seq);
-            if !seen_sequences.insert(canonical) {
-                continue;
-            }
-            bridges.push(LowCountBridgeCandidate { seq, ..candidate });
+            bridge_candidates.push(LowCountBridgeCandidate { seq, ..candidate });
             kept += 1;
             if kept >= args.component_spanning_max_bridges_per_pair {
                 break;
             }
         }
     }
-    bridges.sort_by(low_count_bridge_order);
+    bridge_candidates.sort_by(low_count_bridge_order);
+    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    bridge_candidates.retain(|candidate| seen_sequences.insert(canonical_sequence(&candidate.seq)));
+    let bridges = bridge_candidates;
 
     let mut virtual_records: Vec<VirtualSpanningRecord> = records
         .iter()
@@ -2648,15 +2650,18 @@ fn generate_component_spanning_candidates(
         });
         debug_assert_eq!(left.component, right.component);
     }
-    let (paths, completed_paths) = collect_component_spanning_paths(
-        &virtual_records,
-        args.k.saturating_sub(1).max(1),
-        args.component_spanning_max_paths,
-    );
+    let (paths, completed_paths, productive_starts, path_cap_rebalanced) =
+        collect_component_spanning_paths(
+            &virtual_records,
+            args.k.saturating_sub(1).max(1),
+            args.component_spanning_max_paths,
+        );
     let stats = ComponentSpanningStats {
         endpoint_pairs,
         bridge_records: bridges.len(),
         completed_paths,
+        productive_starts,
+        path_cap_rebalanced,
         candidate_paths: paths.len(),
         ..ComponentSpanningStats::default()
     };
@@ -2724,6 +2729,8 @@ fn low_count_bridge_order(
         })
         .then_with(|| left.graph_edges.cmp(&right.graph_edges))
         .then_with(|| left.seq.cmp(&right.seq))
+        .then_with(|| left.left_state.cmp(&right.left_state))
+        .then_with(|| left.right_state.cmp(&right.right_state))
 }
 
 fn select_component_spanning_output(
@@ -2920,7 +2927,7 @@ fn collect_component_spanning_paths(
     records: &[VirtualSpanningRecord],
     min_overlap: usize,
     max_completed: usize,
-) -> (Vec<ComponentSpanningPath>, usize) {
+) -> (Vec<ComponentSpanningPath>, usize, usize, bool) {
     let mut oriented = Vec::<SpanningOrientedRecord>::with_capacity(records.len() * 2);
     for (record, source) in records.iter().enumerate() {
         if source.seq.len() < min_overlap {
@@ -2977,26 +2984,35 @@ fn collect_component_spanning_paths(
         adjacency[left_state].dedup();
     }
 
-    let mut unique = HashMap::<Vec<u8>, SpanningPathValue>::new();
-    let mut completed = 0_usize;
-    let mut used = vec![false; records.len()];
-    for start in 0..oriented.len() {
-        if max_completed > 0 && completed >= max_completed {
-            break;
+    let productive_starts = adjacency.iter().filter(|edges| !edges.is_empty()).count();
+    let (mut unique, mut completed) = collect_component_spanning_paths_from_starts(
+        &oriented,
+        &adjacency,
+        records.len(),
+        max_completed,
+        None,
+    );
+    let path_cap_rebalanced =
+        max_completed > 0 && completed >= max_completed && productive_starts > 0;
+    if path_cap_rebalanced {
+        let base_quota = max_completed / productive_starts;
+        let extra_quotas = max_completed % productive_starts;
+        let mut quotas = vec![0_usize; oriented.len()];
+        let mut rank = 0_usize;
+        for (start, edges) in adjacency.iter().enumerate() {
+            if edges.is_empty() {
+                continue;
+            }
+            quotas[start] = base_quota + usize::from(rank < extra_quotas);
+            rank += 1;
         }
-        used[oriented[start].record] = true;
-        collect_component_spanning_path_dfs(
-            start,
+        (unique, completed) = collect_component_spanning_paths_from_starts(
             &oriented,
             &adjacency,
-            &mut used,
-            &mut vec![start],
-            &mut Vec::new(),
-            max_completed,
-            &mut completed,
-            &mut unique,
+            records.len(),
+            0,
+            Some(&quotas),
         );
-        used[oriented[start].record] = false;
     }
     let mut paths: Vec<ComponentSpanningPath> = unique
         .into_iter()
@@ -3014,7 +3030,45 @@ fn collect_component_spanning_paths(
             .then_with(|| right.seq.len().cmp(&left.seq.len()))
             .then_with(|| left.seq.cmp(&right.seq))
     });
-    (paths, completed)
+    (paths, completed, productive_starts, path_cap_rebalanced)
+}
+
+fn collect_component_spanning_paths_from_starts(
+    oriented: &[SpanningOrientedRecord],
+    adjacency: &[Vec<(usize, usize)>],
+    record_count: usize,
+    max_completed: usize,
+    start_quotas: Option<&[usize]>,
+) -> (HashMap<Vec<u8>, SpanningPathValue>, usize) {
+    let mut unique = HashMap::<Vec<u8>, SpanningPathValue>::new();
+    let mut completed = 0_usize;
+    let mut used = vec![false; record_count];
+    for start in 0..oriented.len() {
+        if max_completed > 0 && completed >= max_completed {
+            break;
+        }
+        let start_quota = start_quotas.map_or(0, |quotas| quotas[start]);
+        if start_quotas.is_some() && start_quota == 0 {
+            continue;
+        }
+        let mut start_completed = 0_usize;
+        used[oriented[start].record] = true;
+        collect_component_spanning_path_dfs(
+            start,
+            oriented,
+            adjacency,
+            &mut used,
+            &mut vec![start],
+            &mut Vec::new(),
+            max_completed,
+            &mut completed,
+            start_quota,
+            &mut start_completed,
+            &mut unique,
+        );
+        used[oriented[start].record] = false;
+    }
+    (unique, completed)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3027,9 +3081,13 @@ fn collect_component_spanning_path_dfs(
     overlaps: &mut Vec<usize>,
     max_completed: usize,
     completed: &mut usize,
+    max_start_completed: usize,
+    start_completed: &mut usize,
     unique: &mut HashMap<Vec<u8>, SpanningPathValue>,
 ) {
-    if max_completed > 0 && *completed >= max_completed {
+    if (max_completed > 0 && *completed >= max_completed)
+        || (max_start_completed > 0 && *start_completed >= max_start_completed)
+    {
         return;
     }
     let mut extended = false;
@@ -3051,6 +3109,8 @@ fn collect_component_spanning_path_dfs(
             overlaps,
             max_completed,
             completed,
+            max_start_completed,
+            start_completed,
             unique,
         );
         overlaps.pop();
@@ -3061,6 +3121,7 @@ fn collect_component_spanning_path_dfs(
         return;
     }
     *completed += 1;
+    *start_completed += 1;
     let mut seq = oriented[states[0]].seq.clone();
     for (&state, &overlap) in states.iter().skip(1).zip(overlaps.iter()) {
         seq.extend_from_slice(&oriented[state].seq[overlap..]);
@@ -3607,6 +3668,8 @@ fn write_summary(
         component_spanning.endpoint_pairs.to_string(),
         component_spanning.bridge_records.to_string(),
         component_spanning.completed_paths.to_string(),
+        component_spanning.productive_starts.to_string(),
+        py_bool(component_spanning.path_cap_rebalanced).to_string(),
         component_spanning.candidate_paths.to_string(),
         py_bool(component_spanning.selection_requested).to_string(),
         py_bool(component_spanning.selection_applied).to_string(),
@@ -3926,9 +3989,44 @@ mod tests {
                 seq: b"CCCCGGGGTTTT".to_vec(),
             },
         ];
-        let (paths, completed) = collect_component_spanning_paths(&records, 4, 100);
+        let (paths, completed, productive_starts, rebalanced) =
+            collect_component_spanning_paths(&records, 4, 100);
         assert!(completed > 0);
+        assert!(productive_starts > 0);
+        assert!(!rebalanced);
         assert!(paths.iter().any(|path| path.seq == b"AAAACCCCGGGGTTTT"));
+    }
+
+    #[test]
+    fn component_spanning_start_quotas_prevent_early_path_monopoly() {
+        let oriented = [
+            ("a0", b"AAAA".as_slice()),
+            ("a1", b"AAAC"),
+            ("a2", b"AAAG"),
+            ("late0", b"CCCC"),
+            ("late1", b"CCCT"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(record, (name, seq))| SpanningOrientedRecord {
+            record,
+            reverse: false,
+            name: name.to_string(),
+            component: "MinTx_c0".to_string(),
+            seq: seq.to_vec(),
+        })
+        .collect::<Vec<_>>();
+        let adjacency = vec![vec![(1, 3), (2, 3)], vec![], vec![], vec![(4, 3)], vec![]];
+        let quotas = vec![1, 0, 0, 1, 0];
+        let (paths, completed) = collect_component_spanning_paths_from_starts(
+            &oriented,
+            &adjacency,
+            oriented.len(),
+            0,
+            Some(&quotas),
+        );
+        assert_eq!(completed, 2);
+        assert!(paths.contains_key(&canonical_sequence(b"CCCCT")));
     }
 
     #[test]
