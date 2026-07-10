@@ -296,7 +296,7 @@ pub struct StitchArgs {
     #[arg(long)]
     pub component_spanning_singleton_terminal_walk: bool,
     /// Maximum singleton edges used to reach a solid node or dead end.
-    #[arg(long, default_value_t = 4)]
+    #[arg(long, default_value_t = 80)]
     pub component_spanning_singleton_terminal_max_edges: usize,
     /// Maximum bases added to either side of a component-spanning candidate.
     #[arg(long, default_value_t = 400)]
@@ -658,7 +658,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_read_unitigs: false,
         component_spanning_read_unitig_min_len: 80,
         component_spanning_singleton_terminal_walk: false,
-        component_spanning_singleton_terminal_max_edges: 4,
+        component_spanning_singleton_terminal_max_edges: 80,
         component_spanning_singleton_terminal_max_bases: 400,
         component_spanning_proper_mate_selection: false,
         component_spanning_proper_mate_min_span: 180,
