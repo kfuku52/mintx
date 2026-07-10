@@ -6057,6 +6057,24 @@ fn build_unitigs(solid: &SolidKmers, k: usize, min_len: usize) -> Vec<Unitig> {
     unitigs
 }
 
+pub(crate) fn build_unitig_sequences_from_kmer_counts(
+    counts: &HashMap<u64, u32>,
+    k: usize,
+    min_count: u32,
+    min_len: usize,
+) -> Vec<Vec<u8>> {
+    let solid = SolidKmers::from_unsorted(
+        counts
+            .iter()
+            .filter_map(|(&kmer, &count)| (count >= min_count).then_some((kmer, count)))
+            .collect(),
+    );
+    build_unitigs(&solid, k, min_len)
+        .into_iter()
+        .map(|unitig| unitig.seq)
+        .collect()
+}
+
 fn walk_unitig(
     unitigs: &mut Vec<Unitig>,
     solid: &SolidKmers,
@@ -38705,6 +38723,14 @@ mod tests {
         assert_eq!(
             unitigs[0].last_kmer,
             dna::encode_kmer(&seq[seq.len() - k..]).unwrap()
+        );
+        let counts = seq
+            .windows(k)
+            .map(|window| (dna::encode_kmer(window).unwrap(), 3))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(
+            build_unitig_sequences_from_kmer_counts(&counts, k, 2, 1),
+            vec![seq.to_vec()]
         );
     }
 

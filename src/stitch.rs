@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
 use flate2::read::MultiGzDecoder;
 
+use crate::assembler;
 use crate::dna;
 use crate::fastx::FastxReader;
 
@@ -132,6 +133,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_solid_read_kmers",
     "component_spanning_endpoint_pairs",
     "component_spanning_bridge_records",
+    "component_spanning_read_unitigs_enabled",
+    "component_spanning_read_unitig_min_len",
+    "component_spanning_read_unitigs",
     "component_spanning_completed_paths",
     "component_spanning_productive_starts",
     "component_spanning_path_cap_rebalanced",
@@ -267,6 +271,12 @@ pub struct StitchArgs {
     /// Maximum completed component-spanning paths inspected. Zero disables the cap.
     #[arg(long, default_value_t = 250_000)]
     pub component_spanning_max_paths: usize,
+    /// Add compacted read-graph unitigs to component-spanning diagnostics.
+    #[arg(long)]
+    pub component_spanning_read_unitigs: bool,
+    /// Minimum compacted read-graph unitig length for component-spanning diagnostics.
+    #[arg(long, default_value_t = 80)]
+    pub component_spanning_read_unitig_min_len: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -471,6 +481,7 @@ struct ComponentSpanningStats {
     solid_read_kmers: usize,
     endpoint_pairs: usize,
     bridge_records: usize,
+    read_unitigs: usize,
     completed_paths: usize,
     productive_starts: usize,
     path_cap_rebalanced: bool,
@@ -579,6 +590,8 @@ pub(crate) fn run_continuous_full(
         component_spanning_beam_width: 128,
         component_spanning_max_bridges_per_pair: 4,
         component_spanning_max_paths: 250_000,
+        component_spanning_read_unitigs: false,
+        component_spanning_read_unitig_min_len: 80,
         scan_revcomp_reads: true,
     })
 }
@@ -621,6 +634,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
     let mut terminal_base_counts = HashMap::<TerminalBaseKey, u32>::new();
     let mut component_read_kmer_counts = HashMap::<u64, u32>::new();
+    let mut component_read_unitig_kmer_counts = HashMap::<u64, u32>::new();
     let component_spanning_selection_requested =
         args.stitch_preset == StitchPreset::ContinuousFull && !args.no_component_spanning_selection;
     let component_spanning_selection_applied = component_spanning_selection_requested
@@ -638,6 +652,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &mut read_thread_counts,
         &mut terminal_base_counts,
         &mut component_read_kmer_counts,
+        &mut component_read_unitig_kmer_counts,
         component_spanning_generation_enabled,
     )?;
     let (component_spanning_candidates, mut component_spanning_stats) =
@@ -649,6 +664,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             let (candidates, mut stats) = generate_component_spanning_candidates(
                 &records,
                 &component_read_kmer_counts,
+                &component_read_unitig_kmer_counts,
                 &args,
             );
             stats.distinct_read_kmers = distinct_read_kmers;
@@ -1262,6 +1278,12 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     {
         bail!("component-spanning count, edge, beam, and bridge limits must be positive");
     }
+    if args.component_spanning_read_unitigs && args.component_spanning_read_unitig_min_len == 0 {
+        bail!("--component-spanning-read-unitig-min-len must be greater than zero");
+    }
+    if args.component_spanning_read_unitigs && args.component_spanning_candidates_out.is_none() {
+        bail!("--component-spanning-read-unitigs requires --component-spanning-candidates-out");
+    }
     Ok(())
 }
 
@@ -1380,6 +1402,7 @@ fn score_read_pairs(
     read_thread_counts: &mut HashMap<ReadThreadKey, u32>,
     terminal_base_counts: &mut HashMap<TerminalBaseKey, u32>,
     component_read_kmer_counts: &mut HashMap<u64, u32>,
+    component_read_unitig_kmer_counts: &mut HashMap<u64, u32>,
     collect_component_read_kmers: bool,
 ) -> Result<()> {
     let mut left_reader = FastxReader::from_path(&args.left)?;
@@ -1405,6 +1428,10 @@ fn score_read_pairs(
         if collect_component_read_kmers {
             count_canonical_kmers(&left, args.k, component_read_kmer_counts);
             count_canonical_kmers(&right, args.k, component_read_kmer_counts);
+            if args.component_spanning_read_unitigs {
+                count_forward_kmers(&left, args.k, component_read_unitig_kmer_counts);
+                count_forward_kmers(&right, args.k, component_read_unitig_kmer_counts);
+            }
         }
         process_pair(
             &left,
@@ -2508,6 +2535,21 @@ fn count_canonical_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u3
     }
 }
 
+fn count_forward_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>) {
+    if sequence.len() < k {
+        return;
+    }
+    for window in sequence.windows(k) {
+        let Some(kmer) = dna::encode_kmer(window) else {
+            continue;
+        };
+        counts
+            .entry(kmer)
+            .and_modify(|count| *count = count.saturating_add(1))
+            .or_insert(1);
+    }
+}
+
 #[inline]
 fn reverse_complement_kmer_code(mut code: u64, k: usize) -> u64 {
     let mut reverse = 0_u64;
@@ -2526,6 +2568,7 @@ fn canonical_kmer_code(code: u64, k: usize) -> u64 {
 fn generate_component_spanning_candidates(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
+    read_unitig_kmers: &HashMap<u64, u32>,
     args: &StitchArgs,
 ) -> (Vec<ComponentSpanningPath>, ComponentSpanningStats) {
     let oriented = spanning_source_orientations(records, args.k);
@@ -2631,6 +2674,11 @@ fn generate_component_spanning_candidates(
     let mut seen_sequences = HashSet::<Vec<u8>>::new();
     bridge_candidates.retain(|candidate| seen_sequences.insert(canonical_sequence(&candidate.seq)));
     let bridges = bridge_candidates;
+    let read_unitigs = if args.component_spanning_read_unitigs {
+        component_read_unitigs(records, read_unitig_kmers, args)
+    } else {
+        Vec::new()
+    };
 
     let mut virtual_records: Vec<VirtualSpanningRecord> = records
         .iter()
@@ -2650,6 +2698,7 @@ fn generate_component_spanning_candidates(
         });
         debug_assert_eq!(left.component, right.component);
     }
+    virtual_records.extend(read_unitigs.iter().cloned());
     let (paths, completed_paths, productive_starts, path_cap_rebalanced) =
         collect_component_spanning_paths(
             &virtual_records,
@@ -2659,6 +2708,7 @@ fn generate_component_spanning_candidates(
     let stats = ComponentSpanningStats {
         endpoint_pairs,
         bridge_records: bridges.len(),
+        read_unitigs: read_unitigs.len(),
         completed_paths,
         productive_starts,
         path_cap_rebalanced,
@@ -2666,6 +2716,59 @@ fn generate_component_spanning_candidates(
         ..ComponentSpanningStats::default()
     };
     (paths, stats)
+}
+
+fn component_read_unitigs(
+    records: &[Record],
+    read_kmers: &HashMap<u64, u32>,
+    args: &StitchArgs,
+) -> Vec<VirtualSpanningRecord> {
+    let mut component_postings = HashMap::<u64, Vec<&str>>::new();
+    for record in records {
+        for marker in unique_kmers(&record.seq, args.k, false) {
+            component_postings
+                .entry(marker)
+                .or_default()
+                .push(record.component.as_str());
+        }
+    }
+    for components in component_postings.values_mut() {
+        components.sort_unstable();
+        components.dedup();
+    }
+
+    assembler::build_unitig_sequences_from_kmer_counts(
+        read_kmers,
+        args.k,
+        args.component_spanning_min_count,
+        args.component_spanning_read_unitig_min_len,
+    )
+    .into_iter()
+    .enumerate()
+    .filter_map(|(index, seq)| {
+        let mut votes = BTreeMap::<&str, usize>::new();
+        for marker in unique_kmers(&seq, args.k, false) {
+            if let Some(components) = component_postings.get(&marker) {
+                for &component in components {
+                    *votes.entry(component).or_default() += 1;
+                }
+            }
+        }
+        let component = votes
+            .into_iter()
+            .max_by(|(left_name, left_votes), (right_name, right_votes)| {
+                left_votes
+                    .cmp(right_votes)
+                    .then_with(|| left_name.cmp(right_name))
+            })?
+            .0;
+        Some(VirtualSpanningRecord {
+            name: format!("{component}_read_unitig{}", index + 1),
+            component: component.to_string(),
+            seq,
+        })
+    })
+    .collect()
 }
 
 fn spanning_source_orientations(records: &[Record], k: usize) -> Vec<SpanningOrientedRecord> {
@@ -3667,6 +3770,9 @@ fn write_summary(
         component_spanning.solid_read_kmers.to_string(),
         component_spanning.endpoint_pairs.to_string(),
         component_spanning.bridge_records.to_string(),
+        py_bool(args.component_spanning_read_unitigs).to_string(),
+        args.component_spanning_read_unitig_min_len.to_string(),
+        component_spanning.read_unitigs.to_string(),
         component_spanning.completed_paths.to_string(),
         component_spanning.productive_starts.to_string(),
         py_bool(component_spanning.path_cap_rebalanced).to_string(),
@@ -3968,6 +4074,12 @@ mod tests {
         assert_eq!(counts.values().sum::<u32>(), 4);
         assert_eq!(counts.len(), 2);
         assert!(counts.values().all(|&count| count == 2));
+
+        let mut directed = HashMap::new();
+        count_forward_kmers(b"AAAC", 3, &mut directed);
+        count_forward_kmers(b"GTTT", 3, &mut directed);
+        assert_eq!(directed.values().sum::<u32>(), 4);
+        assert_eq!(directed.len(), 4);
     }
 
     #[test]
