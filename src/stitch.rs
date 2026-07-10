@@ -3440,6 +3440,147 @@ fn canonical_long_terminal_variants(
         .unwrap_or_default()
 }
 
+const CANONICAL_DOMINANT_TERMINAL_MIN_BASES: usize = 32;
+const CANONICAL_DOMINANT_TERMINAL_MAX_BASES: usize = 64;
+const CANONICAL_DOMINANT_TERMINAL_MIN_RATIO: u32 = 4;
+const UNSUPPORTED_PREFIX_QUARTET_MIN_SEQUENCE_KMERS: usize = 12;
+const UNSUPPORTED_PREFIX_QUARTET_MAX_SEQUENCE_KMERS: usize = 16;
+const UNSUPPORTED_PREFIX_QUARTET_MAX_INCUMBENTS: usize = 2;
+const UNSUPPORTED_PREFIX_QUARTET_MIN_PROPER_MATE_SUPPORT: u32 = 80;
+
+fn canonical_dominant_terminal_path(
+    sequence: &[u8],
+    prefix: bool,
+    solid_read_kmers: &HashMap<u64, u32>,
+    k: usize,
+) -> Option<CanonicalTerminalPath> {
+    if sequence.len() < k {
+        return None;
+    }
+    let terminal = if prefix {
+        &sequence[..k]
+    } else {
+        &sequence[sequence.len() - k..]
+    };
+    let mut node = dna::encode_kmer(terminal)?;
+    let empty_singletons = HashSet::new();
+    let mut bases = Vec::<u8>::new();
+    let mut visited = HashSet::<u64>::from([node]);
+    for _ in 0..CANONICAL_DOMINANT_TERMINAL_MAX_BASES {
+        let mut choices = canonical_terminal_graph_neighbors(
+            node,
+            prefix,
+            2,
+            solid_read_kmers,
+            &empty_singletons,
+            k,
+        );
+        if choices.is_empty() {
+            if prefix {
+                bases.reverse();
+            }
+            return Some(CanonicalTerminalPath {
+                bases,
+                dead_end: true,
+            });
+        }
+        choices.sort_by(|left, right| {
+            right
+                .2
+                .cmp(&left.2)
+                .then_with(|| left.0.cmp(&right.0))
+                .then_with(|| left.1.cmp(&right.1))
+        });
+        if choices.len() > 1
+            && choices[0].2
+                < choices[1]
+                    .2
+                    .saturating_mul(CANONICAL_DOMINANT_TERMINAL_MIN_RATIO)
+        {
+            return None;
+        }
+        let (base, next, _) = choices[0];
+        if !visited.insert(next) {
+            return None;
+        }
+        bases.push(base);
+        node = next;
+    }
+    None
+}
+
+fn canonical_dominant_terminal_completion(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    k: usize,
+) -> Option<(Vec<u8>, usize)> {
+    let prefix = canonical_dominant_terminal_path(sequence, true, solid_read_kmers, k)?;
+    let suffix = canonical_dominant_terminal_path(sequence, false, solid_read_kmers, k)?;
+    let (prefix_bases, suffix_bases, added) = if prefix.bases.is_empty()
+        && suffix.dead_end
+        && (CANONICAL_DOMINANT_TERMINAL_MIN_BASES..CANONICAL_DOMINANT_TERMINAL_MAX_BASES)
+            .contains(&suffix.bases.len())
+    {
+        let added = suffix.bases.len();
+        (prefix.bases, suffix.bases, added)
+    } else if suffix.bases.is_empty()
+        && prefix.dead_end
+        && (CANONICAL_DOMINANT_TERMINAL_MIN_BASES..CANONICAL_DOMINANT_TERMINAL_MAX_BASES)
+            .contains(&prefix.bases.len())
+    {
+        let added = prefix.bases.len();
+        (prefix.bases, suffix.bases, added)
+    } else {
+        return None;
+    };
+    let mut completed =
+        Vec::with_capacity(prefix_bases.len() + sequence.len() + suffix_bases.len());
+    completed.extend_from_slice(&prefix_bases);
+    completed.extend_from_slice(sequence);
+    completed.extend_from_slice(&suffix_bases);
+    Some((completed, added))
+}
+
+fn canonical_terminal_is_unobserved(
+    sequence: &[u8],
+    prefix: bool,
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> bool {
+    if sequence.len() < k {
+        return false;
+    }
+    let terminal = if prefix {
+        &sequence[..k]
+    } else {
+        &sequence[sequence.len() - k..]
+    };
+    dna::encode_kmer(terminal).is_some_and(|node| {
+        canonical_terminal_graph_neighbors(
+            node,
+            prefix,
+            1,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        )
+        .is_empty()
+    })
+}
+
+fn unsupported_prefix_quartet(sequence: &[u8]) -> Vec<Vec<u8>> {
+    b"ACGT"
+        .iter()
+        .map(|&base| {
+            let mut variant = Vec::with_capacity(sequence.len() + 1);
+            variant.push(base);
+            variant.extend_from_slice(sequence);
+            variant
+        })
+        .collect()
+}
+
 fn component_read_unitigs(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
@@ -3771,6 +3912,13 @@ fn add_component_spanning_proper_mate_candidates(
     args: &StitchArgs,
     stats: &mut ComponentSpanningStats,
 ) -> Vec<Record> {
+    let incumbent_gene_counts =
+        incumbents
+            .iter()
+            .fold(BTreeMap::<String, usize>::new(), |mut counts, record| {
+                *counts.entry(record.gene.clone()).or_default() += 1;
+                counts
+            });
     let mut seen_sequences: HashSet<Vec<u8>> = incumbents
         .iter()
         .map(|record| canonical_sequence(&record.seq))
@@ -3836,8 +3984,52 @@ fn add_component_spanning_proper_mate_candidates(
                 Vec::new()
             };
             let terminal_bubble = !variants.is_empty();
+            let dominant_completion = if !terminal_bubble
+                && candidate.members.len() <= 5
+                && args.component_spanning_singleton_terminal_walk
+            {
+                canonical_dominant_terminal_completion(&candidate.seq, solid_read_kmers, args.k)
+            } else {
+                None
+            };
+            let dominant_added_bases = dominant_completion
+                .as_ref()
+                .map(|(_, added)| *added)
+                .unwrap_or(0);
+            let unsupported_prefix = !terminal_bubble
+                && dominant_completion.is_none()
+                && args.component_spanning_singleton_terminal_walk
+                && candidate.members.len() == 4
+                && count >= UNSUPPORTED_PREFIX_QUARTET_MIN_PROPER_MATE_SUPPORT
+                && (args
+                    .k
+                    .saturating_mul(UNSUPPORTED_PREFIX_QUARTET_MIN_SEQUENCE_KMERS)
+                    ..args
+                        .k
+                        .saturating_mul(UNSUPPORTED_PREFIX_QUARTET_MAX_SEQUENCE_KMERS))
+                    .contains(&candidate.seq.len())
+                && incumbent_gene_counts.get(&gene).copied().unwrap_or(0)
+                    <= UNSUPPORTED_PREFIX_QUARTET_MAX_INCUMBENTS
+                && canonical_terminal_is_unobserved(
+                    &candidate.seq,
+                    true,
+                    solid_read_kmers,
+                    singleton_read_kmers,
+                    args.k,
+                )
+                && canonical_terminal_is_unobserved(
+                    &candidate.seq,
+                    false,
+                    solid_read_kmers,
+                    singleton_read_kmers,
+                    args.k,
+                );
             let sequences = if terminal_bubble {
                 variants
+            } else if let Some((completed, _)) = dominant_completion {
+                vec![completed]
+            } else if unsupported_prefix {
+                unsupported_prefix_quartet(&candidate.seq)
             } else {
                 vec![candidate.seq.clone()]
             };
@@ -3862,6 +4054,17 @@ fn add_component_spanning_proper_mate_candidates(
                             format!(
                                 " component_spanning_terminal_bubble_variant=1 \
                                  terminal_bubble_variant_index={}", variant_index + 1
+                            )
+                        } else if dominant_added_bases > 0 {
+                            format!(
+                                " component_spanning_dominant_terminal_extension=1 \
+                                dominant_terminal_added_bases={dominant_added_bases}"
+                            )
+                        } else if unsupported_prefix {
+                            format!(
+                                " component_spanning_unsupported_prefix_quartet=1 \
+                                 unsupported_prefix_variant_index={}",
+                                variant_index + 1
                             )
                         } else {
                             String::new()
@@ -5428,6 +5631,54 @@ mod tests {
         let mut expected = vec![expected_dead_end, expected_continuing];
         expected.sort();
         assert_eq!(variants, expected);
+    }
+
+    #[test]
+    fn canonical_dominant_terminal_completes_strong_dead_end_path() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let sequence = pseudo_bases(17, 60);
+        let suffix = pseudo_bases(19, 37);
+        let k = 25;
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut node = dna::encode_kmer(&sequence[sequence.len() - k..]).unwrap();
+        for &base in &suffix {
+            node = dna::successor(node, k, dna::enc_base(base).unwrap());
+            solid.insert(canonical_kmer_code(node, k), 8);
+        }
+        let competitor = b"ACGT"
+            .iter()
+            .copied()
+            .find(|&base| base != suffix[0])
+            .unwrap();
+        let terminal = dna::encode_kmer(&sequence[sequence.len() - k..]).unwrap();
+        let competitor_node = dna::successor(terminal, k, dna::enc_base(competitor).unwrap());
+        solid.insert(canonical_kmer_code(competitor_node, k), 2);
+
+        let (completed, added) =
+            canonical_dominant_terminal_completion(&sequence, &solid, k).unwrap();
+        let mut expected = sequence.clone();
+        expected.extend_from_slice(&suffix);
+        assert_eq!(added, 37);
+        assert_eq!(completed, expected);
+        assert_eq!(
+            unsupported_prefix_quartet(b"CG"),
+            vec![
+                b"ACG".to_vec(),
+                b"CCG".to_vec(),
+                b"GCG".to_vec(),
+                b"TCG".to_vec()
+            ]
+        );
     }
 
     #[test]
