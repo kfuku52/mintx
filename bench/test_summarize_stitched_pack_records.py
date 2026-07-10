@@ -29,10 +29,13 @@ class SummarizeStitchedPackRecordsTest(unittest.TestCase):
                 "AAAACCCCGGGGNNNNTTTTGGGGCCCC\n"
                 ">MinTx_c2_g1_i1 pair_graph_stitched_pack=0\n"
                 "AAAACCCCGGGG\n"
+                ">MinTx_c2_g1_i2 exact_overlap_path=1 path_record_count=2\n"
+                "ACGTACGTACGT\n"
             )
             truth.write_text(
                 ">g1_i1\nAAAACCCCGGGG\n"
                 ">g2_i1\nTTTTGGGGCCCC\n"
+                ">g3_i1\nACGTACGTACGT\n"
             )
             per_record.write_text(
                 "record_id\toutput_gene\toutput_isoform\tassigned\ttruth_gene\t"
@@ -41,6 +44,8 @@ class SummarizeStitchedPackRecordsTest(unittest.TestCase):
                 "MinTx_c1_g1_i1\tMinTx_c1_g1\tMinTx_c1_g1_i1\t1\tg1\tg1_i1\t"
                 "0.50000000\t1.00000000\t9\n"
                 "MinTx_c2_g1_i1\tMinTx_c2_g1\tMinTx_c2_g1_i1\t1\tg1\tg1_i1\t"
+                "1.00000000\t1.00000000\t9\n"
+                "MinTx_c2_g1_i2\tMinTx_c2_g1\tMinTx_c2_g1_i2\t1\tg3\tg3_i1\t"
                 "1.00000000\t1.00000000\t9\n"
             )
 
@@ -69,11 +74,15 @@ class SummarizeStitchedPackRecordsTest(unittest.TestCase):
             rows = read_tsv(out)
             metrics = read_tsv(summary)[0]
 
-        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["record_id"], "MinTx_c1_g1_i1")
         self.assertEqual(rows[0]["supported_truth_gene_count"], "2")
         self.assertEqual(rows[0]["kmer_multi_truth_gene"], "1")
-        self.assertEqual(metrics["stitched_records"], "1")
+        self.assertEqual(rows[1]["materialization_type"], "exact_overlap_path")
+        self.assertEqual(rows[1]["stitch_member_count"], "2")
+        self.assertEqual(metrics["stitched_records"], "2")
+        self.assertEqual(metrics["spacer_pack_records"], "1")
+        self.assertEqual(metrics["exact_overlap_path_records"], "1")
         self.assertEqual(metrics["kmer_multi_truth_gene_records"], "1")
         self.assertEqual(metrics["max_stitch_member_count"], "2")
 

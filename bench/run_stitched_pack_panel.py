@@ -37,6 +37,10 @@ def main() -> int:
     parser.add_argument("--max-selected-union-records", type=int, default=5)
     parser.add_argument("--min-selected-pack-stitch-links", type=int, default=1)
     parser.add_argument("--spacer-bases", type=int, default=100)
+    parser.add_argument("--emit-exact-overlap-paths", action="store_true")
+    parser.add_argument("--exact-path-min-overlap-bases", type=int, default=0)
+    parser.add_argument("--min-exact-path-records", type=int, default=2)
+    parser.add_argument("--max-exact-paths-per-group", type=int, default=3)
     parser.add_argument(
         "--materializer-backend",
         choices=("rust", "python"),
@@ -75,6 +79,12 @@ def main() -> int:
         parser.error("--materializer-warmup-runs must be non-negative")
     if args.materializer_resource_repeats <= 0:
         parser.error("--materializer-resource-repeats must be positive")
+    if args.emit_exact_overlap_paths and args.materializer_backend != "rust":
+        parser.error("--emit-exact-overlap-paths currently requires --materializer-backend rust")
+    if args.exact_path_min_overlap_bases < 0:
+        parser.error("--exact-path-min-overlap-bases must be non-negative")
+    if args.min_exact_path_records < 2:
+        parser.error("--min-exact-path-records must be at least 2")
     overlaps = parse_positive_ints(args.overlap_edges, "--overlap-edges")
     rows = read_tsv(args.manifest)
     if not rows:
@@ -194,6 +204,8 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
     dataset = required(row, "dataset")
     label = row.get("label") or "stitch"
     tool = f"{label}_overlap{overlap}"
+    if getattr(args, "emit_exact_overlap_paths", False):
+        tool += f"_exactpaths{args.max_exact_paths_per_group}"
     stem = safe_name(f"{dataset}_{tool}")
     out = args.outdir / f"{stem}.fa"
     detail = args.outdir / f"{stem}.pair_graph.tsv"
@@ -243,6 +255,18 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
             str(args.spacer_bases),
         ]
     )
+    if getattr(args, "emit_exact_overlap_paths", False):
+        cmd.extend(
+            [
+                "--emit-exact-overlap-paths",
+                "--exact-path-min-overlap-bases",
+                str(args.exact_path_min_overlap_bases),
+                "--min-exact-path-records",
+                str(args.min_exact_path_records),
+                "--max-exact-paths-per-group",
+                str(args.max_exact_paths_per_group),
+            ]
+        )
     resource_summary = row.get("summary", "")
     if args.measure_materializer_resources:
         for _ in range(args.materializer_warmup_runs):

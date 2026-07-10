@@ -87,6 +87,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "suppress_packed_source_records",
     "suppressed_source_records",
     "spacer_bases",
+    "emit_exact_overlap_paths",
+    "exact_path_min_overlap_bases",
+    "min_exact_path_records",
+    "max_exact_paths_per_group",
+    "exact_overlap_path_records",
+    "exact_overlap_path_members",
 ];
 
 #[derive(Args, Debug, Clone)]
@@ -131,6 +137,14 @@ pub struct StitchArgs {
     pub min_selected_pack_stitch_overlap_edges: usize,
     #[arg(long, default_value_t = 100)]
     pub spacer_bases: usize,
+    #[arg(long)]
+    pub emit_exact_overlap_paths: bool,
+    #[arg(long, default_value_t = 0)]
+    pub exact_path_min_overlap_bases: usize,
+    #[arg(long, default_value_t = 2)]
+    pub min_exact_path_records: usize,
+    #[arg(long, default_value_t = 3)]
+    pub max_exact_paths_per_group: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -202,6 +216,21 @@ struct Candidate {
     detail_idx: Option<usize>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OrientedRecord {
+    local: usize,
+    reverse: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ExactOverlapPath {
+    nodes: Vec<OrientedRecord>,
+    overlaps: Vec<usize>,
+    seq: Vec<u8>,
+    min_pair_support: u32,
+    total_pair_support: u64,
+}
+
 pub fn run(args: StitchArgs) -> Result<()> {
     validate_args(&args)?;
     let records = read_fasta(&args.assembly)?;
@@ -253,7 +282,14 @@ pub fn run(args: StitchArgs) -> Result<()> {
     let mut stitched_pack_records = 0_usize;
     let mut stitched_pack_members = 0_usize;
     let mut stitch_overlap_filtered = 0_usize;
+    let mut exact_overlap_path_records = 0_usize;
+    let mut exact_overlap_path_members = 0_usize;
     let mut selected_stats = Vec::<(usize, u64, u64, String)>::new();
+    let exact_path_min_overlap = if args.exact_path_min_overlap_bases == 0 {
+        args.k.saturating_sub(1).max(1)
+    } else {
+        args.exact_path_min_overlap_bases
+    };
 
     for group in &groups {
         let unique_counts = group_unique_counts(group, &record_kmers);
@@ -409,6 +445,67 @@ pub fn run(args: StitchArgs) -> Result<()> {
                 isoform,
             });
         }
+
+        if args.emit_exact_overlap_paths {
+            let source_canonical: HashSet<Vec<u8>> = records
+                .iter()
+                .chain(packed.iter())
+                .map(|record| canonical_sequence(&record.seq))
+                .collect();
+            let paths = select_exact_overlap_paths(
+                group,
+                &records,
+                exact_path_min_overlap,
+                args.min_exact_path_records,
+                args.max_exact_paths_per_group,
+                &source_canonical,
+            );
+            for path in paths {
+                let canonical = canonical_sequence(&path.seq);
+                if !seen_sequences.insert(canonical) {
+                    continue;
+                }
+                let isoform = *next_isoform.entry(group.gene.clone()).or_insert(1);
+                *next_isoform.get_mut(&group.gene).expect("gene inserted") += 1;
+                let path_id = format!("{}_i{}", group.gene, isoform);
+                let names = path
+                    .nodes
+                    .iter()
+                    .map(|node| records[group.records[node.local]].name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let orientations = path
+                    .nodes
+                    .iter()
+                    .map(|node| if node.reverse { "-" } else { "+" })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let overlaps = path
+                    .overlaps
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let header = format!(
+                    "{path_id} exact_overlap_path=1 path_record_count={} \
+                     path_records={names} path_orientations={orientations} \
+                     path_overlaps={overlaps} path_min_pair_support={} \
+                     path_total_pair_support={}",
+                    path.nodes.len(),
+                    path.min_pair_support,
+                    path.total_pair_support,
+                );
+                exact_overlap_path_records += 1;
+                exact_overlap_path_members += path.nodes.len();
+                packed.push(Record {
+                    name: path_id,
+                    header,
+                    seq: path.seq,
+                    gene: group.gene.clone(),
+                    isoform,
+                });
+            }
+        }
     }
 
     write_fasta(&args.out, records.iter().chain(packed.iter()))?;
@@ -425,6 +522,8 @@ pub fn run(args: StitchArgs) -> Result<()> {
         stitched_pack_records,
         stitched_pack_members,
         stitch_overlap_filtered,
+        exact_overlap_path_records,
+        exact_overlap_path_members,
     )?;
     println!("{}", args.out.display());
     println!("{}", args.detail_out.display());
@@ -450,6 +549,9 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     }
     if args.min_selected_pack_stitch_links == 0 || args.spacer_bases == 0 {
         bail!("stitch links and spacer bases must be positive");
+    }
+    if args.min_exact_path_records < 2 {
+        bail!("--min-exact-path-records must be at least 2");
     }
     Ok(())
 }
@@ -1057,6 +1159,172 @@ fn update_status(row: &mut Candidate, details: &mut [Candidate], status: &str) {
     }
 }
 
+fn select_exact_overlap_paths(
+    group: &Group,
+    records: &[Record],
+    min_overlap: usize,
+    min_records: usize,
+    max_paths: usize,
+    source_canonical: &HashSet<Vec<u8>>,
+) -> Vec<ExactOverlapPath> {
+    let mut oriented = Vec::<Vec<u8>>::with_capacity(group.records.len() * 2);
+    for &record_idx in &group.records {
+        oriented.push(records[record_idx].seq.clone());
+        oriented.push(dna::revcomp(&records[record_idx].seq));
+    }
+    let mut adjacency = vec![Vec::<(usize, usize)>::new(); oriented.len()];
+    for left in 0..oriented.len() {
+        for right in 0..oriented.len() {
+            if left / 2 == right / 2 {
+                continue;
+            }
+            let overlap = suffix_prefix_overlap(&oriented[left], &oriented[right], min_overlap);
+            if overlap > 0 && overlap < oriented[right].len() {
+                adjacency[left].push((right, overlap));
+            }
+        }
+        adjacency[left].sort_by(
+            |&(left_state, left_overlap), &(right_state, right_overlap)| {
+                right_overlap
+                    .cmp(&left_overlap)
+                    .then_with(|| left_state.cmp(&right_state))
+            },
+        );
+    }
+
+    let mut unique = HashMap::<Vec<u8>, ExactOverlapPath>::new();
+    let mut completed = 0_usize;
+    for start in 0..oriented.len() {
+        let mut used = vec![false; group.records.len()];
+        used[start / 2] = true;
+        collect_exact_overlap_paths(
+            start,
+            &adjacency,
+            &oriented,
+            group,
+            &mut used,
+            &mut vec![start],
+            &mut Vec::new(),
+            min_records,
+            source_canonical,
+            &mut unique,
+            &mut completed,
+        );
+    }
+    let mut paths: Vec<ExactOverlapPath> = unique.into_values().collect();
+    paths.sort_by(exact_overlap_path_order);
+    if max_paths > 0 {
+        paths.truncate(max_paths);
+    }
+    paths
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_exact_overlap_paths(
+    current: usize,
+    adjacency: &[Vec<(usize, usize)>],
+    oriented: &[Vec<u8>],
+    group: &Group,
+    used: &mut [bool],
+    states: &mut Vec<usize>,
+    overlaps: &mut Vec<usize>,
+    min_records: usize,
+    source_canonical: &HashSet<Vec<u8>>,
+    unique: &mut HashMap<Vec<u8>, ExactOverlapPath>,
+    completed: &mut usize,
+) {
+    const MAX_COMPLETED_PATHS_PER_GROUP: usize = 250_000;
+    if *completed >= MAX_COMPLETED_PATHS_PER_GROUP {
+        return;
+    }
+    let mut extended = false;
+    for &(next, overlap) in &adjacency[current] {
+        let local = next / 2;
+        if used[local] {
+            continue;
+        }
+        extended = true;
+        used[local] = true;
+        states.push(next);
+        overlaps.push(overlap);
+        collect_exact_overlap_paths(
+            next,
+            adjacency,
+            oriented,
+            group,
+            used,
+            states,
+            overlaps,
+            min_records,
+            source_canonical,
+            unique,
+            completed,
+        );
+        overlaps.pop();
+        states.pop();
+        used[local] = false;
+    }
+    if extended || states.len() < min_records {
+        return;
+    }
+    *completed += 1;
+    let mut seq = oriented[states[0]].clone();
+    for (&state, &overlap) in states.iter().skip(1).zip(overlaps.iter()) {
+        seq.extend_from_slice(&oriented[state][overlap..]);
+    }
+    let canonical = canonical_sequence(&seq);
+    if source_canonical.contains(&canonical) {
+        return;
+    }
+    let nodes: Vec<OrientedRecord> = states
+        .iter()
+        .map(|state| OrientedRecord {
+            local: state / 2,
+            reverse: state % 2 == 1,
+        })
+        .collect();
+    let supports: Vec<u32> = nodes
+        .windows(2)
+        .map(|pair| group.support(pair[0].local, pair[1].local))
+        .collect();
+    let candidate = ExactOverlapPath {
+        nodes,
+        overlaps: overlaps.clone(),
+        seq,
+        min_pair_support: supports.iter().copied().min().unwrap_or(0),
+        total_pair_support: supports.iter().map(|&value| value as u64).sum(),
+    };
+    match unique.get_mut(&canonical) {
+        Some(prior) if exact_overlap_path_order(&candidate, prior) == Ordering::Less => {
+            *prior = candidate;
+        }
+        None => {
+            unique.insert(canonical, candidate);
+        }
+        _ => {}
+    }
+}
+
+fn exact_overlap_path_order(left: &ExactOverlapPath, right: &ExactOverlapPath) -> Ordering {
+    right
+        .nodes
+        .len()
+        .cmp(&left.nodes.len())
+        .then_with(|| right.min_pair_support.cmp(&left.min_pair_support))
+        .then_with(|| right.total_pair_support.cmp(&left.total_pair_support))
+        .then_with(|| right.seq.len().cmp(&left.seq.len()))
+        .then_with(|| left.seq.cmp(&right.seq))
+}
+
+fn canonical_sequence(sequence: &[u8]) -> Vec<u8> {
+    let reverse = dna::revcomp(sequence);
+    if reverse.as_slice() < sequence {
+        reverse
+    } else {
+        sequence.to_vec()
+    }
+}
+
 fn sequence_shape(record_ids: &[usize], records: &[Record], min_overlap: usize) -> Shape {
     if record_ids.is_empty() {
         return Shape::default();
@@ -1307,6 +1575,8 @@ fn write_summary(
     stitched_records: usize,
     stitched_members: usize,
     overlap_filtered: usize,
+    exact_overlap_path_records: usize,
+    exact_overlap_path_members: usize,
 ) -> Result<()> {
     ensure_parent(path)?;
     let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
@@ -1349,6 +1619,16 @@ fn write_summary(
         "False".to_string(),
         "0".to_string(),
         args.spacer_bases.to_string(),
+        py_bool(args.emit_exact_overlap_paths).to_string(),
+        if args.exact_path_min_overlap_bases == 0 {
+            args.k.saturating_sub(1).max(1).to_string()
+        } else {
+            args.exact_path_min_overlap_bases.to_string()
+        },
+        args.min_exact_path_records.to_string(),
+        args.max_exact_paths_per_group.to_string(),
+        exact_overlap_path_records.to_string(),
+        exact_overlap_path_members.to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -1447,6 +1727,42 @@ mod tests {
         assert_eq!(shape.overlap_edges, 2);
         assert_eq!(shape.longest_path, 3);
         assert_eq!(shape.max_overlap, 4);
+    }
+
+    #[test]
+    fn exact_overlap_paths_orient_and_merge_records() {
+        let records = vec![
+            test_record("a", b"AAAACCCC"),
+            test_record("b", b"CCCCGGGG"),
+            test_record("c", b"AAAACCCC"),
+        ];
+        let group = Group {
+            gene: "g".to_string(),
+            records: vec![0, 1],
+            support: vec![0, 7, 7, 0],
+        };
+        let paths = select_exact_overlap_paths(&group, &records, 4, 2, 0, &HashSet::new());
+        assert_eq!(paths.len(), 1);
+        assert_eq!(
+            canonical_sequence(&paths[0].seq),
+            canonical_sequence(b"AAAACCCCGGGG")
+        );
+        assert_eq!(paths[0].nodes.len(), 2);
+        assert_eq!(paths[0].overlaps, vec![4]);
+        assert_eq!(paths[0].min_pair_support, 7);
+    }
+
+    #[test]
+    fn exact_overlap_paths_skip_existing_sequence() {
+        let records = vec![test_record("a", b"AAAACCCC"), test_record("b", b"CCCCGGGG")];
+        let group = Group {
+            gene: "g".to_string(),
+            records: vec![0, 1],
+            support: vec![0, 1, 1, 0],
+        };
+        let existing = HashSet::from([canonical_sequence(b"AAAACCCCGGGG")]);
+        let paths = select_exact_overlap_paths(&group, &records, 4, 2, 0, &existing);
+        assert!(paths.is_empty());
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {

@@ -99,6 +99,47 @@ class RunStitchedPackPanelTest(unittest.TestCase):
             ["target/release/mintx", "stitch"],
         )
 
+    def test_run_materialize_enables_exact_overlap_paths(self) -> None:
+        args = argparse.Namespace(
+            outdir=Path("/tmp/out"),
+            k=25,
+            min_anchor_kmers=3,
+            min_pack_records=3,
+            max_pack_records=4,
+            max_packs_per_group=3,
+            min_linked_pair_fraction=0.5,
+            min_total_pair_link_reads=1,
+            max_selected_jaccard=0.8,
+            max_selected_union_records=5,
+            min_selected_pack_stitch_links=1,
+            spacer_bases=100,
+            emit_exact_overlap_paths=True,
+            exact_path_min_overlap_bases=0,
+            min_exact_path_records=2,
+            max_exact_paths_per_group=6,
+            materializer_backend="rust",
+            mintx_bin=Path("target/release/mintx"),
+            measure_materializer_resources=False,
+            materializer_warmup_runs=0,
+            materializer_resource_repeats=1,
+        )
+        row = {
+            "dataset": "seed1",
+            "label": "rust",
+            "assembly": "assembly.fa",
+            "left": "left.fq",
+            "right": "right.fq",
+            "truth": "truth.fa",
+            "summary": "summary.tsv",
+        }
+        with mock.patch.object(panel.subprocess, "run") as run:
+            output = panel.run_materialize(row, 2, args)
+
+        command = run.call_args.args[0]
+        self.assertEqual(output["tool"], "rust_overlap2_exactpaths6")
+        self.assertIn("--emit-exact-overlap-paths", command)
+        self.assertEqual(command[command.index("--max-exact-paths-per-group") + 1], "6")
+
     def test_parse_peak_rss_bytes_supports_macos_and_gnu_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "time.log"
