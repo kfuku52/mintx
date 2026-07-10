@@ -1,6 +1,6 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
-use std::fs::{copy, create_dir_all, remove_file, File, OpenOptions};
+use std::fs::{copy, create_dir_all, remove_file, rename, File, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use clap::{Args, ValueEnum};
 
 use crate::dna;
 use crate::fastx;
+use crate::stitch;
 use crate::swissprot::{
     self, SwissProtAnnotationStats, SwissProtEnsureOptions, SwissProtGuideMode,
 };
@@ -96,7 +97,7 @@ pub struct AssembleArgs {
     pub output: PathBuf,
 
     /// Primary FASTA content written to --output.
-    #[arg(long, value_enum, default_value_t = PrimaryOutputMode::Unitigs)]
+    #[arg(long, value_enum, default_value_t = PrimaryOutputMode::ContinuousFull)]
     pub primary_output_mode: PrimaryOutputMode,
 
     /// Optional key/value report path.
@@ -1289,6 +1290,8 @@ pub enum OverflowMode {
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 pub enum PrimaryOutputMode {
+    /// Write residual-selected continuous transcript paths to --output.
+    ContinuousFull,
     /// Write compacted unitigs to --output.
     Unitigs,
     /// Write final component-path records to --output.
@@ -2821,6 +2824,7 @@ struct PhaseTimings {
     component_junction_paths_ms: u128,
     write_component_paths_ms: u128,
     write_source_sink_ms: u128,
+    continuous_full_ms: u128,
     swissprot_ms: u128,
 }
 
@@ -2963,9 +2967,15 @@ fn edge_mask(to: u64) -> u8 {
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
     let pipeline_start = Instant::now();
+    let requested_min_count = args.min_count;
+    let primary_output_continuous_full =
+        args.primary_output_mode == PrimaryOutputMode::ContinuousFull;
     validate_counter_args(&args)?;
     let auto_degraded = resolve_auto_degraded_component_preset(&mut args)?;
     apply_component_preset(&mut args);
+    if primary_output_continuous_full {
+        args.min_count = requested_min_count;
+    }
     apply_component_exact_delete_prune_preset(&mut args);
     apply_component_terminal_trim_preset(&mut args);
     apply_read_terminal_extend_preset(&mut args);
@@ -2977,7 +2987,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     let primary_output_component_paths =
         args.primary_output_mode == PrimaryOutputMode::ComponentPaths;
-    let primary_output_unitigs = args.primary_output_mode == PrimaryOutputMode::Unitigs;
+    let primary_output_unitigs =
+        primary_output_continuous_full || args.primary_output_mode == PrimaryOutputMode::Unitigs;
     let component_output_requested = primary_output_component_paths
         || args.component_paths.is_some()
         || args.component_confidence.is_some()
@@ -3635,6 +3646,44 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         write_component_source_sink_candidate_records(path, component_inference, &unitigs, args.k)?;
     }
     phase_timings.write_source_sink_ms = elapsed_ms(phase_start);
+
+    let phase_start = Instant::now();
+    if primary_output_continuous_full {
+        let temporary_output = path_with_suffix(&args.output, ".continuous-full.tmp.fa");
+        let detail_output = path_with_suffix(&args.output, ".stitch.detail.tsv");
+        let summary_output = path_with_suffix(&args.output, ".stitch.summary.tsv");
+        if temporary_output.exists() {
+            remove_file(&temporary_output).with_context(|| {
+                format!(
+                    "failed to remove stale continuous-full output {}",
+                    temporary_output.display()
+                )
+            })?;
+        }
+        let stitched = stitch::run_continuous_full(
+            &args.output,
+            &args.left,
+            args.right.as_deref(),
+            &temporary_output,
+            &detail_output,
+            &summary_output,
+            args.k,
+        )?;
+        rename(&temporary_output, &args.output).with_context(|| {
+            format!(
+                "failed to replace {} with continuous-full output {}",
+                args.output.display(),
+                temporary_output.display()
+            )
+        })?;
+        output_stats = OutputStats {
+            records: stitched.records,
+            bases: stitched.bases,
+            n50: stitched.n50,
+            max_len: stitched.max_len,
+        };
+    }
+    phase_timings.continuous_full_ms = elapsed_ms(phase_start);
 
     let phase_start = Instant::now();
     let swissprot_stats = swissprot::annotate_output_with_swissprot(
@@ -6105,6 +6154,12 @@ fn copy_component_primary_output(primary_path: &Path, component_path: &Path) -> 
     Ok(())
 }
 
+fn path_with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut value = path.as_os_str().to_os_string();
+    value.push(suffix);
+    PathBuf::from(value)
+}
+
 fn write_gfa(path: &Path, unitigs: &[Unitig], solid: &SolidKmers, k: usize) -> Result<usize> {
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
@@ -6461,6 +6516,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         writer,
         "phase_write_source_sink_ms\t{}",
         stats.phase_timings.write_source_sink_ms
+    )?;
+    writeln!(
+        writer,
+        "phase_continuous_full_ms\t{}",
+        stats.phase_timings.continuous_full_ms
     )?;
     writeln!(
         writer,
@@ -10917,6 +10977,7 @@ fn path_mode_name(mode: PathMode) -> &'static str {
 
 fn primary_output_mode_name(mode: PrimaryOutputMode) -> &'static str {
     match mode {
+        PrimaryOutputMode::ContinuousFull => "continuous-full",
         PrimaryOutputMode::Unitigs => "unitigs",
         PrimaryOutputMode::ComponentPaths => "component-paths",
     }

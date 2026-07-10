@@ -220,6 +220,14 @@ pub struct StitchArgs {
     pub scan_revcomp_reads: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct StitchOutputStats {
+    pub records: usize,
+    pub bases: usize,
+    pub n50: usize,
+    pub max_len: usize,
+}
+
 #[derive(Clone, Debug)]
 struct Record {
     name: String,
@@ -359,7 +367,68 @@ struct EndpointIndex {
     oriented: Vec<Vec<Vec<u8>>>,
 }
 
-pub fn run(mut args: StitchArgs) -> Result<()> {
+pub fn run(args: StitchArgs) -> Result<()> {
+    let output = args.out.clone();
+    let detail = args.detail_out.clone();
+    let summary = args.summary_out.clone();
+    run_inner(args)?;
+    println!("{}", output.display());
+    println!("{}", detail.display());
+    println!("{}", summary.display());
+    Ok(())
+}
+
+pub(crate) fn run_continuous_full(
+    assembly: &Path,
+    left: &Path,
+    right: Option<&Path>,
+    out: &Path,
+    detail_out: &Path,
+    summary_out: &Path,
+    k: usize,
+) -> Result<StitchOutputStats> {
+    run_inner(StitchArgs {
+        stitch_preset: StitchPreset::ContinuousFull,
+        assembly: assembly.to_path_buf(),
+        left: left.to_path_buf(),
+        right: right.map(Path::to_path_buf),
+        out: out.to_path_buf(),
+        detail_out: detail_out.to_path_buf(),
+        summary_out: summary_out.to_path_buf(),
+        k,
+        min_anchor_kmers: 3,
+        min_pack_records: 3,
+        max_pack_records: 4,
+        max_packs_per_group: 3,
+        min_linked_pair_fraction: 0.5,
+        min_total_pair_link_reads: 1,
+        max_selected_jaccard: 0.8,
+        max_selected_union_records: 0,
+        min_pack_overlap_bases: 25,
+        stitch_selected_packs: false,
+        min_selected_pack_stitch_links: 1,
+        min_selected_pack_stitch_overlap_edges: 0,
+        spacer_bases: 100,
+        emit_exact_overlap_paths: false,
+        exact_path_min_overlap_bases: 0,
+        min_exact_path_records: 2,
+        max_exact_paths_per_group: 3,
+        emit_read_thread_paths: false,
+        read_thread_anchor_bases: 25,
+        read_thread_min_support: 2,
+        read_thread_max_connector_bases: 100,
+        max_read_thread_paths_per_group: 3,
+        extend_materialized_path_terminals: false,
+        terminal_extension_max_bases: 8,
+        terminal_extension_min_support: 2,
+        residual_select_materialized_paths: false,
+        max_materialized_paths_per_group: 3,
+        materialized_paths_only: false,
+        scan_revcomp_reads: true,
+    })
+}
+
+fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     apply_stitch_preset(&mut args);
     validate_args(&args)?;
     let records = read_fasta(&args.assembly)?;
@@ -826,6 +895,12 @@ pub fn run(mut args: StitchArgs) -> Result<()> {
         })
         .count();
     let output_records = retained_sources.len() + retained_packed.len();
+    let output_stats = stitch_output_stats(
+        retained_sources
+            .iter()
+            .copied()
+            .chain(retained_packed.iter().copied()),
+    );
     write_fasta(
         &args.out,
         retained_sources
@@ -863,10 +938,32 @@ pub fn run(mut args: StitchArgs) -> Result<()> {
         suppressed_sources,
         suppressed_packs,
     )?;
-    println!("{}", args.out.display());
-    println!("{}", args.detail_out.display());
-    println!("{}", args.summary_out.display());
-    Ok(())
+    Ok(output_stats)
+}
+
+fn stitch_output_stats<'a>(records: impl Iterator<Item = &'a Record>) -> StitchOutputStats {
+    let mut lengths = records.map(|record| record.seq.len()).collect::<Vec<_>>();
+    if lengths.is_empty() {
+        return StitchOutputStats::default();
+    }
+    let bases = lengths.iter().sum();
+    let max_len = lengths.iter().copied().max().unwrap_or(0);
+    lengths.sort_unstable_by(|left, right| right.cmp(left));
+    let mut cumulative = 0_usize;
+    let mut n50 = 0_usize;
+    for &length in &lengths {
+        cumulative += length;
+        if cumulative * 2 >= bases {
+            n50 = length;
+            break;
+        }
+    }
+    StitchOutputStats {
+        records: lengths.len(),
+        bases,
+        n50,
+        max_len,
+    }
 }
 
 fn apply_stitch_preset(args: &mut StitchArgs) {
@@ -2843,6 +2940,20 @@ mod tests {
         assert!(selected.contains(&1));
         assert!(selected.contains(&2));
         assert!(!selected.contains(&3));
+    }
+
+    #[test]
+    fn stitch_output_stats_report_final_fasta_lengths() {
+        let records = vec![
+            test_record("a", b"AAAAAAAA"),
+            test_record("b", b"CCCC"),
+            test_record("c", b"GG"),
+        ];
+        let stats = stitch_output_stats(records.iter());
+        assert_eq!(stats.records, 3);
+        assert_eq!(stats.bases, 14);
+        assert_eq!(stats.n50, 8);
+        assert_eq!(stats.max_len, 8);
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {
