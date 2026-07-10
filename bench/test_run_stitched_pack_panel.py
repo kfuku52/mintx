@@ -35,7 +35,11 @@ class RunStitchedPackPanelTest(unittest.TestCase):
             max_selected_union_records=5,
             min_selected_pack_stitch_links=1,
             spacer_bases=100,
+            materializer_backend="python",
+            mintx_bin=Path("target/release/mintx"),
             measure_materializer_resources=False,
+            materializer_warmup_runs=0,
+            materializer_resource_repeats=1,
         )
         row = {
             "dataset": "seed 1",
@@ -58,6 +62,43 @@ class RunStitchedPackPanelTest(unittest.TestCase):
         self.assertIn("--min-selected-pack-stitch-overlap-edges", command)
         self.assertIn("2", command)
 
+    def test_run_materialize_uses_rust_backend(self) -> None:
+        args = argparse.Namespace(
+            outdir=Path("/tmp/out"),
+            k=25,
+            min_anchor_kmers=3,
+            min_pack_records=3,
+            max_pack_records=4,
+            max_packs_per_group=3,
+            min_linked_pair_fraction=0.5,
+            min_total_pair_link_reads=1,
+            max_selected_jaccard=0.8,
+            max_selected_union_records=5,
+            min_selected_pack_stitch_links=1,
+            spacer_bases=100,
+            materializer_backend="rust",
+            mintx_bin=Path("target/release/mintx"),
+            measure_materializer_resources=False,
+            materializer_warmup_runs=0,
+            materializer_resource_repeats=1,
+        )
+        row = {
+            "dataset": "seed1",
+            "label": "rust",
+            "assembly": "assembly.fa",
+            "left": "left.fq",
+            "right": "right.fq",
+            "truth": "truth.fa",
+            "summary": "summary.tsv",
+        }
+        with mock.patch.object(panel.subprocess, "run") as run:
+            panel.run_materialize(row, 2, args)
+
+        self.assertEqual(
+            run.call_args.args[0][:2],
+            ["target/release/mintx", "stitch"],
+        )
+
     def test_parse_peak_rss_bytes_supports_macos_and_gnu_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "time.log"
@@ -65,6 +106,17 @@ class RunStitchedPackPanelTest(unittest.TestCase):
             self.assertEqual(panel.parse_peak_rss_bytes(log), 12345678)
             log.write_text("Maximum resident set size (kbytes): 4321\n")
             self.assertEqual(panel.parse_peak_rss_bytes(log), 4321 * 1024)
+
+    def test_aggregate_run_results_uses_median_time_and_max_rss(self) -> None:
+        results = [
+            panel.RunResult(0.9, 0, 10, Path("slow.log")),
+            panel.RunResult(0.1, 0, 20, Path("fast.log")),
+            panel.RunResult(0.2, 0, 15, Path("median.log")),
+        ]
+        result = panel.aggregate_run_results(results)
+        self.assertEqual(result.seconds, 0.2)
+        self.assertEqual(result.peak_rss_bytes, 20)
+        self.assertEqual(result.log, Path("median.log"))
 
     def test_pipeline_resource_summary_combines_sequential_stage_peak(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

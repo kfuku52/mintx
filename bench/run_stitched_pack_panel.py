@@ -38,11 +38,23 @@ def main() -> int:
     parser.add_argument("--min-selected-pack-stitch-links", type=int, default=1)
     parser.add_argument("--spacer-bases", type=int, default=100)
     parser.add_argument(
+        "--materializer-backend",
+        choices=("rust", "python"),
+        default="rust",
+    )
+    parser.add_argument(
+        "--mintx-bin",
+        type=Path,
+        default=ROOT / "target" / "release" / "mintx",
+    )
+    parser.add_argument(
         "--measure-materializer-resources",
         action=argparse.BooleanOptionalAction,
         default=True,
         help="measure stitch time/RSS and combine them with source assembly resources",
     )
+    parser.add_argument("--materializer-warmup-runs", type=int, default=0)
+    parser.add_argument("--materializer-resource-repeats", type=int, default=1)
     parser.add_argument(
         "--quality-metric",
         default="eval_gene_isoform_coverage_hit_single_record_supported_transcript_fraction",
@@ -59,6 +71,10 @@ def main() -> int:
 
     if args.k <= 0:
         parser.error("-k must be positive")
+    if args.materializer_warmup_runs < 0:
+        parser.error("--materializer-warmup-runs must be non-negative")
+    if args.materializer_resource_repeats <= 0:
+        parser.error("--materializer-resource-repeats must be positive")
     overlaps = parse_positive_ints(args.overlap_edges, "--overlap-edges")
     rows = read_tsv(args.manifest)
     if not rows:
@@ -182,58 +198,71 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
     out = args.outdir / f"{stem}.fa"
     detail = args.outdir / f"{stem}.pair_graph.tsv"
     summary = args.outdir / f"{stem}.pair_graph.summary.tsv"
-    cmd = [
-        sys.executable,
-        str(MATERIALIZER),
-        "--assembly",
-        required(row, "assembly"),
-        "--left",
-        required(row, "left"),
-        "--right",
-        required(row, "right"),
-        "--out",
-        str(out),
-        "--detail-out",
-        str(detail),
-        "--summary-out",
-        str(summary),
-        "-k",
-        str(args.k),
-        "--min-anchor-kmers",
-        str(args.min_anchor_kmers),
-        "--min-pack-records",
-        str(args.min_pack_records),
-        "--max-pack-records",
-        str(args.max_pack_records),
-        "--max-packs-per-group",
-        str(args.max_packs_per_group),
-        "--min-linked-pair-fraction",
-        str(args.min_linked_pair_fraction),
-        "--min-total-pair-link-reads",
-        str(args.min_total_pair_link_reads),
-        "--max-selected-jaccard",
-        str(args.max_selected_jaccard),
-        "--max-selected-union-records",
-        str(args.max_selected_union_records),
-        "--stitch-selected-packs",
-        "--min-selected-pack-stitch-links",
-        str(args.min_selected_pack_stitch_links),
-        "--min-selected-pack-stitch-overlap-edges",
-        str(overlap),
-        "--spacer-bases",
-        str(args.spacer_bases),
-    ]
+    if args.materializer_backend == "rust":
+        cmd = [str(args.mintx_bin), "stitch"]
+    else:
+        cmd = [sys.executable, str(MATERIALIZER)]
+    cmd.extend(
+        [
+            "--assembly",
+            required(row, "assembly"),
+            "--left",
+            required(row, "left"),
+            "--right",
+            required(row, "right"),
+            "--out",
+            str(out),
+            "--detail-out",
+            str(detail),
+            "--summary-out",
+            str(summary),
+            "-k",
+            str(args.k),
+            "--min-anchor-kmers",
+            str(args.min_anchor_kmers),
+            "--min-pack-records",
+            str(args.min_pack_records),
+            "--max-pack-records",
+            str(args.max_pack_records),
+            "--max-packs-per-group",
+            str(args.max_packs_per_group),
+            "--min-linked-pair-fraction",
+            str(args.min_linked_pair_fraction),
+            "--min-total-pair-link-reads",
+            str(args.min_total_pair_link_reads),
+            "--max-selected-jaccard",
+            str(args.max_selected_jaccard),
+            "--max-selected-union-records",
+            str(args.max_selected_union_records),
+            "--stitch-selected-packs",
+            "--min-selected-pack-stitch-links",
+            str(args.min_selected_pack_stitch_links),
+            "--min-selected-pack-stitch-overlap-edges",
+            str(overlap),
+            "--spacer-bases",
+            str(args.spacer_bases),
+        ]
+    )
     resource_summary = row.get("summary", "")
     if args.measure_materializer_resources:
-        result = run_measured_command(stem, cmd, args.outdir)
-        if result.returncode != 0:
-            raise subprocess.CalledProcessError(result.returncode, cmd)
+        for _ in range(args.materializer_warmup_runs):
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+        results = [
+            run_measured_command(f"{stem}.repeat{repeat + 1}", cmd, args.outdir)
+            for repeat in range(args.materializer_resource_repeats)
+        ]
+        for result in results:
+            if result.returncode != 0:
+                raise subprocess.CalledProcessError(result.returncode, cmd)
+        result = aggregate_run_results(results)
         resource_summary = write_pipeline_resource_summary(
             row=row,
             tool=tool,
             assembly=out,
             result=result,
             out=args.outdir / f"{stem}.resource.summary.tsv",
+            warmup_runs=args.materializer_warmup_runs,
+            measurement_repeats=args.materializer_resource_repeats,
         )
     else:
         subprocess.run(cmd, check=True)
@@ -270,6 +299,24 @@ def run_measured_command(name: str, cmd: list[str], outdir: Path) -> RunResult:
     )
 
 
+def aggregate_run_results(results: list[RunResult]) -> RunResult:
+    if not results:
+        raise ValueError("cannot aggregate empty run results")
+    ordered = sorted(results, key=lambda result: result.seconds)
+    representative = ordered[len(ordered) // 2]
+    peak_values = [
+        result.peak_rss_bytes
+        for result in results
+        if result.peak_rss_bytes is not None
+    ]
+    return RunResult(
+        seconds=representative.seconds,
+        returncode=max(result.returncode for result in results),
+        peak_rss_bytes=max(peak_values) if peak_values else None,
+        log=representative.log,
+    )
+
+
 def time_prefix() -> list[str]:
     time_bin = shutil.which("time") or "/usr/bin/time"
     if sys.platform == "darwin":
@@ -296,6 +343,8 @@ def write_pipeline_resource_summary(
     assembly: Path,
     result: RunResult,
     out: Path,
+    warmup_runs: int = 0,
+    measurement_repeats: int = 1,
 ) -> str:
     base = source_summary_row(row.get("summary", ""), required(row, "assembly"))
     base_seconds = parse_float(base.get("seconds", ""))
@@ -319,6 +368,8 @@ def write_pipeline_resource_summary(
             "stitch_peak_rss_bytes": "" if stage_rss is None else str(stage_rss),
             "resource_measurement": "sequential_stage_max",
             "resource_log": str(result.log),
+            "stitch_resource_warmup_runs": str(warmup_runs),
+            "stitch_resource_measurement_repeats": str(measurement_repeats),
         }
     )
     write_tsv(out, [combined], list(combined))

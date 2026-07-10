@@ -1,0 +1,1461 @@
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{create_dir_all, File};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use clap::Args;
+use flate2::read::MultiGzDecoder;
+
+use crate::dna;
+use crate::fastx::FastxReader;
+
+const DETAIL_FIELDS: &[&str] = &[
+    "pack_id",
+    "output_gene",
+    "pack_record_count",
+    "pack_records",
+    "effective_pack_record_count",
+    "effective_pack_records",
+    "dropped_shared_records",
+    "selected_pack_max_prior_kmer_jaccard",
+    "record_pairs",
+    "linked_record_pairs",
+    "linked_record_pair_fraction",
+    "total_pair_link_reads",
+    "external_pair_link_reads",
+    "internal_pair_link_fraction",
+    "min_pair_link_reads",
+    "max_pair_link_reads",
+    "mean_pair_link_reads",
+    "mean_record_anchor_reads",
+    "min_record_anchor_reads",
+    "group_unique_kmers_sum",
+    "group_unique_kmers_min",
+    "core_record_count",
+    "core_records",
+    "variable_record_count",
+    "variable_records",
+    "contained_record_pairs",
+    "terminal_overlap_edges",
+    "max_terminal_overlap_bases",
+    "max_overlap_path_records",
+    "overlap_path_fraction",
+    "stitch_member_count",
+    "selection_score",
+    "score",
+    "status",
+];
+
+const SUMMARY_FIELDS: &[&str] = &[
+    "input_records",
+    "output_records",
+    "groups",
+    "candidate_packs",
+    "selected_packs",
+    "groups_with_selected_packs",
+    "duplicate_sequence_packs",
+    "mean_selected_pack_records",
+    "mean_selected_total_pair_link_reads",
+    "mean_selected_min_pair_link_reads",
+    "max_selected_union_records",
+    "max_selected_max_size_packs",
+    "max_selected_pack_kmer_jaccard",
+    "selected_pack_kmer_jaccard_filtered",
+    "stitch_selected_packs",
+    "min_selected_pack_stitch_links",
+    "min_selected_pack_stitch_overlap_edges",
+    "stitched_pack_records",
+    "stitched_pack_members",
+    "selected_pack_stitch_overlap_filtered",
+    "unique_kmer_sum_penalty",
+    "min_pack_overlap_bases",
+    "overlap_path_score_bonus",
+    "containment_score_bonus",
+    "external_link_penalty",
+    "internal_link_fraction_bonus",
+    "core_records_per_group",
+    "core_record_score_bonus",
+    "target_variable_records",
+    "variable_target_penalty",
+    "candidate_core_records_per_group",
+    "candidate_core_min_fraction",
+    "drop_selected_shared_records",
+    "min_effective_pack_records",
+    "selected_shared_records_dropped",
+    "suppress_packed_source_records",
+    "suppressed_source_records",
+    "spacer_bases",
+];
+
+#[derive(Args, Debug, Clone)]
+pub struct StitchArgs {
+    #[arg(long)]
+    pub assembly: PathBuf,
+    #[arg(long)]
+    pub left: PathBuf,
+    #[arg(long)]
+    pub right: Option<PathBuf>,
+    #[arg(long)]
+    pub out: PathBuf,
+    #[arg(long = "detail-out")]
+    pub detail_out: PathBuf,
+    #[arg(long = "summary-out")]
+    pub summary_out: PathBuf,
+    #[arg(short = 'k', default_value_t = 25)]
+    pub k: usize,
+    #[arg(long, default_value_t = 3)]
+    pub min_anchor_kmers: u32,
+    #[arg(long, default_value_t = 3)]
+    pub min_pack_records: usize,
+    #[arg(long, default_value_t = 4)]
+    pub max_pack_records: usize,
+    #[arg(long, default_value_t = 3)]
+    pub max_packs_per_group: usize,
+    #[arg(long, default_value_t = 0.5)]
+    pub min_linked_pair_fraction: f64,
+    #[arg(long, default_value_t = 1)]
+    pub min_total_pair_link_reads: u64,
+    #[arg(long, default_value_t = 0.8)]
+    pub max_selected_jaccard: f64,
+    #[arg(long, default_value_t = 0)]
+    pub max_selected_union_records: usize,
+    #[arg(long, default_value_t = 25)]
+    pub min_pack_overlap_bases: usize,
+    #[arg(long)]
+    pub stitch_selected_packs: bool,
+    #[arg(long, default_value_t = 1)]
+    pub min_selected_pack_stitch_links: u64,
+    #[arg(long, default_value_t = 0)]
+    pub min_selected_pack_stitch_overlap_edges: usize,
+    #[arg(long, default_value_t = 100)]
+    pub spacer_bases: usize,
+    #[arg(
+        long = "no-scan-revcomp-reads",
+        action = clap::ArgAction::SetFalse,
+        default_value_t = true
+    )]
+    pub scan_revcomp_reads: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Record {
+    name: String,
+    header: String,
+    seq: Vec<u8>,
+    gene: String,
+    isoform: usize,
+}
+
+#[derive(Debug)]
+struct Group {
+    gene: String,
+    records: Vec<usize>,
+    support: Vec<u32>,
+}
+
+impl Group {
+    #[inline]
+    fn support(&self, left: usize, right: usize) -> u32 {
+        self.support[left * self.records.len() + right]
+    }
+
+    #[inline]
+    fn add_support(&mut self, left: usize, right: usize) {
+        let n = self.records.len();
+        self.support[left * n + right] += 1;
+        self.support[right * n + left] += 1;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Shape {
+    contained_pairs: usize,
+    overlap_edges: usize,
+    max_overlap: usize,
+    longest_path: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Candidate {
+    gene: String,
+    records: Vec<usize>,
+    pack_id: String,
+    dropped_shared_records: String,
+    selected_pack_jaccard: f64,
+    record_pairs: usize,
+    linked_pairs: usize,
+    total_links: u64,
+    external_links: u64,
+    min_link: u64,
+    max_link: u64,
+    mean_link: f64,
+    mean_anchor: f64,
+    min_anchor: u32,
+    unique_sum: usize,
+    unique_min: usize,
+    shape: Shape,
+    score: u64,
+    stitch_member_count: usize,
+    status: String,
+    detail_idx: Option<usize>,
+}
+
+pub fn run(args: StitchArgs) -> Result<()> {
+    validate_args(&args)?;
+    let records = read_fasta(&args.assembly)?;
+    let mut groups = make_groups(&records);
+    let mut record_group = vec![0_usize; records.len()];
+    let mut record_local = vec![0_usize; records.len()];
+    for (group_idx, group) in groups.iter().enumerate() {
+        for (local_idx, &record_idx) in group.records.iter().enumerate() {
+            record_group[record_idx] = group_idx;
+            record_local[record_idx] = local_idx;
+        }
+    }
+
+    let record_kmers: Vec<Vec<u64>> = records
+        .iter()
+        .map(|record| unique_kmers(&record.seq, args.k, false))
+        .collect();
+    let mut postings: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (record_idx, kmers) in record_kmers.iter().enumerate() {
+        for &kmer in kmers {
+            postings.entry(kmer).or_default().push(record_idx);
+        }
+    }
+    let mut anchor_reads = vec![0_u32; records.len()];
+    score_read_pairs(
+        &args,
+        &postings,
+        &record_group,
+        &record_local,
+        &mut groups,
+        &mut anchor_reads,
+    )?;
+
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    for record in &records {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|value| *value = (*value).max(record.isoform + 1))
+            .or_insert((record.isoform + 1).max(1));
+        seen_sequences.insert(record.seq.clone());
+    }
+
+    let spacer = vec![b'N'; args.spacer_bases];
+    let mut packed = Vec::<Record>::new();
+    let mut details = Vec::<Candidate>::new();
+    let mut candidate_count = 0_usize;
+    let mut duplicate_packs = 0_usize;
+    let mut stitched_pack_records = 0_usize;
+    let mut stitched_pack_members = 0_usize;
+    let mut stitch_overlap_filtered = 0_usize;
+    let mut selected_stats = Vec::<(usize, u64, u64, String)>::new();
+
+    for group in &groups {
+        let unique_counts = group_unique_counts(group, &record_kmers);
+        let mut candidates = Vec::<Candidate>::new();
+        let max_size = args.max_pack_records.min(group.records.len());
+        for size in args.min_pack_records..=max_size {
+            let mut combinations = Vec::new();
+            generate_combinations(
+                group.records.len(),
+                size,
+                0,
+                &mut Vec::new(),
+                &mut combinations,
+            );
+            for combo in combinations {
+                let Some(mut candidate) = score_candidate(
+                    group,
+                    &records,
+                    &anchor_reads,
+                    &unique_counts,
+                    combo,
+                    args.min_pack_overlap_bases,
+                ) else {
+                    continue;
+                };
+                candidate_count += 1;
+                let fraction = candidate.linked_pairs as f64 / candidate.record_pairs as f64;
+                if fraction < args.min_linked_pair_fraction {
+                    candidate.status = "linked_fraction_filtered".to_string();
+                } else if candidate.total_links < args.min_total_pair_link_reads {
+                    candidate.status = "pair_support_filtered".to_string();
+                }
+                candidate.detail_idx = Some(details.len());
+                details.push(candidate.clone());
+                if candidate.status == "ok" {
+                    candidates.push(candidate);
+                }
+            }
+        }
+
+        candidates.sort_by(|left, right| candidate_order(left, right, group, &records));
+        let mut selected = Vec::<usize>::new();
+        for candidate_idx in 0..candidates.len() {
+            let candidate_set = &candidates[candidate_idx].records;
+            if selected.iter().any(|&prior_idx| {
+                record_jaccard(candidate_set, &candidates[prior_idx].records)
+                    > args.max_selected_jaccard
+            }) {
+                let mut filtered = candidates[candidate_idx].clone();
+                filtered.status = "selection_jaccard_filtered".to_string();
+                filtered.detail_idx = Some(details.len());
+                details.push(filtered);
+                continue;
+            }
+            if args.max_selected_union_records > 0 {
+                let mut union = vec![false; group.records.len()];
+                for &prior_idx in &selected {
+                    for &record_idx in &candidates[prior_idx].records {
+                        union[record_idx] = true;
+                    }
+                }
+                for &record_idx in candidate_set {
+                    union[record_idx] = true;
+                }
+                if union.iter().filter(|&&value| value).count() > args.max_selected_union_records {
+                    let mut filtered = candidates[candidate_idx].clone();
+                    filtered.status = "selection_union_filtered".to_string();
+                    filtered.detail_idx = Some(details.len());
+                    details.push(filtered);
+                    continue;
+                }
+            }
+            selected.push(candidate_idx);
+            if selected.len() >= args.max_packs_per_group {
+                break;
+            }
+        }
+        annotate_selected_pack_jaccard(
+            group,
+            &selected,
+            &mut candidates,
+            &mut details,
+            &record_kmers,
+        );
+
+        let mut stitch_rows = if args.stitch_selected_packs {
+            stitch_candidates(
+                group,
+                &records,
+                &selected,
+                &mut candidates,
+                &mut details,
+                &args,
+                &mut stitched_pack_members,
+                &mut stitch_overlap_filtered,
+            )
+        } else {
+            Vec::new()
+        };
+        stitched_pack_records += stitch_rows.iter().filter(|row| row.status == "ok").count();
+        for &candidate_idx in &selected {
+            if candidates[candidate_idx].status == "ok" {
+                stitch_rows.push(candidates[candidate_idx].clone());
+            }
+        }
+
+        for mut row in stitch_rows {
+            if row.status != "ok" {
+                continue;
+            }
+            let record_ids: Vec<usize> = row
+                .records
+                .iter()
+                .map(|&local_idx| group.records[local_idx])
+                .collect();
+            let seq = join_records(&record_ids, &records, &spacer);
+            if !seen_sequences.insert(seq.clone()) {
+                duplicate_packs += 1;
+                update_status(&mut row, &mut details, "duplicate_sequence");
+                continue;
+            }
+            let isoform = *next_isoform.entry(group.gene.clone()).or_insert(1);
+            *next_isoform.get_mut(&group.gene).expect("gene inserted") += 1;
+            let pack_id = format!("{}_i{}", group.gene, isoform);
+            row.pack_id = pack_id.clone();
+            update_status(&mut row, &mut details, "selected");
+            let names = record_names(&row.records, group, &records);
+            let stitched = usize::from(row.stitch_member_count > 0);
+            let header = format!(
+                "{pack_id} pair_graph_isoform_pack=1 pair_graph_stitched_pack={stitched} \
+                 pack_records={} pack_parts={names} original_pack_parts={names} \
+                 stitch_member_count={} stitch_overlap_edges={} \
+                 stitch_overlap_path_records={} pack_pair_score={} \
+                 pack_total_pair_link_reads={}",
+                row.records.len(),
+                row.stitch_member_count,
+                row.shape.overlap_edges,
+                row.shape.longest_path,
+                row.score,
+                row.total_links,
+            );
+            selected_stats.push((
+                row.records.len(),
+                row.total_links,
+                row.min_link,
+                group.gene.clone(),
+            ));
+            packed.push(Record {
+                name: pack_id.clone(),
+                header,
+                seq,
+                gene: group.gene.clone(),
+                isoform,
+            });
+        }
+    }
+
+    write_fasta(&args.out, records.iter().chain(packed.iter()))?;
+    write_details(&args.detail_out, &details, &groups, &records)?;
+    write_summary(
+        &args.summary_out,
+        &args,
+        records.len(),
+        records.len() + packed.len(),
+        groups.len(),
+        candidate_count,
+        &selected_stats,
+        duplicate_packs,
+        stitched_pack_records,
+        stitched_pack_members,
+        stitch_overlap_filtered,
+    )?;
+    println!("{}", args.out.display());
+    println!("{}", args.detail_out.display());
+    println!("{}", args.summary_out.display());
+    Ok(())
+}
+
+fn validate_args(args: &StitchArgs) -> Result<()> {
+    dna::validate_k(args.k)?;
+    if args.min_anchor_kmers == 0 {
+        bail!("--min-anchor-kmers must be positive");
+    }
+    if args.min_pack_records < 2 || args.max_pack_records < args.min_pack_records {
+        bail!("pack record bounds are invalid");
+    }
+    if args.max_packs_per_group == 0 {
+        bail!("--max-packs-per-group must be positive");
+    }
+    if !(0.0..=1.0).contains(&args.min_linked_pair_fraction)
+        || !(0.0..=1.0).contains(&args.max_selected_jaccard)
+    {
+        bail!("pair fractions must be in 0..=1");
+    }
+    if args.min_selected_pack_stitch_links == 0 || args.spacer_bases == 0 {
+        bail!("stitch links and spacer bases must be positive");
+    }
+    Ok(())
+}
+
+fn make_groups(records: &[Record]) -> Vec<Group> {
+    let mut grouped = BTreeMap::<String, Vec<usize>>::new();
+    for (record_idx, record) in records.iter().enumerate() {
+        grouped
+            .entry(record.gene.clone())
+            .or_default()
+            .push(record_idx);
+    }
+    grouped
+        .into_iter()
+        .map(|(gene, mut group_records)| {
+            group_records.sort_by(|&left, &right| records[left].name.cmp(&records[right].name));
+            let n = group_records.len();
+            Group {
+                gene,
+                records: group_records,
+                support: vec![0; n * n],
+            }
+        })
+        .collect()
+}
+
+fn score_read_pairs(
+    args: &StitchArgs,
+    postings: &HashMap<u64, Vec<usize>>,
+    record_group: &[usize],
+    record_local: &[usize],
+    groups: &mut [Group],
+    anchor_reads: &mut [u32],
+) -> Result<()> {
+    let mut left_reader = FastxReader::from_path(&args.left)?;
+    let mut right_reader = args
+        .right
+        .as_ref()
+        .map(|path| FastxReader::from_path(path))
+        .transpose()?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut scratch = HitScratch::new(anchor_reads.len());
+    loop {
+        if !left_reader.next_sequence_into(&mut left)? {
+            break;
+        }
+        if let Some(reader) = right_reader.as_mut() {
+            if !reader.next_sequence_into(&mut right)? {
+                break;
+            }
+        } else {
+            right.clear();
+        }
+        process_pair(
+            &left,
+            &right,
+            false,
+            args,
+            postings,
+            record_group,
+            record_local,
+            groups,
+            anchor_reads,
+            &mut scratch,
+        );
+        if args.scan_revcomp_reads {
+            process_pair(
+                &left,
+                &right,
+                true,
+                args,
+                postings,
+                record_group,
+                record_local,
+                groups,
+                anchor_reads,
+                &mut scratch,
+            );
+        }
+    }
+    Ok(())
+}
+
+struct HitScratch {
+    counts: Vec<u32>,
+    touched: Vec<usize>,
+    kmers: Vec<u64>,
+    left_hits: Vec<usize>,
+    right_hits: Vec<usize>,
+    pair_keys: Vec<(usize, usize, usize)>,
+    seen_epoch: Vec<u32>,
+    epoch: u32,
+}
+
+impl HitScratch {
+    fn new(records: usize) -> Self {
+        Self {
+            counts: vec![0; records],
+            touched: Vec::new(),
+            kmers: Vec::new(),
+            left_hits: Vec::new(),
+            right_hits: Vec::new(),
+            pair_keys: Vec::new(),
+            seen_epoch: vec![0; records],
+            epoch: 0,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_pair(
+    left: &[u8],
+    right: &[u8],
+    reverse: bool,
+    args: &StitchArgs,
+    postings: &HashMap<u64, Vec<usize>>,
+    record_group: &[usize],
+    record_local: &[usize],
+    groups: &mut [Group],
+    anchor_reads: &mut [u32],
+    scratch: &mut HitScratch,
+) {
+    find_hits(
+        left,
+        reverse,
+        args.k,
+        args.min_anchor_kmers,
+        postings,
+        &mut scratch.counts,
+        &mut scratch.touched,
+        &mut scratch.kmers,
+        &mut scratch.left_hits,
+    );
+    find_hits(
+        right,
+        reverse,
+        args.k,
+        args.min_anchor_kmers,
+        postings,
+        &mut scratch.counts,
+        &mut scratch.touched,
+        &mut scratch.kmers,
+        &mut scratch.right_hits,
+    );
+
+    scratch.epoch = scratch.epoch.wrapping_add(1).max(1);
+    for &record_idx in scratch.left_hits.iter().chain(scratch.right_hits.iter()) {
+        if scratch.seen_epoch[record_idx] != scratch.epoch {
+            scratch.seen_epoch[record_idx] = scratch.epoch;
+            anchor_reads[record_idx] += 1;
+        }
+    }
+
+    scratch.pair_keys.clear();
+    for &left_idx in &scratch.left_hits {
+        for &right_idx in &scratch.right_hits {
+            if left_idx == right_idx || record_group[left_idx] != record_group[right_idx] {
+                continue;
+            }
+            let group_idx = record_group[left_idx];
+            let left_local = record_local[left_idx];
+            let right_local = record_local[right_idx];
+            scratch.pair_keys.push((
+                group_idx,
+                left_local.min(right_local),
+                left_local.max(right_local),
+            ));
+        }
+    }
+    scratch.pair_keys.sort_unstable();
+    scratch.pair_keys.dedup();
+    for &(group_idx, left_local, right_local) in &scratch.pair_keys {
+        groups[group_idx].add_support(left_local, right_local);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn find_hits(
+    seq: &[u8],
+    reverse: bool,
+    k: usize,
+    min_anchor_kmers: u32,
+    postings: &HashMap<u64, Vec<usize>>,
+    counts: &mut [u32],
+    touched: &mut Vec<usize>,
+    kmers: &mut Vec<u64>,
+    hits: &mut Vec<usize>,
+) {
+    collect_unique_kmers(seq, k, reverse, kmers);
+    touched.clear();
+    for kmer in kmers.iter() {
+        if let Some(records) = postings.get(kmer) {
+            for &record_idx in records {
+                if counts[record_idx] == 0 {
+                    touched.push(record_idx);
+                }
+                counts[record_idx] += 1;
+            }
+        }
+    }
+    hits.clear();
+    for &record_idx in touched.iter() {
+        if counts[record_idx] >= min_anchor_kmers {
+            hits.push(record_idx);
+        }
+        counts[record_idx] = 0;
+    }
+}
+
+fn collect_unique_kmers(seq: &[u8], k: usize, reverse: bool, out: &mut Vec<u64>) {
+    out.clear();
+    let mask = dna::kmer_mask(k);
+    let mut code = 0_u64;
+    let mut valid = 0_usize;
+    if reverse {
+        for &base in seq.iter().rev() {
+            if let Some(bits) = dna::enc_base(base) {
+                code = ((code << 2) & mask) | (3 - bits);
+                valid += 1;
+                if valid >= k {
+                    out.push(code);
+                }
+            } else {
+                code = 0;
+                valid = 0;
+            }
+        }
+    } else {
+        for &base in seq {
+            if let Some(bits) = dna::enc_base(base) {
+                code = ((code << 2) & mask) | bits;
+                valid += 1;
+                if valid >= k {
+                    out.push(code);
+                }
+            } else {
+                code = 0;
+                valid = 0;
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+}
+
+fn unique_kmers(seq: &[u8], k: usize, reverse: bool) -> Vec<u64> {
+    let mut out = Vec::with_capacity(seq.len().saturating_sub(k - 1));
+    collect_unique_kmers(seq, k, reverse, &mut out);
+    out
+}
+
+fn group_unique_counts(group: &Group, record_kmers: &[Vec<u64>]) -> Vec<usize> {
+    let mut counts = HashMap::<u64, u16>::new();
+    for &record_idx in &group.records {
+        for &kmer in &record_kmers[record_idx] {
+            *counts.entry(kmer).or_default() += 1;
+        }
+    }
+    group
+        .records
+        .iter()
+        .map(|&record_idx| {
+            record_kmers[record_idx]
+                .iter()
+                .filter(|kmer| counts.get(kmer) == Some(&1))
+                .count()
+        })
+        .collect()
+}
+
+fn generate_combinations(
+    n: usize,
+    size: usize,
+    start: usize,
+    current: &mut Vec<usize>,
+    out: &mut Vec<Vec<usize>>,
+) {
+    if current.len() == size {
+        out.push(current.clone());
+        return;
+    }
+    let remaining = size - current.len();
+    for value in start..=n - remaining {
+        current.push(value);
+        generate_combinations(n, size, value + 1, current, out);
+        current.pop();
+    }
+}
+
+fn score_candidate(
+    group: &Group,
+    records: &[Record],
+    anchor_reads: &[u32],
+    unique_counts: &[usize],
+    combo: Vec<usize>,
+    min_overlap: usize,
+) -> Option<Candidate> {
+    let mut linked_counts = Vec::<u32>::new();
+    let mut adjacency = vec![0_u64; combo.len()];
+    for left in 0..combo.len() {
+        for right in left + 1..combo.len() {
+            let support = group.support(combo[left], combo[right]);
+            if support > 0 {
+                linked_counts.push(support);
+                adjacency[left] |= 1_u64 << right;
+                adjacency[right] |= 1_u64 << left;
+            }
+        }
+    }
+    if !connected(&adjacency) {
+        return None;
+    }
+    let record_pairs = combo.len() * (combo.len() - 1) / 2;
+    let total_links: u64 = linked_counts.iter().map(|&value| value as u64).sum();
+    let min_link = linked_counts.iter().copied().min().unwrap_or(0) as u64;
+    let max_link = linked_counts.iter().copied().max().unwrap_or(0) as u64;
+    let in_candidate: HashSet<usize> = combo.iter().copied().collect();
+    let mut external_links = 0_u64;
+    for &candidate_record in &combo {
+        for external_record in 0..group.records.len() {
+            if !in_candidate.contains(&external_record) {
+                external_links += group.support(candidate_record, external_record) as u64;
+            }
+        }
+    }
+    let global_records: Vec<usize> = combo.iter().map(|&idx| group.records[idx]).collect();
+    let anchors: Vec<u32> = global_records
+        .iter()
+        .map(|&idx| anchor_reads[idx])
+        .collect();
+    let uniques: Vec<usize> = combo.iter().map(|&idx| unique_counts[idx]).collect();
+    let linked_pairs = linked_counts.len();
+    let score = total_links + 1000 + 100 * min_link + 10 * linked_pairs as u64;
+    Some(Candidate {
+        gene: group.gene.clone(),
+        records: combo,
+        pack_id: String::new(),
+        dropped_shared_records: String::new(),
+        selected_pack_jaccard: 0.0,
+        record_pairs,
+        linked_pairs,
+        total_links,
+        external_links,
+        min_link,
+        max_link,
+        mean_link: mean_u32(&linked_counts),
+        mean_anchor: mean_u32(&anchors),
+        min_anchor: anchors.iter().copied().min().unwrap_or(0),
+        unique_sum: uniques.iter().sum(),
+        unique_min: uniques.iter().copied().min().unwrap_or(0),
+        shape: sequence_shape(&global_records, records, min_overlap),
+        score,
+        stitch_member_count: 0,
+        status: "ok".to_string(),
+        detail_idx: None,
+    })
+}
+
+fn connected(adjacency: &[u64]) -> bool {
+    if adjacency.is_empty() {
+        return false;
+    }
+    let mut seen = 1_u64;
+    let mut stack = vec![0_usize];
+    while let Some(current) = stack.pop() {
+        let mut next = adjacency[current] & !seen;
+        while next != 0 {
+            let idx = next.trailing_zeros() as usize;
+            next &= next - 1;
+            seen |= 1_u64 << idx;
+            stack.push(idx);
+        }
+    }
+    seen.count_ones() as usize == adjacency.len()
+}
+
+fn candidate_order(
+    left: &Candidate,
+    right: &Candidate,
+    group: &Group,
+    records: &[Record],
+) -> Ordering {
+    right
+        .records
+        .len()
+        .cmp(&left.records.len())
+        .then_with(|| right.min_link.cmp(&left.min_link))
+        .then_with(|| right.total_links.cmp(&left.total_links))
+        .then_with(|| {
+            linked_fraction(right)
+                .partial_cmp(&linked_fraction(left))
+                .unwrap_or(Ordering::Equal)
+        })
+        .then_with(|| {
+            record_names(&left.records, group, records).cmp(&record_names(
+                &right.records,
+                group,
+                records,
+            ))
+        })
+}
+
+fn linked_fraction(candidate: &Candidate) -> f64 {
+    candidate.linked_pairs as f64 / candidate.record_pairs.max(1) as f64
+}
+
+fn record_jaccard(left: &[usize], right: &[usize]) -> f64 {
+    let intersection = left.iter().filter(|record| right.contains(record)).count();
+    let union = left.len() + right.len() - intersection;
+    if union == 0 {
+        0.0
+    } else {
+        intersection as f64 / union as f64
+    }
+}
+
+fn annotate_selected_pack_jaccard(
+    group: &Group,
+    selected: &[usize],
+    candidates: &mut [Candidate],
+    details: &mut [Candidate],
+    record_kmers: &[Vec<u64>],
+) {
+    let mut previous = Vec::<HashSet<u64>>::new();
+    for &candidate_idx in selected {
+        let mut kmers = HashSet::new();
+        for &local_idx in &candidates[candidate_idx].records {
+            kmers.extend(record_kmers[group.records[local_idx]].iter().copied());
+        }
+        let maximum = previous
+            .iter()
+            .map(|prior| kmer_jaccard(&kmers, prior))
+            .fold(0.0_f64, f64::max);
+        candidates[candidate_idx].selected_pack_jaccard = maximum;
+        if let Some(detail_idx) = candidates[candidate_idx].detail_idx {
+            details[detail_idx].selected_pack_jaccard = maximum;
+        }
+        previous.push(kmers);
+    }
+}
+
+fn kmer_jaccard(left: &HashSet<u64>, right: &HashSet<u64>) -> f64 {
+    let intersection = left.intersection(right).count();
+    let union = left.len() + right.len() - intersection;
+    if union == 0 {
+        0.0
+    } else {
+        intersection as f64 / union as f64
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stitch_candidates(
+    group: &Group,
+    records: &[Record],
+    selected: &[usize],
+    candidates: &mut [Candidate],
+    details: &mut Vec<Candidate>,
+    args: &StitchArgs,
+    stitched_members: &mut usize,
+    overlap_filtered: &mut usize,
+) -> Vec<Candidate> {
+    if selected.len() < 2 {
+        return Vec::new();
+    }
+    let mut adjacency = vec![Vec::<usize>::new(); selected.len()];
+    let mut edge_links = vec![0_u64; selected.len() * selected.len()];
+    for left in 0..selected.len() {
+        for right in left + 1..selected.len() {
+            let links = selected_pack_links(
+                &candidates[selected[left]],
+                &candidates[selected[right]],
+                group,
+            );
+            if links >= args.min_selected_pack_stitch_links {
+                adjacency[left].push(right);
+                adjacency[right].push(left);
+                edge_links[left * selected.len() + right] = links;
+                edge_links[right * selected.len() + left] = links;
+            }
+        }
+    }
+    let mut seen = vec![false; selected.len()];
+    let mut out = Vec::new();
+    for start in 0..selected.len() {
+        if seen[start] {
+            continue;
+        }
+        let mut stack = vec![start];
+        let mut component = Vec::new();
+        seen[start] = true;
+        while let Some(current) = stack.pop() {
+            component.push(current);
+            let mut neighbors = adjacency[current].clone();
+            neighbors.sort_unstable();
+            for next in neighbors {
+                if !seen[next] {
+                    seen[next] = true;
+                    stack.push(next);
+                }
+            }
+        }
+        if component.len() < 2 {
+            continue;
+        }
+        component.sort_unstable();
+        let mut union = Vec::<usize>::new();
+        let mut dropped = Vec::<String>::new();
+        let mut stitch_links = 0_u64;
+        let mut score = 0_u64;
+        let mut mean_anchor = 0.0;
+        let mut min_anchor = u32::MAX;
+        let mut unique_sum = 0_usize;
+        let mut unique_min = usize::MAX;
+        for &member in &component {
+            let candidate = &candidates[selected[member]];
+            dropped.push(record_names(&candidate.records, group, records));
+            score += candidate.score;
+            mean_anchor += candidate.mean_anchor;
+            min_anchor = min_anchor.min(candidate.min_anchor);
+            unique_sum += candidate.unique_sum;
+            unique_min = unique_min.min(candidate.unique_min);
+            for &record_idx in &candidate.records {
+                if !union.contains(&record_idx) {
+                    union.push(record_idx);
+                }
+            }
+        }
+        for left in 0..component.len() {
+            for right in left + 1..component.len() {
+                stitch_links += edge_links[component[left] * selected.len() + component[right]];
+            }
+        }
+        let global_records: Vec<usize> = union.iter().map(|&idx| group.records[idx]).collect();
+        let shape = sequence_shape(&global_records, records, args.min_pack_overlap_bases);
+        let mut row = Candidate {
+            gene: group.gene.clone(),
+            records: union,
+            pack_id: String::new(),
+            dropped_shared_records: dropped.join(";"),
+            selected_pack_jaccard: component
+                .iter()
+                .map(|&member| candidates[selected[member]].selected_pack_jaccard)
+                .fold(0.0_f64, f64::max),
+            record_pairs: component.len() - 1,
+            linked_pairs: component.len() - 1,
+            total_links: stitch_links,
+            external_links: 0,
+            min_link: stitch_links,
+            max_link: stitch_links,
+            mean_link: stitch_links as f64,
+            mean_anchor: mean_anchor / component.len() as f64,
+            min_anchor: if min_anchor == u32::MAX {
+                0
+            } else {
+                min_anchor
+            },
+            unique_sum,
+            unique_min: if unique_min == usize::MAX {
+                0
+            } else {
+                unique_min
+            },
+            shape,
+            score: score + stitch_links,
+            stitch_member_count: component.len(),
+            status: "ok".to_string(),
+            detail_idx: None,
+        };
+        if shape.overlap_edges < args.min_selected_pack_stitch_overlap_edges {
+            row.status = "stitch_overlap_filtered".to_string();
+            *overlap_filtered += 1;
+        } else {
+            *stitched_members += component.len();
+            for &member in &component {
+                let candidate = &mut candidates[selected[member]];
+                update_status(candidate, details, "stitched_member");
+            }
+        }
+        row.detail_idx = Some(details.len());
+        details.push(row.clone());
+        out.push(row);
+    }
+    out
+}
+
+fn selected_pack_links(left: &Candidate, right: &Candidate, group: &Group) -> u64 {
+    let mut links = 0_u64;
+    for &left_record in &left.records {
+        for &right_record in &right.records {
+            if left_record != right_record {
+                links += group.support(left_record, right_record) as u64;
+            }
+        }
+    }
+    links
+}
+
+fn update_status(row: &mut Candidate, details: &mut [Candidate], status: &str) {
+    row.status = status.to_string();
+    if let Some(detail_idx) = row.detail_idx {
+        details[detail_idx].status = status.to_string();
+        details[detail_idx].pack_id.clone_from(&row.pack_id);
+    }
+}
+
+fn sequence_shape(record_ids: &[usize], records: &[Record], min_overlap: usize) -> Shape {
+    if record_ids.is_empty() {
+        return Shape::default();
+    }
+    let mut adjacency = vec![0_u64; record_ids.len()];
+    let mut shape = Shape {
+        longest_path: 1,
+        ..Shape::default()
+    };
+    for left in 0..record_ids.len() {
+        for right in left + 1..record_ids.len() {
+            let left_seq = &records[record_ids[left]].seq;
+            let right_seq = &records[record_ids[right]].seq;
+            if contains(left_seq, right_seq) || contains(right_seq, left_seq) {
+                shape.contained_pairs += 1;
+            }
+            let forward = suffix_prefix_overlap(left_seq, right_seq, min_overlap);
+            let reverse = suffix_prefix_overlap(right_seq, left_seq, min_overlap);
+            if forward > 0 {
+                adjacency[left] |= 1_u64 << right;
+                shape.overlap_edges += 1;
+                shape.max_overlap = shape.max_overlap.max(forward);
+            }
+            if reverse > 0 {
+                adjacency[right] |= 1_u64 << left;
+                shape.overlap_edges += 1;
+                shape.max_overlap = shape.max_overlap.max(reverse);
+            }
+        }
+    }
+    for start in 0..record_ids.len() {
+        longest_path(start, 1_u64 << start, &adjacency, &mut shape.longest_path);
+    }
+    shape
+}
+
+fn longest_path(current: usize, seen: u64, adjacency: &[u64], best: &mut usize) {
+    *best = (*best).max(seen.count_ones() as usize);
+    let mut next = adjacency[current] & !seen;
+    while next != 0 {
+        let idx = next.trailing_zeros() as usize;
+        next &= next - 1;
+        longest_path(idx, seen | (1_u64 << idx), adjacency, best);
+    }
+}
+
+fn suffix_prefix_overlap(left: &[u8], right: &[u8], minimum: usize) -> usize {
+    let limit = left.len().min(right.len());
+    if limit < minimum {
+        return 0;
+    }
+    for overlap in (minimum..=limit).rev() {
+        if left[left.len() - overlap..] == right[..overlap] {
+            return overlap;
+        }
+    }
+    0
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.is_empty()
+        || (needle.len() <= haystack.len() && haystack.windows(needle.len()).any(|w| w == needle))
+}
+
+fn join_records(record_ids: &[usize], records: &[Record], spacer: &[u8]) -> Vec<u8> {
+    let capacity = record_ids
+        .iter()
+        .map(|&idx| records[idx].seq.len())
+        .sum::<usize>()
+        + spacer.len() * record_ids.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(capacity);
+    for (offset, &record_idx) in record_ids.iter().enumerate() {
+        if offset > 0 {
+            out.extend_from_slice(spacer);
+        }
+        out.extend_from_slice(&records[record_idx].seq);
+    }
+    out
+}
+
+fn record_names(local_records: &[usize], group: &Group, records: &[Record]) -> String {
+    local_records
+        .iter()
+        .map(|&local_idx| records[group.records[local_idx]].name.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn read_fasta(path: &Path) -> Result<Vec<Record>> {
+    let mut reader = open_reader(path)?;
+    let mut line = String::new();
+    let mut header: Option<String> = None;
+    let mut seq = Vec::<u8>::new();
+    let mut records = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(value) = trimmed.strip_prefix('>') {
+            if let Some(previous) = header.replace(value.to_string()) {
+                add_record(previous, std::mem::take(&mut seq), &mut records);
+            }
+        } else {
+            seq.extend_from_slice(trimmed.as_bytes());
+        }
+    }
+    if let Some(previous) = header {
+        add_record(previous, seq, &mut records);
+    }
+    Ok(records)
+}
+
+fn add_record(header: String, mut seq: Vec<u8>, records: &mut Vec<Record>) {
+    seq.make_ascii_uppercase();
+    let name = header
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let (gene, isoform) = parse_gene_isoform(&name);
+    records.push(Record {
+        name,
+        header,
+        seq,
+        gene,
+        isoform,
+    });
+}
+
+fn parse_gene_isoform(name: &str) -> (String, usize) {
+    if let Some(offset) = name.rfind("_i") {
+        let gene = &name[..offset];
+        let isoform = &name[offset + 2..];
+        if gene.starts_with("MinTx_c")
+            && gene.contains("_g")
+            && !isoform.is_empty()
+            && isoform.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return (gene.to_string(), isoform.parse().unwrap_or(0));
+        }
+    }
+    (name.to_string(), 0)
+}
+
+fn open_reader(path: &Path) -> Result<Box<dyn BufRead>> {
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    let input: Box<dyn Read> = if path
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("gz"))
+    {
+        Box::new(MultiGzDecoder::new(file))
+    } else {
+        Box::new(file)
+    };
+    Ok(Box::new(BufReader::new(input)))
+}
+
+fn write_fasta<'a>(path: &Path, records: impl Iterator<Item = &'a Record>) -> Result<()> {
+    ensure_parent(path)?;
+    let mut out = BufWriter::new(File::create(path)?);
+    for record in records {
+        writeln!(out, ">{0}", record.header)?;
+        for chunk in record.seq.chunks(80) {
+            out.write_all(chunk)?;
+            out.write_all(b"\n")?;
+        }
+    }
+    Ok(())
+}
+
+fn write_details(
+    path: &Path,
+    rows: &[Candidate],
+    groups: &[Group],
+    records: &[Record],
+) -> Result<()> {
+    ensure_parent(path)?;
+    let mut out = BufWriter::new(File::create(path)?);
+    writeln!(out, "{}", DETAIL_FIELDS.join("\t"))?;
+    for row in rows {
+        let group = groups
+            .iter()
+            .find(|group| group.gene == row.gene)
+            .with_context(|| format!("missing detail group {}", row.gene))?;
+        let names = record_names(&row.records, group, records);
+        let internal_fraction = if row.total_links + row.external_links == 0 {
+            0.0
+        } else {
+            row.total_links as f64 / (row.total_links + row.external_links) as f64
+        };
+        let values = vec![
+            row.pack_id.clone(),
+            group.gene.clone(),
+            row.records.len().to_string(),
+            names.clone(),
+            row.records.len().to_string(),
+            names.clone(),
+            row.dropped_shared_records.clone(),
+            fmt6(row.selected_pack_jaccard),
+            row.record_pairs.to_string(),
+            row.linked_pairs.to_string(),
+            fmt6(linked_fraction(row)),
+            row.total_links.to_string(),
+            row.external_links.to_string(),
+            fmt6(internal_fraction),
+            row.min_link.to_string(),
+            row.max_link.to_string(),
+            fmt6(row.mean_link),
+            fmt6(row.mean_anchor),
+            row.min_anchor.to_string(),
+            row.unique_sum.to_string(),
+            row.unique_min.to_string(),
+            "0".to_string(),
+            String::new(),
+            row.records.len().to_string(),
+            names,
+            row.shape.contained_pairs.to_string(),
+            row.shape.overlap_edges.to_string(),
+            row.shape.max_overlap.to_string(),
+            row.shape.longest_path.to_string(),
+            fmt6(row.shape.longest_path as f64 / row.records.len().max(1) as f64),
+            row.stitch_member_count.to_string(),
+            row.score.to_string(),
+            row.score.to_string(),
+            row.status.clone(),
+        ];
+        writeln!(out, "{}", values.join("\t"))?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_summary(
+    path: &Path,
+    args: &StitchArgs,
+    input_records: usize,
+    output_records: usize,
+    groups: usize,
+    candidate_packs: usize,
+    selected: &[(usize, u64, u64, String)],
+    duplicate_packs: usize,
+    stitched_records: usize,
+    stitched_members: usize,
+    overlap_filtered: usize,
+) -> Result<()> {
+    ensure_parent(path)?;
+    let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
+    let values = vec![
+        input_records.to_string(),
+        output_records.to_string(),
+        groups.to_string(),
+        candidate_packs.to_string(),
+        selected.len().to_string(),
+        selected_groups.len().to_string(),
+        duplicate_packs.to_string(),
+        fmt6(mean_usize(selected.iter().map(|row| row.0))),
+        fmt6(mean_u64(selected.iter().map(|row| row.1))),
+        fmt6(mean_u64(selected.iter().map(|row| row.2))),
+        args.max_selected_union_records.to_string(),
+        "0".to_string(),
+        "1".to_string(),
+        "0".to_string(),
+        py_bool(args.stitch_selected_packs).to_string(),
+        args.min_selected_pack_stitch_links.to_string(),
+        args.min_selected_pack_stitch_overlap_edges.to_string(),
+        stitched_records.to_string(),
+        stitched_members.to_string(),
+        overlap_filtered.to_string(),
+        "0".to_string(),
+        args.min_pack_overlap_bases.to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0.5".to_string(),
+        "False".to_string(),
+        "1".to_string(),
+        "0".to_string(),
+        "False".to_string(),
+        "0".to_string(),
+        args.spacer_bases.to_string(),
+    ];
+    let mut out = BufWriter::new(File::create(path)?);
+    writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
+    writeln!(out, "{}", values.join("\t"))?;
+    Ok(())
+}
+
+fn ensure_parent(path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        create_dir_all(parent)?;
+    }
+    Ok(())
+}
+
+fn mean_u32(values: &[u32]) -> f64 {
+    if values.is_empty() {
+        0.0
+    } else {
+        values.iter().map(|&value| value as f64).sum::<f64>() / values.len() as f64
+    }
+}
+
+fn mean_u64(values: impl Iterator<Item = u64>) -> f64 {
+    let values: Vec<u64> = values.collect();
+    if values.is_empty() {
+        0.0
+    } else {
+        values.iter().sum::<u64>() as f64 / values.len() as f64
+    }
+}
+
+fn mean_usize(values: impl Iterator<Item = usize>) -> f64 {
+    let values: Vec<usize> = values.collect();
+    if values.is_empty() {
+        0.0
+    } else {
+        values.iter().sum::<usize>() as f64 / values.len() as f64
+    }
+}
+
+fn fmt6(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    let exponent = value.abs().log10().floor() as i32;
+    if !(-4..6).contains(&exponent) {
+        return format!("{value:.5e}");
+    }
+    let decimals = (5 - exponent).max(0) as usize;
+    let mut out = format!("{value:.decimals$}");
+    while out.contains('.') && out.ends_with('0') {
+        out.pop();
+    }
+    if out.ends_with('.') {
+        out.pop();
+    }
+    out
+}
+
+fn py_bool(value: bool) -> &'static str {
+    if value {
+        "True"
+    } else {
+        "False"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reverse_kmers_match_reverse_complement() {
+        let reverse = unique_kmers(b"AACCGT", 3, true);
+        let explicit = unique_kmers(&dna::revcomp(b"AACCGT"), 3, false);
+        assert_eq!(reverse, explicit);
+    }
+
+    #[test]
+    fn parses_mintx_gene_and_isoform() {
+        assert_eq!(
+            parse_gene_isoform("MinTx_c42_g3_i12"),
+            ("MinTx_c42_g3".to_string(), 12)
+        );
+        assert_eq!(parse_gene_isoform("other"), ("other".to_string(), 0));
+    }
+
+    #[test]
+    fn exact_overlap_shape_finds_chain() {
+        let records = vec![
+            test_record("a", b"AAAACCCC"),
+            test_record("b", b"CCCCGGGG"),
+            test_record("c", b"GGGGTTTT"),
+        ];
+        let shape = sequence_shape(&[0, 1, 2], &records, 4);
+        assert_eq!(shape.overlap_edges, 2);
+        assert_eq!(shape.longest_path, 3);
+        assert_eq!(shape.max_overlap, 4);
+    }
+
+    fn test_record(name: &str, seq: &[u8]) -> Record {
+        Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq: seq.to_vec(),
+            gene: name.to_string(),
+            isoform: 0,
+        }
+    }
+}

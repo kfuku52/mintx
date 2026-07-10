@@ -2,6 +2,7 @@ mod assembler;
 mod dna;
 mod fastx;
 mod simulate;
+mod stitch;
 mod swissprot;
 
 use anyhow::Result;
@@ -29,6 +30,8 @@ enum Command {
     Swissprot(swissprot::SwissProtArgs),
     /// Simulate a small transcriptome and paired-end reads for smoke tests.
     Simulate(simulate::SimulateArgs),
+    /// Consolidate component records into pair-supported isoform packs.
+    Stitch(stitch::StitchArgs),
 }
 
 fn main() -> Result<()> {
@@ -38,5 +41,6 @@ fn main() -> Result<()> {
         Command::Db(args) => swissprot::run_db(args),
         Command::Swissprot(args) => swissprot::run(args),
         Command::Simulate(args) => simulate::run(args),
+        Command::Stitch(args) => stitch::run(args),
     }
 }
