@@ -113,6 +113,7 @@ const SUMMARY_FIELDS: &[&str] = &[
     "terminal_extended_paths",
     "terminal_prefix_added_bases",
     "terminal_suffix_added_bases",
+    "high_error_terminal_extension",
     "residual_select_materialized_paths",
     "max_materialized_paths_per_group",
     "materialized_paths_only",
@@ -234,6 +235,9 @@ pub struct StitchArgs {
     pub terminal_extension_max_bases: usize,
     #[arg(long, default_value_t = 2)]
     pub terminal_extension_min_support: u32,
+    /// Extend high-error transcript terminals by up to seven supported bases.
+    #[arg(long)]
+    pub high_error_terminal_extension: bool,
     #[arg(long)]
     pub residual_select_materialized_paths: bool,
     #[arg(long, default_value_t = 3)]
@@ -523,6 +527,7 @@ pub(crate) fn run_continuous_full(
     k: usize,
     adaptive_read_anchor: bool,
     component_spanning_selection: bool,
+    high_error_terminal_extension: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
         stitch_preset: StitchPreset::ContinuousFull,
@@ -559,6 +564,7 @@ pub(crate) fn run_continuous_full(
         extend_materialized_path_terminals: false,
         terminal_extension_max_bases: 8,
         terminal_extension_min_support: 2,
+        high_error_terminal_extension,
         residual_select_materialized_paths: false,
         max_materialized_paths_per_group: 3,
         materialized_paths_only: false,
@@ -1196,7 +1202,11 @@ fn apply_stitch_preset(args: &mut StitchArgs) {
             args.read_thread_max_connector_bases = 100;
             args.max_read_thread_paths_per_group = 12;
             args.extend_materialized_path_terminals = true;
-            args.terminal_extension_max_bases = 4;
+            args.terminal_extension_max_bases = if args.high_error_terminal_extension {
+                7
+            } else {
+                4
+            };
             args.terminal_extension_min_support = 1;
             args.residual_select_materialized_paths = true;
             args.max_materialized_paths_per_group = 3;
@@ -3577,6 +3587,7 @@ fn write_summary(
         terminal_extended_paths.to_string(),
         terminal_prefix_added_bases.to_string(),
         terminal_suffix_added_bases.to_string(),
+        py_bool(args.high_error_terminal_extension).to_string(),
         py_bool(args.residual_select_materialized_paths).to_string(),
         args.max_materialized_paths_per_group.to_string(),
         py_bool(args.materialized_paths_only).to_string(),

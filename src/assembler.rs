@@ -114,6 +114,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_component_spanning: bool,
 
+    /// Keep the four-base continuous-full terminal extension at high error.
+    #[arg(long)]
+    pub no_continuous_full_high_error_terminal_extension: bool,
+
     /// Optional key/value report path.
     #[arg(long)]
     pub report: Option<PathBuf>,
@@ -3713,6 +3717,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             args.k,
             !args.no_continuous_full_adaptive_read_anchor,
             !args.no_continuous_full_component_spanning,
+            continuous_full_solid.is_some_and(|stats| stats.selected_min_count >= 8)
+                && !args.no_continuous_full_high_error_terminal_extension,
         )?;
         rename(&temporary_output, &args.output).with_context(|| {
             format!(
@@ -49051,6 +49057,7 @@ mod tests {
             primary_output_mode: PrimaryOutputMode::Unitigs,
             no_continuous_full_adaptive_read_anchor: false,
             no_continuous_full_component_spanning: false,
+            no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
@@ -49390,6 +49397,7 @@ mod tests {
             primary_output_mode: PrimaryOutputMode::Unitigs,
             no_continuous_full_adaptive_read_anchor: false,
             no_continuous_full_component_spanning: false,
+            no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
@@ -49743,6 +49751,7 @@ mod tests {
             primary_output_mode: PrimaryOutputMode::Unitigs,
             no_continuous_full_adaptive_read_anchor: false,
             no_continuous_full_component_spanning: false,
+            no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
