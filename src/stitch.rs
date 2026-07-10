@@ -121,6 +121,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "residual_materialized_suppressed",
     "residual_source_records_suppressed",
     "residual_pack_records_suppressed",
+    "component_spanning_candidates_enabled",
+    "component_spanning_min_count",
+    "component_spanning_max_bridge_edges",
+    "component_spanning_beam_width",
+    "component_spanning_max_bridges_per_pair",
+    "component_spanning_max_paths",
+    "component_spanning_distinct_read_kmers",
+    "component_spanning_solid_read_kmers",
+    "component_spanning_endpoint_pairs",
+    "component_spanning_bridge_records",
+    "component_spanning_completed_paths",
+    "component_spanning_candidate_paths",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -216,6 +228,24 @@ pub struct StitchArgs {
     pub max_materialized_paths_per_group: usize,
     #[arg(long)]
     pub materialized_paths_only: bool,
+    /// Optional diagnostic FASTA of low-count, component-spanning path candidates.
+    #[arg(long)]
+    pub component_spanning_candidates_out: Option<PathBuf>,
+    /// Minimum read k-mer count used only by component-spanning candidate recovery.
+    #[arg(long, default_value_t = 2)]
+    pub component_spanning_min_count: u32,
+    /// Maximum read-graph edges traversed between source endpoints.
+    #[arg(long, default_value_t = 360)]
+    pub component_spanning_max_bridge_edges: usize,
+    /// Beam width for each source-endpoint read-graph traversal.
+    #[arg(long, default_value_t = 128)]
+    pub component_spanning_beam_width: usize,
+    /// Maximum low-count bridge alternatives retained for an endpoint pair.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_max_bridges_per_pair: usize,
+    /// Maximum completed component-spanning paths inspected. Zero disables the cap.
+    #[arg(long, default_value_t = 250_000)]
+    pub component_spanning_max_paths: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -238,6 +268,7 @@ struct Record {
     header: String,
     seq: Vec<u8>,
     gene: String,
+    component: String,
     isoform: usize,
 }
 
@@ -357,6 +388,65 @@ struct TerminalExtension {
     suffix_min_support: u32,
 }
 
+#[derive(Clone, Debug)]
+struct LowCountBridgeCandidate {
+    left_state: usize,
+    right_state: usize,
+    seq: Vec<u8>,
+    min_support: u32,
+    support_sum: u64,
+    graph_edges: usize,
+}
+
+#[derive(Clone, Debug)]
+struct ComponentSpanningPath {
+    component: String,
+    seq: Vec<u8>,
+    members: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct SpanningOrientedRecord {
+    record: usize,
+    reverse: bool,
+    name: String,
+    component: String,
+    seq: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct BridgeBeamState {
+    node: u64,
+    added: Vec<u8>,
+    min_support: u32,
+    support_sum: u64,
+    visited: Vec<u64>,
+}
+
+#[derive(Clone, Debug)]
+struct VirtualSpanningRecord {
+    name: String,
+    component: String,
+    seq: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct SpanningPathValue {
+    score: (usize, usize),
+    component: String,
+    members: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct ComponentSpanningStats {
+    distinct_read_kmers: usize,
+    solid_read_kmers: usize,
+    endpoint_pairs: usize,
+    bridge_records: usize,
+    completed_paths: usize,
+    candidate_paths: usize,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct EndpointRef {
     group: usize,
@@ -436,6 +526,12 @@ pub(crate) fn run_continuous_full(
         residual_select_materialized_paths: false,
         max_materialized_paths_per_group: 3,
         materialized_paths_only: false,
+        component_spanning_candidates_out: None,
+        component_spanning_min_count: 2,
+        component_spanning_max_bridge_edges: 360,
+        component_spanning_beam_width: 128,
+        component_spanning_max_bridges_per_pair: 4,
+        component_spanning_max_paths: 250_000,
         scan_revcomp_reads: true,
     })
 }
@@ -477,6 +573,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let mut anchor_reads = vec![0_u32; records.len()];
     let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
     let mut terminal_base_counts = HashMap::<TerminalBaseKey, u32>::new();
+    let mut component_read_kmer_counts = HashMap::<u64, u32>::new();
     score_read_pairs(
         &args,
         &postings,
@@ -487,7 +584,21 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         endpoint_index.as_ref(),
         &mut read_thread_counts,
         &mut terminal_base_counts,
+        &mut component_read_kmer_counts,
     )?;
+    let component_spanning_stats = if let Some(path) = &args.component_spanning_candidates_out {
+        let distinct_read_kmers = component_read_kmer_counts.len();
+        component_read_kmer_counts.retain(|_, count| *count >= args.component_spanning_min_count);
+        let solid_read_kmers = component_read_kmer_counts.len();
+        let (candidates, mut stats) =
+            generate_component_spanning_candidates(&records, &component_read_kmer_counts, &args);
+        stats.distinct_read_kmers = distinct_read_kmers;
+        stats.solid_read_kmers = solid_read_kmers;
+        write_component_spanning_candidates(path, &candidates)?;
+        stats
+    } else {
+        ComponentSpanningStats::default()
+    };
     let read_thread_candidate_edges = read_thread_counts.len();
     let read_thread_bridges = supported_read_thread_bridges(
         read_thread_counts,
@@ -690,6 +801,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                 header,
                 seq,
                 gene: group.gene.clone(),
+                component: records[group.records[0]].component.clone(),
                 isoform,
             });
         }
@@ -770,6 +882,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                     header,
                     seq: path.seq,
                     gene: group.gene.clone(),
+                    component: records[group.records[0]].component.clone(),
                     isoform,
                 });
             }
@@ -858,6 +971,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                     header,
                     seq: path.seq,
                     gene: group.gene.clone(),
+                    component: records[group.records[0]].component.clone(),
                     isoform,
                 });
             }
@@ -951,6 +1065,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         materialized_candidates - selected_materialized.len(),
         suppressed_sources,
         suppressed_packs,
+        component_spanning_stats,
     )?;
     Ok(output_stats)
 }
@@ -1066,6 +1181,13 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     if args.terminal_extension_min_support == 0 {
         bail!("--terminal-extension-min-support must be positive");
     }
+    if args.component_spanning_min_count == 0
+        || args.component_spanning_max_bridge_edges == 0
+        || args.component_spanning_beam_width == 0
+        || args.component_spanning_max_bridges_per_pair == 0
+    {
+        bail!("component-spanning count, edge, beam, and bridge limits must be positive");
+    }
     Ok(())
 }
 
@@ -1172,6 +1294,7 @@ fn supported_read_thread_bridges(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn score_read_pairs(
     args: &StitchArgs,
     postings: &HashMap<u64, Vec<usize>>,
@@ -1182,6 +1305,7 @@ fn score_read_pairs(
     endpoint_index: Option<&EndpointIndex>,
     read_thread_counts: &mut HashMap<ReadThreadKey, u32>,
     terminal_base_counts: &mut HashMap<TerminalBaseKey, u32>,
+    component_read_kmer_counts: &mut HashMap<u64, u32>,
 ) -> Result<()> {
     let mut left_reader = FastxReader::from_path(&args.left)?;
     let mut right_reader = args
@@ -1202,6 +1326,10 @@ fn score_read_pairs(
             }
         } else {
             right.clear();
+        }
+        if args.component_spanning_candidates_out.is_some() {
+            count_canonical_kmers(&left, args.k, component_read_kmer_counts);
+            count_canonical_kmers(&right, args.k, component_read_kmer_counts);
         }
         process_pair(
             &left,
@@ -2289,6 +2417,446 @@ fn record_terminal_extension_stats(
     *suffix_bases += extension.suffix.len();
 }
 
+fn count_canonical_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>) {
+    if sequence.len() < k {
+        return;
+    }
+    for window in sequence.windows(k) {
+        let Some(forward) = dna::encode_kmer(window) else {
+            continue;
+        };
+        let marker = canonical_kmer_code(forward, k);
+        counts
+            .entry(marker)
+            .and_modify(|count| *count = count.saturating_add(1))
+            .or_insert(1);
+    }
+}
+
+#[inline]
+fn reverse_complement_kmer_code(mut code: u64, k: usize) -> u64 {
+    let mut reverse = 0_u64;
+    for _ in 0..k {
+        reverse = (reverse << 2) | (3 - (code & 3));
+        code >>= 2;
+    }
+    reverse
+}
+
+#[inline]
+fn canonical_kmer_code(code: u64, k: usize) -> u64 {
+    code.min(reverse_complement_kmer_code(code, k))
+}
+
+fn generate_component_spanning_candidates(
+    records: &[Record],
+    read_kmers: &HashMap<u64, u32>,
+    args: &StitchArgs,
+) -> (Vec<ComponentSpanningPath>, ComponentSpanningStats) {
+    let oriented = spanning_source_orientations(records, args.k);
+    let targets = spanning_target_index(&oriented, args.k);
+    let mut found = HashMap::<(usize, usize), Vec<LowCountBridgeCandidate>>::new();
+
+    for (left_state, left) in oriented.iter().enumerate() {
+        let Some(start) = dna::encode_kmer(&left.seq[left.seq.len() - args.k..]) else {
+            continue;
+        };
+        let mut beam = vec![BridgeBeamState {
+            node: start,
+            added: Vec::new(),
+            min_support: read_kmers
+                .get(&canonical_kmer_code(start, args.k))
+                .copied()
+                .unwrap_or(0),
+            support_sum: 0,
+            visited: vec![start],
+        }];
+        for depth in 1..=args.component_spanning_max_bridge_edges {
+            let mut next_beam = Vec::<BridgeBeamState>::new();
+            for state in beam {
+                for base in 0..4_u64 {
+                    let successor = dna::successor(state.node, args.k, base);
+                    let support = read_kmers
+                        .get(&canonical_kmer_code(successor, args.k))
+                        .copied()
+                        .unwrap_or(0);
+                    if support == 0 || state.visited.contains(&successor) {
+                        continue;
+                    }
+                    let mut added = state.added.clone();
+                    added.push(dna::dec_base(base));
+                    let min_support = state.min_support.min(support);
+                    let support_sum = state.support_sum.saturating_add(support as u64);
+                    let mut hit = false;
+                    if let Some(right_states) = targets.get(&successor) {
+                        for &right_state in right_states {
+                            let right = &oriented[right_state];
+                            if right.record == left.record || right.component != left.component {
+                                continue;
+                            }
+                            found.entry((left_state, right_state)).or_default().push(
+                                LowCountBridgeCandidate {
+                                    left_state,
+                                    right_state,
+                                    seq: added.clone(),
+                                    min_support,
+                                    support_sum,
+                                    graph_edges: depth,
+                                },
+                            );
+                            hit = true;
+                        }
+                    }
+                    if !hit {
+                        let mut visited = state.visited.clone();
+                        visited.push(successor);
+                        next_beam.push(BridgeBeamState {
+                            node: successor,
+                            added,
+                            min_support,
+                            support_sum,
+                            visited,
+                        });
+                    }
+                }
+            }
+            if next_beam.is_empty() {
+                break;
+            }
+            next_beam.sort_by(bridge_beam_order);
+            let mut seen = HashSet::<u64>::new();
+            next_beam.retain(|state| seen.insert(state.node));
+            next_beam.truncate(args.component_spanning_beam_width);
+            beam = next_beam;
+        }
+    }
+
+    let endpoint_pairs = found.len();
+    let mut bridges = Vec::<LowCountBridgeCandidate>::new();
+    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    for candidates in found.values_mut() {
+        candidates.sort_by(low_count_bridge_order);
+        let mut kept = 0_usize;
+        for candidate in candidates.drain(..) {
+            let left = &oriented[candidate.left_state];
+            let right = &oriented[candidate.right_state];
+            let mut seq = Vec::with_capacity(
+                left.seq.len() + candidate.seq.len() + right.seq.len().saturating_sub(args.k),
+            );
+            seq.extend_from_slice(&left.seq);
+            seq.extend_from_slice(&candidate.seq);
+            seq.extend_from_slice(&right.seq[args.k..]);
+            let canonical = canonical_sequence(&seq);
+            if !seen_sequences.insert(canonical) {
+                continue;
+            }
+            bridges.push(LowCountBridgeCandidate { seq, ..candidate });
+            kept += 1;
+            if kept >= args.component_spanning_max_bridges_per_pair {
+                break;
+            }
+        }
+    }
+    bridges.sort_by(low_count_bridge_order);
+
+    let mut virtual_records: Vec<VirtualSpanningRecord> = records
+        .iter()
+        .map(|record| VirtualSpanningRecord {
+            name: record.name.clone(),
+            component: record.component.clone(),
+            seq: record.seq.clone(),
+        })
+        .collect();
+    for (index, bridge) in bridges.iter().enumerate() {
+        let left = &oriented[bridge.left_state];
+        let right = &oriented[bridge.right_state];
+        virtual_records.push(VirtualSpanningRecord {
+            name: format!("{}_bridge{}", left.component, index + 1),
+            component: left.component.clone(),
+            seq: bridge.seq.clone(),
+        });
+        debug_assert_eq!(left.component, right.component);
+    }
+    let (paths, completed_paths) = collect_component_spanning_paths(
+        &virtual_records,
+        args.k.saturating_sub(1).max(1),
+        args.component_spanning_max_paths,
+    );
+    let stats = ComponentSpanningStats {
+        endpoint_pairs,
+        bridge_records: bridges.len(),
+        completed_paths,
+        candidate_paths: paths.len(),
+        ..ComponentSpanningStats::default()
+    };
+    (paths, stats)
+}
+
+fn spanning_source_orientations(records: &[Record], k: usize) -> Vec<SpanningOrientedRecord> {
+    let mut oriented = Vec::with_capacity(records.len() * 2);
+    for (record, source) in records.iter().enumerate() {
+        if source.seq.len() < k {
+            continue;
+        }
+        oriented.push(SpanningOrientedRecord {
+            record,
+            reverse: false,
+            name: source.name.clone(),
+            component: source.component.clone(),
+            seq: source.seq.clone(),
+        });
+        oriented.push(SpanningOrientedRecord {
+            record,
+            reverse: true,
+            name: source.name.clone(),
+            component: source.component.clone(),
+            seq: dna::revcomp(&source.seq),
+        });
+    }
+    oriented
+}
+
+fn spanning_target_index(
+    oriented: &[SpanningOrientedRecord],
+    k: usize,
+) -> HashMap<u64, Vec<usize>> {
+    let mut targets = HashMap::<u64, Vec<usize>>::new();
+    for (state, record) in oriented.iter().enumerate() {
+        if let Some(marker) = dna::encode_kmer(&record.seq[..k]) {
+            targets.entry(marker).or_default().push(state);
+        }
+    }
+    targets
+}
+
+fn bridge_beam_order(left: &BridgeBeamState, right: &BridgeBeamState) -> Ordering {
+    right
+        .min_support
+        .cmp(&left.min_support)
+        .then_with(|| right.support_sum.cmp(&left.support_sum))
+        .then_with(|| left.added.len().cmp(&right.added.len()))
+        .then_with(|| left.node.cmp(&right.node))
+        .then_with(|| left.added.cmp(&right.added))
+}
+
+fn low_count_bridge_order(
+    left: &LowCountBridgeCandidate,
+    right: &LowCountBridgeCandidate,
+) -> Ordering {
+    right
+        .min_support
+        .cmp(&left.min_support)
+        .then_with(|| {
+            let left_scaled = left.support_sum.saturating_mul(right.graph_edges as u64);
+            let right_scaled = right.support_sum.saturating_mul(left.graph_edges as u64);
+            right_scaled.cmp(&left_scaled)
+        })
+        .then_with(|| left.graph_edges.cmp(&right.graph_edges))
+        .then_with(|| left.seq.cmp(&right.seq))
+}
+
+fn collect_component_spanning_paths(
+    records: &[VirtualSpanningRecord],
+    min_overlap: usize,
+    max_completed: usize,
+) -> (Vec<ComponentSpanningPath>, usize) {
+    let mut oriented = Vec::<SpanningOrientedRecord>::with_capacity(records.len() * 2);
+    for (record, source) in records.iter().enumerate() {
+        if source.seq.len() < min_overlap {
+            continue;
+        }
+        oriented.push(SpanningOrientedRecord {
+            record,
+            reverse: false,
+            name: source.name.clone(),
+            component: source.component.clone(),
+            seq: source.seq.clone(),
+        });
+        oriented.push(SpanningOrientedRecord {
+            record,
+            reverse: true,
+            name: source.name.clone(),
+            component: source.component.clone(),
+            seq: dna::revcomp(&source.seq),
+        });
+    }
+    let mut prefixes = HashMap::<Vec<u8>, Vec<(usize, usize)>>::new();
+    for (state, record) in oriented.iter().enumerate() {
+        for overlap in min_overlap..record.seq.len() {
+            prefixes
+                .entry(record.seq[overlap - min_overlap..overlap].to_vec())
+                .or_default()
+                .push((state, overlap));
+        }
+    }
+    let mut adjacency = vec![Vec::<(usize, usize)>::new(); oriented.len()];
+    for (left_state, left) in oriented.iter().enumerate() {
+        let marker = &left.seq[left.seq.len() - min_overlap..];
+        let Some(right_states) = prefixes.get(marker) else {
+            continue;
+        };
+        let mut best = HashMap::<usize, usize>::new();
+        for &(right_state, overlap) in right_states {
+            let right = &oriented[right_state];
+            if left.record == right.record
+                || left.component != right.component
+                || overlap > left.seq.len()
+            {
+                continue;
+            }
+            if left.seq[left.seq.len() - overlap..] == right.seq[..overlap] {
+                best.entry(right_state)
+                    .and_modify(|prior| *prior = (*prior).max(overlap))
+                    .or_insert(overlap);
+            }
+        }
+        adjacency[left_state].extend(best);
+        adjacency[left_state]
+            .sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+        adjacency[left_state].dedup();
+    }
+
+    let mut unique = HashMap::<Vec<u8>, SpanningPathValue>::new();
+    let mut completed = 0_usize;
+    let mut used = vec![false; records.len()];
+    for start in 0..oriented.len() {
+        if max_completed > 0 && completed >= max_completed {
+            break;
+        }
+        used[oriented[start].record] = true;
+        collect_component_spanning_path_dfs(
+            start,
+            &oriented,
+            &adjacency,
+            &mut used,
+            &mut vec![start],
+            &mut Vec::new(),
+            max_completed,
+            &mut completed,
+            &mut unique,
+        );
+        used[oriented[start].record] = false;
+    }
+    let mut paths: Vec<ComponentSpanningPath> = unique
+        .into_iter()
+        .map(|(seq, value)| ComponentSpanningPath {
+            component: value.component,
+            seq,
+            members: value.members,
+        })
+        .collect();
+    paths.sort_by(|left, right| {
+        right
+            .members
+            .len()
+            .cmp(&left.members.len())
+            .then_with(|| right.seq.len().cmp(&left.seq.len()))
+            .then_with(|| left.seq.cmp(&right.seq))
+    });
+    (paths, completed)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_component_spanning_path_dfs(
+    current: usize,
+    oriented: &[SpanningOrientedRecord],
+    adjacency: &[Vec<(usize, usize)>],
+    used: &mut [bool],
+    states: &mut Vec<usize>,
+    overlaps: &mut Vec<usize>,
+    max_completed: usize,
+    completed: &mut usize,
+    unique: &mut HashMap<Vec<u8>, SpanningPathValue>,
+) {
+    if max_completed > 0 && *completed >= max_completed {
+        return;
+    }
+    let mut extended = false;
+    for &(next, overlap) in &adjacency[current] {
+        let record = oriented[next].record;
+        if used[record] {
+            continue;
+        }
+        extended = true;
+        used[record] = true;
+        states.push(next);
+        overlaps.push(overlap);
+        collect_component_spanning_path_dfs(
+            next,
+            oriented,
+            adjacency,
+            used,
+            states,
+            overlaps,
+            max_completed,
+            completed,
+            unique,
+        );
+        overlaps.pop();
+        states.pop();
+        used[record] = false;
+    }
+    if extended || states.len() < 2 {
+        return;
+    }
+    *completed += 1;
+    let mut seq = oriented[states[0]].seq.clone();
+    for (&state, &overlap) in states.iter().skip(1).zip(overlaps.iter()) {
+        seq.extend_from_slice(&oriented[state].seq[overlap..]);
+    }
+    let canonical = canonical_sequence(&seq);
+    let members = states
+        .iter()
+        .map(|&state| {
+            format!(
+                "{}{}",
+                oriented[state].name,
+                if oriented[state].reverse { "-" } else { "+" }
+            )
+        })
+        .collect::<Vec<_>>();
+    let value = SpanningPathValue {
+        score: (states.len(), canonical.len()),
+        component: oriented[states[0]].component.clone(),
+        members,
+    };
+    match unique.get_mut(&canonical) {
+        Some(prior) if value.score > prior.score => *prior = value,
+        None => {
+            unique.insert(canonical, value);
+        }
+        _ => {}
+    }
+}
+
+fn write_component_spanning_candidates(
+    path: &Path,
+    records: &[ComponentSpanningPath],
+) -> Result<()> {
+    ensure_parent(path)?;
+    let mut out = BufWriter::new(File::create(path)?);
+    let mut component_isoforms = HashMap::<&str, usize>::new();
+    for record in records {
+        let isoform = component_isoforms
+            .entry(record.component.as_str())
+            .and_modify(|value| *value += 1)
+            .or_insert(1);
+        writeln!(
+            out,
+            ">{}_g1_i{} component_spanning_candidate=1 path_record_count={} path_records={}",
+            record.component,
+            isoform,
+            record.members.len(),
+            record.members.join(",")
+        )?;
+        for chunk in record.seq.chunks(80) {
+            out.write_all(chunk)?;
+            out.write_all(b"\n")?;
+        }
+    }
+    Ok(())
+}
+
 fn is_materialized_path(record: &Record) -> bool {
     record.header.contains("exact_overlap_path=1") || record.header.contains("read_thread_path=1")
 }
@@ -2527,13 +3095,29 @@ fn add_record(header: String, mut seq: Vec<u8>, records: &mut Vec<Record>) {
         .unwrap_or_default()
         .to_string();
     let (gene, isoform) = parse_gene_isoform(&name);
+    let component = parse_component(&name);
     records.push(Record {
         name,
         header,
         seq,
         gene,
+        component,
         isoform,
     });
+}
+
+fn parse_component(name: &str) -> String {
+    let Some(component_end) = name.find("_g") else {
+        return name.to_string();
+    };
+    let component = &name[..component_end];
+    if component.strip_prefix("MinTx_c").is_some_and(|suffix| {
+        !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        component.to_string()
+    } else {
+        name.to_string()
+    }
 }
 
 fn parse_gene_isoform(name: &str) -> (String, usize) {
@@ -2669,6 +3253,7 @@ fn write_summary(
     residual_materialized_suppressed: usize,
     residual_source_records_suppressed: usize,
     residual_pack_records_suppressed: usize,
+    component_spanning: ComponentSpanningStats,
 ) -> Result<()> {
     ensure_parent(path)?;
     let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
@@ -2749,6 +3334,18 @@ fn write_summary(
         residual_materialized_suppressed.to_string(),
         residual_source_records_suppressed.to_string(),
         residual_pack_records_suppressed.to_string(),
+        py_bool(args.component_spanning_candidates_out.is_some()).to_string(),
+        args.component_spanning_min_count.to_string(),
+        args.component_spanning_max_bridge_edges.to_string(),
+        args.component_spanning_beam_width.to_string(),
+        args.component_spanning_max_bridges_per_pair.to_string(),
+        args.component_spanning_max_paths.to_string(),
+        component_spanning.distinct_read_kmers.to_string(),
+        component_spanning.solid_read_kmers.to_string(),
+        component_spanning.endpoint_pairs.to_string(),
+        component_spanning.bridge_records.to_string(),
+        component_spanning.completed_paths.to_string(),
+        component_spanning.candidate_paths.to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -3020,12 +3617,53 @@ mod tests {
         assert_eq!(continuous_full_read_thread_anchor(150), 50);
     }
 
+    #[test]
+    fn parses_mintx_component() {
+        assert_eq!(parse_component("MinTx_c42_g3_i12"), "MinTx_c42");
+        assert_eq!(parse_component("other"), "other");
+    }
+
+    #[test]
+    fn canonical_read_kmer_counts_merge_reverse_complements() {
+        let mut counts = HashMap::new();
+        count_canonical_kmers(b"AAAC", 3, &mut counts);
+        count_canonical_kmers(b"GTTT", 3, &mut counts);
+        assert_eq!(counts.values().sum::<u32>(), 4);
+        assert_eq!(counts.len(), 2);
+        assert!(counts.values().all(|&count| count == 2));
+    }
+
+    #[test]
+    fn component_spanning_paths_index_long_prefix_overlaps() {
+        let records = vec![
+            VirtualSpanningRecord {
+                name: "source".to_string(),
+                component: "MinTx_c0".to_string(),
+                seq: b"AAAACCCC".to_vec(),
+            },
+            VirtualSpanningRecord {
+                name: "bridge1".to_string(),
+                component: "MinTx_c0".to_string(),
+                seq: b"AAAACCCCGGGG".to_vec(),
+            },
+            VirtualSpanningRecord {
+                name: "bridge2".to_string(),
+                component: "MinTx_c0".to_string(),
+                seq: b"CCCCGGGGTTTT".to_vec(),
+            },
+        ];
+        let (paths, completed) = collect_component_spanning_paths(&records, 4, 100);
+        assert!(completed > 0);
+        assert!(paths.iter().any(|path| path.seq == b"AAAACCCCGGGGTTTT"));
+    }
+
     fn test_record(name: &str, seq: &[u8]) -> Record {
         Record {
             name: name.to_string(),
             header: name.to_string(),
             seq: seq.to_vec(),
             gene: name.to_string(),
+            component: name.to_string(),
             isoform: 0,
         }
     }
@@ -3036,6 +3674,7 @@ mod tests {
             header: format!("{name} read_thread_path=1"),
             seq: seq.to_vec(),
             gene: gene.to_string(),
+            component: gene.to_string(),
             isoform: 0,
         }
     }
