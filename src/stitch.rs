@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use clap::Args;
+use clap::{Args, ValueEnum};
 use flate2::read::MultiGzDecoder;
 
 use crate::dna;
@@ -49,6 +49,7 @@ const DETAIL_FIELDS: &[&str] = &[
 ];
 
 const SUMMARY_FIELDS: &[&str] = &[
+    "stitch_preset",
     "input_records",
     "output_records",
     "groups",
@@ -120,8 +121,27 @@ const SUMMARY_FIELDS: &[&str] = &[
     "residual_pack_records_suppressed",
 ];
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum StitchPreset {
+    ContinuousFull,
+    Manual,
+    LegacyPack,
+}
+
+impl StitchPreset {
+    fn name(self) -> &'static str {
+        match self {
+            Self::ContinuousFull => "continuous-full",
+            Self::Manual => "manual",
+            Self::LegacyPack => "legacy-pack",
+        }
+    }
+}
+
 #[derive(Args, Debug, Clone)]
 pub struct StitchArgs {
+    #[arg(long, value_enum, default_value_t = StitchPreset::ContinuousFull)]
+    pub stitch_preset: StitchPreset,
     #[arg(long)]
     pub assembly: PathBuf,
     #[arg(long)]
@@ -339,7 +359,8 @@ struct EndpointIndex {
     oriented: Vec<Vec<Vec<u8>>>,
 }
 
-pub fn run(args: StitchArgs) -> Result<()> {
+pub fn run(mut args: StitchArgs) -> Result<()> {
+    apply_stitch_preset(&mut args);
     validate_args(&args)?;
     let records = read_fasta(&args.assembly)?;
     let mut groups = make_groups(&records);
@@ -846,6 +867,36 @@ pub fn run(args: StitchArgs) -> Result<()> {
     println!("{}", args.detail_out.display());
     println!("{}", args.summary_out.display());
     Ok(())
+}
+
+fn apply_stitch_preset(args: &mut StitchArgs) {
+    match args.stitch_preset {
+        StitchPreset::ContinuousFull => {
+            args.emit_exact_overlap_paths = true;
+            args.exact_path_min_overlap_bases = 0;
+            args.min_exact_path_records = 2;
+            args.max_exact_paths_per_group = 3;
+            args.emit_read_thread_paths = true;
+            args.read_thread_anchor_bases = 25;
+            args.read_thread_min_support = 2;
+            args.read_thread_max_connector_bases = 100;
+            args.max_read_thread_paths_per_group = 12;
+            args.extend_materialized_path_terminals = true;
+            args.terminal_extension_max_bases = 4;
+            args.terminal_extension_min_support = 1;
+            args.residual_select_materialized_paths = true;
+            args.max_materialized_paths_per_group = 3;
+            args.materialized_paths_only = true;
+        }
+        StitchPreset::LegacyPack => {
+            args.emit_exact_overlap_paths = false;
+            args.emit_read_thread_paths = false;
+            args.extend_materialized_path_terminals = false;
+            args.residual_select_materialized_paths = false;
+            args.materialized_paths_only = false;
+        }
+        StitchPreset::Manual => {}
+    }
 }
 
 fn validate_args(args: &StitchArgs) -> Result<()> {
@@ -2472,6 +2523,7 @@ fn write_summary(
     ensure_parent(path)?;
     let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
     let values = vec![
+        args.stitch_preset.name().to_string(),
         input_records.to_string(),
         output_records.to_string(),
         groups.to_string(),

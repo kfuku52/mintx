@@ -37,6 +37,11 @@ def main() -> int:
     parser.add_argument("--max-selected-union-records", type=int, default=5)
     parser.add_argument("--min-selected-pack-stitch-links", type=int, default=1)
     parser.add_argument("--spacer-bases", type=int, default=100)
+    parser.add_argument(
+        "--stitch-preset",
+        choices=("continuous-full", "manual", "legacy-pack"),
+        default="manual",
+    )
     parser.add_argument("--emit-exact-overlap-paths", action="store_true")
     parser.add_argument("--exact-path-min-overlap-bases", type=int, default=0)
     parser.add_argument("--min-exact-path-records", type=int, default=2)
@@ -254,6 +259,8 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
         cmd = [sys.executable, str(MATERIALIZER)]
     cmd.extend(
         [
+            "--stitch-preset",
+            getattr(args, "stitch_preset", "manual"),
             "--assembly",
             required(row, "assembly"),
             "--left",

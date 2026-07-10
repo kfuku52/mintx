@@ -59,6 +59,7 @@ class RunStitchedPackPanelTest(unittest.TestCase):
         self.assertEqual(out["summary"], "summary.tsv")
         self.assertTrue(out["assembly"].endswith("seed_1_candidate_overlap2.fa"))
         command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--stitch-preset") + 1], "manual")
         self.assertIn("--min-selected-pack-stitch-overlap-edges", command)
         self.assertIn("2", command)
 
