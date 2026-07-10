@@ -106,6 +106,10 @@ pub struct AssembleArgs {
     #[arg(long, value_enum, default_value_t = PrimaryOutputMode::ContinuousFull)]
     pub primary_output_mode: PrimaryOutputMode,
 
+    /// Keep the 25-base continuous-full read-thread anchor for long reads.
+    #[arg(long)]
+    pub no_continuous_full_adaptive_read_anchor: bool,
+
     /// Optional key/value report path.
     #[arg(long)]
     pub report: Option<PathBuf>,
@@ -3703,6 +3707,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             &detail_output,
             &summary_output,
             args.k,
+            !args.no_continuous_full_adaptive_read_anchor,
         )?;
         rename(&temporary_output, &args.output).with_context(|| {
             format!(
@@ -49039,6 +49044,7 @@ mod tests {
             revcomp_right: false,
             output: PathBuf::from("out.fa"),
             primary_output_mode: PrimaryOutputMode::Unitigs,
+            no_continuous_full_adaptive_read_anchor: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
@@ -49376,6 +49382,7 @@ mod tests {
             revcomp_right: false,
             output: PathBuf::from("out.fa"),
             primary_output_mode: PrimaryOutputMode::Unitigs,
+            no_continuous_full_adaptive_read_anchor: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,
@@ -49727,6 +49734,7 @@ mod tests {
             revcomp_right: false,
             output: PathBuf::from("out.fa"),
             primary_output_mode: PrimaryOutputMode::Unitigs,
+            no_continuous_full_adaptive_read_anchor: false,
             report: None,
             profile_only: false,
             swissprot_guide: SwissProtGuideMode::Off,

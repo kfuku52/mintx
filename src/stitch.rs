@@ -96,6 +96,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "exact_overlap_path_members",
     "emit_read_thread_paths",
     "read_thread_anchor_bases",
+    "observed_read_length",
+    "read_thread_anchor_adaptive",
     "read_thread_min_support",
     "read_thread_max_connector_bases",
     "max_read_thread_paths_per_group",
@@ -194,6 +196,8 @@ pub struct StitchArgs {
     pub emit_read_thread_paths: bool,
     #[arg(long, default_value_t = 25)]
     pub read_thread_anchor_bases: usize,
+    #[arg(long)]
+    pub no_read_length_adaptive_anchor: bool,
     #[arg(long, default_value_t = 2)]
     pub read_thread_min_support: u32,
     #[arg(long, default_value_t = 100)]
@@ -367,6 +371,12 @@ struct EndpointIndex {
     oriented: Vec<Vec<Vec<u8>>>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct ReadAnchorStats {
+    observed_read_length: usize,
+    adaptive: bool,
+}
+
 pub fn run(args: StitchArgs) -> Result<()> {
     let output = args.out.clone();
     let detail = args.detail_out.clone();
@@ -386,6 +396,7 @@ pub(crate) fn run_continuous_full(
     detail_out: &Path,
     summary_out: &Path,
     k: usize,
+    adaptive_read_anchor: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
         stitch_preset: StitchPreset::ContinuousFull,
@@ -415,6 +426,7 @@ pub(crate) fn run_continuous_full(
         max_exact_paths_per_group: 3,
         emit_read_thread_paths: false,
         read_thread_anchor_bases: 25,
+        no_read_length_adaptive_anchor: !adaptive_read_anchor,
         read_thread_min_support: 2,
         read_thread_max_connector_bases: 100,
         max_read_thread_paths_per_group: 3,
@@ -430,6 +442,7 @@ pub(crate) fn run_continuous_full(
 
 fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     apply_stitch_preset(&mut args);
+    let read_anchor_stats = apply_read_length_adaptive_anchor(&mut args)?;
     validate_args(&args)?;
     let records = read_fasta(&args.assembly)?;
     let mut groups = make_groups(&records);
@@ -929,6 +942,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         read_thread_insertion_edges,
         read_thread_path_records,
         read_thread_path_members,
+        read_anchor_stats,
         terminal_extended_paths,
         terminal_prefix_added_bases,
         terminal_suffix_added_bases,
@@ -939,6 +953,34 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         suppressed_packs,
     )?;
     Ok(output_stats)
+}
+
+fn apply_read_length_adaptive_anchor(args: &mut StitchArgs) -> Result<ReadAnchorStats> {
+    if args.stitch_preset != StitchPreset::ContinuousFull || !args.emit_read_thread_paths {
+        return Ok(ReadAnchorStats::default());
+    }
+    let observed_read_length = first_read_length(&args.left)?;
+    if args.no_read_length_adaptive_anchor {
+        return Ok(ReadAnchorStats {
+            observed_read_length,
+            adaptive: false,
+        });
+    }
+    let selected = continuous_full_read_thread_anchor(observed_read_length);
+    let adaptive = selected != args.read_thread_anchor_bases;
+    args.read_thread_anchor_bases = selected;
+    Ok(ReadAnchorStats {
+        observed_read_length,
+        adaptive,
+    })
+}
+
+fn continuous_full_read_thread_anchor(read_length: usize) -> usize {
+    if read_length >= 140 {
+        50
+    } else {
+        25
+    }
 }
 
 fn stitch_output_stats<'a>(records: impl Iterator<Item = &'a Record>) -> StitchOutputStats {
@@ -2438,6 +2480,16 @@ fn record_names(local_records: &[usize], group: &Group, records: &[Record]) -> S
         .join(",")
 }
 
+fn first_read_length(path: &Path) -> Result<usize> {
+    let mut reader = FastxReader::from_path(path)?;
+    let mut sequence = Vec::new();
+    if reader.next_sequence_into(&mut sequence)? {
+        Ok(sequence.len())
+    } else {
+        Ok(0)
+    }
+}
+
 fn read_fasta(path: &Path) -> Result<Vec<Record>> {
     let mut reader = open_reader(path)?;
     let mut line = String::new();
@@ -2608,6 +2660,7 @@ fn write_summary(
     read_thread_insertion_edges: usize,
     read_thread_path_records: usize,
     read_thread_path_members: usize,
+    read_anchor_stats: ReadAnchorStats,
     terminal_extended_paths: usize,
     terminal_prefix_added_bases: usize,
     terminal_suffix_added_bases: usize,
@@ -2671,6 +2724,8 @@ fn write_summary(
         exact_overlap_path_members.to_string(),
         py_bool(args.emit_read_thread_paths).to_string(),
         args.read_thread_anchor_bases.to_string(),
+        read_anchor_stats.observed_read_length.to_string(),
+        py_bool(read_anchor_stats.adaptive).to_string(),
         args.read_thread_min_support.to_string(),
         args.read_thread_max_connector_bases.to_string(),
         args.max_read_thread_paths_per_group.to_string(),
@@ -2954,6 +3009,15 @@ mod tests {
         assert_eq!(stats.bases, 14);
         assert_eq!(stats.n50, 8);
         assert_eq!(stats.max_len, 8);
+    }
+
+    #[test]
+    fn continuous_full_anchor_only_expands_for_long_reads() {
+        assert_eq!(continuous_full_read_thread_anchor(75), 25);
+        assert_eq!(continuous_full_read_thread_anchor(100), 25);
+        assert_eq!(continuous_full_read_thread_anchor(139), 25);
+        assert_eq!(continuous_full_read_thread_anchor(140), 50);
+        assert_eq!(continuous_full_read_thread_anchor(150), 50);
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {
