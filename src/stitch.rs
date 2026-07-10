@@ -93,6 +93,17 @@ const SUMMARY_FIELDS: &[&str] = &[
     "max_exact_paths_per_group",
     "exact_overlap_path_records",
     "exact_overlap_path_members",
+    "emit_read_thread_paths",
+    "read_thread_anchor_bases",
+    "read_thread_min_support",
+    "read_thread_max_connector_bases",
+    "max_read_thread_paths_per_group",
+    "read_thread_candidate_edges",
+    "read_thread_supported_edges",
+    "read_thread_short_overlap_edges",
+    "read_thread_insertion_edges",
+    "read_thread_path_records",
+    "read_thread_path_members",
 ];
 
 #[derive(Args, Debug, Clone)]
@@ -145,6 +156,16 @@ pub struct StitchArgs {
     pub min_exact_path_records: usize,
     #[arg(long, default_value_t = 3)]
     pub max_exact_paths_per_group: usize,
+    #[arg(long)]
+    pub emit_read_thread_paths: bool,
+    #[arg(long, default_value_t = 25)]
+    pub read_thread_anchor_bases: usize,
+    #[arg(long, default_value_t = 2)]
+    pub read_thread_min_support: u32,
+    #[arg(long, default_value_t = 100)]
+    pub read_thread_max_connector_bases: usize,
+    #[arg(long, default_value_t = 3)]
+    pub max_read_thread_paths_per_group: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -229,6 +250,50 @@ struct ExactOverlapPath {
     seq: Vec<u8>,
     min_pair_support: u32,
     total_pair_support: u64,
+    thread_edges: usize,
+    min_thread_support: u32,
+    total_thread_support: u64,
+    connector_bases: usize,
+}
+
+#[derive(Clone, Debug)]
+struct PathEdge {
+    next: usize,
+    overlap: usize,
+    insertion: Vec<u8>,
+    thread_support: u32,
+}
+
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct ReadThreadKey {
+    group: usize,
+    left_state: usize,
+    right_state: usize,
+    overlap: usize,
+    insertion: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct ReadThreadBridge {
+    left_state: usize,
+    right_state: usize,
+    overlap: usize,
+    insertion: Vec<u8>,
+    support: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct EndpointRef {
+    group: usize,
+    state: usize,
+}
+
+#[derive(Debug)]
+struct EndpointIndex {
+    anchor: usize,
+    prefix: HashMap<Vec<u8>, Vec<EndpointRef>>,
+    suffix: HashMap<Vec<u8>, Vec<EndpointRef>>,
+    oriented: Vec<Vec<Vec<u8>>>,
 }
 
 pub fn run(args: StitchArgs) -> Result<()> {
@@ -243,6 +308,15 @@ pub fn run(args: StitchArgs) -> Result<()> {
             record_local[record_idx] = local_idx;
         }
     }
+    let endpoint_index = if args.emit_read_thread_paths {
+        Some(build_endpoint_index(
+            &records,
+            &groups,
+            args.read_thread_anchor_bases,
+        )?)
+    } else {
+        None
+    };
 
     let record_kmers: Vec<Vec<u64>> = records
         .iter()
@@ -255,6 +329,7 @@ pub fn run(args: StitchArgs) -> Result<()> {
         }
     }
     let mut anchor_reads = vec![0_u32; records.len()];
+    let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
     score_read_pairs(
         &args,
         &postings,
@@ -262,7 +337,26 @@ pub fn run(args: StitchArgs) -> Result<()> {
         &record_local,
         &mut groups,
         &mut anchor_reads,
+        endpoint_index.as_ref(),
+        &mut read_thread_counts,
     )?;
+    let read_thread_candidate_edges = read_thread_counts.len();
+    let read_thread_bridges = supported_read_thread_bridges(
+        read_thread_counts,
+        groups.len(),
+        args.read_thread_min_support,
+    );
+    let read_thread_supported_edges: usize = read_thread_bridges.iter().map(Vec::len).sum();
+    let read_thread_short_overlap_edges = read_thread_bridges
+        .iter()
+        .flatten()
+        .filter(|edge| edge.overlap > 0)
+        .count();
+    let read_thread_insertion_edges = read_thread_bridges
+        .iter()
+        .flatten()
+        .filter(|edge| !edge.insertion.is_empty())
+        .count();
 
     let mut next_isoform = BTreeMap::<String, usize>::new();
     let mut seen_sequences = HashSet::<Vec<u8>>::new();
@@ -284,6 +378,8 @@ pub fn run(args: StitchArgs) -> Result<()> {
     let mut stitch_overlap_filtered = 0_usize;
     let mut exact_overlap_path_records = 0_usize;
     let mut exact_overlap_path_members = 0_usize;
+    let mut read_thread_path_records = 0_usize;
+    let mut read_thread_path_members = 0_usize;
     let mut selected_stats = Vec::<(usize, u64, u64, String)>::new();
     let exact_path_min_overlap = if args.exact_path_min_overlap_bases == 0 {
         args.k.saturating_sub(1).max(1)
@@ -506,6 +602,74 @@ pub fn run(args: StitchArgs) -> Result<()> {
                 });
             }
         }
+
+        if args.emit_read_thread_paths {
+            let source_canonical: HashSet<Vec<u8>> = records
+                .iter()
+                .chain(packed.iter())
+                .map(|record| canonical_sequence(&record.seq))
+                .collect();
+            let paths = select_read_thread_paths(
+                group,
+                &records,
+                exact_path_min_overlap,
+                args.min_exact_path_records,
+                args.max_read_thread_paths_per_group,
+                &source_canonical,
+                &read_thread_bridges[record_group[group.records[0]]],
+            );
+            for path in paths {
+                let canonical = canonical_sequence(&path.seq);
+                if !seen_sequences.insert(canonical) {
+                    continue;
+                }
+                let isoform = *next_isoform.entry(group.gene.clone()).or_insert(1);
+                *next_isoform.get_mut(&group.gene).expect("gene inserted") += 1;
+                let path_id = format!("{}_i{}", group.gene, isoform);
+                let names = path
+                    .nodes
+                    .iter()
+                    .map(|node| records[group.records[node.local]].name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let orientations = path
+                    .nodes
+                    .iter()
+                    .map(|node| if node.reverse { "-" } else { "+" })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let overlaps = path
+                    .overlaps
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let header = format!(
+                    "{path_id} read_thread_path=1 path_record_count={} \
+                     path_records={names} path_orientations={orientations} \
+                     path_overlaps={overlaps} path_min_pair_support={} \
+                     path_total_pair_support={} path_thread_edges={} \
+                     path_min_thread_support={} path_total_thread_support={} \
+                     path_connector_bases={}",
+                    path.nodes.len(),
+                    path.min_pair_support,
+                    path.total_pair_support,
+                    path.thread_edges,
+                    path.min_thread_support,
+                    path.total_thread_support,
+                    path.connector_bases,
+                );
+                read_thread_path_records += 1;
+                read_thread_path_members += path.nodes.len();
+                packed.push(Record {
+                    name: path_id,
+                    header,
+                    seq: path.seq,
+                    gene: group.gene.clone(),
+                    isoform,
+                });
+            }
+        }
     }
 
     write_fasta(&args.out, records.iter().chain(packed.iter()))?;
@@ -524,6 +688,12 @@ pub fn run(args: StitchArgs) -> Result<()> {
         stitch_overlap_filtered,
         exact_overlap_path_records,
         exact_overlap_path_members,
+        read_thread_candidate_edges,
+        read_thread_supported_edges,
+        read_thread_short_overlap_edges,
+        read_thread_insertion_edges,
+        read_thread_path_records,
+        read_thread_path_members,
     )?;
     println!("{}", args.out.display());
     println!("{}", args.detail_out.display());
@@ -553,6 +723,9 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     if args.min_exact_path_records < 2 {
         bail!("--min-exact-path-records must be at least 2");
     }
+    if args.read_thread_anchor_bases == 0 || args.read_thread_min_support == 0 {
+        bail!("read-thread anchor and support must be positive");
+    }
     Ok(())
 }
 
@@ -578,6 +751,87 @@ fn make_groups(records: &[Record]) -> Vec<Group> {
         .collect()
 }
 
+fn build_endpoint_index(
+    records: &[Record],
+    groups: &[Group],
+    anchor: usize,
+) -> Result<EndpointIndex> {
+    if anchor == 0 {
+        bail!("--read-thread-anchor-bases must be positive");
+    }
+    let mut prefix = HashMap::<Vec<u8>, Vec<EndpointRef>>::new();
+    let mut suffix = HashMap::<Vec<u8>, Vec<EndpointRef>>::new();
+    let mut oriented = Vec::<Vec<Vec<u8>>>::with_capacity(groups.len());
+    for (group_idx, group) in groups.iter().enumerate() {
+        let mut group_oriented = Vec::with_capacity(group.records.len() * 2);
+        for (local, &record_idx) in group.records.iter().enumerate() {
+            let forward = records[record_idx].seq.clone();
+            let reverse = dna::revcomp(&forward);
+            for (reverse, sequence) in [(false, forward), (true, reverse)] {
+                let state = local * 2 + usize::from(reverse);
+                if sequence.len() >= anchor {
+                    prefix
+                        .entry(sequence[..anchor].to_vec())
+                        .or_default()
+                        .push(EndpointRef {
+                            group: group_idx,
+                            state,
+                        });
+                    suffix
+                        .entry(sequence[sequence.len() - anchor..].to_vec())
+                        .or_default()
+                        .push(EndpointRef {
+                            group: group_idx,
+                            state,
+                        });
+                }
+                group_oriented.push(sequence);
+            }
+        }
+        oriented.push(group_oriented);
+    }
+    for postings in prefix.values_mut().chain(suffix.values_mut()) {
+        postings.sort_by_key(|endpoint| (endpoint.group, endpoint.state));
+    }
+    Ok(EndpointIndex {
+        anchor,
+        prefix,
+        suffix,
+        oriented,
+    })
+}
+
+fn supported_read_thread_bridges(
+    counts: HashMap<ReadThreadKey, u32>,
+    groups: usize,
+    min_support: u32,
+) -> Vec<Vec<ReadThreadBridge>> {
+    let mut out = vec![Vec::new(); groups];
+    for (key, support) in counts {
+        if support < min_support {
+            continue;
+        }
+        out[key.group].push(ReadThreadBridge {
+            left_state: key.left_state,
+            right_state: key.right_state,
+            overlap: key.overlap,
+            insertion: key.insertion,
+            support,
+        });
+    }
+    for bridges in &mut out {
+        bridges.sort_by(|left, right| {
+            left.left_state
+                .cmp(&right.left_state)
+                .then_with(|| left.right_state.cmp(&right.right_state))
+                .then_with(|| right.support.cmp(&left.support))
+                .then_with(|| right.overlap.cmp(&left.overlap))
+                .then_with(|| left.insertion.cmp(&right.insertion))
+        });
+    }
+    out
+}
+
 fn score_read_pairs(
     args: &StitchArgs,
     postings: &HashMap<u64, Vec<usize>>,
@@ -585,6 +839,8 @@ fn score_read_pairs(
     record_local: &[usize],
     groups: &mut [Group],
     anchor_reads: &mut [u32],
+    endpoint_index: Option<&EndpointIndex>,
+    read_thread_counts: &mut HashMap<ReadThreadKey, u32>,
 ) -> Result<()> {
     let mut left_reader = FastxReader::from_path(&args.left)?;
     let mut right_reader = args
@@ -632,6 +888,52 @@ fn score_read_pairs(
                 &mut scratch,
             );
         }
+        if let Some(index) = endpoint_index {
+            scratch.thread_keys.clear();
+            collect_read_thread_keys(
+                &left,
+                false,
+                index,
+                args.read_thread_max_connector_bases,
+                &mut scratch.thread_keys,
+                &mut scratch.suffix_endpoint_hits,
+                &mut scratch.prefix_endpoint_hits,
+            );
+            collect_read_thread_keys(
+                &right,
+                false,
+                index,
+                args.read_thread_max_connector_bases,
+                &mut scratch.thread_keys,
+                &mut scratch.suffix_endpoint_hits,
+                &mut scratch.prefix_endpoint_hits,
+            );
+            if args.scan_revcomp_reads {
+                collect_read_thread_keys(
+                    &left,
+                    true,
+                    index,
+                    args.read_thread_max_connector_bases,
+                    &mut scratch.thread_keys,
+                    &mut scratch.suffix_endpoint_hits,
+                    &mut scratch.prefix_endpoint_hits,
+                );
+                collect_read_thread_keys(
+                    &right,
+                    true,
+                    index,
+                    args.read_thread_max_connector_bases,
+                    &mut scratch.thread_keys,
+                    &mut scratch.suffix_endpoint_hits,
+                    &mut scratch.prefix_endpoint_hits,
+                );
+            }
+            scratch.thread_keys.sort_unstable();
+            scratch.thread_keys.dedup();
+            for key in scratch.thread_keys.drain(..) {
+                *read_thread_counts.entry(key).or_default() += 1;
+            }
+        }
     }
     Ok(())
 }
@@ -645,6 +947,9 @@ struct HitScratch {
     pair_keys: Vec<(usize, usize, usize)>,
     seen_epoch: Vec<u32>,
     epoch: u32,
+    thread_keys: Vec<ReadThreadKey>,
+    suffix_endpoint_hits: Vec<(EndpointRef, usize)>,
+    prefix_endpoint_hits: Vec<(EndpointRef, usize)>,
 }
 
 impl HitScratch {
@@ -658,6 +963,78 @@ impl HitScratch {
             pair_keys: Vec::new(),
             seen_epoch: vec![0; records],
             epoch: 0,
+            thread_keys: Vec::new(),
+            suffix_endpoint_hits: Vec::new(),
+            prefix_endpoint_hits: Vec::new(),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_read_thread_keys(
+    sequence: &[u8],
+    reverse: bool,
+    index: &EndpointIndex,
+    max_connector_bases: usize,
+    keys: &mut Vec<ReadThreadKey>,
+    suffix_hits: &mut Vec<(EndpointRef, usize)>,
+    prefix_hits: &mut Vec<(EndpointRef, usize)>,
+) {
+    let oriented_storage;
+    let sequence = if reverse {
+        oriented_storage = dna::revcomp(sequence);
+        oriented_storage.as_slice()
+    } else {
+        sequence
+    };
+    if sequence.len() < index.anchor {
+        return;
+    }
+    suffix_hits.clear();
+    prefix_hits.clear();
+    for position in 0..=sequence.len() - index.anchor {
+        let marker = &sequence[position..position + index.anchor];
+        if let Some(postings) = index.suffix.get(marker) {
+            suffix_hits.extend(postings.iter().map(|&endpoint| (endpoint, position)));
+        }
+        if let Some(postings) = index.prefix.get(marker) {
+            prefix_hits.extend(postings.iter().map(|&endpoint| (endpoint, position)));
+        }
+    }
+    for &(left, left_position) in suffix_hits.iter() {
+        for &(right, right_position) in prefix_hits.iter() {
+            if left.group != right.group
+                || left.state / 2 == right.state / 2
+                || right_position <= left_position
+            {
+                continue;
+            }
+            let left_end = left_position + index.anchor;
+            let (overlap, insertion) = if right_position < left_end {
+                let overlap = left_end - right_position;
+                let left_seq = &index.oriented[left.group][left.state];
+                let right_seq = &index.oriented[right.group][right.state];
+                if overlap > left_seq.len()
+                    || overlap > right_seq.len()
+                    || left_seq[left_seq.len() - overlap..] != right_seq[..overlap]
+                {
+                    continue;
+                }
+                (overlap, Vec::new())
+            } else {
+                let connector = &sequence[left_end..right_position];
+                if connector.len() > max_connector_bases {
+                    continue;
+                }
+                (0, connector.to_vec())
+            };
+            keys.push(ReadThreadKey {
+                group: left.group,
+                left_state: left.state,
+                right_state: right.state,
+                overlap,
+                insertion,
+            });
         }
     }
 }
@@ -1167,31 +1544,51 @@ fn select_exact_overlap_paths(
     max_paths: usize,
     source_canonical: &HashSet<Vec<u8>>,
 ) -> Vec<ExactOverlapPath> {
-    let mut oriented = Vec::<Vec<u8>>::with_capacity(group.records.len() * 2);
-    for &record_idx in &group.records {
-        oriented.push(records[record_idx].seq.clone());
-        oriented.push(dna::revcomp(&records[record_idx].seq));
-    }
-    let mut adjacency = vec![Vec::<(usize, usize)>::new(); oriented.len()];
-    for left in 0..oriented.len() {
-        for right in 0..oriented.len() {
-            if left / 2 == right / 2 {
-                continue;
-            }
-            let overlap = suffix_prefix_overlap(&oriented[left], &oriented[right], min_overlap);
-            if overlap > 0 && overlap < oriented[right].len() {
-                adjacency[left].push((right, overlap));
-            }
-        }
-        adjacency[left].sort_by(
-            |&(left_state, left_overlap), &(right_state, right_overlap)| {
-                right_overlap
-                    .cmp(&left_overlap)
-                    .then_with(|| left_state.cmp(&right_state))
-            },
-        );
-    }
+    select_materialized_paths(
+        group,
+        records,
+        min_overlap,
+        min_records,
+        max_paths,
+        source_canonical,
+        &[],
+        false,
+    )
+}
 
+fn select_read_thread_paths(
+    group: &Group,
+    records: &[Record],
+    min_overlap: usize,
+    min_records: usize,
+    max_paths: usize,
+    source_canonical: &HashSet<Vec<u8>>,
+    bridges: &[ReadThreadBridge],
+) -> Vec<ExactOverlapPath> {
+    select_materialized_paths(
+        group,
+        records,
+        min_overlap,
+        min_records,
+        max_paths,
+        source_canonical,
+        bridges,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_materialized_paths(
+    group: &Group,
+    records: &[Record],
+    min_overlap: usize,
+    min_records: usize,
+    max_paths: usize,
+    source_canonical: &HashSet<Vec<u8>>,
+    bridges: &[ReadThreadBridge],
+    require_thread_edge: bool,
+) -> Vec<ExactOverlapPath> {
+    let (oriented, adjacency) = build_materialized_path_graph(group, records, min_overlap, bridges);
     let mut unique = HashMap::<Vec<u8>, ExactOverlapPath>::new();
     let mut completed = 0_usize;
     for start in 0..oriented.len() {
@@ -1204,14 +1601,17 @@ fn select_exact_overlap_paths(
             group,
             &mut used,
             &mut vec![start],
-            &mut Vec::new(),
+            &mut Vec::<PathEdge>::new(),
             min_records,
             source_canonical,
             &mut unique,
             &mut completed,
         );
     }
-    let mut paths: Vec<ExactOverlapPath> = unique.into_values().collect();
+    let mut paths: Vec<ExactOverlapPath> = unique
+        .into_values()
+        .filter(|path| !require_thread_edge || path.thread_edges > 0)
+        .collect();
     paths.sort_by(exact_overlap_path_order);
     if max_paths > 0 {
         paths.truncate(max_paths);
@@ -1219,15 +1619,77 @@ fn select_exact_overlap_paths(
     paths
 }
 
+fn build_materialized_path_graph(
+    group: &Group,
+    records: &[Record],
+    min_overlap: usize,
+    bridges: &[ReadThreadBridge],
+) -> (Vec<Vec<u8>>, Vec<Vec<PathEdge>>) {
+    let mut oriented = Vec::<Vec<u8>>::with_capacity(group.records.len() * 2);
+    for &record_idx in &group.records {
+        oriented.push(records[record_idx].seq.clone());
+        oriented.push(dna::revcomp(&records[record_idx].seq));
+    }
+    let mut adjacency = vec![Vec::<PathEdge>::new(); oriented.len()];
+    for left in 0..oriented.len() {
+        for right in 0..oriented.len() {
+            if left / 2 == right / 2 {
+                continue;
+            }
+            let overlap = suffix_prefix_overlap(&oriented[left], &oriented[right], min_overlap);
+            if overlap > 0 && overlap < oriented[right].len() {
+                adjacency[left].push(PathEdge {
+                    next: right,
+                    overlap,
+                    insertion: Vec::new(),
+                    thread_support: 0,
+                });
+            }
+        }
+    }
+    for bridge in bridges {
+        if bridge.left_state >= oriented.len()
+            || bridge.right_state >= oriented.len()
+            || (bridge.insertion.is_empty() && bridge.overlap >= min_overlap)
+        {
+            continue;
+        }
+        adjacency[bridge.left_state].push(PathEdge {
+            next: bridge.right_state,
+            overlap: bridge.overlap,
+            insertion: bridge.insertion.clone(),
+            thread_support: bridge.support,
+        });
+    }
+    for edges in &mut adjacency {
+        edges.sort_by(|left, right| {
+            right
+                .thread_support
+                .cmp(&left.thread_support)
+                .then_with(|| right.overlap.cmp(&left.overlap))
+                .then_with(|| left.insertion.len().cmp(&right.insertion.len()))
+                .then_with(|| left.next.cmp(&right.next))
+                .then_with(|| left.insertion.cmp(&right.insertion))
+        });
+        edges.dedup_by(|left, right| {
+            left.next == right.next
+                && left.overlap == right.overlap
+                && left.insertion == right.insertion
+                && left.thread_support == right.thread_support
+        });
+    }
+    (oriented, adjacency)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect_exact_overlap_paths(
     current: usize,
-    adjacency: &[Vec<(usize, usize)>],
+    adjacency: &[Vec<PathEdge>],
     oriented: &[Vec<u8>],
     group: &Group,
     used: &mut [bool],
     states: &mut Vec<usize>,
-    overlaps: &mut Vec<usize>,
+    path_edges: &mut Vec<PathEdge>,
     min_records: usize,
     source_canonical: &HashSet<Vec<u8>>,
     unique: &mut HashMap<Vec<u8>, ExactOverlapPath>,
@@ -1238,29 +1700,29 @@ fn collect_exact_overlap_paths(
         return;
     }
     let mut extended = false;
-    for &(next, overlap) in &adjacency[current] {
-        let local = next / 2;
+    for edge in &adjacency[current] {
+        let local = edge.next / 2;
         if used[local] {
             continue;
         }
         extended = true;
         used[local] = true;
-        states.push(next);
-        overlaps.push(overlap);
+        states.push(edge.next);
+        path_edges.push(edge.clone());
         collect_exact_overlap_paths(
-            next,
+            edge.next,
             adjacency,
             oriented,
             group,
             used,
             states,
-            overlaps,
+            path_edges,
             min_records,
             source_canonical,
             unique,
             completed,
         );
-        overlaps.pop();
+        path_edges.pop();
         states.pop();
         used[local] = false;
     }
@@ -1269,8 +1731,9 @@ fn collect_exact_overlap_paths(
     }
     *completed += 1;
     let mut seq = oriented[states[0]].clone();
-    for (&state, &overlap) in states.iter().skip(1).zip(overlaps.iter()) {
-        seq.extend_from_slice(&oriented[state][overlap..]);
+    for (&state, edge) in states.iter().skip(1).zip(path_edges.iter()) {
+        seq.extend_from_slice(&edge.insertion);
+        seq.extend_from_slice(&oriented[state][edge.overlap..]);
     }
     let canonical = canonical_sequence(&seq);
     if source_canonical.contains(&canonical) {
@@ -1287,12 +1750,20 @@ fn collect_exact_overlap_paths(
         .windows(2)
         .map(|pair| group.support(pair[0].local, pair[1].local))
         .collect();
+    let thread_supports: Vec<u32> = path_edges
+        .iter()
+        .filter_map(|edge| (edge.thread_support > 0).then_some(edge.thread_support))
+        .collect();
     let candidate = ExactOverlapPath {
         nodes,
-        overlaps: overlaps.clone(),
+        overlaps: path_edges.iter().map(|edge| edge.overlap).collect(),
         seq,
         min_pair_support: supports.iter().copied().min().unwrap_or(0),
         total_pair_support: supports.iter().map(|&value| value as u64).sum(),
+        thread_edges: thread_supports.len(),
+        min_thread_support: thread_supports.iter().copied().min().unwrap_or(0),
+        total_thread_support: thread_supports.iter().map(|&value| value as u64).sum(),
+        connector_bases: path_edges.iter().map(|edge| edge.insertion.len()).sum(),
     };
     match unique.get_mut(&canonical) {
         Some(prior) if exact_overlap_path_order(&candidate, prior) == Ordering::Less => {
@@ -1310,6 +1781,8 @@ fn exact_overlap_path_order(left: &ExactOverlapPath, right: &ExactOverlapPath) -
         .nodes
         .len()
         .cmp(&left.nodes.len())
+        .then_with(|| right.min_thread_support.cmp(&left.min_thread_support))
+        .then_with(|| right.total_thread_support.cmp(&left.total_thread_support))
         .then_with(|| right.min_pair_support.cmp(&left.min_pair_support))
         .then_with(|| right.total_pair_support.cmp(&left.total_pair_support))
         .then_with(|| right.seq.len().cmp(&left.seq.len()))
@@ -1577,6 +2050,12 @@ fn write_summary(
     overlap_filtered: usize,
     exact_overlap_path_records: usize,
     exact_overlap_path_members: usize,
+    read_thread_candidate_edges: usize,
+    read_thread_supported_edges: usize,
+    read_thread_short_overlap_edges: usize,
+    read_thread_insertion_edges: usize,
+    read_thread_path_records: usize,
+    read_thread_path_members: usize,
 ) -> Result<()> {
     ensure_parent(path)?;
     let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
@@ -1629,6 +2108,17 @@ fn write_summary(
         args.max_exact_paths_per_group.to_string(),
         exact_overlap_path_records.to_string(),
         exact_overlap_path_members.to_string(),
+        py_bool(args.emit_read_thread_paths).to_string(),
+        args.read_thread_anchor_bases.to_string(),
+        args.read_thread_min_support.to_string(),
+        args.read_thread_max_connector_bases.to_string(),
+        args.max_read_thread_paths_per_group.to_string(),
+        read_thread_candidate_edges.to_string(),
+        read_thread_supported_edges.to_string(),
+        read_thread_short_overlap_edges.to_string(),
+        read_thread_insertion_edges.to_string(),
+        read_thread_path_records.to_string(),
+        read_thread_path_members.to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -1763,6 +2253,57 @@ mod tests {
         let existing = HashSet::from([canonical_sequence(b"AAAACCCCGGGG")]);
         let paths = select_exact_overlap_paths(&group, &records, 4, 2, 0, &existing);
         assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn read_thread_keys_preserve_order_and_connector_sequence() {
+        let records = vec![test_record("a", b"AAAACGTC"), test_record("b", b"TGCAAAAA")];
+        let group = Group {
+            gene: "g".to_string(),
+            records: vec![0, 1],
+            support: vec![0; 4],
+        };
+        let index = build_endpoint_index(&records, std::slice::from_ref(&group), 4).unwrap();
+        let mut keys = Vec::new();
+        collect_read_thread_keys(
+            b"CGTCGGTGCA",
+            false,
+            &index,
+            10,
+            &mut keys,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
+        assert!(keys.iter().any(|key| {
+            key.group == 0
+                && key.left_state == 0
+                && key.right_state == 2
+                && key.overlap == 0
+                && key.insertion == b"GG"
+        }));
+    }
+
+    #[test]
+    fn read_thread_path_materializes_supported_connector() {
+        let records = vec![test_record("a", b"AAAACGTC"), test_record("b", b"TGCAAAAA")];
+        let group = Group {
+            gene: "g".to_string(),
+            records: vec![0, 1],
+            support: vec![0; 4],
+        };
+        let bridges = vec![ReadThreadBridge {
+            left_state: 0,
+            right_state: 2,
+            overlap: 0,
+            insertion: b"GG".to_vec(),
+            support: 3,
+        }];
+        let paths = select_read_thread_paths(&group, &records, 4, 2, 0, &HashSet::new(), &bridges);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].seq, b"AAAACGTCGGTGCAAAAA");
+        assert_eq!(paths[0].thread_edges, 1);
+        assert_eq!(paths[0].min_thread_support, 3);
+        assert_eq!(paths[0].connector_bases, 2);
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {

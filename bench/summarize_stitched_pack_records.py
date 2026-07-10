@@ -35,6 +35,7 @@ SUMMARY_FIELDS = [
     "stitched_records",
     "spacer_pack_records",
     "exact_overlap_path_records",
+    "read_thread_path_records",
     "assigned_stitched_records",
     "unassigned_stitched_records",
     "mean_record_kmer_fraction",
@@ -89,7 +90,8 @@ def main() -> int:
         attrs = record["attrs"]
         is_spacer_pack = attrs.get("pair_graph_stitched_pack") == "1"
         is_exact_path = attrs.get("exact_overlap_path") == "1"
-        if not is_spacer_pack and not is_exact_path:
+        is_thread_path = attrs.get("read_thread_path") == "1"
+        if not is_spacer_pack and not is_exact_path and not is_thread_path:
             continue
         record_kmers = kmers(record["seq"], args.k)
         supported_genes: set[str] = set()
@@ -104,17 +106,25 @@ def main() -> int:
         rows.append(
             {
                 "record_id": record_id,
-                "materialization_type": "exact_overlap_path" if is_exact_path else "spacer_pack",
+                "materialization_type": (
+                    "read_thread_path"
+                    if is_thread_path
+                    else "exact_overlap_path" if is_exact_path else "spacer_pack"
+                ),
                 "stitch_member_count": attrs.get(
-                    "path_record_count" if is_exact_path else "stitch_member_count", "0"
+                    "path_record_count" if is_exact_path or is_thread_path else "stitch_member_count",
+                    "0",
                 ),
                 "stitch_overlap_edges": str(
                     max(0, as_int(attrs.get("path_record_count", "0")) - 1)
-                    if is_exact_path
+                    if is_exact_path or is_thread_path
                     else attrs.get("stitch_overlap_edges", "0")
                 ),
                 "stitch_overlap_path_records": attrs.get(
-                    "path_record_count" if is_exact_path else "stitch_overlap_path_records", "0"
+                    "path_record_count"
+                    if is_exact_path or is_thread_path
+                    else "stitch_overlap_path_records",
+                    "0",
                 ),
                 "assigned": assignment.get("assigned", "0"),
                 "truth_gene": assignment.get("truth_gene", ""),
@@ -143,10 +153,12 @@ def summarize(rows: list[dict[str, str]], args: argparse.Namespace) -> dict[str,
     multi_tx = sum(as_int(row["kmer_multi_truth_transcript"]) for row in rows)
     spacer_packs = sum(row["materialization_type"] == "spacer_pack" for row in rows)
     exact_paths = sum(row["materialization_type"] == "exact_overlap_path" for row in rows)
+    thread_paths = sum(row["materialization_type"] == "read_thread_path" for row in rows)
     return {
         "stitched_records": str(stitched),
         "spacer_pack_records": str(spacer_packs),
         "exact_overlap_path_records": str(exact_paths),
+        "read_thread_path_records": str(thread_paths),
         "assigned_stitched_records": str(sum(as_int(row["assigned"]) for row in rows)),
         "unassigned_stitched_records": str(sum(1 - as_int(row["assigned"]) for row in rows)),
         "mean_record_kmer_fraction": fmt(
