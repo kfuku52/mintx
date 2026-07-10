@@ -3372,6 +3372,23 @@ fn collect_proper_mate_candidates(
     }
 }
 
+fn component_spanning_foreign_source_count(
+    candidate: &ComponentSpanningPath,
+    gene: &str,
+    source_genes: &HashMap<&str, &str>,
+) -> usize {
+    candidate
+        .members
+        .iter()
+        .filter_map(|member| {
+            source_genes
+                .get(member.trim_end_matches(['+', '-']))
+                .copied()
+        })
+        .filter(|source_gene| *source_gene != gene)
+        .count()
+}
+
 fn add_component_spanning_proper_mate_candidates(
     mut incumbents: Vec<Record>,
     candidates: &[ComponentSpanningPath],
@@ -3391,7 +3408,11 @@ fn add_component_spanning_proper_mate_candidates(
             .and_modify(|next| *next = (*next).max(record.isoform + 1))
             .or_insert(record.isoform + 1);
     }
-    let mut grouped = BTreeMap::<String, Vec<(usize, u32)>>::new();
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut grouped = BTreeMap::<String, Vec<(usize, u32, usize)>>::new();
     for (index, candidate) in candidates.iter().enumerate() {
         let count = support.get(index).copied().unwrap_or(0);
         if count < args.component_spanning_proper_mate_min_support {
@@ -3404,17 +3425,25 @@ fn add_component_spanning_proper_mate_candidates(
         let Some(gene) = dominant_source_gene(&candidate.seq, sources) else {
             continue;
         };
-        grouped.entry(gene).or_default().push((index, count));
+        let foreign_sources =
+            component_spanning_foreign_source_count(candidate, &gene, &source_genes);
+        grouped
+            .entry(gene)
+            .or_default()
+            .push((index, count, foreign_sources));
     }
     stats.proper_mate_groups = grouped.len();
     for (gene, mut available) in grouped {
-        available.sort_by(|&(left, left_support), &(right, right_support)| {
-            right_support
-                .cmp(&left_support)
-                .then_with(|| candidates[right].seq.len().cmp(&candidates[left].seq.len()))
-                .then_with(|| candidates[left].seq.cmp(&candidates[right].seq))
-        });
-        for (index, count) in available
+        available.sort_by(
+            |&(left, left_support, left_foreign), &(right, right_support, right_foreign)| {
+                left_foreign
+                    .cmp(&right_foreign)
+                    .then_with(|| right_support.cmp(&left_support))
+                    .then_with(|| candidates[right].seq.len().cmp(&candidates[left].seq.len()))
+                    .then_with(|| candidates[left].seq.cmp(&candidates[right].seq))
+            },
+        );
+        for (index, count, _) in available
             .into_iter()
             .take(args.component_spanning_proper_mate_max_paths_per_group)
         {
@@ -4804,6 +4833,27 @@ mod tests {
         let mut proper = Vec::new();
         collect_proper_mate_candidates(&[(0, 3), (1, 4)], &[(0, 13), (1, 24)], 9, 12, &mut proper);
         assert_eq!(proper, vec![0]);
+        let mixed_gene_candidate = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: b"AAACCC".to_vec(),
+            members: vec![
+                "MinTx_c0_g1_i1+".to_string(),
+                "MinTx_c0_bridge1+".to_string(),
+                "MinTx_c0_g2_i1-".to_string(),
+            ],
+        };
+        let source_genes = HashMap::from([
+            ("MinTx_c0_g1_i1", "MinTx_c0_g1"),
+            ("MinTx_c0_g2_i1", "MinTx_c0_g2"),
+        ]);
+        assert_eq!(
+            component_spanning_foreign_source_count(
+                &mixed_gene_candidate,
+                "MinTx_c0_g1",
+                &source_genes
+            ),
+            1
+        );
     }
 
     #[test]
