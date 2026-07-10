@@ -104,6 +104,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "read_thread_insertion_edges",
     "read_thread_path_records",
     "read_thread_path_members",
+    "extend_materialized_path_terminals",
+    "terminal_extension_max_bases",
+    "terminal_extension_min_support",
+    "terminal_extended_paths",
+    "terminal_prefix_added_bases",
+    "terminal_suffix_added_bases",
 ];
 
 #[derive(Args, Debug, Clone)]
@@ -166,6 +172,12 @@ pub struct StitchArgs {
     pub read_thread_max_connector_bases: usize,
     #[arg(long, default_value_t = 3)]
     pub max_read_thread_paths_per_group: usize,
+    #[arg(long)]
+    pub extend_materialized_path_terminals: bool,
+    #[arg(long, default_value_t = 8)]
+    pub terminal_extension_max_bases: usize,
+    #[arg(long, default_value_t = 2)]
+    pub terminal_extension_min_support: u32,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -282,6 +294,23 @@ struct ReadThreadBridge {
     support: u32,
 }
 
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct TerminalBaseKey {
+    group: usize,
+    state: usize,
+    prefix: bool,
+    distance: usize,
+    base: u8,
+}
+
+#[derive(Clone, Debug, Default)]
+struct TerminalExtension {
+    prefix: Vec<u8>,
+    suffix: Vec<u8>,
+    prefix_min_support: u32,
+    suffix_min_support: u32,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct EndpointRef {
     group: usize,
@@ -308,7 +337,7 @@ pub fn run(args: StitchArgs) -> Result<()> {
             record_local[record_idx] = local_idx;
         }
     }
-    let endpoint_index = if args.emit_read_thread_paths {
+    let endpoint_index = if args.emit_read_thread_paths || args.extend_materialized_path_terminals {
         Some(build_endpoint_index(
             &records,
             &groups,
@@ -330,6 +359,7 @@ pub fn run(args: StitchArgs) -> Result<()> {
     }
     let mut anchor_reads = vec![0_u32; records.len()];
     let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
+    let mut terminal_base_counts = HashMap::<TerminalBaseKey, u32>::new();
     score_read_pairs(
         &args,
         &postings,
@@ -339,6 +369,7 @@ pub fn run(args: StitchArgs) -> Result<()> {
         &mut anchor_reads,
         endpoint_index.as_ref(),
         &mut read_thread_counts,
+        &mut terminal_base_counts,
     )?;
     let read_thread_candidate_edges = read_thread_counts.len();
     let read_thread_bridges = supported_read_thread_bridges(
@@ -380,6 +411,9 @@ pub fn run(args: StitchArgs) -> Result<()> {
     let mut exact_overlap_path_members = 0_usize;
     let mut read_thread_path_records = 0_usize;
     let mut read_thread_path_members = 0_usize;
+    let mut terminal_extended_paths = 0_usize;
+    let mut terminal_prefix_added_bases = 0_usize;
+    let mut terminal_suffix_added_bases = 0_usize;
     let mut selected_stats = Vec::<(usize, u64, u64, String)>::new();
     let exact_path_min_overlap = if args.exact_path_min_overlap_bases == 0 {
         args.k.saturating_sub(1).max(1)
@@ -388,6 +422,7 @@ pub fn run(args: StitchArgs) -> Result<()> {
     };
 
     for group in &groups {
+        let group_idx = record_group[group.records[0]];
         let unique_counts = group_unique_counts(group, &record_kmers);
         let mut candidates = Vec::<Candidate>::new();
         let max_size = args.max_pack_records.min(group.records.len());
@@ -556,7 +591,15 @@ pub fn run(args: StitchArgs) -> Result<()> {
                 args.max_exact_paths_per_group,
                 &source_canonical,
             );
-            for path in paths {
+            for mut path in paths {
+                let terminal = extend_materialized_path_terminals(
+                    &mut path,
+                    group_idx,
+                    &terminal_base_counts,
+                    args.extend_materialized_path_terminals,
+                    args.terminal_extension_max_bases,
+                    args.terminal_extension_min_support,
+                );
                 let canonical = canonical_sequence(&path.seq);
                 if !seen_sequences.insert(canonical) {
                     continue;
@@ -586,10 +629,22 @@ pub fn run(args: StitchArgs) -> Result<()> {
                     "{path_id} exact_overlap_path=1 path_record_count={} \
                      path_records={names} path_orientations={orientations} \
                      path_overlaps={overlaps} path_min_pair_support={} \
-                     path_total_pair_support={}",
+                     path_total_pair_support={} terminal_prefix_bases={} \
+                     terminal_suffix_bases={} terminal_prefix_min_support={} \
+                     terminal_suffix_min_support={}",
                     path.nodes.len(),
                     path.min_pair_support,
                     path.total_pair_support,
+                    terminal.prefix.len(),
+                    terminal.suffix.len(),
+                    terminal.prefix_min_support,
+                    terminal.suffix_min_support,
+                );
+                record_terminal_extension_stats(
+                    &terminal,
+                    &mut terminal_extended_paths,
+                    &mut terminal_prefix_added_bases,
+                    &mut terminal_suffix_added_bases,
                 );
                 exact_overlap_path_records += 1;
                 exact_overlap_path_members += path.nodes.len();
@@ -616,9 +671,17 @@ pub fn run(args: StitchArgs) -> Result<()> {
                 args.min_exact_path_records,
                 args.max_read_thread_paths_per_group,
                 &source_canonical,
-                &read_thread_bridges[record_group[group.records[0]]],
+                &read_thread_bridges[group_idx],
             );
-            for path in paths {
+            for mut path in paths {
+                let terminal = extend_materialized_path_terminals(
+                    &mut path,
+                    group_idx,
+                    &terminal_base_counts,
+                    args.extend_materialized_path_terminals,
+                    args.terminal_extension_max_bases,
+                    args.terminal_extension_min_support,
+                );
                 let canonical = canonical_sequence(&path.seq);
                 if !seen_sequences.insert(canonical) {
                     continue;
@@ -650,7 +713,9 @@ pub fn run(args: StitchArgs) -> Result<()> {
                      path_overlaps={overlaps} path_min_pair_support={} \
                      path_total_pair_support={} path_thread_edges={} \
                      path_min_thread_support={} path_total_thread_support={} \
-                     path_connector_bases={}",
+                     path_connector_bases={} terminal_prefix_bases={} \
+                     terminal_suffix_bases={} terminal_prefix_min_support={} \
+                     terminal_suffix_min_support={}",
                     path.nodes.len(),
                     path.min_pair_support,
                     path.total_pair_support,
@@ -658,6 +723,16 @@ pub fn run(args: StitchArgs) -> Result<()> {
                     path.min_thread_support,
                     path.total_thread_support,
                     path.connector_bases,
+                    terminal.prefix.len(),
+                    terminal.suffix.len(),
+                    terminal.prefix_min_support,
+                    terminal.suffix_min_support,
+                );
+                record_terminal_extension_stats(
+                    &terminal,
+                    &mut terminal_extended_paths,
+                    &mut terminal_prefix_added_bases,
+                    &mut terminal_suffix_added_bases,
                 );
                 read_thread_path_records += 1;
                 read_thread_path_members += path.nodes.len();
@@ -694,6 +769,9 @@ pub fn run(args: StitchArgs) -> Result<()> {
         read_thread_insertion_edges,
         read_thread_path_records,
         read_thread_path_members,
+        terminal_extended_paths,
+        terminal_prefix_added_bases,
+        terminal_suffix_added_bases,
     )?;
     println!("{}", args.out.display());
     println!("{}", args.detail_out.display());
@@ -725,6 +803,9 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     }
     if args.read_thread_anchor_bases == 0 || args.read_thread_min_support == 0 {
         bail!("read-thread anchor and support must be positive");
+    }
+    if args.terminal_extension_min_support == 0 {
+        bail!("--terminal-extension-min-support must be positive");
     }
     Ok(())
 }
@@ -841,6 +922,7 @@ fn score_read_pairs(
     anchor_reads: &mut [u32],
     endpoint_index: Option<&EndpointIndex>,
     read_thread_counts: &mut HashMap<ReadThreadKey, u32>,
+    terminal_base_counts: &mut HashMap<TerminalBaseKey, u32>,
 ) -> Result<()> {
     let mut left_reader = FastxReader::from_path(&args.left)?;
     let mut right_reader = args
@@ -890,6 +972,12 @@ fn score_read_pairs(
         }
         if let Some(index) = endpoint_index {
             scratch.thread_keys.clear();
+            scratch.terminal_base_keys.clear();
+            let terminal_max = if args.extend_materialized_path_terminals {
+                args.terminal_extension_max_bases
+            } else {
+                0
+            };
             collect_read_thread_keys(
                 &left,
                 false,
@@ -898,6 +986,8 @@ fn score_read_pairs(
                 &mut scratch.thread_keys,
                 &mut scratch.suffix_endpoint_hits,
                 &mut scratch.prefix_endpoint_hits,
+                terminal_max,
+                &mut scratch.terminal_base_keys,
             );
             collect_read_thread_keys(
                 &right,
@@ -907,6 +997,8 @@ fn score_read_pairs(
                 &mut scratch.thread_keys,
                 &mut scratch.suffix_endpoint_hits,
                 &mut scratch.prefix_endpoint_hits,
+                terminal_max,
+                &mut scratch.terminal_base_keys,
             );
             if args.scan_revcomp_reads {
                 collect_read_thread_keys(
@@ -917,6 +1009,8 @@ fn score_read_pairs(
                     &mut scratch.thread_keys,
                     &mut scratch.suffix_endpoint_hits,
                     &mut scratch.prefix_endpoint_hits,
+                    terminal_max,
+                    &mut scratch.terminal_base_keys,
                 );
                 collect_read_thread_keys(
                     &right,
@@ -926,12 +1020,19 @@ fn score_read_pairs(
                     &mut scratch.thread_keys,
                     &mut scratch.suffix_endpoint_hits,
                     &mut scratch.prefix_endpoint_hits,
+                    terminal_max,
+                    &mut scratch.terminal_base_keys,
                 );
             }
             scratch.thread_keys.sort_unstable();
             scratch.thread_keys.dedup();
             for key in scratch.thread_keys.drain(..) {
                 *read_thread_counts.entry(key).or_default() += 1;
+            }
+            scratch.terminal_base_keys.sort_unstable();
+            scratch.terminal_base_keys.dedup();
+            for key in scratch.terminal_base_keys.drain(..) {
+                *terminal_base_counts.entry(key).or_default() += 1;
             }
         }
     }
@@ -950,6 +1051,7 @@ struct HitScratch {
     thread_keys: Vec<ReadThreadKey>,
     suffix_endpoint_hits: Vec<(EndpointRef, usize)>,
     prefix_endpoint_hits: Vec<(EndpointRef, usize)>,
+    terminal_base_keys: Vec<TerminalBaseKey>,
 }
 
 impl HitScratch {
@@ -966,6 +1068,7 @@ impl HitScratch {
             thread_keys: Vec::new(),
             suffix_endpoint_hits: Vec::new(),
             prefix_endpoint_hits: Vec::new(),
+            terminal_base_keys: Vec::new(),
         }
     }
 }
@@ -979,6 +1082,8 @@ fn collect_read_thread_keys(
     keys: &mut Vec<ReadThreadKey>,
     suffix_hits: &mut Vec<(EndpointRef, usize)>,
     prefix_hits: &mut Vec<(EndpointRef, usize)>,
+    terminal_max_bases: usize,
+    terminal_keys: &mut Vec<TerminalBaseKey>,
 ) {
     let oriented_storage;
     let sequence = if reverse {
@@ -1035,6 +1140,38 @@ fn collect_read_thread_keys(
                 overlap,
                 insertion,
             });
+        }
+    }
+    if terminal_max_bases == 0 {
+        return;
+    }
+    for &(endpoint, position) in prefix_hits.iter() {
+        for distance in 1..=terminal_max_bases.min(position) {
+            let base = sequence[position - distance];
+            if matches!(base, b'A' | b'C' | b'G' | b'T') {
+                terminal_keys.push(TerminalBaseKey {
+                    group: endpoint.group,
+                    state: endpoint.state,
+                    prefix: true,
+                    distance,
+                    base,
+                });
+            }
+        }
+    }
+    for &(endpoint, position) in suffix_hits.iter() {
+        let end = position + index.anchor;
+        for distance in 1..=terminal_max_bases.min(sequence.len().saturating_sub(end)) {
+            let base = sequence[end + distance - 1];
+            if matches!(base, b'A' | b'C' | b'G' | b'T') {
+                terminal_keys.push(TerminalBaseKey {
+                    group: endpoint.group,
+                    state: endpoint.state,
+                    prefix: false,
+                    distance,
+                    base,
+                });
+            }
         }
     }
 }
@@ -1798,6 +1935,101 @@ fn canonical_sequence(sequence: &[u8]) -> Vec<u8> {
     }
 }
 
+fn extend_materialized_path_terminals(
+    path: &mut ExactOverlapPath,
+    group: usize,
+    counts: &HashMap<TerminalBaseKey, u32>,
+    enabled: bool,
+    max_bases: usize,
+    min_support: u32,
+) -> TerminalExtension {
+    if !enabled || path.nodes.is_empty() {
+        return TerminalExtension::default();
+    }
+    let first = path.nodes[0];
+    let last = path.nodes[path.nodes.len() - 1];
+    let (prefix, prefix_min_support) = terminal_consensus(
+        group,
+        first.local * 2 + usize::from(first.reverse),
+        true,
+        counts,
+        max_bases,
+        min_support,
+    );
+    let (suffix, suffix_min_support) = terminal_consensus(
+        group,
+        last.local * 2 + usize::from(last.reverse),
+        false,
+        counts,
+        max_bases,
+        min_support,
+    );
+    if !prefix.is_empty() || !suffix.is_empty() {
+        let mut extended = Vec::with_capacity(prefix.len() + path.seq.len() + suffix.len());
+        extended.extend_from_slice(&prefix);
+        extended.extend_from_slice(&path.seq);
+        extended.extend_from_slice(&suffix);
+        path.seq = extended;
+    }
+    TerminalExtension {
+        prefix,
+        suffix,
+        prefix_min_support,
+        suffix_min_support,
+    }
+}
+
+fn terminal_consensus(
+    group: usize,
+    state: usize,
+    prefix: bool,
+    counts: &HashMap<TerminalBaseKey, u32>,
+    max_bases: usize,
+    min_support: u32,
+) -> (Vec<u8>, u32) {
+    let mut nearest_first = Vec::new();
+    let mut minimum = u32::MAX;
+    for distance in 1..=max_bases {
+        let mut choices = [(b'A', 0_u32), (b'C', 0), (b'G', 0), (b'T', 0)];
+        for choice in &mut choices {
+            choice.1 = counts
+                .get(&TerminalBaseKey {
+                    group,
+                    state,
+                    prefix,
+                    distance,
+                    base: choice.0,
+                })
+                .copied()
+                .unwrap_or(0);
+        }
+        choices.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+        if choices[0].1 < min_support || choices[0].1 == choices[1].1 {
+            break;
+        }
+        nearest_first.push(choices[0].0);
+        minimum = minimum.min(choices[0].1);
+    }
+    if prefix {
+        nearest_first.reverse();
+    }
+    (nearest_first, if minimum == u32::MAX { 0 } else { minimum })
+}
+
+fn record_terminal_extension_stats(
+    extension: &TerminalExtension,
+    extended_paths: &mut usize,
+    prefix_bases: &mut usize,
+    suffix_bases: &mut usize,
+) {
+    if extension.prefix.is_empty() && extension.suffix.is_empty() {
+        return;
+    }
+    *extended_paths += 1;
+    *prefix_bases += extension.prefix.len();
+    *suffix_bases += extension.suffix.len();
+}
+
 fn sequence_shape(record_ids: &[usize], records: &[Record], min_overlap: usize) -> Shape {
     if record_ids.is_empty() {
         return Shape::default();
@@ -2056,6 +2288,9 @@ fn write_summary(
     read_thread_insertion_edges: usize,
     read_thread_path_records: usize,
     read_thread_path_members: usize,
+    terminal_extended_paths: usize,
+    terminal_prefix_added_bases: usize,
+    terminal_suffix_added_bases: usize,
 ) -> Result<()> {
     ensure_parent(path)?;
     let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
@@ -2119,6 +2354,12 @@ fn write_summary(
         read_thread_insertion_edges.to_string(),
         read_thread_path_records.to_string(),
         read_thread_path_members.to_string(),
+        py_bool(args.extend_materialized_path_terminals).to_string(),
+        args.terminal_extension_max_bases.to_string(),
+        args.terminal_extension_min_support.to_string(),
+        terminal_extended_paths.to_string(),
+        terminal_prefix_added_bases.to_string(),
+        terminal_suffix_added_bases.to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -2273,6 +2514,8 @@ mod tests {
             &mut keys,
             &mut Vec::new(),
             &mut Vec::new(),
+            0,
+            &mut Vec::new(),
         );
         assert!(keys.iter().any(|key| {
             key.group == 0
@@ -2304,6 +2547,49 @@ mod tests {
         assert_eq!(paths[0].thread_edges, 1);
         assert_eq!(paths[0].min_thread_support, 3);
         assert_eq!(paths[0].connector_bases, 2);
+    }
+
+    #[test]
+    fn terminal_consensus_extends_path_until_support_stops() {
+        let records = vec![test_record("a", b"AAAACGTC"), test_record("b", b"TGCAAAAA")];
+        let group = Group {
+            gene: "g".to_string(),
+            records: vec![0, 1],
+            support: vec![0; 4],
+        };
+        let bridges = vec![ReadThreadBridge {
+            left_state: 0,
+            right_state: 2,
+            overlap: 0,
+            insertion: b"GG".to_vec(),
+            support: 3,
+        }];
+        let mut path =
+            select_read_thread_paths(&group, &records, 4, 2, 1, &HashSet::new(), &bridges)
+                .remove(0);
+        let mut counts = HashMap::new();
+        for (prefix, state, distance, base, support) in [
+            (true, 0, 1, b'C', 5),
+            (true, 0, 2, b'A', 3),
+            (false, 2, 1, b'G', 4),
+        ] {
+            counts.insert(
+                TerminalBaseKey {
+                    group: 0,
+                    state,
+                    prefix,
+                    distance,
+                    base,
+                },
+                support,
+            );
+        }
+        let extension = extend_materialized_path_terminals(&mut path, 0, &counts, true, 4, 2);
+        assert_eq!(extension.prefix, b"AC");
+        assert_eq!(extension.suffix, b"G");
+        assert_eq!(extension.prefix_min_support, 3);
+        assert_eq!(extension.suffix_min_support, 4);
+        assert_eq!(path.seq, b"ACAAAACGTCGGTGCAAAAAG");
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {

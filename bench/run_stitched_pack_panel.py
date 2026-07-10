@@ -46,6 +46,9 @@ def main() -> int:
     parser.add_argument("--read-thread-min-support", type=int, default=2)
     parser.add_argument("--read-thread-max-connector-bases", type=int, default=100)
     parser.add_argument("--max-read-thread-paths-per-group", type=int, default=3)
+    parser.add_argument("--extend-materialized-path-terminals", action="store_true")
+    parser.add_argument("--terminal-extension-max-bases", type=int, default=8)
+    parser.add_argument("--terminal-extension-min-support", type=int, default=2)
     parser.add_argument(
         "--materializer-backend",
         choices=("rust", "python"),
@@ -88,6 +91,10 @@ def main() -> int:
         parser.error("--emit-exact-overlap-paths currently requires --materializer-backend rust")
     if args.emit_read_thread_paths and args.materializer_backend != "rust":
         parser.error("--emit-read-thread-paths currently requires --materializer-backend rust")
+    if args.extend_materialized_path_terminals and args.materializer_backend != "rust":
+        parser.error(
+            "--extend-materialized-path-terminals currently requires --materializer-backend rust"
+        )
     if args.exact_path_min_overlap_bases < 0:
         parser.error("--exact-path-min-overlap-bases must be non-negative")
     if args.min_exact_path_records < 2:
@@ -96,6 +103,8 @@ def main() -> int:
         parser.error("read-thread anchor and support must be positive")
     if args.read_thread_max_connector_bases < 0:
         parser.error("--read-thread-max-connector-bases must be non-negative")
+    if args.terminal_extension_max_bases < 0 or args.terminal_extension_min_support <= 0:
+        parser.error("terminal extension bounds are invalid")
     overlaps = parse_positive_ints(args.overlap_edges, "--overlap-edges")
     rows = read_tsv(args.manifest)
     if not rows:
@@ -219,6 +228,11 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
         tool += f"_exactpaths{args.max_exact_paths_per_group}"
     if getattr(args, "emit_read_thread_paths", False):
         tool += f"_threads{args.max_read_thread_paths_per_group}"
+    if getattr(args, "extend_materialized_path_terminals", False):
+        tool += (
+            f"_term{args.terminal_extension_max_bases}"
+            f"s{args.terminal_extension_min_support}"
+        )
     stem = safe_name(f"{dataset}_{tool}")
     out = args.outdir / f"{stem}.fa"
     detail = args.outdir / f"{stem}.pair_graph.tsv"
@@ -292,6 +306,16 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
                 str(args.read_thread_max_connector_bases),
                 "--max-read-thread-paths-per-group",
                 str(args.max_read_thread_paths_per_group),
+            ]
+        )
+    if getattr(args, "extend_materialized_path_terminals", False):
+        cmd.extend(
+            [
+                "--extend-materialized-path-terminals",
+                "--terminal-extension-max-bases",
+                str(args.terminal_extension_max_bases),
+                "--terminal-extension-min-support",
+                str(args.terminal_extension_min_support),
             ]
         )
     resource_summary = row.get("summary", "")

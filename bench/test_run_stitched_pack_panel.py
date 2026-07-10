@@ -160,6 +160,9 @@ class RunStitchedPackPanelTest(unittest.TestCase):
             read_thread_min_support=2,
             read_thread_max_connector_bases=100,
             max_read_thread_paths_per_group=3,
+            extend_materialized_path_terminals=True,
+            terminal_extension_max_bases=8,
+            terminal_extension_min_support=2,
             materializer_backend="rust",
             mintx_bin=Path("target/release/mintx"),
             measure_materializer_resources=False,
@@ -179,9 +182,11 @@ class RunStitchedPackPanelTest(unittest.TestCase):
             output = panel.run_materialize(row, 2, args)
 
         command = run.call_args.args[0]
-        self.assertEqual(output["tool"], "rust_overlap2_threads3")
+        self.assertEqual(output["tool"], "rust_overlap2_threads3_term8s2")
         self.assertIn("--emit-read-thread-paths", command)
         self.assertEqual(command[command.index("--read-thread-min-support") + 1], "2")
+        self.assertIn("--extend-materialized-path-terminals", command)
+        self.assertEqual(command[command.index("--terminal-extension-max-bases") + 1], "8")
 
     def test_parse_peak_rss_bytes_supports_macos_and_gnu_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
