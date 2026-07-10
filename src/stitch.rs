@@ -110,6 +110,14 @@ const SUMMARY_FIELDS: &[&str] = &[
     "terminal_extended_paths",
     "terminal_prefix_added_bases",
     "terminal_suffix_added_bases",
+    "residual_select_materialized_paths",
+    "max_materialized_paths_per_group",
+    "materialized_paths_only",
+    "residual_materialized_candidates",
+    "residual_materialized_selected",
+    "residual_materialized_suppressed",
+    "residual_source_records_suppressed",
+    "residual_pack_records_suppressed",
 ];
 
 #[derive(Args, Debug, Clone)]
@@ -178,6 +186,12 @@ pub struct StitchArgs {
     pub terminal_extension_max_bases: usize,
     #[arg(long, default_value_t = 2)]
     pub terminal_extension_min_support: u32,
+    #[arg(long)]
+    pub residual_select_materialized_paths: bool,
+    #[arg(long, default_value_t = 3)]
+    pub max_materialized_paths_per_group: usize,
+    #[arg(long)]
+    pub materialized_paths_only: bool,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -747,13 +761,63 @@ pub fn run(args: StitchArgs) -> Result<()> {
         }
     }
 
-    write_fasta(&args.out, records.iter().chain(packed.iter()))?;
+    let materialized_candidates = packed
+        .iter()
+        .filter(|record| is_materialized_path(record))
+        .count();
+    let selected_materialized = if args.residual_select_materialized_paths {
+        residual_select_materialized_paths(&packed, args.k, args.max_materialized_paths_per_group)
+    } else {
+        packed
+            .iter()
+            .enumerate()
+            .filter_map(|(index, record)| is_materialized_path(record).then_some(index))
+            .collect()
+    };
+    let selected_groups: HashSet<&str> = selected_materialized
+        .iter()
+        .map(|&index| packed[index].gene.as_str())
+        .collect();
+    let retained_sources: Vec<&Record> = records
+        .iter()
+        .filter(|record| {
+            !args.materialized_paths_only || !selected_groups.contains(record.gene.as_str())
+        })
+        .collect();
+    let retained_packed: Vec<&Record> = packed
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            if is_materialized_path(record) {
+                return selected_materialized.contains(&index).then_some(record);
+            }
+            (!args.materialized_paths_only || !selected_groups.contains(record.gene.as_str()))
+                .then_some(record)
+        })
+        .collect();
+    let suppressed_sources = records.len() - retained_sources.len();
+    let suppressed_packs = packed
+        .iter()
+        .filter(|record| {
+            !is_materialized_path(record)
+                && args.materialized_paths_only
+                && selected_groups.contains(record.gene.as_str())
+        })
+        .count();
+    let output_records = retained_sources.len() + retained_packed.len();
+    write_fasta(
+        &args.out,
+        retained_sources
+            .iter()
+            .copied()
+            .chain(retained_packed.iter().copied()),
+    )?;
     write_details(&args.detail_out, &details, &groups, &records)?;
     write_summary(
         &args.summary_out,
         &args,
         records.len(),
-        records.len() + packed.len(),
+        output_records,
         groups.len(),
         candidate_count,
         &selected_stats,
@@ -772,6 +836,11 @@ pub fn run(args: StitchArgs) -> Result<()> {
         terminal_extended_paths,
         terminal_prefix_added_bases,
         terminal_suffix_added_bases,
+        materialized_candidates,
+        selected_materialized.len(),
+        materialized_candidates - selected_materialized.len(),
+        suppressed_sources,
+        suppressed_packs,
     )?;
     println!("{}", args.out.display());
     println!("{}", args.detail_out.display());
@@ -2030,6 +2099,109 @@ fn record_terminal_extension_stats(
     *suffix_bases += extension.suffix.len();
 }
 
+fn is_materialized_path(record: &Record) -> bool {
+    record.header.contains("exact_overlap_path=1") || record.header.contains("read_thread_path=1")
+}
+
+fn residual_select_materialized_paths(
+    records: &[Record],
+    k: usize,
+    max_per_group: usize,
+) -> HashSet<usize> {
+    let mut grouped = BTreeMap::<&str, Vec<usize>>::new();
+    for (index, record) in records.iter().enumerate() {
+        if is_materialized_path(record) {
+            grouped.entry(record.gene.as_str()).or_default().push(index);
+        }
+    }
+    let kmers: HashMap<usize, HashSet<u64>> = grouped
+        .values()
+        .flatten()
+        .map(|&index| (index, canonical_kmer_set(&records[index].seq, k)))
+        .collect();
+    let mut selected = HashSet::new();
+    for candidates in grouped.values() {
+        let mut available = candidates.clone();
+        let mut covered = HashSet::<u64>::new();
+        let limit = if max_per_group == 0 {
+            available.len()
+        } else {
+            max_per_group.min(available.len())
+        };
+        for _ in 0..limit {
+            let best_offset = available
+                .iter()
+                .enumerate()
+                .max_by(|&(_, &left), &(_, &right)| {
+                    residual_path_order(left, right, records, &kmers, &covered)
+                })
+                .map(|(offset, _)| offset)
+                .expect("available residual candidate");
+            let best = available.swap_remove(best_offset);
+            covered.extend(kmers[&best].iter().copied());
+            selected.insert(best);
+        }
+    }
+    selected
+}
+
+fn residual_path_order(
+    left: usize,
+    right: usize,
+    records: &[Record],
+    kmers: &HashMap<usize, HashSet<u64>>,
+    covered: &HashSet<u64>,
+) -> Ordering {
+    let left_novel = kmers[&left]
+        .iter()
+        .filter(|kmer| !covered.contains(kmer))
+        .count();
+    let right_novel = kmers[&right]
+        .iter()
+        .filter(|kmer| !covered.contains(kmer))
+        .count();
+    left_novel
+        .cmp(&right_novel)
+        .then_with(|| records[left].seq.len().cmp(&records[right].seq.len()))
+        .then_with(|| {
+            header_u64(&records[left].header, "path_min_thread_support").cmp(&header_u64(
+                &records[right].header,
+                "path_min_thread_support",
+            ))
+        })
+        .then_with(|| {
+            header_u64(&records[left].header, "path_total_thread_support").cmp(&header_u64(
+                &records[right].header,
+                "path_total_thread_support",
+            ))
+        })
+        .then_with(|| records[right].name.cmp(&records[left].name))
+}
+
+fn header_u64(header: &str, key: &str) -> u64 {
+    header
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix(key)?.strip_prefix('=')?.parse().ok())
+        .unwrap_or(0)
+}
+
+fn canonical_kmer_set(sequence: &[u8], k: usize) -> HashSet<u64> {
+    if sequence.len() < k {
+        return HashSet::new();
+    }
+    sequence
+        .windows(k)
+        .filter_map(|window| {
+            let forward = dna::encode_kmer(window)?;
+            let mut reverse = 0_u64;
+            for &base in window.iter().rev() {
+                reverse = (reverse << 2) | (3 - dna::enc_base(base)?);
+            }
+            Some(forward.min(reverse))
+        })
+        .collect()
+}
+
 fn sequence_shape(record_ids: &[usize], records: &[Record], min_overlap: usize) -> Shape {
     if record_ids.is_empty() {
         return Shape::default();
@@ -2291,6 +2463,11 @@ fn write_summary(
     terminal_extended_paths: usize,
     terminal_prefix_added_bases: usize,
     terminal_suffix_added_bases: usize,
+    residual_materialized_candidates: usize,
+    residual_materialized_selected: usize,
+    residual_materialized_suppressed: usize,
+    residual_source_records_suppressed: usize,
+    residual_pack_records_suppressed: usize,
 ) -> Result<()> {
     ensure_parent(path)?;
     let selected_groups: HashSet<&str> = selected.iter().map(|row| row.3.as_str()).collect();
@@ -2360,6 +2537,14 @@ fn write_summary(
         terminal_extended_paths.to_string(),
         terminal_prefix_added_bases.to_string(),
         terminal_suffix_added_bases.to_string(),
+        py_bool(args.residual_select_materialized_paths).to_string(),
+        args.max_materialized_paths_per_group.to_string(),
+        py_bool(args.materialized_paths_only).to_string(),
+        residual_materialized_candidates.to_string(),
+        residual_materialized_selected.to_string(),
+        residual_materialized_suppressed.to_string(),
+        residual_source_records_suppressed.to_string(),
+        residual_pack_records_suppressed.to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -2592,12 +2777,38 @@ mod tests {
         assert_eq!(path.seq, b"ACAAAACGTCGGTGCAAAAAG");
     }
 
+    #[test]
+    fn residual_selector_keeps_phase_distinct_paths() {
+        let records = vec![
+            test_path_record("g_i1", "g", b"AAAACCCCGGGGTTTT"),
+            test_path_record("g_i2", "g", b"AAAACCCCAAAATTTT"),
+            test_path_record("g_i3", "g", b"AAAACCCCCCCCTTTT"),
+            test_path_record("g_i4", "g", b"AAAACCCC"),
+        ];
+        let selected = residual_select_materialized_paths(&records, 3, 3);
+        assert_eq!(selected.len(), 3);
+        assert!(selected.contains(&0));
+        assert!(selected.contains(&1));
+        assert!(selected.contains(&2));
+        assert!(!selected.contains(&3));
+    }
+
     fn test_record(name: &str, seq: &[u8]) -> Record {
         Record {
             name: name.to_string(),
             header: name.to_string(),
             seq: seq.to_vec(),
             gene: name.to_string(),
+            isoform: 0,
+        }
+    }
+
+    fn test_path_record(name: &str, gene: &str, seq: &[u8]) -> Record {
+        Record {
+            name: name.to_string(),
+            header: format!("{name} read_thread_path=1"),
+            seq: seq.to_vec(),
+            gene: gene.to_string(),
             isoform: 0,
         }
     }

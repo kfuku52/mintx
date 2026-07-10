@@ -49,6 +49,9 @@ def main() -> int:
     parser.add_argument("--extend-materialized-path-terminals", action="store_true")
     parser.add_argument("--terminal-extension-max-bases", type=int, default=8)
     parser.add_argument("--terminal-extension-min-support", type=int, default=2)
+    parser.add_argument("--residual-select-materialized-paths", action="store_true")
+    parser.add_argument("--max-materialized-paths-per-group", type=int, default=3)
+    parser.add_argument("--materialized-paths-only", action="store_true")
     parser.add_argument(
         "--materializer-backend",
         choices=("rust", "python"),
@@ -94,6 +97,10 @@ def main() -> int:
     if args.extend_materialized_path_terminals and args.materializer_backend != "rust":
         parser.error(
             "--extend-materialized-path-terminals currently requires --materializer-backend rust"
+        )
+    if args.residual_select_materialized_paths and args.materializer_backend != "rust":
+        parser.error(
+            "--residual-select-materialized-paths currently requires --materializer-backend rust"
         )
     if args.exact_path_min_overlap_bases < 0:
         parser.error("--exact-path-min-overlap-bases must be non-negative")
@@ -233,6 +240,10 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
             f"_term{args.terminal_extension_max_bases}"
             f"s{args.terminal_extension_min_support}"
         )
+    if getattr(args, "residual_select_materialized_paths", False):
+        tool += f"_residual{args.max_materialized_paths_per_group}"
+    if getattr(args, "materialized_paths_only", False):
+        tool += "_only"
     stem = safe_name(f"{dataset}_{tool}")
     out = args.outdir / f"{stem}.fa"
     detail = args.outdir / f"{stem}.pair_graph.tsv"
@@ -318,6 +329,16 @@ def run_materialize(row: dict[str, str], overlap: int, args: argparse.Namespace)
                 str(args.terminal_extension_min_support),
             ]
         )
+    if getattr(args, "residual_select_materialized_paths", False):
+        cmd.extend(
+            [
+                "--residual-select-materialized-paths",
+                "--max-materialized-paths-per-group",
+                str(args.max_materialized_paths_per_group),
+            ]
+        )
+    if getattr(args, "materialized_paths_only", False):
+        cmd.append("--materialized-paths-only")
     resource_summary = row.get("summary", "")
     if args.measure_materializer_resources:
         for _ in range(args.materializer_warmup_runs):
