@@ -136,6 +136,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_read_unitigs_enabled",
     "component_spanning_read_unitig_min_len",
     "component_spanning_read_unitigs",
+    "component_spanning_singleton_terminal_walk",
+    "component_spanning_singleton_terminal_max_edges",
+    "component_spanning_singleton_terminal_max_bases",
+    "component_spanning_singleton_terminal_extended_candidates",
+    "component_spanning_singleton_terminal_prefix_bases",
+    "component_spanning_singleton_terminal_suffix_bases",
     "component_spanning_completed_paths",
     "component_spanning_productive_starts",
     "component_spanning_path_cap_rebalanced",
@@ -152,6 +158,15 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_selection_groups",
     "component_spanning_selection_selected_incumbents",
     "component_spanning_selection_selected_candidates",
+    "component_spanning_proper_mate_selection",
+    "component_spanning_proper_mate_min_span",
+    "component_spanning_proper_mate_max_span",
+    "component_spanning_proper_mate_min_support",
+    "component_spanning_proper_mate_max_paths_per_group",
+    "component_spanning_proper_mate_index_markers",
+    "component_spanning_proper_mate_supported_candidates",
+    "component_spanning_proper_mate_groups",
+    "component_spanning_proper_mate_selected_candidates",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -277,6 +292,30 @@ pub struct StitchArgs {
     /// Minimum compacted read-graph unitig length for component-spanning diagnostics.
     #[arg(long, default_value_t = 80)]
     pub component_spanning_read_unitig_min_len: usize,
+    /// Extend candidate terminals through a unique bounded singleton path.
+    #[arg(long)]
+    pub component_spanning_singleton_terminal_walk: bool,
+    /// Maximum singleton edges used to reach a solid node or dead end.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_singleton_terminal_max_edges: usize,
+    /// Maximum bases added to either side of a component-spanning candidate.
+    #[arg(long, default_value_t = 400)]
+    pub component_spanning_singleton_terminal_max_bases: usize,
+    /// Add component-spanning candidates ranked by ordered proper-mate support.
+    #[arg(long)]
+    pub component_spanning_proper_mate_selection: bool,
+    /// Minimum start-to-start span for ordered proper-mate candidate support.
+    #[arg(long, default_value_t = 180)]
+    pub component_spanning_proper_mate_min_span: usize,
+    /// Maximum start-to-start span for ordered proper-mate candidate support.
+    #[arg(long, default_value_t = 340)]
+    pub component_spanning_proper_mate_max_span: usize,
+    /// Minimum ordered proper-mate pairs required to add a candidate.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_proper_mate_min_support: u32,
+    /// Maximum proper-mate candidates added per gene-like group.
+    #[arg(long, default_value_t = 10)]
+    pub component_spanning_proper_mate_max_paths_per_group: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -475,6 +514,25 @@ struct ComponentSelectionCandidate {
     kmers: HashSet<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct CandidateSequenceMarker {
+    candidate: usize,
+    position: usize,
+}
+
+#[derive(Clone, Debug)]
+struct SingletonTerminalState {
+    bases: Vec<u8>,
+    node: u64,
+    visited: Vec<u64>,
+}
+
+#[derive(Clone, Debug)]
+struct SingletonTerminalBridge {
+    bases: Vec<u8>,
+    nodes: Vec<u64>,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ComponentSpanningStats {
     distinct_read_kmers: usize,
@@ -482,6 +540,9 @@ struct ComponentSpanningStats {
     endpoint_pairs: usize,
     bridge_records: usize,
     read_unitigs: usize,
+    singleton_terminal_extended_candidates: usize,
+    singleton_terminal_prefix_bases: usize,
+    singleton_terminal_suffix_bases: usize,
     completed_paths: usize,
     productive_starts: usize,
     path_cap_rebalanced: bool,
@@ -494,6 +555,10 @@ struct ComponentSpanningStats {
     selection_groups: usize,
     selection_selected_incumbents: usize,
     selection_selected_candidates: usize,
+    proper_mate_index_markers: usize,
+    proper_mate_supported_candidates: usize,
+    proper_mate_groups: usize,
+    proper_mate_selected_candidates: usize,
 }
 
 const COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH: usize = 140;
@@ -592,6 +657,14 @@ pub(crate) fn run_continuous_full(
         component_spanning_max_paths: 250_000,
         component_spanning_read_unitigs: false,
         component_spanning_read_unitig_min_len: 80,
+        component_spanning_singleton_terminal_walk: false,
+        component_spanning_singleton_terminal_max_edges: 4,
+        component_spanning_singleton_terminal_max_bases: 400,
+        component_spanning_proper_mate_selection: false,
+        component_spanning_proper_mate_min_span: 180,
+        component_spanning_proper_mate_max_span: 340,
+        component_spanning_proper_mate_min_support: 1,
+        component_spanning_proper_mate_max_paths_per_group: 10,
         scan_revcomp_reads: true,
     })
 }
@@ -639,8 +712,9 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.stitch_preset == StitchPreset::ContinuousFull && !args.no_component_spanning_selection;
     let component_spanning_selection_applied = component_spanning_selection_requested
         && read_anchor_stats.observed_read_length >= COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH;
-    let component_spanning_generation_enabled =
-        args.component_spanning_candidates_out.is_some() || component_spanning_selection_applied;
+    let component_spanning_generation_enabled = args.component_spanning_candidates_out.is_some()
+        || component_spanning_selection_applied
+        || args.component_spanning_proper_mate_selection;
     score_read_pairs(
         &args,
         &postings,
@@ -678,6 +752,18 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         };
     component_spanning_stats.selection_requested = component_spanning_selection_requested;
     component_spanning_stats.selection_applied = component_spanning_selection_applied;
+    let component_spanning_proper_mate_support = if args.component_spanning_proper_mate_selection {
+        let (support, markers) =
+            score_component_spanning_proper_mates(&args, &component_spanning_candidates)?;
+        component_spanning_stats.proper_mate_index_markers = markers;
+        component_spanning_stats.proper_mate_supported_candidates = support
+            .iter()
+            .filter(|&&count| count >= args.component_spanning_proper_mate_min_support)
+            .count();
+        support
+    } else {
+        Vec::new()
+    };
     let read_thread_candidate_edges = read_thread_counts.len();
     let read_thread_bridges = supported_read_thread_bridges(
         read_thread_counts,
@@ -1118,6 +1204,18 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     } else {
         current_records
     };
+    let final_records = if args.component_spanning_proper_mate_selection {
+        add_component_spanning_proper_mate_candidates(
+            final_records,
+            &component_spanning_candidates,
+            &component_spanning_proper_mate_support,
+            &records,
+            &args,
+            &mut component_spanning_stats,
+        )
+    } else {
+        final_records
+    };
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -1281,8 +1379,34 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     if args.component_spanning_read_unitigs && args.component_spanning_read_unitig_min_len == 0 {
         bail!("--component-spanning-read-unitig-min-len must be greater than zero");
     }
-    if args.component_spanning_read_unitigs && args.component_spanning_candidates_out.is_none() {
-        bail!("--component-spanning-read-unitigs requires --component-spanning-candidates-out");
+    if args.component_spanning_singleton_terminal_walk
+        && (args.component_spanning_singleton_terminal_max_edges == 0
+            || args.component_spanning_singleton_terminal_max_bases == 0)
+    {
+        bail!("component-spanning singleton terminal limits must be positive");
+    }
+    if args.component_spanning_singleton_terminal_walk && !args.component_spanning_read_unitigs {
+        bail!("--component-spanning-singleton-terminal-walk requires --component-spanning-read-unitigs");
+    }
+    if args.component_spanning_read_unitigs
+        && args.component_spanning_candidates_out.is_none()
+        && !args.component_spanning_proper_mate_selection
+    {
+        bail!(
+            "--component-spanning-read-unitigs requires --component-spanning-candidates-out or \
+             --component-spanning-proper-mate-selection"
+        );
+    }
+    if args.component_spanning_proper_mate_selection && args.right.is_none() {
+        bail!("--component-spanning-proper-mate-selection requires --right");
+    }
+    if args.component_spanning_proper_mate_min_span > args.component_spanning_proper_mate_max_span {
+        bail!("component-spanning proper-mate minimum span must not exceed maximum span");
+    }
+    if args.component_spanning_proper_mate_min_support == 0
+        || args.component_spanning_proper_mate_max_paths_per_group == 0
+    {
+        bail!("component-spanning proper-mate support and path limits must be positive");
     }
     Ok(())
 }
@@ -1430,7 +1554,7 @@ fn score_read_pairs(
             count_canonical_kmers(&right, args.k, component_read_kmer_counts);
             if args.component_spanning_read_unitigs {
                 count_forward_kmers(&left, args.k, component_read_unitig_kmer_counts);
-                count_forward_kmers(&right, args.k, component_read_unitig_kmer_counts);
+                count_reverse_kmers(&right, args.k, component_read_unitig_kmer_counts);
             }
         }
         process_pair(
@@ -2550,6 +2674,22 @@ fn count_forward_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>
     }
 }
 
+fn count_reverse_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>) {
+    if sequence.len() < k {
+        return;
+    }
+    for window in sequence.windows(k) {
+        let Some(kmer) = dna::encode_kmer(window) else {
+            continue;
+        };
+        let reverse = reverse_complement_kmer_code(kmer, k);
+        counts
+            .entry(reverse)
+            .and_modify(|count| *count = count.saturating_add(1))
+            .or_insert(1);
+    }
+}
+
 #[inline]
 fn reverse_complement_kmer_code(mut code: u64, k: usize) -> u64 {
     let mut reverse = 0_u64;
@@ -2699,16 +2839,31 @@ fn generate_component_spanning_candidates(
         debug_assert_eq!(left.component, right.component);
     }
     virtual_records.extend(read_unitigs.iter().cloned());
-    let (paths, completed_paths, productive_starts, path_cap_rebalanced) =
+    let (mut paths, completed_paths, productive_starts, path_cap_rebalanced) =
         collect_component_spanning_paths(
             &virtual_records,
             args.k.saturating_sub(1).max(1),
             args.component_spanning_max_paths,
         );
+    let (extended_candidates, prefix_bases, suffix_bases) =
+        if args.component_spanning_singleton_terminal_walk {
+            extend_component_spanning_candidate_terminals(
+                &mut paths,
+                read_unitig_kmers,
+                args.k,
+                args.component_spanning_singleton_terminal_max_edges,
+                args.component_spanning_singleton_terminal_max_bases,
+            )
+        } else {
+            (0, 0, 0)
+        };
     let stats = ComponentSpanningStats {
         endpoint_pairs,
         bridge_records: bridges.len(),
         read_unitigs: read_unitigs.len(),
+        singleton_terminal_extended_candidates: extended_candidates,
+        singleton_terminal_prefix_bases: prefix_bases,
+        singleton_terminal_suffix_bases: suffix_bases,
         completed_paths,
         productive_starts,
         path_cap_rebalanced,
@@ -2716,6 +2871,201 @@ fn generate_component_spanning_candidates(
         ..ComponentSpanningStats::default()
     };
     (paths, stats)
+}
+
+fn extend_component_spanning_candidate_terminals(
+    candidates: &mut Vec<ComponentSpanningPath>,
+    read_kmers: &HashMap<u64, u32>,
+    k: usize,
+    max_singleton_edges: usize,
+    max_bases_per_side: usize,
+) -> (usize, usize, usize) {
+    let mut extended = 0_usize;
+    let mut prefix_bases = 0_usize;
+    let mut suffix_bases = 0_usize;
+    for candidate in candidates.iter_mut() {
+        let prefix = singleton_terminal_extension(
+            &candidate.seq,
+            true,
+            read_kmers,
+            k,
+            max_singleton_edges,
+            max_bases_per_side,
+        );
+        let suffix = singleton_terminal_extension(
+            &candidate.seq,
+            false,
+            read_kmers,
+            k,
+            max_singleton_edges,
+            max_bases_per_side,
+        );
+        if prefix.is_empty() && suffix.is_empty() {
+            continue;
+        }
+        let mut seq = Vec::with_capacity(prefix.len() + candidate.seq.len() + suffix.len());
+        seq.extend_from_slice(&prefix);
+        seq.extend_from_slice(&candidate.seq);
+        seq.extend_from_slice(&suffix);
+        candidate.seq = seq;
+        extended += 1;
+        prefix_bases += prefix.len();
+        suffix_bases += suffix.len();
+    }
+    let mut seen = HashSet::<Vec<u8>>::new();
+    candidates.retain(|candidate| seen.insert(canonical_sequence(&candidate.seq)));
+    (extended, prefix_bases, suffix_bases)
+}
+
+fn singleton_terminal_extension(
+    sequence: &[u8],
+    prefix: bool,
+    read_kmers: &HashMap<u64, u32>,
+    k: usize,
+    max_singleton_edges: usize,
+    max_bases: usize,
+) -> Vec<u8> {
+    if sequence.len() < k {
+        return Vec::new();
+    }
+    let terminal = if prefix {
+        &sequence[..k]
+    } else {
+        &sequence[sequence.len() - k..]
+    };
+    let Some(mut node) = dna::encode_kmer(terminal) else {
+        return Vec::new();
+    };
+    let mut traversal = Vec::<u8>::new();
+    let mut seen = HashSet::<u64>::from([node]);
+    let mut used_singleton_bridge = false;
+    while traversal.len() < max_bases {
+        let solid = terminal_graph_neighbors(node, prefix, 2, read_kmers, k);
+        let (bases, nodes) = if solid.len() == 1 {
+            (vec![solid[0].0], vec![solid[0].1])
+        } else if solid.len() > 1 || used_singleton_bridge {
+            break;
+        } else {
+            let Some(bridge) =
+                unique_singleton_terminal_bridge(node, prefix, read_kmers, k, max_singleton_edges)
+            else {
+                break;
+            };
+            used_singleton_bridge = true;
+            (bridge.bases, bridge.nodes)
+        };
+        if traversal.len() + bases.len() > max_bases || nodes.iter().any(|next| seen.contains(next))
+        {
+            break;
+        }
+        traversal.extend_from_slice(&bases);
+        seen.extend(nodes.iter().copied());
+        node = *nodes.last().expect("terminal extension has a graph node");
+    }
+    if prefix {
+        traversal.reverse();
+    }
+    traversal
+}
+
+fn unique_singleton_terminal_bridge(
+    start: u64,
+    prefix: bool,
+    read_kmers: &HashMap<u64, u32>,
+    k: usize,
+    max_edges: usize,
+) -> Option<SingletonTerminalBridge> {
+    let mut states = vec![SingletonTerminalState {
+        bases: Vec::new(),
+        node: start,
+        visited: vec![start],
+    }];
+    let mut solid_hits = Vec::<SingletonTerminalBridge>::new();
+    let mut dead_ends = Vec::<SingletonTerminalBridge>::new();
+    for _ in 0..max_edges {
+        let mut next_states = Vec::<SingletonTerminalState>::new();
+        for state in std::mem::take(&mut states) {
+            let neighbors = terminal_graph_neighbors(state.node, prefix, 1, read_kmers, k);
+            if neighbors.is_empty() && !state.bases.is_empty() {
+                dead_ends.push(SingletonTerminalBridge {
+                    bases: state.bases.clone(),
+                    nodes: state.visited[1..].to_vec(),
+                });
+            }
+            for (base, node, count) in neighbors {
+                if state.visited.contains(&node) {
+                    continue;
+                }
+                let mut bases = state.bases.clone();
+                bases.push(base);
+                let mut visited = state.visited.clone();
+                visited.push(node);
+                if count >= 2 {
+                    solid_hits.push(SingletonTerminalBridge {
+                        bases,
+                        nodes: visited[1..].to_vec(),
+                    });
+                } else {
+                    next_states.push(SingletonTerminalState {
+                        bases,
+                        node,
+                        visited,
+                    });
+                }
+            }
+        }
+        if !solid_hits.is_empty() {
+            break;
+        }
+        states = next_states;
+        if states.is_empty() {
+            break;
+        }
+    }
+    if solid_hits.is_empty() {
+        for state in states {
+            if terminal_graph_neighbors(state.node, prefix, 1, read_kmers, k).is_empty() {
+                dead_ends.push(SingletonTerminalBridge {
+                    bases: state.bases,
+                    nodes: state.visited[1..].to_vec(),
+                });
+            }
+        }
+    }
+    let candidates = if solid_hits.is_empty() {
+        &mut dead_ends
+    } else {
+        &mut solid_hits
+    };
+    candidates.sort_by(|left, right| {
+        left.bases
+            .cmp(&right.bases)
+            .then_with(|| left.nodes.cmp(&right.nodes))
+    });
+    candidates.dedup_by(|left, right| left.bases == right.bases && left.nodes == right.nodes);
+    (candidates.len() == 1).then(|| candidates.remove(0))
+}
+
+fn terminal_graph_neighbors(
+    node: u64,
+    prefix: bool,
+    min_count: u32,
+    read_kmers: &HashMap<u64, u32>,
+    k: usize,
+) -> Vec<(u8, u64, u32)> {
+    let mut neighbors = Vec::with_capacity(4);
+    for base in 0..4_u64 {
+        let next = if prefix {
+            dna::predecessor(node, k, base)
+        } else {
+            dna::successor(node, k, base)
+        };
+        let count = read_kmers.get(&next).copied().unwrap_or(0);
+        if count >= min_count {
+            neighbors.push((dna::dec_base(base), next, count));
+        }
+    }
+    neighbors
 }
 
 fn component_read_unitigs(
@@ -2834,6 +3184,267 @@ fn low_count_bridge_order(
         .then_with(|| left.seq.cmp(&right.seq))
         .then_with(|| left.left_state.cmp(&right.left_state))
         .then_with(|| left.right_state.cmp(&right.right_state))
+}
+
+const COMPONENT_SPANNING_PROPER_MATE_INDEX_STEP: usize = 16;
+
+fn score_component_spanning_proper_mates(
+    args: &StitchArgs,
+    candidates: &[ComponentSpanningPath],
+) -> Result<(Vec<u32>, usize)> {
+    let (index, marker_count) = candidate_sequence_index(
+        candidates,
+        args.k,
+        COMPONENT_SPANNING_PROPER_MATE_INDEX_STEP,
+    );
+    let mut support = vec![0_u32; candidates.len()];
+    if index.is_empty() {
+        return Ok((support, marker_count));
+    }
+
+    let mut left_reader = FastxReader::from_path(&args.left)?;
+    let mut right_reader = FastxReader::from_path(
+        args.right
+            .as_ref()
+            .expect("proper-mate selection validated paired reads"),
+    )?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut forward_left = Vec::<(usize, usize)>::new();
+    let mut forward_right = Vec::<(usize, usize)>::new();
+    let mut reverse_left = Vec::<(usize, usize)>::new();
+    let mut reverse_right = Vec::<(usize, usize)>::new();
+    let mut pair_candidates = Vec::<usize>::new();
+    loop {
+        if !left_reader.next_sequence_into(&mut left)?
+            || !right_reader.next_sequence_into(&mut right)?
+        {
+            break;
+        }
+        let reverse_complement_left = dna::revcomp(&left);
+        let reverse_complement_right = dna::revcomp(&right);
+        exact_candidate_mappings(&left, candidates, args.k, &index, &mut forward_left);
+        exact_candidate_mappings(
+            &reverse_complement_right,
+            candidates,
+            args.k,
+            &index,
+            &mut forward_right,
+        );
+        exact_candidate_mappings(&right, candidates, args.k, &index, &mut reverse_left);
+        exact_candidate_mappings(
+            &reverse_complement_left,
+            candidates,
+            args.k,
+            &index,
+            &mut reverse_right,
+        );
+        pair_candidates.clear();
+        collect_proper_mate_candidates(
+            &forward_left,
+            &forward_right,
+            args.component_spanning_proper_mate_min_span,
+            args.component_spanning_proper_mate_max_span,
+            &mut pair_candidates,
+        );
+        collect_proper_mate_candidates(
+            &reverse_left,
+            &reverse_right,
+            args.component_spanning_proper_mate_min_span,
+            args.component_spanning_proper_mate_max_span,
+            &mut pair_candidates,
+        );
+        pair_candidates.sort_unstable();
+        pair_candidates.dedup();
+        for candidate in pair_candidates.drain(..) {
+            support[candidate] = support[candidate].saturating_add(1);
+        }
+    }
+    Ok((support, marker_count))
+}
+
+fn candidate_sequence_index(
+    candidates: &[ComponentSpanningPath],
+    k: usize,
+    step: usize,
+) -> (HashMap<u64, Vec<CandidateSequenceMarker>>, usize) {
+    let mut index = HashMap::<u64, Vec<CandidateSequenceMarker>>::new();
+    let mut marker_count = 0_usize;
+    for (candidate, record) in candidates.iter().enumerate() {
+        if record.seq.len() < k {
+            continue;
+        }
+        for position in (0..=record.seq.len() - k).step_by(step.max(1)) {
+            let Some(marker) = dna::encode_kmer(&record.seq[position..position + k]) else {
+                continue;
+            };
+            index
+                .entry(marker)
+                .or_default()
+                .push(CandidateSequenceMarker {
+                    candidate,
+                    position,
+                });
+            marker_count += 1;
+        }
+    }
+    (index, marker_count)
+}
+
+fn exact_candidate_mappings(
+    sequence: &[u8],
+    candidates: &[ComponentSpanningPath],
+    k: usize,
+    index: &HashMap<u64, Vec<CandidateSequenceMarker>>,
+    mappings: &mut Vec<(usize, usize)>,
+) {
+    mappings.clear();
+    if sequence.len() < k {
+        return;
+    }
+    for (read_position, window) in sequence.windows(k).enumerate() {
+        let Some(marker) = dna::encode_kmer(window) else {
+            continue;
+        };
+        let Some(postings) = index.get(&marker) else {
+            continue;
+        };
+        for posting in postings {
+            if posting.position < read_position {
+                continue;
+            }
+            let start = posting.position - read_position;
+            let candidate = &candidates[posting.candidate].seq;
+            let Some(end) = start.checked_add(sequence.len()) else {
+                continue;
+            };
+            if end <= candidate.len() && candidate[start..end] == *sequence {
+                mappings.push((posting.candidate, start));
+            }
+        }
+    }
+    mappings.sort_unstable();
+    mappings.dedup();
+}
+
+fn collect_proper_mate_candidates(
+    left: &[(usize, usize)],
+    right: &[(usize, usize)],
+    min_span: usize,
+    max_span: usize,
+    out: &mut Vec<usize>,
+) {
+    let mut left_start = 0_usize;
+    let mut right_start = 0_usize;
+    while left_start < left.len() && right_start < right.len() {
+        let candidate = left[left_start].0;
+        match candidate.cmp(&right[right_start].0) {
+            Ordering::Less => {
+                left_start += 1;
+                continue;
+            }
+            Ordering::Greater => {
+                right_start += 1;
+                continue;
+            }
+            Ordering::Equal => {}
+        }
+        let left_end =
+            left[left_start..].partition_point(|&(other, _)| other == candidate) + left_start;
+        let right_end =
+            right[right_start..].partition_point(|&(other, _)| other == candidate) + right_start;
+        let proper = left[left_start..left_end]
+            .iter()
+            .any(|&(_, left_position)| {
+                right[right_start..right_end]
+                    .iter()
+                    .any(|&(_, right_position)| {
+                        right_position
+                            .checked_sub(left_position)
+                            .is_some_and(|span| span >= min_span && span <= max_span)
+                    })
+            });
+        if proper {
+            out.push(candidate);
+        }
+        left_start = left_end;
+        right_start = right_end;
+    }
+}
+
+fn add_component_spanning_proper_mate_candidates(
+    mut incumbents: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    support: &[u32],
+    sources: &[Record],
+    args: &StitchArgs,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    let mut seen_sequences: HashSet<Vec<u8>> = incumbents
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect();
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    for record in &incumbents {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|next| *next = (*next).max(record.isoform + 1))
+            .or_insert(record.isoform + 1);
+    }
+    let mut grouped = BTreeMap::<String, Vec<(usize, u32)>>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let count = support.get(index).copied().unwrap_or(0);
+        if count < args.component_spanning_proper_mate_min_support {
+            continue;
+        }
+        let canonical = canonical_sequence(&candidate.seq);
+        if seen_sequences.contains(&canonical) {
+            continue;
+        }
+        let Some(gene) = dominant_source_gene(&candidate.seq, sources) else {
+            continue;
+        };
+        grouped.entry(gene).or_default().push((index, count));
+    }
+    stats.proper_mate_groups = grouped.len();
+    for (gene, mut available) in grouped {
+        available.sort_by(|&(left, left_support), &(right, right_support)| {
+            right_support
+                .cmp(&left_support)
+                .then_with(|| candidates[right].seq.len().cmp(&candidates[left].seq.len()))
+                .then_with(|| candidates[left].seq.cmp(&candidates[right].seq))
+        });
+        for (index, count) in available
+            .into_iter()
+            .take(args.component_spanning_proper_mate_max_paths_per_group)
+        {
+            let candidate = &candidates[index];
+            let canonical = canonical_sequence(&candidate.seq);
+            if !seen_sequences.insert(canonical) {
+                continue;
+            }
+            let isoform = *next_isoform.entry(gene.clone()).or_insert(1);
+            *next_isoform
+                .get_mut(&gene)
+                .expect("proper-mate gene inserted") += 1;
+            let name = format!("{gene}_i{isoform}");
+            incumbents.push(Record {
+                name: name.clone(),
+                header: format!(
+                    "{name} component_spanning_proper_mate_selected=1 proper_mate_support={count} \
+                     original_candidate={}_candidate{}",
+                    candidate.component,
+                    index + 1
+                ),
+                seq: candidate.seq.clone(),
+                gene: gene.clone(),
+                component: candidate.component.clone(),
+                isoform,
+            });
+            stats.proper_mate_selected_candidates += 1;
+        }
+    }
+    incumbents
 }
 
 fn select_component_spanning_output(
@@ -3773,6 +4384,20 @@ fn write_summary(
         py_bool(args.component_spanning_read_unitigs).to_string(),
         args.component_spanning_read_unitig_min_len.to_string(),
         component_spanning.read_unitigs.to_string(),
+        py_bool(args.component_spanning_singleton_terminal_walk).to_string(),
+        args.component_spanning_singleton_terminal_max_edges
+            .to_string(),
+        args.component_spanning_singleton_terminal_max_bases
+            .to_string(),
+        component_spanning
+            .singleton_terminal_extended_candidates
+            .to_string(),
+        component_spanning
+            .singleton_terminal_prefix_bases
+            .to_string(),
+        component_spanning
+            .singleton_terminal_suffix_bases
+            .to_string(),
         component_spanning.completed_paths.to_string(),
         component_spanning.productive_starts.to_string(),
         py_bool(component_spanning.path_cap_rebalanced).to_string(),
@@ -3789,6 +4414,20 @@ fn write_summary(
         component_spanning.selection_groups.to_string(),
         component_spanning.selection_selected_incumbents.to_string(),
         component_spanning.selection_selected_candidates.to_string(),
+        py_bool(args.component_spanning_proper_mate_selection).to_string(),
+        args.component_spanning_proper_mate_min_span.to_string(),
+        args.component_spanning_proper_mate_max_span.to_string(),
+        args.component_spanning_proper_mate_min_support.to_string(),
+        args.component_spanning_proper_mate_max_paths_per_group
+            .to_string(),
+        component_spanning.proper_mate_index_markers.to_string(),
+        component_spanning
+            .proper_mate_supported_candidates
+            .to_string(),
+        component_spanning.proper_mate_groups.to_string(),
+        component_spanning
+            .proper_mate_selected_candidates
+            .to_string(),
     ];
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
@@ -4067,7 +4706,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_read_kmer_counts_merge_reverse_complements() {
+    fn read_kmer_counts_merge_reverse_oriented_mates() {
         let mut counts = HashMap::new();
         count_canonical_kmers(b"AAAC", 3, &mut counts);
         count_canonical_kmers(b"GTTT", 3, &mut counts);
@@ -4077,9 +4716,10 @@ mod tests {
 
         let mut directed = HashMap::new();
         count_forward_kmers(b"AAAC", 3, &mut directed);
-        count_forward_kmers(b"GTTT", 3, &mut directed);
+        count_reverse_kmers(b"GTTT", 3, &mut directed);
         assert_eq!(directed.values().sum::<u32>(), 4);
-        assert_eq!(directed.len(), 4);
+        assert_eq!(directed.len(), 2);
+        assert!(directed.values().all(|&count| count == 2));
     }
 
     #[test]
@@ -4139,6 +4779,59 @@ mod tests {
         );
         assert_eq!(completed, 2);
         assert!(paths.contains_key(&canonical_sequence(b"CCCCT")));
+    }
+
+    #[test]
+    fn sparse_candidate_index_finds_exact_mappings_and_proper_order() {
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"AAACCCGGGTTTACGATCGATGCTAGCTA".to_vec(),
+                members: Vec::new(),
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c1".to_string(),
+                seq: b"TTTGGGCCCAAATTCGATACCGGTTAACC".to_vec(),
+                members: Vec::new(),
+            },
+        ];
+        let (index, markers) = candidate_sequence_index(&candidates, 3, 4);
+        assert!(markers < candidates.iter().map(|record| record.seq.len()).sum());
+        let mut mappings = Vec::new();
+        exact_candidate_mappings(b"CCCGGG", &candidates, 3, &index, &mut mappings);
+        assert_eq!(mappings, vec![(0, 3)]);
+
+        let mut proper = Vec::new();
+        collect_proper_mate_candidates(&[(0, 3), (1, 4)], &[(0, 13), (1, 24)], 9, 12, &mut proper);
+        assert_eq!(proper, vec![0]);
+    }
+
+    #[test]
+    fn singleton_terminal_walk_reaches_solid_graph_and_dead_end() {
+        let truth = b"ACGTTGCACTGATCGTACCATGGCATAGCTTACGGA";
+        let k = 5;
+        let mut counts = truth
+            .windows(k)
+            .map(|window| (dna::encode_kmer(window).unwrap(), 2))
+            .collect::<HashMap<_, _>>();
+        *counts
+            .get_mut(&dna::encode_kmer(&truth[5..5 + k]).unwrap())
+            .unwrap() = 1;
+        for start in truth.len() - k - 2..=truth.len() - k {
+            *counts
+                .get_mut(&dna::encode_kmer(&truth[start..start + k]).unwrap())
+                .unwrap() = 1;
+        }
+        let mut candidates = vec![ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: truth[6..truth.len() - 3].to_vec(),
+            members: Vec::new(),
+        }];
+        assert_eq!(
+            extend_component_spanning_candidate_terminals(&mut candidates, &counts, k, 4, 100),
+            (1, 6, 3)
+        );
+        assert_eq!(candidates[0].seq, truth);
     }
 
     #[test]
