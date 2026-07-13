@@ -214,6 +214,7 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_min_residual_pair_support",
     "component_spanning_final_fragment_pattern_selection_mode",
     "component_spanning_final_fragment_pattern_likelihood_penalty_milli",
+    "component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli",
     "component_spanning_final_fragment_pattern_protected_longest_proper_units",
     "component_spanning_final_fragment_pattern_protected_length_slack_bases",
     "component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases",
@@ -227,6 +228,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_mapped_pairs",
     "component_spanning_final_fragment_pattern_equivalence_classes",
     "component_spanning_final_fragment_pattern_retained_proper_units",
+    "component_spanning_final_fragment_pattern_single_cover_rescued_units",
+    "component_spanning_final_fragment_pattern_single_cover_rescued_records",
     "component_spanning_final_fragment_pattern_filtered_records",
     "component_spanning_final_cross_gene_singleton_containment_min_coverers",
     "component_spanning_final_cross_gene_singleton_containment_filtered_records",
@@ -530,13 +533,16 @@ pub struct StitchArgs {
     #[arg(long, default_value_t = 1)]
     pub component_spanning_final_fragment_pattern_min_residual_pair_support: u64,
     /// Joint final-path selector used after rescoring paired-read equivalence classes.
-    #[arg(long, value_enum, default_value_t = FinalFragmentPatternSelectionMode::Greedy)]
+    #[arg(long, value_enum, default_value_t = FinalFragmentPatternSelectionMode::Likelihood)]
     pub component_spanning_final_fragment_pattern_selection_mode: FinalFragmentPatternSelectionMode,
     /// BIC candidate-count penalty multiplier in thousandths for likelihood selection.
-    #[arg(long, default_value_t = 1000)]
+    #[arg(long, default_value_t = 200)]
     pub component_spanning_final_fragment_pattern_likelihood_penalty_milli: u64,
+    /// Minimum thousandths of a removed unit's pair-class credits that one selected unit must explain. Zero disables single-cover rescue.
+    #[arg(long, default_value_t = 992)]
+    pub component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: u64,
     /// Longest proper-mate path units protected per gene before final fragment-pattern selection.
-    #[arg(long, default_value_t = 6)]
+    #[arg(long, default_value_t = 3)]
     pub component_spanning_final_fragment_pattern_protected_longest_proper_units: usize,
     /// Length slack within which protected final paths are ranked by rescored proper-pair evidence.
     #[arg(long, default_value_t = 35)]
@@ -842,6 +848,8 @@ struct ComponentSpanningStats {
     final_fragment_pattern_mapped_pairs: usize,
     final_fragment_pattern_equivalence_classes: usize,
     final_fragment_pattern_retained_proper_units: usize,
+    final_fragment_pattern_single_cover_rescued_units: usize,
+    final_fragment_pattern_single_cover_rescued_records: usize,
     final_fragment_pattern_filtered_records: usize,
     final_source_path_groups: usize,
     final_source_path_retained_units: usize,
@@ -994,9 +1002,10 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases: 35,
         component_spanning_final_fragment_pattern_min_residual_pair_support: 1,
         component_spanning_final_fragment_pattern_selection_mode:
-            FinalFragmentPatternSelectionMode::Greedy,
-        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 1000,
-        component_spanning_final_fragment_pattern_protected_longest_proper_units: 6,
+            FinalFragmentPatternSelectionMode::Likelihood,
+        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 200,
+        component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: 992,
+        component_spanning_final_fragment_pattern_protected_longest_proper_units: 3,
         component_spanning_final_fragment_pattern_protected_length_slack_bases: 35,
         component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 75,
         component_spanning_final_source_path_representative_mode:
@@ -1880,6 +1889,9 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
         bail!(
             "final path-kmer very-low-confidence percentage must not exceed the low-confidence percentage"
         );
+    }
+    if args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli > 1000 {
+        bail!("final fragment-pattern single-cover threshold must not exceed 1000");
     }
     Ok(())
 }
@@ -5612,6 +5624,7 @@ fn compact_final_fragment_patterns(
         args.component_spanning_final_fragment_pattern_min_residual_pair_support,
         args.component_spanning_final_fragment_pattern_selection_mode,
         args.component_spanning_final_fragment_pattern_likelihood_penalty_milli,
+        args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli,
         args.component_spanning_proper_mate_min_span
             .saturating_add(args.component_spanning_proper_mate_max_span)
             / 2,
@@ -5630,6 +5643,7 @@ fn compact_final_fragment_pattern_units(
     min_residual_pair_support: u64,
     selection_mode: FinalFragmentPatternSelectionMode,
     likelihood_penalty_milli: u64,
+    likelihood_min_single_cover_milli: u64,
     effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
@@ -5738,6 +5752,7 @@ fn compact_final_fragment_pattern_units(
             &units,
             classes,
             likelihood_penalty_milli,
+            likelihood_min_single_cover_milli,
             effective_fragment_span,
             protected_longest_proper_units,
             protected_length_slack_bases,
@@ -5947,6 +5962,7 @@ fn compact_final_fragment_pattern_likelihood_units(
     units: &[FinalFragmentPatternUnit],
     classes: &[ProperMateEquivalenceClass],
     penalty_milli: u64,
+    min_single_cover_milli: u64,
     effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
@@ -6007,7 +6023,7 @@ fn compact_final_fragment_pattern_likelihood_units(
             protected_length_slack_bases,
             protected_length_cluster_separation_bases,
         );
-        let selected = if gene_classes.is_empty()
+        let mut selected = if gene_classes.is_empty()
             || proper_units.len() > FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS
         {
             proper_units.clone()
@@ -6022,6 +6038,23 @@ fn compact_final_fragment_pattern_likelihood_units(
                 effective_fragment_span,
             )
         };
+        if min_single_cover_milli > 0 && selected.len() < proper_units.len() {
+            // Union cover can splice local evidence from incompatible paths; require one substitute.
+            let rescued = final_fragment_single_cover_rescues(
+                &proper_units,
+                &fixed_units,
+                &selected,
+                &gene_classes,
+                min_single_cover_milli,
+            );
+            for unit_index in rescued {
+                selected.push(unit_index);
+                stats.final_fragment_pattern_single_cover_rescued_units += 1;
+                stats.final_fragment_pattern_single_cover_rescued_records +=
+                    units[unit_index].records.len();
+            }
+            selected.sort_unstable();
+        }
         for unit_index in selected {
             for &record in &units[unit_index].records {
                 keep[record] = true;
@@ -6036,6 +6069,61 @@ fn compact_final_fragment_pattern_likelihood_units(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+fn final_fragment_single_cover_rescues(
+    proper_units: &[usize],
+    fixed_units: &[usize],
+    selected_units: &[usize],
+    classes: &[FinalFragmentLikelihoodClass],
+    min_single_cover_milli: u64,
+) -> Vec<usize> {
+    let selected = fixed_units
+        .iter()
+        .copied()
+        .chain(selected_units.iter().copied())
+        .collect::<HashSet<_>>();
+    proper_units
+        .iter()
+        .copied()
+        .filter(|unit_index| {
+            !selected.contains(unit_index)
+                && !final_fragment_unit_has_single_cover(
+                    *unit_index,
+                    &selected,
+                    classes,
+                    min_single_cover_milli,
+                )
+        })
+        .collect()
+}
+
+fn final_fragment_unit_has_single_cover(
+    query: usize,
+    selected: &HashSet<usize>,
+    classes: &[FinalFragmentLikelihoodClass],
+    min_single_cover_milli: u64,
+) -> bool {
+    let mut total = 0_u64;
+    let mut covered_by_unit = HashMap::<usize, u64>::new();
+    for class in classes.iter().filter(|class| class.units.contains(&query)) {
+        let count = class.count as u64;
+        total = total.saturating_add(count);
+        for &unit_index in &class.units {
+            if unit_index != query && selected.contains(&unit_index) {
+                let covered = covered_by_unit.entry(unit_index).or_default();
+                *covered = covered.saturating_add(count);
+            }
+        }
+    }
+    total == 0
+        || covered_by_unit
+            .values()
+            .copied()
+            .max()
+            .is_some_and(|covered| {
+                covered.saturating_mul(1000) >= total.saturating_mul(min_single_cover_milli)
+            })
 }
 
 fn protected_final_fragment_pattern_units(
@@ -8375,6 +8463,8 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_fragment_pattern_likelihood_penalty_milli
             .to_string(),
+        args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli
+            .to_string(),
         args.component_spanning_final_fragment_pattern_protected_longest_proper_units
             .to_string(),
         args.component_spanning_final_fragment_pattern_protected_length_slack_bases
@@ -8406,6 +8496,12 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_fragment_pattern_retained_proper_units
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_single_cover_rescued_units
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_single_cover_rescued_records
             .to_string(),
         component_spanning
             .final_fragment_pattern_filtered_records
@@ -9615,6 +9711,7 @@ mod tests {
             1,
             FinalFragmentPatternSelectionMode::Greedy,
             1000,
+            0,
             260,
             1,
             0,
@@ -9670,6 +9767,7 @@ mod tests {
             1,
             FinalFragmentPatternSelectionMode::Greedy,
             1000,
+            0,
             260,
             1,
             0,
@@ -9716,6 +9814,7 @@ mod tests {
             1,
             FinalFragmentPatternSelectionMode::Greedy,
             1000,
+            0,
             260,
             1,
             0,
@@ -9729,6 +9828,36 @@ mod tests {
             .any(|record| record.name == "MinTx_c0_g1_i3"));
         assert_eq!(stats.final_fragment_pattern_retained_proper_units, 2);
         assert_eq!(stats.final_fragment_pattern_filtered_records, 0);
+    }
+
+    #[test]
+    fn final_fragment_single_cover_rescues_a_collectively_explained_unit() {
+        let classes = vec![
+            FinalFragmentLikelihoodClass {
+                units: vec![0, 1],
+                count: 99,
+            },
+            FinalFragmentLikelihoodClass {
+                units: vec![0, 2],
+                count: 1,
+            },
+        ];
+        assert_eq!(
+            final_fragment_single_cover_rescues(&[0, 1, 2], &[], &[1, 2], &classes, 995),
+            vec![0]
+        );
+        assert!(
+            final_fragment_single_cover_rescues(&[0, 1, 2], &[], &[1, 2], &classes, 990).is_empty()
+        );
+    }
+
+    #[test]
+    fn final_fragment_single_cover_does_not_rescue_full_redundancy() {
+        let classes = vec![FinalFragmentLikelihoodClass {
+            units: vec![0, 1],
+            count: 100,
+        }];
+        assert!(final_fragment_single_cover_rescues(&[0, 1], &[], &[1], &classes, 1000).is_empty());
     }
 
     #[test]
@@ -9859,6 +9988,7 @@ mod tests {
             1,
             FinalFragmentPatternSelectionMode::Likelihood,
             1000,
+            0,
             3,
             0,
             0,
