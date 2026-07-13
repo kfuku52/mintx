@@ -216,6 +216,10 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_likelihood_penalty_milli",
     "component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli",
     "component_spanning_final_fragment_pattern_protection_mode",
+    "component_spanning_final_fragment_pattern_adaptive_source_path_min_families",
+    "component_spanning_final_fragment_pattern_adaptive_source_path_min_rescue_members",
+    "component_spanning_final_fragment_pattern_adaptive_source_path_max_protected_foreign_members",
+    "component_spanning_final_fragment_pattern_adaptive_source_path_max_rescue_length_delta_bases",
     "component_spanning_final_fragment_pattern_protected_longest_proper_units",
     "component_spanning_final_fragment_pattern_protected_length_slack_bases",
     "component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases",
@@ -228,6 +232,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_index_markers",
     "component_spanning_final_fragment_pattern_mapped_pairs",
     "component_spanning_final_fragment_pattern_equivalence_classes",
+    "component_spanning_final_fragment_pattern_adaptive_source_path_genes",
+    "component_spanning_final_fragment_pattern_adaptive_source_path_nonexpansion_fallback_genes",
     "component_spanning_final_fragment_pattern_retained_proper_units",
     "component_spanning_final_fragment_pattern_single_cover_rescued_units",
     "component_spanning_final_fragment_pattern_single_cover_rescued_records",
@@ -291,6 +297,7 @@ pub enum FinalFragmentPatternSelectionMode {
 pub enum FinalFragmentPatternProtectionMode {
     Evidence,
     SourcePath,
+    AdaptiveSourcePath,
 }
 
 impl FinalFragmentPatternSelectionMode {
@@ -307,6 +314,7 @@ impl FinalFragmentPatternProtectionMode {
         match self {
             Self::Evidence => "evidence",
             Self::SourcePath => "source-path",
+            Self::AdaptiveSourcePath => "adaptive-source-path",
         }
     }
 }
@@ -552,23 +560,37 @@ pub struct StitchArgs {
     #[arg(long, value_enum, default_value_t = FinalFragmentPatternSelectionMode::Likelihood)]
     pub component_spanning_final_fragment_pattern_selection_mode: FinalFragmentPatternSelectionMode,
     /// BIC candidate-count penalty multiplier in thousandths for likelihood selection.
-    #[arg(long, default_value_t = 200)]
+    #[arg(long, default_value_t = 100)]
     pub component_spanning_final_fragment_pattern_likelihood_penalty_milli: u64,
     /// Minimum thousandths of a removed unit's pair-class credits that one selected unit must explain. Zero disables single-cover rescue.
-    #[arg(long, default_value_t = 992)]
+    #[arg(long, default_value_t = 1000)]
     pub component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: u64,
     /// Candidate family used to choose paths protected from likelihood pruning.
-    #[arg(long, value_enum, default_value_t = FinalFragmentPatternProtectionMode::Evidence)]
+    #[arg(long, value_enum, default_value_t = FinalFragmentPatternProtectionMode::AdaptiveSourcePath)]
     pub component_spanning_final_fragment_pattern_protection_mode:
         FinalFragmentPatternProtectionMode,
+    /// Minimum local source-path families required for an adaptive protected-path replacement.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_final_fragment_pattern_adaptive_source_path_min_families: usize,
+    /// Minimum members in an unprotected local source path eligible to replace a simple protected path. Zero disables it.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_final_fragment_pattern_adaptive_source_path_min_rescue_members: usize,
+    /// Maximum foreign source members allowed in adaptive base-protection candidates.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_final_fragment_pattern_adaptive_source_path_max_protected_foreign_members:
+        usize,
+    /// Maximum bases that an adaptive local-source replacement may be shorter than the protected path.
+    #[arg(long, default_value_t = 75)]
+    pub component_spanning_final_fragment_pattern_adaptive_source_path_max_rescue_length_delta_bases:
+        usize,
     /// Longest proper-mate path units protected per gene before final fragment-pattern selection.
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, default_value_t = 2)]
     pub component_spanning_final_fragment_pattern_protected_longest_proper_units: usize,
     /// Length slack within which protected final paths are ranked by rescored proper-pair evidence.
     #[arg(long, default_value_t = 35)]
     pub component_spanning_final_fragment_pattern_protected_length_slack_bases: usize,
     /// Adjacent final-path length gap that starts another protected terminal-length cluster. Zero disables cluster protection.
-    #[arg(long, default_value_t = 75)]
+    #[arg(long, default_value_t = 0)]
     pub component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: usize,
     /// Representative priority within one ordered native-source path.
     #[arg(long, value_enum, default_value_t = FinalSourcePathRepresentativeMode::ShortestClusters)]
@@ -867,6 +889,8 @@ struct ComponentSpanningStats {
     final_fragment_pattern_index_markers: usize,
     final_fragment_pattern_mapped_pairs: usize,
     final_fragment_pattern_equivalence_classes: usize,
+    final_fragment_pattern_adaptive_source_path_genes: usize,
+    final_fragment_pattern_adaptive_source_path_nonexpansion_fallback_genes: usize,
     final_fragment_pattern_retained_proper_units: usize,
     final_fragment_pattern_single_cover_rescued_units: usize,
     final_fragment_pattern_single_cover_rescued_records: usize,
@@ -1023,13 +1047,19 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_fragment_pattern_min_residual_pair_support: 1,
         component_spanning_final_fragment_pattern_selection_mode:
             FinalFragmentPatternSelectionMode::Likelihood,
-        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 200,
-        component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: 992,
+        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 100,
+        component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: 1000,
         component_spanning_final_fragment_pattern_protection_mode:
-            FinalFragmentPatternProtectionMode::Evidence,
-        component_spanning_final_fragment_pattern_protected_longest_proper_units: 3,
+            FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
+        component_spanning_final_fragment_pattern_adaptive_source_path_min_families: 4,
+        component_spanning_final_fragment_pattern_adaptive_source_path_min_rescue_members: 4,
+        component_spanning_final_fragment_pattern_adaptive_source_path_max_protected_foreign_members:
+            1,
+        component_spanning_final_fragment_pattern_adaptive_source_path_max_rescue_length_delta_bases:
+            75,
+        component_spanning_final_fragment_pattern_protected_longest_proper_units: 2,
         component_spanning_final_fragment_pattern_protected_length_slack_bases: 35,
-        component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 75,
+        component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 0,
         component_spanning_final_source_path_representative_mode:
             FinalSourcePathRepresentativeMode::ShortestClusters,
         component_spanning_final_source_path_min_novel_kmers: 10,
@@ -5587,11 +5617,22 @@ fn final_path_kmer_terminal_signatures_separated(
         )
 }
 
+fn final_fragment_source_path_foreign_gene_count(source_path: &str, gene: &str) -> usize {
+    source_path
+        .split(',')
+        .filter(|member| {
+            let name = member.trim_end_matches(['+', '-']);
+            parse_gene_isoform(name).0 != gene
+        })
+        .count()
+}
+
 #[derive(Debug)]
 struct FinalFragmentPatternUnit {
     records: Vec<usize>,
     proper: bool,
     source_path: Option<String>,
+    foreign_source_members: usize,
     max_len: usize,
     support: ProperMateSupport,
     kmers: Vec<u64>,
@@ -5649,6 +5690,10 @@ fn compact_final_fragment_patterns(
         args.component_spanning_final_fragment_pattern_likelihood_penalty_milli,
         args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli,
         args.component_spanning_final_fragment_pattern_protection_mode,
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_min_families,
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_min_rescue_members,
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_max_protected_foreign_members,
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_max_rescue_length_delta_bases,
         args.component_spanning_proper_mate_min_span
             .saturating_add(args.component_spanning_proper_mate_max_span)
             / 2,
@@ -5669,6 +5714,10 @@ fn compact_final_fragment_pattern_units(
     likelihood_penalty_milli: u64,
     likelihood_min_single_cover_milli: u64,
     protection_mode: FinalFragmentPatternProtectionMode,
+    adaptive_source_path_min_families: usize,
+    adaptive_source_path_min_rescue_members: usize,
+    adaptive_source_path_max_protected_foreign_members: usize,
+    adaptive_source_path_max_rescue_length_delta_bases: usize,
     effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
@@ -5766,6 +5815,9 @@ fn compact_final_fragment_pattern_units(
                 })
             })
             .map(str::to_owned);
+        let foreign_source_members = source_path.as_deref().map_or(0, |path| {
+            final_fragment_source_path_foreign_gene_count(path, &first_record.gene)
+        });
         units.push(FinalFragmentPatternUnit {
             max_len: unit_records
                 .iter()
@@ -5775,6 +5827,7 @@ fn compact_final_fragment_pattern_units(
             records: unit_records,
             proper,
             source_path,
+            foreign_source_members,
             support: unit_support,
             kmers,
             classes: unit_classes,
@@ -5790,6 +5843,10 @@ fn compact_final_fragment_pattern_units(
             likelihood_penalty_milli,
             likelihood_min_single_cover_milli,
             protection_mode,
+            adaptive_source_path_min_families,
+            adaptive_source_path_min_rescue_members,
+            adaptive_source_path_max_protected_foreign_members,
+            adaptive_source_path_max_rescue_length_delta_bases,
             effective_fragment_span,
             protected_longest_proper_units,
             protected_length_slack_bases,
@@ -6001,6 +6058,10 @@ fn compact_final_fragment_pattern_likelihood_units(
     penalty_milli: u64,
     min_single_cover_milli: u64,
     protection_mode: FinalFragmentPatternProtectionMode,
+    adaptive_source_path_min_families: usize,
+    adaptive_source_path_min_rescue_members: usize,
+    adaptive_source_path_max_protected_foreign_members: usize,
+    adaptive_source_path_max_rescue_length_delta_bases: usize,
     effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
@@ -6058,41 +6119,84 @@ fn compact_final_fragment_pattern_likelihood_units(
             &proper_units,
             units,
             protection_mode,
+            adaptive_source_path_min_families,
+            adaptive_source_path_min_rescue_members,
+            adaptive_source_path_max_protected_foreign_members,
+            adaptive_source_path_max_rescue_length_delta_bases,
             protected_longest_proper_units,
             protected_length_slack_bases,
             protected_length_cluster_separation_bases,
         );
-        let mut selected = if gene_classes.is_empty()
-            || proper_units.len() > FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS
-        {
-            proper_units.clone()
-        } else {
-            select_final_fragment_likelihood_subset(
-                &fixed_units,
-                &proper_units,
-                &protected,
-                &gene_classes,
-                units,
-                penalty_milli,
-                effective_fragment_span,
-            )
-        };
-        if min_single_cover_milli > 0 && selected.len() < proper_units.len() {
-            // Union cover can splice local evidence from incompatible paths; require one substitute.
-            let rescued = final_fragment_single_cover_rescues(
-                &proper_units,
-                &fixed_units,
-                &selected,
-                &gene_classes,
-                min_single_cover_milli,
-            );
-            for unit_index in rescued {
-                selected.push(unit_index);
-                stats.final_fragment_pattern_single_cover_rescued_units += 1;
-                stats.final_fragment_pattern_single_cover_rescued_records +=
-                    units[unit_index].records.len();
-            }
+        let exact_selection = !gene_classes.is_empty()
+            && proper_units.len() <= FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS;
+        let select_units = |protected: &HashSet<usize>| {
+            let mut selected = if exact_selection {
+                select_final_fragment_likelihood_subset(
+                    &fixed_units,
+                    &proper_units,
+                    protected,
+                    &gene_classes,
+                    units,
+                    penalty_milli,
+                    effective_fragment_span,
+                )
+            } else {
+                proper_units.clone()
+            };
+            let rescued = if min_single_cover_milli > 0 && selected.len() < proper_units.len() {
+                // Union cover can splice local evidence from incompatible paths; require one substitute.
+                final_fragment_single_cover_rescues(
+                    &proper_units,
+                    &fixed_units,
+                    &selected,
+                    &gene_classes,
+                    min_single_cover_milli,
+                )
+            } else {
+                Vec::new()
+            };
+            selected.extend(rescued.iter().copied());
             selected.sort_unstable();
+            (selected, rescued)
+        };
+        let (selected, rescued) = if protection_mode
+            == FinalFragmentPatternProtectionMode::AdaptiveSourcePath
+            && exact_selection
+        {
+            let baseline_protected = protected_final_fragment_pattern_units(
+                &proper_units,
+                units,
+                FinalFragmentPatternProtectionMode::SourcePath,
+                adaptive_source_path_min_families,
+                adaptive_source_path_min_rescue_members,
+                adaptive_source_path_max_protected_foreign_members,
+                adaptive_source_path_max_rescue_length_delta_bases,
+                protected_longest_proper_units,
+                protected_length_slack_bases,
+                protected_length_cluster_separation_bases,
+            );
+            if protected != baseline_protected {
+                stats.final_fragment_pattern_adaptive_source_path_genes += 1;
+                let (selected, rescued, fell_back) = choose_nonexpanding_adaptive_selection(
+                    select_units(&protected),
+                    select_units(&baseline_protected),
+                );
+                if fell_back {
+                    stats
+                        .final_fragment_pattern_adaptive_source_path_nonexpansion_fallback_genes +=
+                        1;
+                }
+                (selected, rescued)
+            } else {
+                select_units(&protected)
+            }
+        } else {
+            select_units(&protected)
+        };
+        for &unit_index in &rescued {
+            stats.final_fragment_pattern_single_cover_rescued_units += 1;
+            stats.final_fragment_pattern_single_cover_rescued_records +=
+                units[unit_index].records.len();
         }
         for unit_index in selected {
             for &record in &units[unit_index].records {
@@ -6108,6 +6212,17 @@ fn compact_final_fragment_pattern_likelihood_units(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+fn choose_nonexpanding_adaptive_selection(
+    adaptive: (Vec<usize>, Vec<usize>),
+    baseline: (Vec<usize>, Vec<usize>),
+) -> (Vec<usize>, Vec<usize>, bool) {
+    if adaptive.0.len() > baseline.0.len() {
+        (baseline.0, baseline.1, true)
+    } else {
+        (adaptive.0, adaptive.1, false)
+    }
 }
 
 fn final_fragment_single_cover_rescues(
@@ -6169,50 +6284,104 @@ fn protected_final_fragment_pattern_units(
     proper_units: &[usize],
     units: &[FinalFragmentPatternUnit],
     protection_mode: FinalFragmentPatternProtectionMode,
+    adaptive_source_path_min_families: usize,
+    adaptive_source_path_min_rescue_members: usize,
+    adaptive_source_path_max_protected_foreign_members: usize,
+    adaptive_source_path_max_rescue_length_delta_bases: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
     protected_length_cluster_separation_bases: usize,
 ) -> HashSet<usize> {
     let mut protected = HashSet::<usize>::new();
     let mut available = proper_units.iter().copied().collect::<HashSet<_>>();
-    let preferred = final_fragment_pattern_protection_candidates(
+    let (preferred, local_source_families) = final_fragment_pattern_protection_candidates(
         proper_units,
         units,
         protection_mode,
+        adaptive_source_path_max_protected_foreign_members,
         protected_length_cluster_separation_bases,
     );
-    for _ in 0..protected_longest_proper_units.min(proper_units.len()) {
-        let pool = if preferred
-            .iter()
-            .any(|unit_index| available.contains(unit_index))
+    let adaptive = protection_mode == FinalFragmentPatternProtectionMode::AdaptiveSourcePath;
+    let protection_budget = if adaptive && !preferred.is_empty() {
+        protected_longest_proper_units.min(preferred.len())
+    } else {
+        protected_longest_proper_units.min(proper_units.len())
+    };
+    for _ in 0..protection_budget {
+        let pool = if (adaptive && !preferred.is_empty())
+            || preferred
+                .iter()
+                .any(|unit_index| available.contains(unit_index))
         {
             preferred.as_slice()
         } else {
             proper_units
         };
-        let longest = pool
-            .iter()
-            .copied()
-            .filter(|unit_index| available.contains(unit_index))
-            .map(|unit_index| units[unit_index].max_len)
-            .max()
-            .expect("protected proper unit has an available path");
-        let unit_index = pool
+        let unit_index = best_final_fragment_pattern_protection_candidate(
+            pool,
+            &available,
+            units,
+            protection_mode,
+            protected_length_slack_bases,
+        )
+        .expect("protected proper unit has a ranked path");
+        protected.insert(unit_index);
+        available.remove(&unit_index);
+    }
+    if adaptive
+        && adaptive_source_path_min_families > 0
+        && adaptive_source_path_min_rescue_members > 0
+        && local_source_families >= adaptive_source_path_min_families
+    {
+        let complex_local = preferred
             .iter()
             .copied()
             .filter(|&unit_index| {
-                available.contains(&unit_index)
+                units[unit_index].foreign_source_members == 0
                     && units[unit_index]
-                        .max_len
-                        .saturating_add(protected_length_slack_bases)
-                        >= longest
+                        .source_path
+                        .as_deref()
+                        .is_some_and(|path| {
+                            path.split(',').count() >= adaptive_source_path_min_rescue_members
+                        })
             })
-            .max_by(|&left, &right| {
-                final_fragment_pattern_protection_order(left, right, units, protection_mode)
+            .collect::<Vec<_>>();
+        let rescue = best_final_fragment_pattern_protection_candidate(
+            &complex_local,
+            &available,
+            units,
+            protection_mode,
+            protected_length_slack_bases,
+        );
+        let replace = protected
+            .iter()
+            .copied()
+            .filter(|&unit_index| {
+                units[unit_index]
+                    .source_path
+                    .as_deref()
+                    .is_some_and(|path| {
+                        path.split(',').count() < adaptive_source_path_min_rescue_members
+                    })
             })
-            .expect("protected proper unit has a ranked path");
-        protected.insert(unit_index);
-        available.remove(&unit_index);
+            .min_by(|&left, &right| {
+                units[left]
+                    .max_len
+                    .cmp(&units[right].max_len)
+                    .then_with(|| final_fragment_pattern_evidence_order(left, right, units))
+            });
+        if let (Some(rescue), Some(replace)) = (rescue, replace) {
+            if units[rescue]
+                .max_len
+                .saturating_add(adaptive_source_path_max_rescue_length_delta_bases)
+                >= units[replace].max_len
+            {
+                protected.remove(&replace);
+                available.insert(replace);
+                protected.insert(rescue);
+                available.remove(&rescue);
+            }
+        }
     }
     if protected_length_cluster_separation_bases == 0 {
         return protected;
@@ -6253,6 +6422,33 @@ fn protected_final_fragment_pattern_units(
     protected
 }
 
+fn best_final_fragment_pattern_protection_candidate(
+    pool: &[usize],
+    available: &HashSet<usize>,
+    units: &[FinalFragmentPatternUnit],
+    protection_mode: FinalFragmentPatternProtectionMode,
+    protected_length_slack_bases: usize,
+) -> Option<usize> {
+    let longest = pool
+        .iter()
+        .copied()
+        .filter(|unit_index| available.contains(unit_index))
+        .map(|unit_index| units[unit_index].max_len)
+        .max()?;
+    pool.iter()
+        .copied()
+        .filter(|&unit_index| {
+            available.contains(&unit_index)
+                && units[unit_index]
+                    .max_len
+                    .saturating_add(protected_length_slack_bases)
+                    >= longest
+        })
+        .max_by(|&left, &right| {
+            final_fragment_pattern_protection_order(left, right, units, protection_mode)
+        })
+}
+
 fn final_fragment_pattern_protection_order(
     left: usize,
     right: usize,
@@ -6272,7 +6468,8 @@ fn final_fragment_pattern_protection_order(
         FinalFragmentPatternProtectionMode::Evidence => {
             final_fragment_pattern_evidence_order(left, right, units)
         }
-        FinalFragmentPatternProtectionMode::SourcePath => source_simplicity()
+        FinalFragmentPatternProtectionMode::SourcePath
+        | FinalFragmentPatternProtectionMode::AdaptiveSourcePath => source_simplicity()
             .then_with(|| final_fragment_pattern_evidence_order(left, right, units)),
     }
 }
@@ -6281,16 +6478,23 @@ fn final_fragment_pattern_protection_candidates(
     proper_units: &[usize],
     units: &[FinalFragmentPatternUnit],
     protection_mode: FinalFragmentPatternProtectionMode,
+    adaptive_source_path_max_protected_foreign_members: usize,
     length_cluster_separation_bases: usize,
-) -> Vec<usize> {
+) -> (Vec<usize>, usize) {
     if protection_mode == FinalFragmentPatternProtectionMode::Evidence {
-        return proper_units.to_vec();
+        return (proper_units.to_vec(), 0);
     }
 
     let mut source_groups = BTreeMap::<String, Vec<usize>>::new();
     let mut candidates = Vec::<usize>::new();
     for &unit_index in proper_units {
         if let Some(source_path) = &units[unit_index].source_path {
+            if protection_mode == FinalFragmentPatternProtectionMode::AdaptiveSourcePath
+                && units[unit_index].foreign_source_members
+                    > adaptive_source_path_max_protected_foreign_members
+            {
+                continue;
+            }
             source_groups
                 .entry(source_path.clone())
                 .or_default()
@@ -6299,6 +6503,10 @@ fn final_fragment_pattern_protection_candidates(
             candidates.push(unit_index);
         }
     }
+    let local_source_families = source_groups
+        .values()
+        .filter(|group| units[group[0]].foreign_source_members == 0)
+        .count();
     for mut group in source_groups.into_values() {
         group.sort_by(|&left, &right| {
             units[right]
@@ -6329,7 +6537,7 @@ fn final_fragment_pattern_protection_candidates(
         candidates.push(representative);
     }
     candidates.sort_unstable();
-    candidates
+    (candidates, local_source_families)
 }
 
 fn final_fragment_pattern_evidence_order(
@@ -8603,6 +8811,14 @@ fn write_summary(
         args.component_spanning_final_fragment_pattern_protection_mode
             .name()
             .to_string(),
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_min_families
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_min_rescue_members
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_max_protected_foreign_members
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_adaptive_source_path_max_rescue_length_delta_bases
+            .to_string(),
         args.component_spanning_final_fragment_pattern_protected_longest_proper_units
             .to_string(),
         args.component_spanning_final_fragment_pattern_protected_length_slack_bases
@@ -8631,6 +8847,12 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_fragment_pattern_equivalence_classes
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_adaptive_source_path_genes
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_adaptive_source_path_nonexpansion_fallback_genes
             .to_string(),
         component_spanning
             .final_fragment_pattern_retained_proper_units
@@ -9851,6 +10073,10 @@ mod tests {
             1000,
             0,
             FinalFragmentPatternProtectionMode::Evidence,
+            4,
+            4,
+            1,
+            75,
             260,
             1,
             0,
@@ -9908,6 +10134,10 @@ mod tests {
             1000,
             0,
             FinalFragmentPatternProtectionMode::Evidence,
+            4,
+            4,
+            1,
+            75,
             260,
             1,
             0,
@@ -9956,6 +10186,10 @@ mod tests {
             1000,
             0,
             FinalFragmentPatternProtectionMode::Evidence,
+            4,
+            4,
+            1,
+            75,
             260,
             1,
             0,
@@ -9977,6 +10211,7 @@ mod tests {
             records: vec![record],
             proper: true,
             source_path: Some(source_path.to_string()),
+            foreign_source_members: 0,
             max_len,
             support: ProperMateSupport {
                 raw: 10,
@@ -9995,6 +10230,10 @@ mod tests {
             &[0, 1, 2],
             &units,
             FinalFragmentPatternProtectionMode::Evidence,
+            4,
+            4,
+            1,
+            75,
             2,
             100,
             0,
@@ -10005,6 +10244,10 @@ mod tests {
             &[0, 1, 2],
             &units,
             FinalFragmentPatternProtectionMode::SourcePath,
+            4,
+            4,
+            1,
+            75,
             2,
             100,
             0,
@@ -10019,11 +10262,111 @@ mod tests {
             &[0, 1],
             &simple_units,
             FinalFragmentPatternProtectionMode::SourcePath,
+            4,
+            4,
+            1,
+            75,
             1,
             15,
             0,
         );
         assert_eq!(simple, HashSet::from([1]));
+    }
+
+    #[test]
+    fn adaptive_source_path_protection_replaces_only_for_local_families() {
+        let unit =
+            |record, source_path: &str, foreign_source_members, max_len| FinalFragmentPatternUnit {
+                records: vec![record],
+                proper: true,
+                source_path: Some(source_path.to_string()),
+                foreign_source_members,
+                max_len,
+                support: ProperMateSupport::default(),
+                kmers: Vec::new(),
+                classes: Vec::new(),
+            };
+        let units = vec![
+            unit(0, "local_a+", 0, 100),
+            unit(1, "local_b+", 0, 90),
+            unit(2, "local_c+", 0, 80),
+            unit(3, "local_d+,local_e+,local_f+,local_g+", 0, 70),
+            unit(4, "foreign_a+,foreign_b+,local_h+", 2, 200),
+        ];
+        let adaptive = protected_final_fragment_pattern_units(
+            &[0, 1, 2, 3, 4],
+            &units,
+            FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
+            4,
+            4,
+            1,
+            25,
+            2,
+            0,
+            0,
+        );
+        assert_eq!(adaptive, HashSet::from([0, 3]));
+
+        let below_threshold = protected_final_fragment_pattern_units(
+            &[0, 1, 2, 3, 4],
+            &units,
+            FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
+            5,
+            4,
+            1,
+            25,
+            2,
+            0,
+            0,
+        );
+        assert_eq!(below_threshold, HashSet::from([0, 1]));
+
+        let one_foreign = vec![
+            unit(0, "local_a+", 0, 100),
+            unit(1, "foreign_a+,local_b+", 1, 200),
+            unit(2, "foreign_a+,foreign_b+,local_c+", 2, 300),
+        ];
+        let bounded_foreign = protected_final_fragment_pattern_units(
+            &[0, 1, 2],
+            &one_foreign,
+            FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
+            4,
+            4,
+            1,
+            25,
+            2,
+            0,
+            0,
+        );
+        assert_eq!(bounded_foreign, HashSet::from([0, 1]));
+    }
+
+    #[test]
+    fn adaptive_source_path_selection_never_expands_the_baseline() {
+        let (selected, rescued, fell_back) = choose_nonexpanding_adaptive_selection(
+            (vec![0, 1, 2], vec![2]),
+            (vec![0, 1], Vec::new()),
+        );
+        assert_eq!(selected, vec![0, 1]);
+        assert!(rescued.is_empty());
+        assert!(fell_back);
+
+        let (selected, rescued, fell_back) =
+            choose_nonexpanding_adaptive_selection((vec![0, 2], vec![2]), (vec![0, 1], Vec::new()));
+        assert_eq!(selected, vec![0, 2]);
+        assert_eq!(rescued, vec![2]);
+        assert!(!fell_back);
+    }
+
+    #[test]
+    fn source_path_foreign_gene_count_uses_mintx_gene_ids() {
+        assert_eq!(
+            final_fragment_source_path_foreign_gene_count(
+                "MinTx_c0_g5_i2-,MinTx_c0_g5_i14+,MinTx_c0_g8_i4-",
+                "MinTx_c0_g5",
+            ),
+            1
+        );
     }
 
     #[test]
@@ -10063,6 +10406,7 @@ mod tests {
                 records: vec![0],
                 proper: true,
                 source_path: None,
+                foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: 10,
@@ -10076,6 +10420,7 @@ mod tests {
                 records: vec![1],
                 proper: true,
                 source_path: None,
+                foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: 10,
@@ -10109,6 +10454,7 @@ mod tests {
                 records: vec![record],
                 proper: true,
                 source_path: None,
+                foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: if record == 2 { 1 } else { 20 },
@@ -10189,6 +10535,10 @@ mod tests {
             1000,
             0,
             FinalFragmentPatternProtectionMode::Evidence,
+            4,
+            4,
+            1,
+            75,
             3,
             0,
             0,
@@ -10211,6 +10561,7 @@ mod tests {
                 records: vec![record],
                 proper: true,
                 source_path: None,
+                foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: 10,
