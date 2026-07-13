@@ -211,6 +211,15 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_path_kmer_containment_backup_records",
     "component_spanning_final_path_kmer_containment_terminal_signature_filtered_records",
     "component_spanning_final_path_kmer_containment_filtered_records",
+    "component_spanning_final_fragment_pattern_min_residual_pair_support",
+    "component_spanning_final_fragment_pattern_protected_longest_proper_units",
+    "component_spanning_final_fragment_pattern_protected_length_slack_bases",
+    "component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases",
+    "component_spanning_final_fragment_pattern_index_markers",
+    "component_spanning_final_fragment_pattern_mapped_pairs",
+    "component_spanning_final_fragment_pattern_equivalence_classes",
+    "component_spanning_final_fragment_pattern_retained_proper_units",
+    "component_spanning_final_fragment_pattern_filtered_records",
     "component_spanning_final_cross_gene_singleton_containment_min_coverers",
     "component_spanning_final_cross_gene_singleton_containment_filtered_records",
     "component_spanning_proper_mate_index_markers",
@@ -477,6 +486,18 @@ pub struct StitchArgs {
     /// Minimum root-relative terminal-trim difference between retained family backups. Zero disables clustering.
     #[arg(long, default_value_t = 35)]
     pub component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases: usize,
+    /// Minimum previously unexplained proper-pair credits required to retain another final path. Zero disables fragment-pattern selection.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_final_fragment_pattern_min_residual_pair_support: u64,
+    /// Longest proper-mate path units protected per gene before final fragment-pattern selection.
+    #[arg(long, default_value_t = 6)]
+    pub component_spanning_final_fragment_pattern_protected_longest_proper_units: usize,
+    /// Length slack within which protected final paths are ranked by rescored proper-pair evidence.
+    #[arg(long, default_value_t = 35)]
+    pub component_spanning_final_fragment_pattern_protected_length_slack_bases: usize,
+    /// Adjacent final-path length gap that starts another protected terminal-length cluster. Zero disables cluster protection.
+    #[arg(long, default_value_t = 75)]
+    pub component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: usize,
     /// Minimum retained, equal-or-higher-confidence genes that must exactly contain a singleton gene. Zero disables compaction.
     #[arg(long, default_value_t = 1)]
     pub component_spanning_final_cross_gene_singleton_containment_min_coverers: usize,
@@ -762,6 +783,11 @@ struct ComponentSpanningStats {
     final_path_kmer_containment_backup_records: usize,
     final_path_kmer_containment_terminal_signature_filtered_records: usize,
     final_path_kmer_containment_filtered_records: usize,
+    final_fragment_pattern_index_markers: usize,
+    final_fragment_pattern_mapped_pairs: usize,
+    final_fragment_pattern_equivalence_classes: usize,
+    final_fragment_pattern_retained_proper_units: usize,
+    final_fragment_pattern_filtered_records: usize,
     final_cross_gene_singleton_containment_filtered_records: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
@@ -908,6 +934,10 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_path_kmer_containment_low_confidence_max_family_units: 5,
         component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: 105,
         component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases: 35,
+        component_spanning_final_fragment_pattern_min_residual_pair_support: 1,
+        component_spanning_final_fragment_pattern_protected_longest_proper_units: 6,
+        component_spanning_final_fragment_pattern_protected_length_slack_bases: 35,
+        component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 75,
         component_spanning_final_cross_gene_singleton_containment_min_coverers: 1,
         scan_revcomp_reads: true,
     })
@@ -1524,6 +1554,8 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     );
+    let final_records =
+        compact_final_fragment_patterns(final_records, &args, &mut component_spanning_stats)?;
     let final_records = compact_cross_gene_singleton_containments(
         final_records,
         args.component_spanning_final_cross_gene_singleton_containment_min_coverers,
@@ -5435,6 +5467,378 @@ fn final_path_kmer_terminal_signatures_separated(
         )
 }
 
+#[derive(Debug)]
+struct FinalFragmentPatternUnit {
+    records: Vec<usize>,
+    proper: bool,
+    max_len: usize,
+    support: ProperMateSupport,
+    kmers: Vec<u64>,
+    classes: Vec<usize>,
+}
+
+fn compact_final_fragment_patterns(
+    records: Vec<Record>,
+    args: &StitchArgs,
+    stats: &mut ComponentSpanningStats,
+) -> Result<Vec<Record>> {
+    if args.component_spanning_final_fragment_pattern_min_residual_pair_support == 0
+        || args.right.is_none()
+        || !records.iter().any(|record| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+        })
+    {
+        return Ok(records);
+    }
+    let candidates = records
+        .iter()
+        .map(|record| ComponentSpanningPath {
+            component: record.component.clone(),
+            seq: record.seq.clone(),
+            members: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let candidate_genes = records
+        .iter()
+        .map(|record| Some(record.gene.clone()))
+        .collect::<Vec<_>>();
+    let (support, classes, markers, multiplicity) =
+        score_component_spanning_proper_mates(args, &candidates, &candidate_genes, true)?;
+    stats.final_fragment_pattern_index_markers = markers;
+    stats.final_fragment_pattern_mapped_pairs = multiplicity.mapped_pairs;
+    stats.final_fragment_pattern_equivalence_classes = classes.len();
+    Ok(compact_final_fragment_pattern_units(
+        records,
+        &support,
+        &classes,
+        args.component_spanning_final_fragment_pattern_min_residual_pair_support,
+        args.component_spanning_final_fragment_pattern_protected_longest_proper_units,
+        args.component_spanning_final_fragment_pattern_protected_length_slack_bases,
+        args.component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases,
+        args.k,
+        stats,
+    ))
+}
+
+fn compact_final_fragment_pattern_units(
+    records: Vec<Record>,
+    support: &[ProperMateSupport],
+    classes: &[ProperMateEquivalenceClass],
+    min_residual_pair_support: u64,
+    protected_longest_proper_units: usize,
+    protected_length_slack_bases: usize,
+    protected_length_cluster_separation_bases: usize,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    let mut classes_by_record = vec![Vec::<usize>::new(); records.len()];
+    for (class_index, class) in classes.iter().enumerate() {
+        for &record in &class.candidates {
+            if let Some(record_classes) = classes_by_record.get_mut(record) {
+                record_classes.push(class_index);
+            }
+        }
+    }
+
+    let mut candidates = (0..records.len()).collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        let left_record = &records[left];
+        let right_record = &records[right];
+        let left_proper = left_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let right_proper = right_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let left_key = if left_proper {
+            proper_mate_original_candidate(left_record)
+        } else {
+            left_record.name.as_str()
+        };
+        let right_key = if right_proper {
+            proper_mate_original_candidate(right_record)
+        } else {
+            right_record.name.as_str()
+        };
+        left_record
+            .gene
+            .cmp(&right_record.gene)
+            .then_with(|| left_proper.cmp(&right_proper))
+            .then_with(|| left_key.cmp(right_key))
+            .then_with(|| left.cmp(&right))
+    });
+
+    let mut units = Vec::<FinalFragmentPatternUnit>::new();
+    let mut start = 0;
+    while start < candidates.len() {
+        let first = candidates[start];
+        let first_record = &records[first];
+        let proper = first_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let key = if proper {
+            proper_mate_original_candidate(first_record)
+        } else {
+            first_record.name.as_str()
+        };
+        let end = candidates[start..].partition_point(|&index| {
+            let record = &records[index];
+            let other_proper = record
+                .header
+                .contains("component_spanning_proper_mate_selected=1");
+            let other_key = if other_proper {
+                proper_mate_original_candidate(record)
+            } else {
+                record.name.as_str()
+            };
+            record.gene == first_record.gene && other_proper == proper && other_key == key
+        }) + start;
+        let unit_records = candidates[start..end].to_vec();
+        let mut kmers = unit_records
+            .iter()
+            .flat_map(|&record| canonical_kmers_sorted(&records[record].seq, k))
+            .collect::<Vec<_>>();
+        kmers.sort_unstable();
+        kmers.dedup();
+        let mut unit_classes = unit_records
+            .iter()
+            .flat_map(|&record| classes_by_record[record].iter().copied())
+            .collect::<Vec<_>>();
+        unit_classes.sort_unstable();
+        unit_classes.dedup();
+        let unit_support = unit_records
+            .iter()
+            .filter_map(|&record| support.get(record).copied())
+            .max_by_key(|score| (score.unique, score.fractional, score.raw))
+            .unwrap_or_default();
+        units.push(FinalFragmentPatternUnit {
+            max_len: unit_records
+                .iter()
+                .map(|&record| records[record].seq.len())
+                .max()
+                .unwrap_or(0),
+            records: unit_records,
+            proper,
+            support: unit_support,
+            kmers,
+            classes: unit_classes,
+        });
+        start = end;
+    }
+
+    let mut keep = records
+        .iter()
+        .map(|record| {
+            !record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+        })
+        .collect::<Vec<_>>();
+    let mut gene_start = 0;
+    while gene_start < units.len() {
+        let gene = records[units[gene_start].records[0]].gene.as_str();
+        let gene_end = units[gene_start..]
+            .partition_point(|unit| records[unit.records[0]].gene == gene)
+            + gene_start;
+        let mut target_kmers = HashSet::<u64>::new();
+        let mut covered_kmers = HashSet::<u64>::new();
+        let mut covered_classes = HashSet::<usize>::new();
+        let mut proper_units = Vec::<usize>::new();
+        for unit_index in gene_start..gene_end {
+            let unit = &units[unit_index];
+            target_kmers.extend(unit.kmers.iter().copied());
+            if unit.proper {
+                proper_units.push(unit_index);
+            } else {
+                covered_kmers.extend(unit.kmers.iter().copied());
+                for &class in &unit.classes {
+                    covered_classes.insert(class);
+                }
+            }
+        }
+        let mut available = proper_units.iter().copied().collect::<HashSet<_>>();
+        for _ in 0..protected_longest_proper_units.min(proper_units.len()) {
+            let longest = proper_units
+                .iter()
+                .copied()
+                .filter(|unit_index| available.contains(unit_index))
+                .map(|unit_index| units[unit_index].max_len)
+                .max()
+                .expect("protected proper unit has an available path");
+            let unit_index = proper_units
+                .iter()
+                .copied()
+                .filter(|&unit_index| {
+                    available.contains(&unit_index)
+                        && units[unit_index]
+                            .max_len
+                            .saturating_add(protected_length_slack_bases)
+                            >= longest
+                })
+                .max_by(|&left, &right| {
+                    units[left]
+                        .support
+                        .unique
+                        .cmp(&units[right].support.unique)
+                        .then_with(|| {
+                            units[left]
+                                .support
+                                .fractional
+                                .cmp(&units[right].support.fractional)
+                        })
+                        .then_with(|| units[left].support.raw.cmp(&units[right].support.raw))
+                        .then_with(|| units[left].max_len.cmp(&units[right].max_len))
+                        .then_with(|| right.cmp(&left))
+                })
+                .expect("protected proper unit has a ranked path");
+            retain_final_fragment_pattern_unit(
+                &units[unit_index],
+                &mut keep,
+                &mut covered_kmers,
+                &mut covered_classes,
+            );
+            available.remove(&unit_index);
+            stats.final_fragment_pattern_retained_proper_units += 1;
+        }
+        if protected_length_cluster_separation_bases > 0 {
+            let mut length_order = proper_units.clone();
+            length_order.sort_by(|&left, &right| {
+                units[right]
+                    .max_len
+                    .cmp(&units[left].max_len)
+                    .then_with(|| left.cmp(&right))
+            });
+            let mut cluster_start = 0;
+            while cluster_start < length_order.len() {
+                let mut cluster_end = cluster_start + 1;
+                while cluster_end < length_order.len()
+                    && units[length_order[cluster_end - 1]]
+                        .max_len
+                        .saturating_sub(units[length_order[cluster_end]].max_len)
+                        < protected_length_cluster_separation_bases
+                {
+                    cluster_end += 1;
+                }
+                let cluster = &length_order[cluster_start..cluster_end];
+                if cluster
+                    .iter()
+                    .all(|unit_index| available.contains(unit_index))
+                {
+                    let unit_index = cluster
+                        .iter()
+                        .copied()
+                        .max_by(|&left, &right| {
+                            units[left]
+                                .support
+                                .unique
+                                .cmp(&units[right].support.unique)
+                                .then_with(|| {
+                                    units[left]
+                                        .support
+                                        .fractional
+                                        .cmp(&units[right].support.fractional)
+                                })
+                                .then_with(|| {
+                                    units[left].support.raw.cmp(&units[right].support.raw)
+                                })
+                                .then_with(|| units[left].max_len.cmp(&units[right].max_len))
+                                .then_with(|| right.cmp(&left))
+                        })
+                        .expect("length cluster contains a proper unit");
+                    retain_final_fragment_pattern_unit(
+                        &units[unit_index],
+                        &mut keep,
+                        &mut covered_kmers,
+                        &mut covered_classes,
+                    );
+                    available.remove(&unit_index);
+                    stats.final_fragment_pattern_retained_proper_units += 1;
+                }
+                cluster_start = cluster_end;
+            }
+        }
+        loop {
+            let missing_kmers = target_kmers
+                .iter()
+                .any(|kmer| !covered_kmers.contains(kmer));
+            let best = proper_units
+                .iter()
+                .copied()
+                .filter(|unit_index| available.contains(unit_index))
+                .map(|unit_index| {
+                    let unit = &units[unit_index];
+                    let residual_pairs = unit
+                        .classes
+                        .iter()
+                        .filter(|class| !covered_classes.contains(class))
+                        .map(|&class| classes[class].count as u64)
+                        .sum::<u64>();
+                    let novel_kmers = unit
+                        .kmers
+                        .iter()
+                        .filter(|kmer| !covered_kmers.contains(kmer))
+                        .count();
+                    (unit_index, residual_pairs, novel_kmers)
+                })
+                .max_by(|left, right| {
+                    left.1
+                        .cmp(&right.1)
+                        .then_with(|| left.2.cmp(&right.2))
+                        .then_with(|| units[left.0].max_len.cmp(&units[right.0].max_len))
+                        .then_with(|| {
+                            units[left.0]
+                                .support
+                                .unique
+                                .cmp(&units[right.0].support.unique)
+                        })
+                        .then_with(|| right.0.cmp(&left.0))
+                });
+            let Some((unit_index, residual_pairs, novel_kmers)) = best else {
+                break;
+            };
+            if !missing_kmers && residual_pairs < min_residual_pair_support {
+                break;
+            }
+            if missing_kmers && novel_kmers == 0 && residual_pairs < min_residual_pair_support {
+                break;
+            }
+            retain_final_fragment_pattern_unit(
+                &units[unit_index],
+                &mut keep,
+                &mut covered_kmers,
+                &mut covered_classes,
+            );
+            available.remove(&unit_index);
+            stats.final_fragment_pattern_retained_proper_units += 1;
+        }
+        debug_assert!(target_kmers.is_subset(&covered_kmers));
+        gene_start = gene_end;
+    }
+    stats.final_fragment_pattern_filtered_records = keep.iter().filter(|&&keep| !keep).count();
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn retain_final_fragment_pattern_unit(
+    unit: &FinalFragmentPatternUnit,
+    keep: &mut [bool],
+    covered_kmers: &mut HashSet<u64>,
+    covered_classes: &mut HashSet<usize>,
+) {
+    for &record in &unit.records {
+        keep[record] = true;
+    }
+    covered_kmers.extend(unit.kmers.iter().copied());
+    for &class in &unit.classes {
+        covered_classes.insert(class);
+    }
+}
+
 fn compact_cross_gene_singleton_containments(
     records: Vec<Record>,
     min_coverers: usize,
@@ -7156,6 +7560,29 @@ fn write_summary(
         component_spanning
             .final_path_kmer_containment_filtered_records
             .to_string(),
+        args.component_spanning_final_fragment_pattern_min_residual_pair_support
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_protected_longest_proper_units
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_protected_length_slack_bases
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_index_markers
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_mapped_pairs
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_equivalence_classes
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_retained_proper_units
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_filtered_records
+            .to_string(),
         args.component_spanning_final_cross_gene_singleton_containment_min_coverers
             .to_string(),
         component_spanning
@@ -8309,6 +8736,137 @@ mod tests {
             .iter()
             .all(|kmer| root.kmers.binary_search(kmer).is_ok()));
         assert!(final_path_kmer_unit_terminal_signature(&root, &query, &records).is_none());
+    }
+
+    #[test]
+    fn final_fragment_pattern_keeps_a_distinct_pair_incidence_class() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"CCCCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i3", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i4", b"AAACCCGGG"),
+        ];
+        for (record, original) in records[1..].iter_mut().zip(["A", "B", "C"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original}",
+                record.name
+            );
+        }
+        let support = vec![
+            ProperMateSupport::default(),
+            ProperMateSupport {
+                raw: 10,
+                unique: 10,
+                fractional: 10_000_000,
+            },
+            ProperMateSupport {
+                raw: 10,
+                unique: 0,
+                fractional: 5_000_000,
+            },
+            ProperMateSupport {
+                raw: 1,
+                unique: 1,
+                fractional: 1_000_000,
+            },
+        ];
+        let classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![1, 2],
+                count: 5,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![3],
+                count: 1,
+            },
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_fragment_pattern_units(
+            records, &support, &classes, 1, 1, 0, 0, 3, &mut stats,
+        );
+        assert_eq!(compacted.len(), 3);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i4"));
+        assert_eq!(stats.final_fragment_pattern_retained_proper_units, 2);
+        assert_eq!(stats.final_fragment_pattern_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_fragment_pattern_preserves_the_group_kmer_union() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"CCCCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i3", b"AAATTTGGG"),
+        ];
+        for (record, original) in records[1..].iter_mut().zip(["A", "B"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original}",
+                record.name
+            );
+        }
+        let expected = records
+            .iter()
+            .flat_map(|record| canonical_kmers_sorted(&record.seq, 3))
+            .collect::<HashSet<_>>();
+        let support = vec![
+            ProperMateSupport::default(),
+            ProperMateSupport {
+                raw: 10,
+                unique: 10,
+                fractional: 10_000_000,
+            },
+            ProperMateSupport::default(),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_final_fragment_pattern_units(records, &support, &[], 1, 1, 0, 0, 3, &mut stats);
+        let observed = compacted
+            .iter()
+            .flat_map(|record| canonical_kmers_sorted(&record.seq, 3))
+            .collect::<HashSet<_>>();
+        assert_eq!(observed, expected);
+        assert_eq!(compacted.len(), 3);
+        assert_eq!(stats.final_fragment_pattern_filtered_records, 0);
+    }
+
+    #[test]
+    fn final_fragment_pattern_protects_a_separate_length_cluster() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"CCCCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGGTTT"),
+            test_group_record("MinTx_c0_g1_i3", b"AAACCC"),
+        ];
+        for (record, original) in records[1..].iter_mut().zip(["long", "short"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original}",
+                record.name
+            );
+        }
+        let support = vec![
+            ProperMateSupport::default(),
+            ProperMateSupport {
+                raw: 10,
+                unique: 1,
+                fractional: 10_000_000,
+            },
+            ProperMateSupport::default(),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_final_fragment_pattern_units(records, &support, &[], 1, 1, 0, 3, 3, &mut stats);
+        assert_eq!(compacted.len(), 3);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert_eq!(stats.final_fragment_pattern_retained_proper_units, 2);
+        assert_eq!(stats.final_fragment_pattern_filtered_records, 0);
     }
 
     #[test]
