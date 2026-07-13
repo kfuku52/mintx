@@ -165,6 +165,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_max_paths_per_group",
     "component_spanning_proper_mate_max_foreign_sources",
     "component_spanning_proper_mate_boundary_min_novel_kmers",
+    "component_spanning_proper_mate_terminal_signature_anchor_bases",
+    "component_spanning_proper_mate_max_paths_per_terminal_signature",
+    "component_spanning_proper_mate_terminal_signature_filtered_candidates",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -324,6 +327,12 @@ pub struct StitchArgs {
     /// Minimum novel k-mers for a path at the foreign-source limit.
     #[arg(long, default_value_t = 1)]
     pub component_spanning_proper_mate_boundary_min_novel_kmers: usize,
+    /// Bases at each end used to identify equivalent proper-mate terminal pairs.
+    #[arg(long, default_value_t = 25)]
+    pub component_spanning_proper_mate_terminal_signature_anchor_bases: usize,
+    /// Maximum proper-mate paths retained for one terminal pair. Zero disables compaction.
+    #[arg(long, default_value_t = 3)]
+    pub component_spanning_proper_mate_max_paths_per_terminal_signature: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -588,6 +597,7 @@ struct ComponentSpanningStats {
     selection_selected_candidates: usize,
     proper_mate_index_markers: usize,
     proper_mate_supported_candidates: usize,
+    proper_mate_terminal_signature_filtered_candidates: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -698,6 +708,8 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_max_paths_per_group: 10,
         component_spanning_proper_mate_max_foreign_sources: 2,
         component_spanning_proper_mate_boundary_min_novel_kmers: 1,
+        component_spanning_proper_mate_terminal_signature_anchor_bases: 25,
+        component_spanning_proper_mate_max_paths_per_terminal_signature: 3,
         scan_revcomp_reads: true,
     })
 }
@@ -1458,6 +1470,11 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
         || args.component_spanning_proper_mate_max_paths_per_group == 0
     {
         bail!("component-spanning proper-mate support and path limits must be positive");
+    }
+    if args.component_spanning_proper_mate_max_paths_per_terminal_signature > 0
+        && args.component_spanning_proper_mate_terminal_signature_anchor_bases == 0
+    {
+        bail!("proper-mate terminal-signature anchor must be positive when compaction is enabled");
     }
     Ok(())
 }
@@ -3929,6 +3946,85 @@ fn proper_mate_boundary_has_novelty(
             >= min_novel_kmers
 }
 
+fn compact_proper_mate_terminal_signatures(
+    records: Vec<Record>,
+    anchor_bases: usize,
+    max_paths_per_signature: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if max_paths_per_signature == 0 {
+        return records;
+    }
+    let mut candidates = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        let left_record = &records[left];
+        let right_record = &records[right];
+        let left_anchor = anchor_bases.min(left_record.seq.len());
+        let right_anchor = anchor_bases.min(right_record.seq.len());
+        left_record
+            .gene
+            .cmp(&right_record.gene)
+            .then_with(|| left_record.seq[..left_anchor].cmp(&right_record.seq[..right_anchor]))
+            .then_with(|| {
+                left_record.seq[left_record.seq.len() - left_anchor..]
+                    .cmp(&right_record.seq[right_record.seq.len() - right_anchor..])
+            })
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut start = 0;
+    while start < candidates.len() {
+        let mut end = start + 1;
+        while end < candidates.len() {
+            let left = &records[candidates[start]];
+            let right = &records[candidates[end]];
+            let left_anchor = anchor_bases.min(left.seq.len());
+            let right_anchor = anchor_bases.min(right.seq.len());
+            if left.gene != right.gene
+                || left.seq[..left_anchor] != right.seq[..right_anchor]
+                || left.seq[left.seq.len() - left_anchor..]
+                    != right.seq[right.seq.len() - right_anchor..]
+            {
+                break;
+            }
+            end += 1;
+        }
+        candidates[start..end].sort_by(|&left, &right| {
+            records[left]
+                .seq
+                .len()
+                .cmp(&records[right].seq.len())
+                .then_with(|| {
+                    header_u64(&records[right].header, "proper_mate_support")
+                        .cmp(&header_u64(&records[left].header, "proper_mate_support"))
+                })
+                .then_with(|| left.cmp(&right))
+        });
+        for &index in candidates[start..end].iter().skip(max_paths_per_signature) {
+            keep[index] = false;
+            stats.proper_mate_terminal_signature_filtered_candidates += 1;
+        }
+        start = end;
+    }
+    stats.proper_mate_selected_candidates = stats
+        .proper_mate_selected_candidates
+        .saturating_sub(stats.proper_mate_terminal_signature_filtered_candidates);
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
 fn add_component_spanning_proper_mate_candidates(
     mut incumbents: Vec<Record>,
     candidates: &[ComponentSpanningPath],
@@ -4151,7 +4247,12 @@ fn add_component_spanning_proper_mate_candidates(
             }
         }
     }
-    incumbents
+    compact_proper_mate_terminal_signatures(
+        incumbents,
+        args.component_spanning_proper_mate_terminal_signature_anchor_bases,
+        args.component_spanning_proper_mate_max_paths_per_terminal_signature,
+        stats,
+    )
 }
 
 fn header_usize(header: &str, key: &str) -> Option<usize> {
@@ -5244,6 +5345,13 @@ fn write_summary(
             .to_string(),
         args.component_spanning_proper_mate_boundary_min_novel_kmers
             .to_string(),
+        args.component_spanning_proper_mate_terminal_signature_anchor_bases
+            .to_string(),
+        args.component_spanning_proper_mate_max_paths_per_terminal_signature
+            .to_string(),
+        component_spanning
+            .proper_mate_terminal_signature_filtered_candidates
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -5675,6 +5783,45 @@ mod tests {
         let mut merged = vec![1_u64, 3, 5];
         merge_sorted_unique(&mut merged, &[2_u64, 3, 4]);
         assert_eq!(merged, vec![1_u64, 2, 3, 4, 5]);
+
+        let mut signature_records = [
+            ("MinTx_c0_g1_i1", b"AAACCGGG".as_slice(), 7_u64),
+            ("MinTx_c0_g1_i2", b"AAACCCGGG", 9),
+            ("MinTx_c0_g1_i3", b"AAACCCCGGG", 8),
+            ("MinTx_c0_g1_i4", b"AAACCCCCGGG", 100),
+        ]
+        .into_iter()
+        .map(|(name, sequence, support)| {
+            let mut record = test_group_record(name, sequence);
+            record.header = format!(
+                "{name} component_spanning_proper_mate_selected=1 \
+                 proper_mate_support={support}"
+            );
+            record
+        })
+        .collect::<Vec<_>>();
+        signature_records.push(test_group_record("MinTx_c0_g2_i1", b"TTTAAACC"));
+        let mut stats = ComponentSpanningStats {
+            proper_mate_selected_candidates: 4,
+            ..ComponentSpanningStats::default()
+        };
+        let compacted =
+            compact_proper_mate_terminal_signatures(signature_records, 3, 3, &mut stats);
+        assert_eq!(compacted.len(), 4);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i4"));
+        assert_eq!(stats.proper_mate_terminal_signature_filtered_candidates, 1);
+        assert_eq!(stats.proper_mate_selected_candidates, 3);
     }
 
     #[test]
