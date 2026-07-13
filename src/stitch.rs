@@ -209,6 +209,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_path_kmer_containment_low_confidence_families",
     "component_spanning_final_path_kmer_containment_backup_records",
     "component_spanning_final_path_kmer_containment_filtered_records",
+    "component_spanning_final_cross_gene_singleton_containment_min_coverers",
+    "component_spanning_final_cross_gene_singleton_containment_filtered_records",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -470,6 +472,9 @@ pub struct StitchArgs {
     /// Maximum bases shorter than the root for high-confidence family backups. Zero disables them.
     #[arg(long, default_value_t = 105)]
     pub component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: usize,
+    /// Minimum retained, equal-or-higher-confidence genes that must exactly contain a singleton gene. Zero disables compaction.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_final_cross_gene_singleton_containment_min_coverers: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -751,6 +756,7 @@ struct ComponentSpanningStats {
     final_path_kmer_containment_low_confidence_families: usize,
     final_path_kmer_containment_backup_records: usize,
     final_path_kmer_containment_filtered_records: usize,
+    final_cross_gene_singleton_containment_filtered_records: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -895,6 +901,7 @@ pub(crate) fn run_continuous_full(
             10,
         component_spanning_final_path_kmer_containment_low_confidence_max_family_units: 5,
         component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: 105,
+        component_spanning_final_cross_gene_singleton_containment_min_coverers: 1,
         scan_revcomp_reads: true,
     })
 }
@@ -1506,6 +1513,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
         args.component_spanning_final_path_kmer_containment_low_confidence_max_family_units,
         args.component_spanning_final_path_kmer_containment_high_confidence_max_length_delta,
+        args.k,
+        &mut component_spanning_stats,
+    );
+    let final_records = compact_cross_gene_singleton_containments(
+        final_records,
+        args.component_spanning_final_cross_gene_singleton_containment_min_coverers,
+        args.component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent,
+        args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
         args.k,
         &mut component_spanning_stats,
     );
@@ -4059,7 +4074,7 @@ struct FinalPathKmerUnit {
     kmers: Vec<u64>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum FinalPathKmerConfidence {
     VeryLow,
     Low,
@@ -5330,6 +5345,159 @@ fn compact_final_path_kmer_containments(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+fn compact_cross_gene_singleton_containments(
+    records: Vec<Record>,
+    min_coverers: usize,
+    very_low_confidence_fractional_per_raw_percent: u64,
+    low_confidence_fractional_per_raw_percent: u64,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_coverers == 0 || records.len() < 2 {
+        return records;
+    }
+    let mut gene_sizes = HashMap::<&str, usize>::new();
+    for record in &records {
+        *gene_sizes.entry(record.gene.as_str()).or_default() += 1;
+    }
+    let singleton = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| (gene_sizes[record.gene.as_str()] == 1).then_some(index))
+        .collect::<Vec<_>>();
+    if singleton.is_empty() {
+        return records;
+    }
+
+    // Index one query-side canonical anchor, then scan each possible container once.
+    let mut anchor_queries = HashMap::<u64, Vec<usize>>::new();
+    let mut unanchored_queries = Vec::<usize>::new();
+    for &query in &singleton {
+        match canonical_kmers_sorted(&records[query].seq, k)
+            .into_iter()
+            .next()
+        {
+            Some(anchor) => anchor_queries.entry(anchor).or_default().push(query),
+            None => unanchored_queries.push(query),
+        }
+    }
+    let mut candidate_coverers = vec![Vec::<usize>::new(); records.len()];
+    for (container, record) in records.iter().enumerate() {
+        for marker in canonical_kmers_sorted(&record.seq, k) {
+            if let Some(queries) = anchor_queries.get(&marker) {
+                for &query in queries {
+                    if query != container
+                        && records[query].gene != record.gene
+                        && records[query].seq.len() <= record.seq.len()
+                    {
+                        candidate_coverers[query].push(container);
+                    }
+                }
+            }
+        }
+    }
+    for query in unanchored_queries {
+        candidate_coverers[query].extend((0..records.len()).filter(|&container| {
+            query != container
+                && records[query].gene != records[container].gene
+                && records[query].seq.len() <= records[container].seq.len()
+        }));
+    }
+
+    let mut order = (0..records.len()).collect::<Vec<_>>();
+    order.sort_by(|&left, &right| {
+        records[right]
+            .seq
+            .len()
+            .cmp(&records[left].seq.len())
+            .then_with(|| {
+                header_u64(&records[right].header, "proper_mate_support")
+                    .cmp(&header_u64(&records[left].header, "proper_mate_support"))
+            })
+            .then_with(|| left.cmp(&right))
+    });
+    let mut position = vec![0_usize; records.len()];
+    for (rank, &index) in order.iter().enumerate() {
+        position[index] = rank;
+    }
+    let mut keep = vec![true; records.len()];
+    for &query in &order {
+        if gene_sizes[records[query].gene.as_str()] != 1 {
+            continue;
+        }
+        let query_confidence = final_path_kmer_record_confidence(
+            &records[query],
+            very_low_confidence_fractional_per_raw_percent,
+            low_confidence_fractional_per_raw_percent,
+        );
+        let reverse_query = dna::revcomp(&records[query].seq);
+        let mut coverer_genes = HashSet::<&str>::new();
+        for &container in &candidate_coverers[query] {
+            if position[container] >= position[query] || !keep[container] {
+                continue;
+            }
+            if final_path_kmer_record_confidence(
+                &records[container],
+                very_low_confidence_fractional_per_raw_percent,
+                low_confidence_fractional_per_raw_percent,
+            ) < query_confidence
+            {
+                continue;
+            }
+            let container_sequence = &records[container].seq;
+            if container_sequence
+                .windows(records[query].seq.len())
+                .any(|window| window == records[query].seq || window == reverse_query)
+            {
+                coverer_genes.insert(records[container].gene.as_str());
+                if coverer_genes.len() == min_coverers {
+                    keep[query] = false;
+                    stats.final_cross_gene_singleton_containment_filtered_records += 1;
+                    break;
+                }
+            }
+        }
+    }
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn final_path_kmer_record_confidence(
+    record: &Record,
+    very_low_fractional_per_raw_percent: u64,
+    low_fractional_per_raw_percent: u64,
+) -> FinalPathKmerConfidence {
+    if record.header.contains("read_thread_path=1") {
+        return FinalPathKmerConfidence::VeryLow;
+    }
+    if !record
+        .header
+        .contains("component_spanning_proper_mate_selected=1")
+    {
+        return FinalPathKmerConfidence::High;
+    }
+    let raw = header_u64(&record.header, "proper_mate_support");
+    let fractional = header_u64(&record.header, "proper_mate_fractional_support");
+    let support_reaches = |percent: u64| {
+        percent == 0
+            || (raw > 0
+                && fractional.saturating_mul(100)
+                    >= raw
+                        .saturating_mul(COMPONENT_SPANNING_PROPER_MATE_FRACTIONAL_SCALE)
+                        .saturating_mul(percent))
+    };
+    if !support_reaches(very_low_fractional_per_raw_percent) {
+        FinalPathKmerConfidence::VeryLow
+    } else if !support_reaches(low_fractional_per_raw_percent) {
+        FinalPathKmerConfidence::Low
+    } else {
+        FinalPathKmerConfidence::High
+    }
 }
 
 fn final_path_kmer_unit_confidence(
@@ -6895,6 +7063,11 @@ fn write_summary(
         component_spanning
             .final_path_kmer_containment_filtered_records
             .to_string(),
+        args.component_spanning_final_cross_gene_singleton_containment_min_coverers
+            .to_string(),
+        component_spanning
+            .final_cross_gene_singleton_containment_filtered_records
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -7968,6 +8141,100 @@ mod tests {
         assert_eq!(stats.final_path_kmer_containment_low_confidence_families, 0);
         assert_eq!(stats.final_path_kmer_containment_backup_records, 1);
         assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
+    }
+
+    #[test]
+    fn cross_gene_singleton_containment_requires_a_retained_confident_gene() {
+        let record = |name: &str, gene: usize, sequence: &[u8], header: &str| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = format!("MinTx_c0_g{gene}");
+            record.header = format!("{} {header}", record.name);
+            record
+        };
+        let query = record(
+            "MinTx_c0_g1_i1",
+            1,
+            b"AAACCC",
+            "component_spanning_proper_mate_selected=1 proper_mate_support=10 \
+             proper_mate_fractional_support=10000000 original_candidate=query",
+        );
+        let container = record("MinTx_c0_g2_i1", 2, b"GGGAAACCCTTT", "component_source=1");
+        let companion = record("MinTx_c0_g2_i2", 2, b"GGGACGTACGGG", "component_source=1");
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_cross_gene_singleton_containments(
+            vec![query.clone(), container.clone(), companion.clone()],
+            1,
+            1,
+            10,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 2);
+        assert!(!compacted.iter().any(|record| record.gene == query.gene));
+        assert_eq!(
+            stats.final_cross_gene_singleton_containment_filtered_records,
+            1
+        );
+
+        let mut low_container = container;
+        low_container.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=100 \
+             proper_mate_fractional_support=5000000 original_candidate=container",
+            low_container.name
+        );
+        let mut protected_stats = ComponentSpanningStats::default();
+        let protected = compact_cross_gene_singleton_containments(
+            vec![query, low_container, companion],
+            1,
+            1,
+            10,
+            3,
+            &mut protected_stats,
+        );
+        assert_eq!(protected.len(), 3);
+        assert_eq!(
+            protected_stats.final_cross_gene_singleton_containment_filtered_records,
+            0
+        );
+    }
+
+    #[test]
+    fn cross_gene_singleton_containment_preserves_multi_record_genes_and_counts_genes() {
+        let record = |name: &str, gene: usize, sequence: &[u8]| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = format!("MinTx_c0_g{gene}");
+            record.header = format!("{} component_source=1", record.name);
+            record
+        };
+        let records = vec![
+            record("MinTx_c0_g1_i1", 1, b"AAACCC"),
+            record("MinTx_c0_g1_i2", 1, b"CCCGGG"),
+            record("MinTx_c0_g2_i1", 2, b"TTTAAACCCTTT"),
+            record("MinTx_c0_g2_i2", 2, b"GGGAAACCCGGG"),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_cross_gene_singleton_containments(records.clone(), 1, 1, 10, 3, &mut stats);
+        assert_eq!(compacted.len(), records.len());
+
+        let mut distinct_stats = ComponentSpanningStats::default();
+        let distinct = compact_cross_gene_singleton_containments(
+            vec![
+                record("MinTx_c0_g1_i1", 1, b"AAACCC"),
+                record("MinTx_c0_g2_i1", 2, b"TTTAAACCCTTT"),
+                record("MinTx_c0_g2_i2", 2, b"GGGAAACCCGGG"),
+            ],
+            2,
+            1,
+            10,
+            3,
+            &mut distinct_stats,
+        );
+        assert_eq!(distinct.len(), 3);
+        assert_eq!(
+            distinct_stats.final_cross_gene_singleton_containment_filtered_records,
+            0
+        );
     }
 
     #[test]
