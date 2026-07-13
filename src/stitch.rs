@@ -170,6 +170,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_max_span",
     "component_spanning_proper_mate_min_support",
     "component_spanning_proper_mate_max_paths_per_group",
+    "component_spanning_proper_mate_max_paths_per_fragment_pattern",
+    "component_spanning_proper_mate_fragment_pattern_filtered_candidates",
     "component_spanning_proper_mate_max_foreign_sources",
     "component_spanning_proper_mate_boundary_min_novel_kmers",
     "component_spanning_proper_mate_terminal_signature_anchor_bases",
@@ -464,6 +466,9 @@ pub struct StitchArgs {
     /// Maximum proper-mate candidates added per gene-like group.
     #[arg(long, default_value_t = 10)]
     pub component_spanning_proper_mate_max_paths_per_group: usize,
+    /// Base representatives retained for one paired-fragment incidence pattern; noncontained sequences are additionally rescued. Zero disables pre-materialization compaction.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_proper_mate_max_paths_per_fragment_pattern: usize,
     /// Maximum explicit source records from another gene-like group in a proper-mate path.
     #[arg(long, default_value_t = 2)]
     pub component_spanning_proper_mate_max_foreign_sources: usize,
@@ -878,6 +883,7 @@ struct ComponentSpanningStats {
     proper_mate_equivalence_classes: usize,
     proper_mate_equivalence_class_pair_credits: usize,
     proper_mate_max_gene_candidates_per_pair: usize,
+    proper_mate_fragment_pattern_filtered_candidates: usize,
     proper_mate_terminal_signature_filtered_candidates: usize,
     proper_mate_terminal_containment_filtered_candidates: usize,
     proper_mate_multi_terminal_containment_filtered_candidates: usize,
@@ -1014,6 +1020,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_max_span: 340,
         component_spanning_proper_mate_min_support: 1,
         component_spanning_proper_mate_max_paths_per_group: 10,
+        component_spanning_proper_mate_max_paths_per_fragment_pattern: 1,
         component_spanning_proper_mate_max_foreign_sources: 2,
         component_spanning_proper_mate_boundary_min_novel_kmers: 1,
         component_spanning_proper_mate_terminal_signature_anchor_bases: 25,
@@ -7476,7 +7483,9 @@ fn sort_ranked_proper_mate_candidates(
 fn select_ranked_proper_mate_candidates(
     available: Vec<RankedProperMateCandidate>,
     candidates: &[ComponentSpanningPath],
+    fragment_patterns: &HashMap<usize, Vec<u64>>,
     args: &StitchArgs,
+    stats: &mut ComponentSpanningStats,
 ) -> Vec<RankedProperMateCandidate> {
     let mut selected = available;
     sort_ranked_proper_mate_candidates(
@@ -7485,7 +7494,86 @@ fn select_ranked_proper_mate_candidates(
         candidates,
     );
     selected.truncate(args.component_spanning_proper_mate_max_paths_per_group);
+    let before = selected.len();
+    selected = compact_ranked_proper_mate_fragment_patterns(
+        selected,
+        candidates,
+        fragment_patterns,
+        args.component_spanning_proper_mate_rank_mode,
+        args.component_spanning_proper_mate_max_paths_per_fragment_pattern,
+    );
+    stats.proper_mate_fragment_pattern_filtered_candidates += before - selected.len();
+    sort_ranked_proper_mate_candidates(
+        &mut selected,
+        args.component_spanning_proper_mate_rank_mode,
+        candidates,
+    );
     selected
+}
+
+fn compact_ranked_proper_mate_fragment_patterns(
+    available: Vec<RankedProperMateCandidate>,
+    candidates: &[ComponentSpanningPath],
+    fragment_patterns: &HashMap<usize, Vec<u64>>,
+    mode: ProperMateRankMode,
+    max_per_pattern: usize,
+) -> Vec<RankedProperMateCandidate> {
+    if max_per_pattern == 0 || available.len() < 2 || fragment_patterns.is_empty() {
+        return available;
+    }
+    let mut grouped = BTreeMap::<Vec<u64>, Vec<RankedProperMateCandidate>>::new();
+    for candidate in available {
+        let mut signature = fragment_patterns
+            .get(&candidate.0)
+            .cloned()
+            .unwrap_or_default();
+        if signature.iter().all(|word| *word == 0) {
+            // A supported candidate should have a class, but never merge diagnostics that do not.
+            *signature
+                .last_mut()
+                .expect("fragment pattern reserves an identity word") = candidate.0 as u64 + 1;
+        }
+        grouped.entry(signature).or_default().push(candidate);
+    }
+    let mut compacted = Vec::new();
+    for mut pattern in grouped.into_values() {
+        sort_ranked_proper_mate_candidates(&mut pattern, mode, candidates);
+        let unconditional = max_per_pattern.min(pattern.len());
+        let mut retained = pattern.drain(..unconditional).collect::<Vec<_>>();
+        for candidate in pattern {
+            let query = &candidates[candidate.0].seq;
+            let reverse_query = dna::revcomp(query);
+            let contained = retained.iter().any(|retained| {
+                let container = &candidates[retained.0].seq;
+                container.len() >= query.len()
+                    && (contains(container, query) || contains(container, &reverse_query))
+            });
+            if !contained {
+                retained.push(candidate);
+            }
+        }
+        compacted.extend(retained);
+    }
+    compacted
+}
+
+fn proper_mate_fragment_patterns(
+    candidate_indices: impl IntoIterator<Item = usize>,
+    equivalence_classes: &[ProperMateEquivalenceClass],
+) -> HashMap<usize, Vec<u64>> {
+    let pattern_words = equivalence_classes.len().div_ceil(64) + 1;
+    let mut patterns = candidate_indices
+        .into_iter()
+        .map(|candidate| (candidate, vec![0_u64; pattern_words]))
+        .collect::<HashMap<_, _>>();
+    for (class_index, class) in equivalence_classes.iter().enumerate() {
+        for &candidate in &class.candidates {
+            if let Some(pattern) = patterns.get_mut(&candidate) {
+                pattern[class_index / 64] |= 1_u64 << (class_index % 64);
+            }
+        }
+    }
+    patterns
 }
 
 fn add_component_spanning_proper_mate_candidates(
@@ -7570,8 +7658,33 @@ fn add_component_spanning_proper_mate_candidates(
         kmers.dedup();
     }
     stats.proper_mate_groups = grouped.len();
+    for available in grouped.values_mut() {
+        sort_ranked_proper_mate_candidates(
+            available,
+            args.component_spanning_proper_mate_rank_mode,
+            candidates,
+        );
+        available.truncate(args.component_spanning_proper_mate_max_paths_per_group);
+    }
+    let fragment_patterns =
+        if args.component_spanning_proper_mate_max_paths_per_fragment_pattern > 0 {
+            proper_mate_fragment_patterns(
+                grouped
+                    .values()
+                    .flat_map(|available| available.iter().map(|candidate| candidate.0)),
+                equivalence_classes,
+            )
+        } else {
+            HashMap::new()
+        };
     for (gene, available) in grouped {
-        let selected = select_ranked_proper_mate_candidates(available, candidates, args);
+        let selected = select_ranked_proper_mate_candidates(
+            available,
+            candidates,
+            &fragment_patterns,
+            args,
+            stats,
+        );
         for (index, count, foreign_sources) in selected {
             let candidate = &candidates[index];
             let source_path_metadata =
@@ -8875,6 +8988,11 @@ fn write_summary(
         args.component_spanning_proper_mate_min_support.to_string(),
         args.component_spanning_proper_mate_max_paths_per_group
             .to_string(),
+        args.component_spanning_proper_mate_max_paths_per_fragment_pattern
+            .to_string(),
+        component_spanning
+            .proper_mate_fragment_pattern_filtered_candidates
+            .to_string(),
         args.component_spanning_proper_mate_max_foreign_sources
             .to_string(),
         args.component_spanning_proper_mate_boundary_min_novel_kmers
@@ -9734,6 +9852,59 @@ mod tests {
             b"AAACCC",
             &reverse_query
         ));
+    }
+
+    #[test]
+    fn pre_materialization_compaction_groups_identical_fragment_patterns() {
+        let candidate = |sequence: &[u8]| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: sequence.to_vec(),
+            members: Vec::new(),
+        };
+        let candidates = vec![
+            candidate(b"AAACCC"),
+            candidate(b"AAACCCGGG"),
+            candidate(b"TTTGGG"),
+            candidate(b"AAATTT"),
+        ];
+        let support = ProperMateSupport {
+            raw: 5,
+            unique: 0,
+            fractional: 2_500_000,
+        };
+        let available = vec![
+            (0, support, 0),
+            (1, support, 0),
+            (2, support, 0),
+            (3, support, 0),
+        ];
+        let classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1, 3],
+                count: 3,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1, 3],
+                count: 2,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![2],
+                count: 5,
+            },
+        ];
+        let patterns = proper_mate_fragment_patterns(0..candidates.len(), &classes);
+        let compacted = compact_ranked_proper_mate_fragment_patterns(
+            available,
+            &candidates,
+            &patterns,
+            ProperMateRankMode::Fractional,
+            1,
+        );
+        let retained = compacted
+            .iter()
+            .map(|candidate| candidate.0)
+            .collect::<HashSet<_>>();
+        assert_eq!(retained, HashSet::from([1, 2, 3]));
     }
 
     #[test]
