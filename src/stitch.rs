@@ -163,6 +163,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_fractional_scale",
     "component_spanning_proper_mate_mapped_pairs",
     "component_spanning_proper_mate_ambiguous_pairs",
+    "component_spanning_proper_mate_equivalence_classes",
+    "component_spanning_proper_mate_equivalence_class_pair_credits",
     "component_spanning_proper_mate_max_gene_candidates_per_pair",
     "component_spanning_proper_mate_min_span",
     "component_spanning_proper_mate_max_span",
@@ -187,6 +189,13 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent",
     "component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent",
     "component_spanning_proper_mate_path_kmer_dominance_filtered_candidates",
+    "component_spanning_proper_mate_fragment_equivalent_containment_min_coverers",
+    "component_spanning_proper_mate_fragment_equivalent_containment_min_raw_support_percent",
+    "component_spanning_proper_mate_fragment_equivalent_containment_min_fractional_support_percent",
+    "component_spanning_proper_mate_fragment_equivalent_containment_max_coverer_added_bases",
+    "component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support",
+    "component_spanning_proper_mate_fragment_equivalent_containment_filtered_candidates",
+    "component_spanning_proper_mate_fragment_equivalent_containment_residual_protected_candidates",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -404,6 +413,24 @@ pub struct StitchArgs {
     /// Minimum fractional support of each path-k-mer coverer as a percentage of the query.
     #[arg(long, default_value_t = 100)]
     pub component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent: u64,
+    /// Minimum retained exact containers required for fragment-equivalent compaction. Zero disables compaction.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_proper_mate_fragment_equivalent_containment_min_coverers: usize,
+    /// Minimum raw support of each fragment-equivalent container as a percentage of the query.
+    #[arg(long, default_value_t = 100)]
+    pub component_spanning_proper_mate_fragment_equivalent_containment_min_raw_support_percent: u64,
+    /// Minimum fractional support of each fragment-equivalent container as a percentage of the query.
+    #[arg(long, default_value_t = 100)]
+    pub component_spanning_proper_mate_fragment_equivalent_containment_min_fractional_support_percent:
+        u64,
+    /// Maximum extra bases in a fragment-equivalent container.
+    #[arg(long, default_value_t = 250)]
+    pub component_spanning_proper_mate_fragment_equivalent_containment_max_coverer_added_bases:
+        usize,
+    /// Maximum paired-fragment support unexplained by retained fragment-equivalent containers.
+    #[arg(long, default_value_t = 0)]
+    pub component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support:
+        u64,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -670,12 +697,16 @@ struct ComponentSpanningStats {
     proper_mate_supported_candidates: usize,
     proper_mate_mapped_pairs: usize,
     proper_mate_ambiguous_pairs: usize,
+    proper_mate_equivalence_classes: usize,
+    proper_mate_equivalence_class_pair_credits: usize,
     proper_mate_max_gene_candidates_per_pair: usize,
     proper_mate_terminal_signature_filtered_candidates: usize,
     proper_mate_terminal_containment_filtered_candidates: usize,
     proper_mate_multi_terminal_containment_filtered_candidates: usize,
     proper_mate_multi_internal_containment_filtered_candidates: usize,
     proper_mate_path_kmer_dominance_filtered_candidates: usize,
+    proper_mate_fragment_equivalent_containment_filtered_candidates: usize,
+    proper_mate_fragment_equivalent_containment_residual_protected_candidates: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -801,6 +832,15 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_path_kmer_dominance_min_coverers: 4,
         component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent: 116,
         component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent: 100,
+        component_spanning_proper_mate_fragment_equivalent_containment_min_coverers: 4,
+        component_spanning_proper_mate_fragment_equivalent_containment_min_raw_support_percent:
+            100,
+        component_spanning_proper_mate_fragment_equivalent_containment_min_fractional_support_percent:
+            100,
+        component_spanning_proper_mate_fragment_equivalent_containment_max_coverer_added_bases:
+            250,
+        component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support:
+            0,
         scan_revcomp_reads: true,
     })
 }
@@ -906,12 +946,18 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     } else {
         Vec::new()
     };
-    let component_spanning_proper_mate_support = if args.component_spanning_proper_mate_selection {
-        let (support, markers, multiplicity) = score_component_spanning_proper_mates(
-            &args,
-            &component_spanning_candidates,
-            &component_spanning_candidate_genes,
-        )?;
+    let (
+        component_spanning_proper_mate_support,
+        component_spanning_proper_mate_equivalence_classes,
+    ) = if args.component_spanning_proper_mate_selection {
+        let (support, equivalence_classes, markers, multiplicity) =
+            score_component_spanning_proper_mates(
+                &args,
+                &component_spanning_candidates,
+                &component_spanning_candidate_genes,
+                args.component_spanning_proper_mate_fragment_equivalent_containment_min_coverers
+                    > 0,
+            )?;
         component_spanning_stats.proper_mate_index_markers = markers;
         component_spanning_stats.proper_mate_supported_candidates = support
             .iter()
@@ -919,11 +965,16 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             .count();
         component_spanning_stats.proper_mate_mapped_pairs = multiplicity.mapped_pairs;
         component_spanning_stats.proper_mate_ambiguous_pairs = multiplicity.ambiguous_pairs;
+        component_spanning_stats.proper_mate_equivalence_classes = equivalence_classes.len();
+        component_spanning_stats.proper_mate_equivalence_class_pair_credits = equivalence_classes
+            .iter()
+            .map(|class| class.count as usize)
+            .sum();
         component_spanning_stats.proper_mate_max_gene_candidates_per_pair =
             multiplicity.max_gene_candidates_per_pair;
-        support
+        (support, equivalence_classes)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let read_thread_candidate_edges = read_thread_counts.len();
     let read_thread_bridges = supported_read_thread_bridges(
@@ -1370,6 +1421,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             final_records,
             &component_spanning_candidates,
             &component_spanning_proper_mate_support,
+            &component_spanning_proper_mate_equivalence_classes,
             &component_spanning_candidate_genes,
             &records,
             &component_read_kmer_counts,
@@ -1610,6 +1662,16 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
                 == 0)
     {
         bail!("proper-mate path-kmer dominance support percentages must be positive");
+    }
+    if args.component_spanning_proper_mate_fragment_equivalent_containment_min_coverers > 0
+        && (args
+            .component_spanning_proper_mate_fragment_equivalent_containment_min_raw_support_percent
+            == 0
+            || args
+                .component_spanning_proper_mate_fragment_equivalent_containment_min_fractional_support_percent
+                == 0)
+    {
+        bail!("proper-mate fragment-equivalent support percentages must be positive");
     }
     Ok(())
 }
@@ -3878,6 +3940,12 @@ struct ProperMateMultiplicityStats {
     max_gene_candidates_per_pair: usize,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ProperMateEquivalenceClass {
+    candidates: Vec<usize>,
+    count: u32,
+}
+
 #[derive(Debug)]
 struct ProperMatePathKmerUnit {
     records: Vec<usize>,
@@ -3885,6 +3953,15 @@ struct ProperMatePathKmerUnit {
     fractional: u64,
     max_len: usize,
     kmers: Vec<u64>,
+}
+
+#[derive(Debug)]
+struct ProperMateFragmentUnit {
+    records: Vec<usize>,
+    candidate_index: Option<usize>,
+    raw: u64,
+    fractional: u64,
+    max_len: usize,
 }
 
 fn proper_mate_original_candidate(record: &Record) -> &str {
@@ -3895,7 +3972,13 @@ fn score_component_spanning_proper_mates(
     args: &StitchArgs,
     candidates: &[ComponentSpanningPath],
     candidate_genes: &[Option<String>],
-) -> Result<(Vec<ProperMateSupport>, usize, ProperMateMultiplicityStats)> {
+    collect_equivalence_classes: bool,
+) -> Result<(
+    Vec<ProperMateSupport>,
+    Vec<ProperMateEquivalenceClass>,
+    usize,
+    ProperMateMultiplicityStats,
+)> {
     let (index, marker_count) = candidate_sequence_index(
         candidates,
         args.k,
@@ -3903,8 +3986,9 @@ fn score_component_spanning_proper_mates(
     );
     let mut support = vec![ProperMateSupport::default(); candidates.len()];
     let mut multiplicity = ProperMateMultiplicityStats::default();
+    let mut equivalence_class_counts = HashMap::<Vec<usize>, u32>::new();
     if index.is_empty() {
-        return Ok((support, marker_count, multiplicity));
+        return Ok((support, Vec::new(), marker_count, multiplicity));
     }
     let mut gene_ids_by_name = BTreeMap::<&str, usize>::new();
     for gene in candidate_genes.iter().filter_map(Option::as_deref) {
@@ -3977,16 +4061,25 @@ fn score_component_spanning_proper_mates(
             &mut support,
             &mut pair_candidates,
             &candidate_gene_ids,
+            &mut equivalence_class_counts,
+            collect_equivalence_classes,
             &mut multiplicity,
         );
     }
-    Ok((support, marker_count, multiplicity))
+    let mut equivalence_classes = equivalence_class_counts
+        .into_iter()
+        .map(|(candidates, count)| ProperMateEquivalenceClass { candidates, count })
+        .collect::<Vec<_>>();
+    equivalence_classes.sort_by(|left, right| left.candidates.cmp(&right.candidates));
+    Ok((support, equivalence_classes, marker_count, multiplicity))
 }
 
 fn credit_proper_mate_pair(
     support: &mut [ProperMateSupport],
     pair_candidates: &mut Vec<usize>,
     candidate_gene_ids: &[Option<usize>],
+    equivalence_class_counts: &mut HashMap<Vec<usize>, u32>,
+    collect_equivalence_classes: bool,
     stats: &mut ProperMateMultiplicityStats,
 ) {
     if pair_candidates.is_empty() {
@@ -4020,6 +4113,11 @@ fn credit_proper_mate_pair(
             .partition_point(|&candidate| candidate_gene_ids[candidate] == Some(gene))
             + start;
         let candidates_in_gene = end - start;
+        if collect_equivalence_classes {
+            let class = pair_candidates[start..end].to_vec();
+            let count = equivalence_class_counts.entry(class).or_default();
+            *count = count.saturating_add(1);
+        }
         stats.max_gene_candidates_per_pair =
             stats.max_gene_candidates_per_pair.max(candidates_in_gene);
         ambiguous |= candidates_in_gene > 1;
@@ -4639,6 +4737,176 @@ fn compact_proper_mate_path_kmer_dominance(
         .collect()
 }
 
+fn compact_fragment_equivalent_proper_mate_containments(
+    records: Vec<Record>,
+    equivalence_classes: &[ProperMateEquivalenceClass],
+    min_coverers: usize,
+    min_raw_support_percent: u64,
+    min_fractional_support_percent: u64,
+    max_coverer_added_bases: usize,
+    max_residual_pair_support: u64,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_coverers == 0 {
+        return records;
+    }
+    let mut classes_by_candidate = HashMap::<usize, Vec<&ProperMateEquivalenceClass>>::new();
+    for class in equivalence_classes {
+        for &candidate in &class.candidates {
+            classes_by_candidate
+                .entry(candidate)
+                .or_default()
+                .push(class);
+        }
+    }
+    let mut candidates = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        records[left]
+            .gene
+            .cmp(&records[right].gene)
+            .then_with(|| {
+                proper_mate_original_candidate(&records[left])
+                    .cmp(proper_mate_original_candidate(&records[right]))
+            })
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut gene_start = 0;
+    while gene_start < candidates.len() {
+        let gene = records[candidates[gene_start]].gene.as_str();
+        let gene_end = candidates[gene_start..]
+            .partition_point(|&index| records[index].gene == gene)
+            + gene_start;
+        let mut units = Vec::<ProperMateFragmentUnit>::new();
+        let mut start = gene_start;
+        while start < gene_end {
+            let first = candidates[start];
+            let original = proper_mate_original_candidate(&records[first]);
+            let end = candidates[start..gene_end].partition_point(|&index| {
+                proper_mate_original_candidate(&records[index]) == original
+            }) + start;
+            units.push(ProperMateFragmentUnit {
+                records: candidates[start..end].to_vec(),
+                candidate_index: header_usize(
+                    &records[first].header,
+                    "proper_mate_candidate_index=",
+                ),
+                raw: header_u64(&records[first].header, "proper_mate_support"),
+                fractional: header_u64(&records[first].header, "proper_mate_fractional_support"),
+                max_len: candidates[start..end]
+                    .iter()
+                    .map(|&index| records[index].seq.len())
+                    .max()
+                    .unwrap_or(0),
+            });
+            start = end;
+        }
+        let mut order = (0..units.len()).collect::<Vec<_>>();
+        order.sort_by(|&left, &right| {
+            units[right]
+                .raw
+                .cmp(&units[left].raw)
+                .then_with(|| units[right].fractional.cmp(&units[left].fractional))
+                .then_with(|| units[right].max_len.cmp(&units[left].max_len))
+                .then_with(|| left.cmp(&right))
+        });
+        let mut retained = Vec::<usize>::new();
+        let mut retained_candidate_indices = HashSet::<usize>::new();
+        for unit_index in order {
+            let query = &units[unit_index];
+            let coverers = retained
+                .iter()
+                .copied()
+                .filter(|&retained_index| {
+                    let coverer = &units[retained_index];
+                    support_reaches_percent(coverer.raw, query.raw, min_raw_support_percent)
+                        && support_reaches_percent(
+                            coverer.fractional,
+                            query.fractional,
+                            min_fractional_support_percent,
+                        )
+                        && coverer.max_len <= query.max_len.saturating_add(max_coverer_added_bases)
+                        && fragment_unit_contains(&records, coverer, query)
+                })
+                .take(min_coverers)
+                .count();
+            let dominated = coverers == min_coverers;
+            let residual_pair_support = query
+                .candidate_index
+                .and_then(|candidate| classes_by_candidate.get(&candidate))
+                .map(|classes| {
+                    classes
+                        .iter()
+                        .filter(|class| {
+                            !class
+                                .candidates
+                                .iter()
+                                .any(|candidate| retained_candidate_indices.contains(candidate))
+                        })
+                        .map(|class| class.count as u64)
+                        .sum::<u64>()
+                })
+                .unwrap_or(0);
+            if dominated && residual_pair_support <= max_residual_pair_support {
+                for &record in &query.records {
+                    keep[record] = false;
+                }
+                stats.proper_mate_fragment_equivalent_containment_filtered_candidates +=
+                    query.records.len();
+            } else {
+                if dominated {
+                    stats
+                        .proper_mate_fragment_equivalent_containment_residual_protected_candidates +=
+                        query.records.len();
+                }
+                retained.push(unit_index);
+                if let Some(candidate) = query.candidate_index {
+                    retained_candidate_indices.insert(candidate);
+                }
+            }
+        }
+        gene_start = gene_end;
+    }
+    stats.proper_mate_selected_candidates = stats
+        .proper_mate_selected_candidates
+        .saturating_sub(stats.proper_mate_fragment_equivalent_containment_filtered_candidates);
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn fragment_unit_contains(
+    records: &[Record],
+    container: &ProperMateFragmentUnit,
+    query: &ProperMateFragmentUnit,
+) -> bool {
+    query.records.iter().all(|&query_index| {
+        let query_sequence = &records[query_index].seq;
+        let reverse_query = dna::revcomp(query_sequence);
+        container.records.iter().any(|&container_index| {
+            let container_sequence = &records[container_index].seq;
+            container_sequence.len() >= query_sequence.len()
+                && (container_sequence
+                    .windows(query_sequence.len())
+                    .any(|window| window == query_sequence)
+                    || container_sequence
+                        .windows(reverse_query.len())
+                        .any(|window| window == reverse_query))
+        })
+    })
+}
+
 fn proper_mate_rank_order(
     mode: ProperMateRankMode,
     left: ProperMateSupport,
@@ -4696,6 +4964,7 @@ fn add_component_spanning_proper_mate_candidates(
     mut incumbents: Vec<Record>,
     candidates: &[ComponentSpanningPath],
     support: &[ProperMateSupport],
+    equivalence_classes: &[ProperMateEquivalenceClass],
     candidate_genes: &[Option<String>],
     sources: &[Record],
     solid_read_kmers: &HashMap<u64, u32>,
@@ -4887,9 +5156,11 @@ fn add_component_spanning_proper_mate_candidates(
                     name: name.clone(),
                     header: format!(
                         "{name} component_spanning_proper_mate_selected=1 proper_mate_support={}{} \
+                         proper_mate_candidate_index={} \
                          original_candidate={}_candidate{}{}",
                         count.raw,
                         rank_metadata,
+                        index,
                         candidate.component,
                         index + 1,
                         if terminal_bubble {
@@ -4947,12 +5218,22 @@ fn add_component_spanning_proper_mate_candidates(
         args.component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent,
         stats,
     );
-    compact_proper_mate_path_kmer_dominance(
+    let incumbents = compact_proper_mate_path_kmer_dominance(
         incumbents,
         args.component_spanning_proper_mate_path_kmer_dominance_min_coverers,
         args.component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent,
         args.component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent,
         args.k,
+        stats,
+    );
+    compact_fragment_equivalent_proper_mate_containments(
+        incumbents,
+        equivalence_classes,
+        args.component_spanning_proper_mate_fragment_equivalent_containment_min_coverers,
+        args.component_spanning_proper_mate_fragment_equivalent_containment_min_raw_support_percent,
+        args.component_spanning_proper_mate_fragment_equivalent_containment_min_fractional_support_percent,
+        args.component_spanning_proper_mate_fragment_equivalent_containment_max_coverer_added_bases,
+        args.component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support,
         stats,
     )
 }
@@ -6049,6 +6330,10 @@ fn write_summary(
         COMPONENT_SPANNING_PROPER_MATE_FRACTIONAL_SCALE.to_string(),
         component_spanning.proper_mate_mapped_pairs.to_string(),
         component_spanning.proper_mate_ambiguous_pairs.to_string(),
+        component_spanning.proper_mate_equivalence_classes.to_string(),
+        component_spanning
+            .proper_mate_equivalence_class_pair_credits
+            .to_string(),
         component_spanning
             .proper_mate_max_gene_candidates_per_pair
             .to_string(),
@@ -6099,6 +6384,22 @@ fn write_summary(
             .to_string(),
         component_spanning
             .proper_mate_path_kmer_dominance_filtered_candidates
+            .to_string(),
+        args.component_spanning_proper_mate_fragment_equivalent_containment_min_coverers
+            .to_string(),
+        args.component_spanning_proper_mate_fragment_equivalent_containment_min_raw_support_percent
+            .to_string(),
+        args.component_spanning_proper_mate_fragment_equivalent_containment_min_fractional_support_percent
+            .to_string(),
+        args.component_spanning_proper_mate_fragment_equivalent_containment_max_coverer_added_bases
+            .to_string(),
+        args.component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support
+            .to_string(),
+        component_spanning
+            .proper_mate_fragment_equivalent_containment_filtered_candidates
+            .to_string(),
+        component_spanning
+            .proper_mate_fragment_equivalent_containment_residual_protected_candidates
             .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
@@ -6487,11 +6788,14 @@ mod tests {
 
         let mut support = vec![ProperMateSupport::default(); 3];
         let mut multiplicity = ProperMateMultiplicityStats::default();
+        let mut equivalence_classes = HashMap::new();
         let mut pair_candidates = vec![0, 1, 2];
         credit_proper_mate_pair(
             &mut support,
             &mut pair_candidates,
             &[Some(0), Some(0), Some(1)],
+            &mut equivalence_classes,
+            true,
             &mut multiplicity,
         );
         assert_eq!(support[0].raw, 1);
@@ -6510,6 +6814,20 @@ mod tests {
         assert_eq!(multiplicity.mapped_pairs, 1);
         assert_eq!(multiplicity.ambiguous_pairs, 1);
         assert_eq!(multiplicity.max_gene_candidates_per_pair, 2);
+        assert_eq!(equivalence_classes.get(&vec![0, 1]), Some(&1));
+        assert_eq!(equivalence_classes.get(&vec![2]), Some(&1));
+        let mut disabled_classes = HashMap::new();
+        let mut disabled_support = vec![ProperMateSupport::default(); 3];
+        let mut disabled_candidates = vec![0, 1, 2];
+        credit_proper_mate_pair(
+            &mut disabled_support,
+            &mut disabled_candidates,
+            &[Some(0), Some(0), Some(1)],
+            &mut disabled_classes,
+            false,
+            &mut ProperMateMultiplicityStats::default(),
+        );
+        assert!(disabled_classes.is_empty());
         assert_eq!(
             proper_mate_rank_order(ProperMateRankMode::Fractional, support[0], support[2]),
             Ordering::Greater
@@ -6789,12 +7107,8 @@ mod tests {
             );
             record
         };
-        let coverer_sequences: [&[u8]; 4] = [
-            b"AAATTAACGGACCTTCCC",
-            b"CCCAAATTAACGGACC",
-            b"AACGGACCTTCCCGGAAA",
-            b"TTAAACCCAACAACCGG",
-        ];
+        let coverer_sequences: [&[u8]; 4] =
+            [b"TAAACCCT", b"GGAAACCCGG", b"AAACCCAAA", b"TTTAAACCCTTT"];
         let mut records = Vec::new();
         for gene in 1..=3 {
             records.push(proper(gene, 1, b"AAACCC", 100, 100, "query"));
@@ -6827,6 +7141,90 @@ mod tests {
             .iter()
             .any(|record| record.name == "MinTx_c0_g3_i1"));
         assert_eq!(stats.proper_mate_path_kmer_dominance_filtered_candidates, 1);
+        assert_eq!(stats.proper_mate_selected_candidates, compacted.len());
+    }
+
+    #[test]
+    fn fragment_equivalent_containment_preserves_residual_and_long_flank_paths() {
+        let proper =
+            |gene: usize, isoform: usize, candidate: usize, sequence: &[u8], support: u64| {
+                let name = format!("MinTx_c0_g{gene}_i{isoform}");
+                let mut record = test_group_record(&name, sequence);
+                record.gene = format!("MinTx_c0_g{gene}");
+                record.header = format!(
+                    "{name} component_spanning_proper_mate_selected=1 \
+                 proper_mate_support={support} proper_mate_fractional_support={support} \
+                 proper_mate_candidate_index={candidate} original_candidate=candidate{candidate}"
+                );
+                record
+            };
+        let mut records = Vec::new();
+        for gene in 1..=3 {
+            let first_candidate = (gene - 1) * 5;
+            records.push(proper(gene, 1, first_candidate, b"AAACCC", 100));
+            for (offset, sequence) in [
+                b"TAAACCCT".as_slice(),
+                b"GGAAACCCGG",
+                b"AAACCCAAA",
+                if gene == 3 {
+                    b"TTTTTTTAAACCCTTTTTTT"
+                } else {
+                    b"TTTAAACCCTTT"
+                },
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                records.push(proper(
+                    gene,
+                    offset + 2,
+                    first_candidate + offset + 1,
+                    sequence,
+                    110,
+                ));
+            }
+        }
+        let equivalence_classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1, 2, 3, 4],
+                count: 3,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![5],
+                count: 1,
+            },
+        ];
+        let mut stats = ComponentSpanningStats {
+            proper_mate_selected_candidates: records.len(),
+            ..ComponentSpanningStats::default()
+        };
+        let compacted = compact_fragment_equivalent_proper_mate_containments(
+            records,
+            &equivalence_classes,
+            4,
+            100,
+            100,
+            6,
+            0,
+            &mut stats,
+        );
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g2_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g3_i1"));
+        assert_eq!(
+            stats.proper_mate_fragment_equivalent_containment_filtered_candidates,
+            1
+        );
+        assert_eq!(
+            stats.proper_mate_fragment_equivalent_containment_residual_protected_candidates,
+            1
+        );
         assert_eq!(stats.proper_mate_selected_candidates, compacted.len());
     }
 
