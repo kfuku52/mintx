@@ -222,6 +222,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli",
     "component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli",
     "component_spanning_final_fragment_pattern_continuous_cover_max_added_bases",
+    "component_spanning_final_fragment_pattern_continuous_cover_unconditional_max_added_bases",
+    "component_spanning_final_fragment_pattern_continuous_cover_min_incompatible_support_percent",
     "component_spanning_final_fragment_pattern_select_materialized_paths",
     "component_spanning_final_fragment_pattern_protection_mode",
     "component_spanning_final_fragment_pattern_adaptive_source_path_min_families",
@@ -248,6 +250,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_continuous_cover_reference_records",
     "component_spanning_final_fragment_pattern_continuous_cover_rescued_records",
     "component_spanning_final_fragment_pattern_continuous_cover_dominated_selected_records",
+    "component_spanning_final_fragment_pattern_continuous_cover_foreign_source_protected_records",
+    "component_spanning_final_fragment_pattern_continuous_cover_phased_protected_records",
+    "component_spanning_final_fragment_pattern_continuous_cover_support_protected_records",
     "component_spanning_final_fragment_pattern_materialized_filtered_records",
     "component_spanning_final_fragment_pattern_filtered_records",
     "component_spanning_final_cross_gene_singleton_containment_min_coverers",
@@ -590,8 +595,16 @@ pub struct StitchArgs {
     #[arg(long, default_value_t = 100)]
     pub component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli: u64,
     /// Maximum extra bases in one selected continuous-sequence substitute. Zero disables continuous-cover rescue.
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = 500)]
     pub component_spanning_final_fragment_pattern_continuous_cover_max_added_bases: usize,
+    /// Extra bases allowed without source-path or support guards.
+    #[arg(long, default_value_t = 50)]
+    pub component_spanning_final_fragment_pattern_continuous_cover_unconditional_max_added_bases:
+        usize,
+    /// Query/coverer proper-mate support percentage that protects incompatible source paths. Zero disables the support guard.
+    #[arg(long, default_value_t = 92)]
+    pub component_spanning_final_fragment_pattern_continuous_cover_min_incompatible_support_percent:
+        u64,
     /// Include generated overlap and read-thread paths in guarded gene-local likelihood selection.
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub component_spanning_final_fragment_pattern_select_materialized_paths: bool,
@@ -929,6 +942,9 @@ struct ComponentSpanningStats {
     final_fragment_pattern_continuous_cover_reference_records: usize,
     final_fragment_pattern_continuous_cover_rescued_records: usize,
     final_fragment_pattern_continuous_cover_dominated_selected_records: usize,
+    final_fragment_pattern_continuous_cover_foreign_source_protected_records: usize,
+    final_fragment_pattern_continuous_cover_phased_protected_records: usize,
+    final_fragment_pattern_continuous_cover_support_protected_records: usize,
     final_fragment_pattern_materialized_filtered_records: usize,
     final_fragment_pattern_filtered_records: usize,
     final_source_path_groups: usize,
@@ -1089,7 +1105,11 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_fragment_pattern_likelihood_penalty_milli: 5000,
         component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: 1000,
         component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli: 100,
-        component_spanning_final_fragment_pattern_continuous_cover_max_added_bases: 50,
+        component_spanning_final_fragment_pattern_continuous_cover_max_added_bases: 500,
+        component_spanning_final_fragment_pattern_continuous_cover_unconditional_max_added_bases:
+            50,
+        component_spanning_final_fragment_pattern_continuous_cover_min_incompatible_support_percent:
+            92,
         component_spanning_final_fragment_pattern_select_materialized_paths: true,
         component_spanning_final_fragment_pattern_protection_mode:
             FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
@@ -1737,6 +1757,8 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             final_records,
             reference_records,
             args.component_spanning_final_fragment_pattern_continuous_cover_max_added_bases,
+            args.component_spanning_final_fragment_pattern_continuous_cover_unconditional_max_added_bases,
+            args.component_spanning_final_fragment_pattern_continuous_cover_min_incompatible_support_percent,
             &mut component_spanning_stats,
         );
     }
@@ -5724,23 +5746,99 @@ fn rescue_final_continuous_cover_reference_records(
     mut selected: Vec<Record>,
     reference: Vec<Record>,
     max_added_bases: usize,
+    unconditional_max_added_bases: usize,
+    min_incompatible_support_percent: u64,
     stats: &mut ComponentSpanningStats,
 ) -> Vec<Record> {
     stats.final_fragment_pattern_continuous_cover_reference_records = reference.len();
-    let rescued = reference
+    let selected_cover_metadata = selected
         .iter()
-        .filter(|query| {
-            let reverse_query = dna::revcomp(&query.seq);
-            !selected.iter().any(|coverer| {
-                coverer.gene == query.gene
-                    && coverer.seq.len() >= query.seq.len()
-                    && coverer.seq.len() - query.seq.len() <= max_added_bases
-                    && (contains(&coverer.seq, &query.seq)
-                        || contains(&coverer.seq, &reverse_query))
-            })
+        .map(|coverer| {
+            let source_path = final_continuous_cover_source_path(coverer);
+            let foreign_source = source_path.as_deref().is_some_and(|path| {
+                final_continuous_cover_source_path_has_foreign_gene(path, &coverer.gene)
+            });
+            (
+                source_path,
+                header_u64(&coverer.header, "proper_mate_support"),
+                foreign_source,
+            )
         })
-        .cloned()
         .collect::<Vec<_>>();
+    let mut selected_by_gene = HashMap::<&str, Vec<usize>>::new();
+    for (index, coverer) in selected.iter().enumerate() {
+        selected_by_gene
+            .entry(coverer.gene.as_str())
+            .or_default()
+            .push(index);
+    }
+    let mut rescued = Vec::new();
+    for query in &reference {
+        let reverse_query = dna::revcomp(&query.seq);
+        let query_source_path = final_continuous_cover_source_path(query);
+        let query_support = header_u64(&query.header, "proper_mate_support");
+        let strongly_phased = final_continuous_cover_is_strongly_phased(query);
+        let mut foreign_source_protected = false;
+        let mut phased_protected = false;
+        let mut support_protected = false;
+        let covered = selected_by_gene
+            .get(query.gene.as_str())
+            .is_some_and(|indices| {
+                indices.iter().any(|&index| {
+                    let coverer = &selected[index];
+                    let (coverer_source_path, coverer_support, coverer_has_foreign_source) =
+                        &selected_cover_metadata[index];
+                    if coverer.seq.len() < query.seq.len()
+                        || coverer.seq.len() - query.seq.len() > max_added_bases
+                        || (!contains(&coverer.seq, &query.seq)
+                            && !contains(&coverer.seq, &reverse_query))
+                    {
+                        return false;
+                    }
+                    let added_bases = coverer.seq.len() - query.seq.len();
+                    if added_bases <= unconditional_max_added_bases {
+                        return true;
+                    }
+                    if *coverer_has_foreign_source {
+                        foreign_source_protected = true;
+                        return false;
+                    }
+                    if strongly_phased {
+                        phased_protected = true;
+                        return false;
+                    }
+                    let source_paths_compatible = query_source_path
+                        .as_deref()
+                        .zip(coverer_source_path.as_deref())
+                        .is_some_and(|(query_path, coverer_path)| {
+                            final_continuous_cover_source_path_is_subsequence(
+                                query_path,
+                                coverer_path,
+                            )
+                        });
+                    if min_incompatible_support_percent > 0
+                        && query_support > 0
+                        && !source_paths_compatible
+                        && (query_support as u128) * 100
+                            >= (*coverer_support as u128)
+                                * (min_incompatible_support_percent as u128)
+                    {
+                        support_protected = true;
+                        return false;
+                    }
+                    true
+                })
+            });
+        if !covered {
+            stats.final_fragment_pattern_continuous_cover_foreign_source_protected_records +=
+                usize::from(foreign_source_protected);
+            stats.final_fragment_pattern_continuous_cover_phased_protected_records +=
+                usize::from(phased_protected);
+            stats.final_fragment_pattern_continuous_cover_support_protected_records +=
+                usize::from(support_protected);
+            rescued.push(query.clone());
+        }
+    }
     stats.final_fragment_pattern_continuous_cover_rescued_records = rescued.len();
     let selected_in_reference = selected
         .iter()
@@ -5786,6 +5884,110 @@ fn rescue_final_continuous_cover_reference_records(
         selected_before - selected.len();
     selected.extend(rescued);
     selected
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct FinalContinuousCoverSourceMember {
+    name: String,
+    reverse: bool,
+}
+
+fn final_continuous_cover_source_path(
+    record: &Record,
+) -> Option<Vec<FinalContinuousCoverSourceMember>> {
+    if let Some(path) = header_value(&record.header, "proper_mate_source_path") {
+        let members = path
+            .split(',')
+            .map(|member| {
+                member
+                    .strip_suffix('+')
+                    .map(|name| FinalContinuousCoverSourceMember {
+                        name: name.to_string(),
+                        reverse: false,
+                    })
+                    .or_else(|| {
+                        member
+                            .strip_suffix('-')
+                            .map(|name| FinalContinuousCoverSourceMember {
+                                name: name.to_string(),
+                                reverse: true,
+                            })
+                    })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        return (!members.is_empty()).then_some(members);
+    }
+    let names = header_value(&record.header, "path_records")?
+        .split(',')
+        .collect::<Vec<_>>();
+    let orientations = header_value(&record.header, "path_orientations")?
+        .split(',')
+        .collect::<Vec<_>>();
+    if names.is_empty() || names.len() != orientations.len() {
+        return None;
+    }
+    names
+        .into_iter()
+        .zip(orientations)
+        .map(|(name, orientation)| {
+            matches!(orientation, "+" | "-").then(|| FinalContinuousCoverSourceMember {
+                name: name.to_string(),
+                reverse: orientation == "-",
+            })
+        })
+        .collect()
+}
+
+fn final_continuous_cover_source_path_has_foreign_gene(
+    path: &[FinalContinuousCoverSourceMember],
+    gene: &str,
+) -> bool {
+    path.iter()
+        .any(|member| parse_gene_isoform(&member.name).0 != gene)
+}
+
+fn final_continuous_cover_source_path_is_subsequence(
+    query: &[FinalContinuousCoverSourceMember],
+    coverer: &[FinalContinuousCoverSourceMember],
+) -> bool {
+    fn ordered_subsequence(
+        query: &[FinalContinuousCoverSourceMember],
+        coverer: &[FinalContinuousCoverSourceMember],
+        reverse_coverer: bool,
+    ) -> bool {
+        let mut query_index = 0;
+        for offset in 0..coverer.len() {
+            let coverer_index = if reverse_coverer {
+                coverer.len() - offset - 1
+            } else {
+                offset
+            };
+            let coverer_member = &coverer[coverer_index];
+            if query[query_index].name == coverer_member.name
+                && query[query_index].reverse
+                    == if reverse_coverer {
+                        !coverer_member.reverse
+                    } else {
+                        coverer_member.reverse
+                    }
+            {
+                query_index += 1;
+                if query_index == query.len() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    !query.is_empty()
+        && query.len() <= coverer.len()
+        && (ordered_subsequence(query, coverer, false) || ordered_subsequence(query, coverer, true))
+}
+
+fn final_continuous_cover_is_strongly_phased(record: &Record) -> bool {
+    header_usize(&record.header, "path_record_count=").unwrap_or(0) >= 4
+        && header_u64(&record.header, "path_min_pair_support") > 0
 }
 
 fn compact_final_fragment_patterns(
@@ -9434,6 +9636,10 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_fragment_pattern_continuous_cover_max_added_bases
             .to_string(),
+        args.component_spanning_final_fragment_pattern_continuous_cover_unconditional_max_added_bases
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_continuous_cover_min_incompatible_support_percent
+            .to_string(),
         py_bool(args.component_spanning_final_fragment_pattern_select_materialized_paths)
             .to_string(),
         args.component_spanning_final_fragment_pattern_protection_mode
@@ -9499,6 +9705,15 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_fragment_pattern_continuous_cover_dominated_selected_records
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_continuous_cover_foreign_source_protected_records
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_continuous_cover_phased_protected_records
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_continuous_cover_support_protected_records
             .to_string(),
         component_spanning
             .final_fragment_pattern_materialized_filtered_records
@@ -11223,6 +11438,8 @@ mod tests {
             selected.clone(),
             reference.clone(),
             3,
+            3,
+            92,
             &mut stats,
         );
         assert_eq!(rescued.len(), 3);
@@ -11236,8 +11453,9 @@ mod tests {
         );
 
         let mut stats = ComponentSpanningStats::default();
-        let rescued =
-            rescue_final_continuous_cover_reference_records(selected, reference, 4, &mut stats);
+        let rescued = rescue_final_continuous_cover_reference_records(
+            selected, reference, 4, 4, 92, &mut stats,
+        );
         assert_eq!(rescued.len(), 2);
         assert_eq!(rescued[1].name, "MinTx_c0_g1_i3");
         assert_eq!(
@@ -11254,6 +11472,8 @@ mod tests {
             vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")],
             vec![test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT")],
             4,
+            4,
+            92,
             &mut stats,
         );
         assert_eq!(reverse_dominated.len(), 1);
@@ -11271,6 +11491,8 @@ mod tests {
             ],
             vec![test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT")],
             4,
+            4,
+            92,
             &mut stats,
         );
         assert_eq!(shared_reference_container.len(), 1);
@@ -11287,9 +11509,125 @@ mod tests {
             vec![cross_gene_coverer],
             vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")],
             4,
+            4,
+            92,
             &mut stats,
         );
         assert_eq!(cross_gene.len(), 2);
+    }
+
+    #[test]
+    fn final_fragment_continuous_cover_matches_ordered_oriented_source_paths() {
+        let member = |name: &str, reverse: bool| FinalContinuousCoverSourceMember {
+            name: name.to_string(),
+            reverse,
+        };
+        let query = vec![member("a", false), member("b", true)];
+        let forward_coverer = vec![
+            member("x", false),
+            member("a", false),
+            member("y", true),
+            member("b", true),
+        ];
+        let reverse_coverer = vec![member("b", false), member("a", true)];
+        let reordered_coverer = vec![member("b", true), member("a", false)];
+        assert!(final_continuous_cover_source_path_is_subsequence(
+            &query,
+            &forward_coverer
+        ));
+        assert!(final_continuous_cover_source_path_is_subsequence(
+            &query,
+            &reverse_coverer
+        ));
+        assert!(!final_continuous_cover_source_path_is_subsequence(
+            &query,
+            &reordered_coverer
+        ));
+    }
+
+    #[test]
+    fn final_fragment_continuous_cover_guards_wide_incompatible_substitutes() {
+        let mut query = test_group_record("MinTx_c0_g1_i1", b"AAACCC");
+        query.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=92 \
+             proper_mate_source_path=MinTx_c0_g1_i1+",
+            query.name
+        );
+        let mut coverer = test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT");
+        coverer.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=100 \
+             proper_mate_source_path=MinTx_c0_g1_i2+",
+            coverer.name
+        );
+
+        let mut protected_stats = ComponentSpanningStats::default();
+        let protected = rescue_final_continuous_cover_reference_records(
+            vec![coverer.clone()],
+            vec![query.clone()],
+            4,
+            2,
+            92,
+            &mut protected_stats,
+        );
+        assert_eq!(protected.len(), 2);
+        assert_eq!(
+            protected_stats.final_fragment_pattern_continuous_cover_support_protected_records,
+            1
+        );
+
+        let mut permissive_stats = ComponentSpanningStats::default();
+        let permissive = rescue_final_continuous_cover_reference_records(
+            vec![coverer.clone()],
+            vec![query.clone()],
+            4,
+            2,
+            93,
+            &mut permissive_stats,
+        );
+        assert_eq!(permissive.len(), 1);
+
+        let mut foreign_coverer = coverer.clone();
+        foreign_coverer.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=100 \
+             proper_mate_source_path=MinTx_c0_g2_i1+",
+            foreign_coverer.name
+        );
+        let mut foreign_stats = ComponentSpanningStats::default();
+        let foreign_protected = rescue_final_continuous_cover_reference_records(
+            vec![foreign_coverer],
+            vec![query],
+            4,
+            2,
+            93,
+            &mut foreign_stats,
+        );
+        assert_eq!(foreign_protected.len(), 2);
+        assert_eq!(
+            foreign_stats.final_fragment_pattern_continuous_cover_foreign_source_protected_records,
+            1
+        );
+
+        let mut phased_query = test_group_record("MinTx_c0_g1_i3", b"AAACCC");
+        phased_query.header = format!(
+            "{} exact_overlap_path=1 path_record_count=4 \
+             path_records=MinTx_c0_g1_i1,MinTx_c0_g1_i2,MinTx_c0_g1_i3,MinTx_c0_g1_i4 \
+             path_orientations=+,+,+,+ path_min_pair_support=1",
+            phased_query.name
+        );
+        let mut phased_stats = ComponentSpanningStats::default();
+        let phased_protected = rescue_final_continuous_cover_reference_records(
+            vec![coverer],
+            vec![phased_query],
+            4,
+            2,
+            93,
+            &mut phased_stats,
+        );
+        assert_eq!(phased_protected.len(), 2);
+        assert_eq!(
+            phased_stats.final_fragment_pattern_continuous_cover_phased_protected_records,
+            1
+        );
     }
 
     #[test]
