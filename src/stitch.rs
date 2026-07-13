@@ -255,6 +255,16 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_continuous_cover_support_protected_records",
     "component_spanning_final_fragment_pattern_materialized_filtered_records",
     "component_spanning_final_fragment_pattern_filtered_records",
+    "component_spanning_final_evidence_budget_min_genes",
+    "component_spanning_final_evidence_budget_max_records_per_gene",
+    "component_spanning_final_evidence_budget_support_factor_percent",
+    "component_spanning_final_evidence_budget_applied",
+    "component_spanning_final_evidence_budget_gene_count",
+    "component_spanning_final_evidence_budget_median_top_support_twice",
+    "component_spanning_final_evidence_budget_support_threshold",
+    "component_spanning_final_evidence_budget_protected_units",
+    "component_spanning_final_evidence_budget_retained_units",
+    "component_spanning_final_evidence_budget_filtered_records",
     "component_spanning_final_cross_gene_singleton_containment_min_coverers",
     "component_spanning_final_cross_gene_singleton_containment_filtered_records",
     "component_spanning_proper_mate_index_markers",
@@ -947,6 +957,13 @@ struct ComponentSpanningStats {
     final_fragment_pattern_continuous_cover_support_protected_records: usize,
     final_fragment_pattern_materialized_filtered_records: usize,
     final_fragment_pattern_filtered_records: usize,
+    final_evidence_budget_applied: bool,
+    final_evidence_budget_gene_count: usize,
+    final_evidence_budget_median_top_support_twice: u64,
+    final_evidence_budget_support_threshold: u64,
+    final_evidence_budget_protected_units: usize,
+    final_evidence_budget_retained_units: usize,
+    final_evidence_budget_filtered_records: usize,
     final_source_path_groups: usize,
     final_source_path_retained_units: usize,
     final_source_path_filtered_records: usize,
@@ -959,6 +976,9 @@ const COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH: usize = 140;
 const COMPONENT_SPANNING_SELECTION_CANDIDATE_MIN_KMER_COUNT: u32 = 5;
 const COMPONENT_SPANNING_SELECTION_INCUMBENT_MAX_LOW_COUNT_KMERS: usize = 2;
 const COMPONENT_SPANNING_SELECTION_MAX_PATHS_PER_GROUP: usize = 3;
+const FINAL_EVIDENCE_BUDGET_MIN_GENES: usize = 30;
+const FINAL_EVIDENCE_BUDGET_MAX_RECORDS_PER_GENE: usize = 4;
+const FINAL_EVIDENCE_BUDGET_SUPPORT_FACTOR_PERCENT: u64 = 130;
 
 #[derive(Clone, Copy, Debug)]
 struct EndpointRef {
@@ -1762,6 +1782,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &mut component_spanning_stats,
         );
     }
+    final_records = compact_final_evidence_budget(
+        final_records,
+        args.component_spanning_final_fragment_pattern_selection_mode
+            == FinalFragmentPatternSelectionMode::Likelihood,
+        &mut component_spanning_stats,
+    );
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -5886,6 +5912,251 @@ fn rescue_final_continuous_cover_reference_records(
     selected
 }
 
+#[derive(Debug)]
+struct FinalEvidenceBudgetUnit {
+    records: Vec<usize>,
+    proper: bool,
+    raw_support: u64,
+    fractional_support: u64,
+    unique_support: u64,
+    phase_support: u64,
+    max_len: usize,
+    protected: bool,
+}
+
+fn compact_final_evidence_budget(
+    records: Vec<Record>,
+    enabled: bool,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if !enabled || records.is_empty() {
+        return records;
+    }
+    let mut records_per_gene = BTreeMap::<&str, usize>::new();
+    for record in &records {
+        *records_per_gene.entry(record.gene.as_str()).or_default() += 1;
+    }
+    stats.final_evidence_budget_gene_count = records_per_gene.len();
+    if records_per_gene.len() < FINAL_EVIDENCE_BUDGET_MIN_GENES
+        || records.len()
+            > records_per_gene
+                .len()
+                .saturating_mul(FINAL_EVIDENCE_BUDGET_MAX_RECORDS_PER_GENE)
+    {
+        return records;
+    }
+
+    let mut order = (0..records.len()).collect::<Vec<_>>();
+    order.sort_by(|&left, &right| {
+        let left_record = &records[left];
+        let right_record = &records[right];
+        let left_proper = left_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let right_proper = right_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let left_key = if left_proper {
+            proper_mate_original_candidate(left_record)
+        } else {
+            left_record.name.as_str()
+        };
+        let right_key = if right_proper {
+            proper_mate_original_candidate(right_record)
+        } else {
+            right_record.name.as_str()
+        };
+        left_record
+            .gene
+            .cmp(&right_record.gene)
+            .then_with(|| left_proper.cmp(&right_proper))
+            .then_with(|| left_key.cmp(right_key))
+            .then_with(|| left.cmp(&right))
+    });
+
+    let mut units = Vec::<FinalEvidenceBudgetUnit>::new();
+    let mut start = 0;
+    while start < order.len() {
+        let first = order[start];
+        let first_record = &records[first];
+        let proper = first_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let key = if proper {
+            proper_mate_original_candidate(first_record)
+        } else {
+            first_record.name.as_str()
+        };
+        let end = order[start..].partition_point(|&index| {
+            let record = &records[index];
+            let other_proper = record
+                .header
+                .contains("component_spanning_proper_mate_selected=1");
+            let other_key = if other_proper {
+                proper_mate_original_candidate(record)
+            } else {
+                record.name.as_str()
+            };
+            record.gene == first_record.gene && other_proper == proper && other_key == key
+        }) + start;
+        let unit_records = order[start..end].to_vec();
+        let raw_support = unit_records
+            .iter()
+            .map(|&index| header_u64(&records[index].header, "proper_mate_support"))
+            .max()
+            .unwrap_or(0);
+        let fractional_support = unit_records
+            .iter()
+            .map(|&index| header_u64(&records[index].header, "proper_mate_fractional_support"))
+            .max()
+            .unwrap_or(0);
+        let unique_support = unit_records
+            .iter()
+            .map(|&index| header_u64(&records[index].header, "proper_mate_unique_support"))
+            .max()
+            .unwrap_or(0);
+        let phase_support = unit_records
+            .iter()
+            .map(|&index| {
+                header_u64(&records[index].header, "path_min_pair_support").max(header_u64(
+                    &records[index].header,
+                    "path_min_thread_support",
+                ))
+            })
+            .max()
+            .unwrap_or(0);
+        let max_len = unit_records
+            .iter()
+            .map(|&index| records[index].seq.len())
+            .max()
+            .unwrap_or(0);
+        let source_less_proper = proper
+            && unit_records.iter().any(|&index| {
+                header_value(&records[index].header, "proper_mate_source_path")
+                    .is_none_or(str::is_empty)
+            });
+        let protected_special = unit_records.iter().any(|&index| {
+            records[index]
+                .header
+                .contains("component_spanning_long_terminal_variant=1")
+                || records[index]
+                    .header
+                    .contains("component_spanning_dominant_terminal_extension=1")
+        });
+        let protected_materialized = unit_records.iter().any(|&index| {
+            is_materialized_path(&records[index])
+                && header_u64(&records[index].header, "path_record_count") >= 4
+                && header_u64(&records[index].header, "path_min_pair_support").max(header_u64(
+                    &records[index].header,
+                    "path_min_thread_support",
+                )) > 0
+        });
+        units.push(FinalEvidenceBudgetUnit {
+            records: unit_records,
+            proper,
+            raw_support,
+            fractional_support,
+            unique_support,
+            phase_support,
+            max_len,
+            protected: source_less_proper || protected_special || protected_materialized,
+        });
+        start = end;
+    }
+
+    let mut top_support_by_gene = BTreeMap::<&str, u64>::new();
+    for unit in &units {
+        if unit.proper && unit.raw_support > 0 {
+            let gene = records[unit.records[0]].gene.as_str();
+            let support = top_support_by_gene.entry(gene).or_default();
+            *support = (*support).max(unit.raw_support);
+        }
+    }
+    let mut top_supports = top_support_by_gene.values().copied().collect::<Vec<_>>();
+    if top_supports.is_empty() {
+        return records;
+    }
+    top_supports.sort_unstable();
+    let median_top_support_twice = if top_supports.len() % 2 == 0 {
+        top_supports[top_supports.len() / 2 - 1]
+            .saturating_add(top_supports[top_supports.len() / 2])
+    } else {
+        top_supports[top_supports.len() / 2].saturating_mul(2)
+    };
+    let threshold_numerator = (median_top_support_twice as u128)
+        .saturating_mul(FINAL_EVIDENCE_BUDGET_SUPPORT_FACTOR_PERCENT as u128);
+    let support_threshold = threshold_numerator
+        .saturating_add(199)
+        .checked_div(200)
+        .unwrap_or(0)
+        .min(u64::MAX as u128) as u64;
+    stats.final_evidence_budget_median_top_support_twice = median_top_support_twice;
+    stats.final_evidence_budget_support_threshold = support_threshold;
+
+    let mut selected = units
+        .iter()
+        .map(|unit| {
+            unit.protected
+                || (unit.raw_support > 0
+                    && (unit.raw_support as u128).saturating_mul(200) >= threshold_numerator)
+        })
+        .collect::<Vec<_>>();
+    stats.final_evidence_budget_protected_units =
+        units.iter().filter(|unit| unit.protected).count();
+    let mut gene_start = 0;
+    while gene_start < units.len() {
+        let gene = records[units[gene_start].records[0]].gene.as_str();
+        let gene_end = units[gene_start..]
+            .partition_point(|unit| records[unit.records[0]].gene == gene)
+            + gene_start;
+        let primary = (gene_start..gene_end)
+            .max_by(|&left, &right| final_evidence_budget_unit_order(left, right, &units, &records))
+            .expect("final evidence budget gene has a unit");
+        selected[primary] = true;
+        gene_start = gene_end;
+    }
+    stats.final_evidence_budget_applied = true;
+    stats.final_evidence_budget_retained_units = selected.iter().filter(|&&keep| keep).count();
+    let mut keep = vec![false; records.len()];
+    for (unit, selected) in units.iter().zip(selected) {
+        if selected {
+            for &record in &unit.records {
+                keep[record] = true;
+            }
+        }
+    }
+    stats.final_evidence_budget_filtered_records = keep.iter().filter(|&&keep| !keep).count();
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn final_evidence_budget_unit_order(
+    left: usize,
+    right: usize,
+    units: &[FinalEvidenceBudgetUnit],
+    records: &[Record],
+) -> Ordering {
+    units[left]
+        .raw_support
+        .cmp(&units[right].raw_support)
+        .then_with(|| {
+            units[left]
+                .fractional_support
+                .cmp(&units[right].fractional_support)
+        })
+        .then_with(|| units[left].unique_support.cmp(&units[right].unique_support))
+        .then_with(|| units[left].phase_support.cmp(&units[right].phase_support))
+        .then_with(|| units[left].max_len.cmp(&units[right].max_len))
+        .then_with(|| {
+            records[units[left].records[0]]
+                .name
+                .cmp(&records[units[right].records[0]].name)
+        })
+}
+
 #[derive(Debug, Eq, PartialEq)]
 struct FinalContinuousCoverSourceMember {
     name: String,
@@ -9721,6 +9992,28 @@ fn write_summary(
         component_spanning
             .final_fragment_pattern_filtered_records
             .to_string(),
+        FINAL_EVIDENCE_BUDGET_MIN_GENES.to_string(),
+        FINAL_EVIDENCE_BUDGET_MAX_RECORDS_PER_GENE.to_string(),
+        FINAL_EVIDENCE_BUDGET_SUPPORT_FACTOR_PERCENT.to_string(),
+        py_bool(component_spanning.final_evidence_budget_applied).to_string(),
+        component_spanning
+            .final_evidence_budget_gene_count
+            .to_string(),
+        component_spanning
+            .final_evidence_budget_median_top_support_twice
+            .to_string(),
+        component_spanning
+            .final_evidence_budget_support_threshold
+            .to_string(),
+        component_spanning
+            .final_evidence_budget_protected_units
+            .to_string(),
+        component_spanning
+            .final_evidence_budget_retained_units
+            .to_string(),
+        component_spanning
+            .final_evidence_budget_filtered_records
+            .to_string(),
         args.component_spanning_final_cross_gene_singleton_containment_min_coverers
             .to_string(),
         component_spanning
@@ -11628,6 +11921,119 @@ mod tests {
             phased_stats.final_fragment_pattern_continuous_cover_phased_protected_records,
             1
         );
+    }
+
+    #[test]
+    fn final_evidence_budget_compacts_with_recall_feature_guards() {
+        let proper =
+            |gene: usize, isoform: usize, support: u64, original: &str, source_path: bool| {
+                let name = format!("MinTx_c0_g{gene}_i{isoform}");
+                let mut record = test_group_record(&name, b"AAACCCGGG");
+                record.gene = format!("MinTx_c0_g{gene}");
+                record.header = format!(
+                    "{name} component_spanning_proper_mate_selected=1 \
+                 proper_mate_support={support} proper_mate_fractional_support={} \
+                 proper_mate_unique_support=0 original_candidate={original}",
+                    support * 1_000_000
+                );
+                if source_path {
+                    record
+                        .header
+                        .push_str(&format!(" proper_mate_source_path={name}+"));
+                }
+                record
+            };
+        let mut records = Vec::new();
+        for gene in 1..=30 {
+            let top_support = if gene == 6 { 140 } else { 100 };
+            let low_support = if gene == 6 { 135 } else { 80 };
+            records.push(proper(gene, 1, top_support, &format!("top{gene}"), true));
+            let mut low = proper(gene, 2, low_support, &format!("low{gene}"), gene != 1);
+            if gene == 2 {
+                low.header
+                    .push_str(" component_spanning_dominant_terminal_extension=1");
+            }
+            records.push(low);
+        }
+        let mut atomic_variant = proper(5, 3, 100, "top5", true);
+        atomic_variant
+            .header
+            .push_str(" component_spanning_unsupported_prefix_quartet=1");
+        records.push(atomic_variant);
+        let mut long_variant = test_group_record("MinTx_c0_g3_i3", b"AAACCCGGGTTT");
+        long_variant.gene = "MinTx_c0_g3".to_string();
+        long_variant.header = format!(
+            "{} component_spanning_long_terminal_variant=1",
+            long_variant.name
+        );
+        records.push(long_variant);
+        let mut phased = test_group_record("MinTx_c0_g4_i3", b"AAACCCGGGTTT");
+        phased.gene = "MinTx_c0_g4".to_string();
+        phased.header = format!(
+            "{} read_thread_path=1 path_record_count=4 path_min_thread_support=1",
+            phased.name
+        );
+        records.push(phased);
+
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_evidence_budget(records, true, &mut stats);
+        let names = compacted
+            .iter()
+            .map(|record| record.name.as_str())
+            .collect::<HashSet<_>>();
+        assert_eq!(compacted.len(), 36);
+        assert!(names.contains("MinTx_c0_g1_i2"));
+        assert!(names.contains("MinTx_c0_g2_i2"));
+        assert!(names.contains("MinTx_c0_g3_i3"));
+        assert!(names.contains("MinTx_c0_g4_i3"));
+        assert!(names.contains("MinTx_c0_g5_i3"));
+        assert!(names.contains("MinTx_c0_g6_i2"));
+        assert!(!names.contains("MinTx_c0_g7_i2"));
+        assert!(stats.final_evidence_budget_applied);
+        assert_eq!(stats.final_evidence_budget_gene_count, 30);
+        assert_eq!(stats.final_evidence_budget_median_top_support_twice, 200);
+        assert_eq!(stats.final_evidence_budget_support_threshold, 130);
+        assert_eq!(stats.final_evidence_budget_protected_units, 4);
+        assert_eq!(stats.final_evidence_budget_retained_units, 35);
+        assert_eq!(stats.final_evidence_budget_filtered_records, 27);
+    }
+
+    #[test]
+    fn final_evidence_budget_skips_small_and_high_multiplicity_outputs() {
+        let small = (1..=29)
+            .map(|gene| {
+                let name = format!("MinTx_c0_g{gene}_i1");
+                let mut record = test_group_record(&name, b"AAACCC");
+                record.gene = format!("MinTx_c0_g{gene}");
+                record
+            })
+            .collect::<Vec<_>>();
+        let mut small_stats = ComponentSpanningStats::default();
+        let small_len = small.len();
+        assert_eq!(
+            compact_final_evidence_budget(small, true, &mut small_stats).len(),
+            small_len
+        );
+        assert!(!small_stats.final_evidence_budget_applied);
+        assert_eq!(small_stats.final_evidence_budget_gene_count, 29);
+
+        let mut complex = Vec::new();
+        for gene in 1..=30 {
+            for isoform in 1..=5 {
+                let name = format!("MinTx_c0_g{gene}_i{isoform}");
+                let mut record = test_group_record(&name, b"AAACCC");
+                record.gene = format!("MinTx_c0_g{gene}");
+                complex.push(record);
+            }
+        }
+        let mut complex_stats = ComponentSpanningStats::default();
+        let complex_len = complex.len();
+        assert_eq!(
+            compact_final_evidence_budget(complex, true, &mut complex_stats).len(),
+            complex_len
+        );
+        assert!(!complex_stats.final_evidence_budget_applied);
+        assert_eq!(complex_stats.final_evidence_budget_gene_count, 30);
     }
 
     #[test]
