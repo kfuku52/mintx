@@ -196,6 +196,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support",
     "component_spanning_proper_mate_fragment_equivalent_containment_filtered_candidates",
     "component_spanning_proper_mate_fragment_equivalent_containment_residual_protected_candidates",
+    "component_spanning_final_containment_min_coverers",
+    "component_spanning_final_containment_max_coverer_added_bases",
+    "component_spanning_final_containment_filtered_records",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -431,6 +434,12 @@ pub struct StitchArgs {
     #[arg(long, default_value_t = 0)]
     pub component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support:
         u64,
+    /// Minimum retained exact containers required to compact one final-output unit. Zero disables compaction.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_final_containment_min_coverers: usize,
+    /// Maximum extra bases in each final-output container.
+    #[arg(long, default_value_t = 200)]
+    pub component_spanning_final_containment_max_coverer_added_bases: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -707,6 +716,7 @@ struct ComponentSpanningStats {
     proper_mate_path_kmer_dominance_filtered_candidates: usize,
     proper_mate_fragment_equivalent_containment_filtered_candidates: usize,
     proper_mate_fragment_equivalent_containment_residual_protected_candidates: usize,
+    final_containment_filtered_records: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -841,6 +851,8 @@ pub(crate) fn run_continuous_full(
             250,
         component_spanning_proper_mate_fragment_equivalent_containment_max_residual_pair_support:
             0,
+        component_spanning_final_containment_min_coverers: 4,
+        component_spanning_final_containment_max_coverer_added_bases: 200,
         scan_revcomp_reads: true,
     })
 }
@@ -1437,6 +1449,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &component_read_kmer_counts,
         &component_spanning_singleton_kmers,
         &args,
+    );
+    let final_records = compact_bounded_final_containments(
+        final_records,
+        args.component_spanning_final_containment_min_coverers,
+        args.component_spanning_final_containment_max_coverer_added_bases,
+        &mut component_spanning_stats,
     );
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -3964,6 +3982,13 @@ struct ProperMateFragmentUnit {
     max_len: usize,
 }
 
+#[derive(Debug)]
+struct FinalContainmentUnit {
+    records: Vec<usize>,
+    max_len: usize,
+    proper_mate_support: u64,
+}
+
 fn proper_mate_original_candidate(record: &Record) -> &str {
     header_value(&record.header, "original_candidate").unwrap_or(record.name.as_str())
 }
@@ -4891,10 +4916,18 @@ fn fragment_unit_contains(
     container: &ProperMateFragmentUnit,
     query: &ProperMateFragmentUnit,
 ) -> bool {
-    query.records.iter().all(|&query_index| {
+    record_units_contain(records, &container.records, &query.records)
+}
+
+fn record_units_contain(
+    records: &[Record],
+    container_records: &[usize],
+    query_records: &[usize],
+) -> bool {
+    query_records.iter().all(|&query_index| {
         let query_sequence = &records[query_index].seq;
         let reverse_query = dna::revcomp(query_sequence);
-        container.records.iter().any(|&container_index| {
+        container_records.iter().any(|&container_index| {
             let container_sequence = &records[container_index].seq;
             container_sequence.len() >= query_sequence.len()
                 && (container_sequence
@@ -4905,6 +4938,130 @@ fn fragment_unit_contains(
                         .any(|window| window == reverse_query))
         })
     })
+}
+
+fn compact_bounded_final_containments(
+    records: Vec<Record>,
+    min_coverers: usize,
+    max_coverer_added_bases: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_coverers == 0 {
+        return records;
+    }
+    let mut candidates = (0..records.len()).collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        let left_record = &records[left];
+        let right_record = &records[right];
+        let left_proper = left_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let right_proper = right_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let left_key = if left_proper {
+            proper_mate_original_candidate(left_record)
+        } else {
+            left_record.name.as_str()
+        };
+        let right_key = if right_proper {
+            proper_mate_original_candidate(right_record)
+        } else {
+            right_record.name.as_str()
+        };
+        left_record
+            .gene
+            .cmp(&right_record.gene)
+            .then_with(|| left_proper.cmp(&right_proper))
+            .then_with(|| left_key.cmp(right_key))
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut gene_start = 0;
+    while gene_start < candidates.len() {
+        let gene = records[candidates[gene_start]].gene.as_str();
+        let gene_end = candidates[gene_start..]
+            .partition_point(|&index| records[index].gene == gene)
+            + gene_start;
+        let mut units = Vec::<FinalContainmentUnit>::new();
+        let mut start = gene_start;
+        while start < gene_end {
+            let first = candidates[start];
+            let first_record = &records[first];
+            let proper = first_record
+                .header
+                .contains("component_spanning_proper_mate_selected=1");
+            let key = if proper {
+                proper_mate_original_candidate(first_record)
+            } else {
+                first_record.name.as_str()
+            };
+            let end = candidates[start..gene_end].partition_point(|&index| {
+                let record = &records[index];
+                let other_proper = record
+                    .header
+                    .contains("component_spanning_proper_mate_selected=1");
+                let other_key = if other_proper {
+                    proper_mate_original_candidate(record)
+                } else {
+                    record.name.as_str()
+                };
+                other_proper == proper && other_key == key
+            }) + start;
+            let unit_records = candidates[start..end].to_vec();
+            units.push(FinalContainmentUnit {
+                max_len: unit_records
+                    .iter()
+                    .map(|&index| records[index].seq.len())
+                    .max()
+                    .unwrap_or(0),
+                proper_mate_support: header_u64(&records[first].header, "proper_mate_support"),
+                records: unit_records,
+            });
+            start = end;
+        }
+        let mut order = (0..units.len()).collect::<Vec<_>>();
+        order.sort_by(|&left, &right| {
+            units[right]
+                .max_len
+                .cmp(&units[left].max_len)
+                .then_with(|| {
+                    units[right]
+                        .proper_mate_support
+                        .cmp(&units[left].proper_mate_support)
+                })
+                .then_with(|| left.cmp(&right))
+        });
+        let mut retained = Vec::<usize>::new();
+        for unit_index in order {
+            let query = &units[unit_index];
+            let dominated = retained
+                .iter()
+                .copied()
+                .filter(|&retained_index| {
+                    let coverer = &units[retained_index];
+                    coverer.max_len <= query.max_len.saturating_add(max_coverer_added_bases)
+                        && record_units_contain(&records, &coverer.records, &query.records)
+                })
+                .take(min_coverers)
+                .count()
+                == min_coverers;
+            if dominated {
+                for &record in &query.records {
+                    keep[record] = false;
+                }
+                stats.final_containment_filtered_records += query.records.len();
+            } else {
+                retained.push(unit_index);
+            }
+        }
+        gene_start = gene_end;
+    }
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
 }
 
 fn proper_mate_rank_order(
@@ -6401,6 +6558,13 @@ fn write_summary(
         component_spanning
             .proper_mate_fragment_equivalent_containment_residual_protected_candidates
             .to_string(),
+        args.component_spanning_final_containment_min_coverers
+            .to_string(),
+        args.component_spanning_final_containment_max_coverer_added_bases
+            .to_string(),
+        component_spanning
+            .final_containment_filtered_records
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -7226,6 +7390,83 @@ mod tests {
             1
         );
         assert_eq!(stats.proper_mate_selected_candidates, compacted.len());
+    }
+
+    #[test]
+    fn final_containment_compacts_cross_class_units_and_preserves_long_flanks() {
+        let record = |name: &str, gene: usize, sequence: &[u8], header: &str| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = format!("MinTx_c0_g{gene}");
+            record.header = format!("{name} {header}");
+            record
+        };
+        let mut records = vec![
+            record(
+                "MinTx_c0_g1_i1",
+                1,
+                b"AAACCC",
+                "component_spanning_proper_mate_selected=1 \
+                 proper_mate_support=10 original_candidate=query",
+            ),
+            record(
+                "MinTx_c0_g1_i2",
+                1,
+                b"ACGTAC",
+                "component_spanning_proper_mate_selected=1 \
+                 proper_mate_support=10 original_candidate=query",
+            ),
+        ];
+        for (isoform, sequence) in [
+            b"AAACCCTACGTAC".as_slice(),
+            b"TAAACCCACGTACA",
+            b"GGAAACCCACGTACGG",
+            b"CCAAACCCACGTACCC",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            records.push(record(
+                &format!("MinTx_c0_g1_i{}", isoform + 3),
+                1,
+                sequence,
+                if isoform % 2 == 0 {
+                    "read_thread_path=1"
+                } else {
+                    "exact_overlap_path=1"
+                },
+            ));
+        }
+        records.push(record("MinTx_c0_g2_i1", 2, b"AAACCC", "read_thread_path=1"));
+        for (isoform, sequence) in [
+            b"TAAACCCT".as_slice(),
+            b"GGAAACCCGG",
+            b"AAACCCAAA",
+            b"TTTTTTTTTTTTTTTTTTTTTTTTTTTAAACCC",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            records.push(record(
+                &format!("MinTx_c0_g2_i{}", isoform + 2),
+                2,
+                sequence,
+                "component_source=1",
+            ));
+        }
+        let original_len = records.len();
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_bounded_final_containments(records, 4, 20, &mut stats);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g2_i1"));
+        assert_eq!(stats.final_containment_filtered_records, 2);
+        assert_eq!(compacted.len(), original_len - 2);
     }
 
     #[test]
