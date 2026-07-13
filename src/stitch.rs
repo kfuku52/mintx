@@ -215,6 +215,7 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_selection_mode",
     "component_spanning_final_fragment_pattern_likelihood_penalty_milli",
     "component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli",
+    "component_spanning_final_fragment_pattern_protection_mode",
     "component_spanning_final_fragment_pattern_protected_longest_proper_units",
     "component_spanning_final_fragment_pattern_protected_length_slack_bases",
     "component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases",
@@ -286,11 +287,26 @@ pub enum FinalFragmentPatternSelectionMode {
     Likelihood,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum FinalFragmentPatternProtectionMode {
+    Evidence,
+    SourcePath,
+}
+
 impl FinalFragmentPatternSelectionMode {
     fn name(self) -> &'static str {
         match self {
             Self::Greedy => "greedy",
             Self::Likelihood => "likelihood",
+        }
+    }
+}
+
+impl FinalFragmentPatternProtectionMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Evidence => "evidence",
+            Self::SourcePath => "source-path",
         }
     }
 }
@@ -541,6 +557,10 @@ pub struct StitchArgs {
     /// Minimum thousandths of a removed unit's pair-class credits that one selected unit must explain. Zero disables single-cover rescue.
     #[arg(long, default_value_t = 992)]
     pub component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: u64,
+    /// Candidate family used to choose paths protected from likelihood pruning.
+    #[arg(long, value_enum, default_value_t = FinalFragmentPatternProtectionMode::Evidence)]
+    pub component_spanning_final_fragment_pattern_protection_mode:
+        FinalFragmentPatternProtectionMode,
     /// Longest proper-mate path units protected per gene before final fragment-pattern selection.
     #[arg(long, default_value_t = 3)]
     pub component_spanning_final_fragment_pattern_protected_longest_proper_units: usize,
@@ -1005,6 +1025,8 @@ pub(crate) fn run_continuous_full(
             FinalFragmentPatternSelectionMode::Likelihood,
         component_spanning_final_fragment_pattern_likelihood_penalty_milli: 200,
         component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: 992,
+        component_spanning_final_fragment_pattern_protection_mode:
+            FinalFragmentPatternProtectionMode::Evidence,
         component_spanning_final_fragment_pattern_protected_longest_proper_units: 3,
         component_spanning_final_fragment_pattern_protected_length_slack_bases: 35,
         component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 75,
@@ -5569,6 +5591,7 @@ fn final_path_kmer_terminal_signatures_separated(
 struct FinalFragmentPatternUnit {
     records: Vec<usize>,
     proper: bool,
+    source_path: Option<String>,
     max_len: usize,
     support: ProperMateSupport,
     kmers: Vec<u64>,
@@ -5625,6 +5648,7 @@ fn compact_final_fragment_patterns(
         args.component_spanning_final_fragment_pattern_selection_mode,
         args.component_spanning_final_fragment_pattern_likelihood_penalty_milli,
         args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli,
+        args.component_spanning_final_fragment_pattern_protection_mode,
         args.component_spanning_proper_mate_min_span
             .saturating_add(args.component_spanning_proper_mate_max_span)
             / 2,
@@ -5644,6 +5668,7 @@ fn compact_final_fragment_pattern_units(
     selection_mode: FinalFragmentPatternSelectionMode,
     likelihood_penalty_milli: u64,
     likelihood_min_single_cover_milli: u64,
+    protection_mode: FinalFragmentPatternProtectionMode,
     effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
@@ -5731,6 +5756,16 @@ fn compact_final_fragment_pattern_units(
             .filter_map(|&record| support.get(record).copied())
             .max_by_key(|score| (score.unique, score.fractional, score.raw))
             .unwrap_or_default();
+        let source_path = proper
+            .then(|| header_value(&records[unit_records[0]].header, "proper_mate_source_path"))
+            .flatten()
+            .filter(|source_path| {
+                unit_records.iter().all(|&record| {
+                    header_value(&records[record].header, "proper_mate_source_path")
+                        == Some(*source_path)
+                })
+            })
+            .map(str::to_owned);
         units.push(FinalFragmentPatternUnit {
             max_len: unit_records
                 .iter()
@@ -5739,6 +5774,7 @@ fn compact_final_fragment_pattern_units(
                 .unwrap_or(0),
             records: unit_records,
             proper,
+            source_path,
             support: unit_support,
             kmers,
             classes: unit_classes,
@@ -5753,6 +5789,7 @@ fn compact_final_fragment_pattern_units(
             classes,
             likelihood_penalty_milli,
             likelihood_min_single_cover_milli,
+            protection_mode,
             effective_fragment_span,
             protected_longest_proper_units,
             protected_length_slack_bases,
@@ -5963,6 +6000,7 @@ fn compact_final_fragment_pattern_likelihood_units(
     classes: &[ProperMateEquivalenceClass],
     penalty_milli: u64,
     min_single_cover_milli: u64,
+    protection_mode: FinalFragmentPatternProtectionMode,
     effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
@@ -6019,6 +6057,7 @@ fn compact_final_fragment_pattern_likelihood_units(
         let protected = protected_final_fragment_pattern_units(
             &proper_units,
             units,
+            protection_mode,
             protected_longest_proper_units,
             protected_length_slack_bases,
             protected_length_cluster_separation_bases,
@@ -6129,21 +6168,36 @@ fn final_fragment_unit_has_single_cover(
 fn protected_final_fragment_pattern_units(
     proper_units: &[usize],
     units: &[FinalFragmentPatternUnit],
+    protection_mode: FinalFragmentPatternProtectionMode,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
     protected_length_cluster_separation_bases: usize,
 ) -> HashSet<usize> {
     let mut protected = HashSet::<usize>::new();
     let mut available = proper_units.iter().copied().collect::<HashSet<_>>();
+    let preferred = final_fragment_pattern_protection_candidates(
+        proper_units,
+        units,
+        protection_mode,
+        protected_length_cluster_separation_bases,
+    );
     for _ in 0..protected_longest_proper_units.min(proper_units.len()) {
-        let longest = proper_units
+        let pool = if preferred
+            .iter()
+            .any(|unit_index| available.contains(unit_index))
+        {
+            preferred.as_slice()
+        } else {
+            proper_units
+        };
+        let longest = pool
             .iter()
             .copied()
             .filter(|unit_index| available.contains(unit_index))
             .map(|unit_index| units[unit_index].max_len)
             .max()
             .expect("protected proper unit has an available path");
-        let unit_index = proper_units
+        let unit_index = pool
             .iter()
             .copied()
             .filter(|&unit_index| {
@@ -6153,7 +6207,9 @@ fn protected_final_fragment_pattern_units(
                         .saturating_add(protected_length_slack_bases)
                         >= longest
             })
-            .max_by(|&left, &right| final_fragment_pattern_evidence_order(left, right, units))
+            .max_by(|&left, &right| {
+                final_fragment_pattern_protection_order(left, right, units, protection_mode)
+            })
             .expect("protected proper unit has a ranked path");
         protected.insert(unit_index);
         available.remove(&unit_index);
@@ -6195,6 +6251,85 @@ fn protected_final_fragment_pattern_units(
         cluster_start = cluster_end;
     }
     protected
+}
+
+fn final_fragment_pattern_protection_order(
+    left: usize,
+    right: usize,
+    units: &[FinalFragmentPatternUnit],
+    protection_mode: FinalFragmentPatternProtectionMode,
+) -> Ordering {
+    let source_simplicity = || {
+        let source_members = |unit_index: usize| {
+            units[unit_index]
+                .source_path
+                .as_deref()
+                .map_or(usize::MAX, |path| path.split(',').count())
+        };
+        source_members(right).cmp(&source_members(left))
+    };
+    match protection_mode {
+        FinalFragmentPatternProtectionMode::Evidence => {
+            final_fragment_pattern_evidence_order(left, right, units)
+        }
+        FinalFragmentPatternProtectionMode::SourcePath => source_simplicity()
+            .then_with(|| final_fragment_pattern_evidence_order(left, right, units)),
+    }
+}
+
+fn final_fragment_pattern_protection_candidates(
+    proper_units: &[usize],
+    units: &[FinalFragmentPatternUnit],
+    protection_mode: FinalFragmentPatternProtectionMode,
+    length_cluster_separation_bases: usize,
+) -> Vec<usize> {
+    if protection_mode == FinalFragmentPatternProtectionMode::Evidence {
+        return proper_units.to_vec();
+    }
+
+    let mut source_groups = BTreeMap::<String, Vec<usize>>::new();
+    let mut candidates = Vec::<usize>::new();
+    for &unit_index in proper_units {
+        if let Some(source_path) = &units[unit_index].source_path {
+            source_groups
+                .entry(source_path.clone())
+                .or_default()
+                .push(unit_index);
+        } else {
+            candidates.push(unit_index);
+        }
+    }
+    for mut group in source_groups.into_values() {
+        group.sort_by(|&left, &right| {
+            units[right]
+                .max_len
+                .cmp(&units[left].max_len)
+                .then_with(|| left.cmp(&right))
+        });
+        let mut longest_cluster_end = 1;
+        while longest_cluster_end < group.len()
+            && (length_cluster_separation_bases == 0
+                || units[group[longest_cluster_end - 1]]
+                    .max_len
+                    .saturating_sub(units[group[longest_cluster_end]].max_len)
+                    < length_cluster_separation_bases)
+        {
+            longest_cluster_end += 1;
+        }
+        let representative = group[..longest_cluster_end]
+            .iter()
+            .copied()
+            .max_by(|&left, &right| {
+                units[right]
+                    .max_len
+                    .cmp(&units[left].max_len)
+                    .then_with(|| final_fragment_pattern_evidence_order(left, right, units))
+            })
+            .expect("source-path protection group contains a unit");
+        candidates.push(representative);
+    }
+    candidates.sort_unstable();
+    candidates
 }
 
 fn final_fragment_pattern_evidence_order(
@@ -8465,6 +8600,9 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli
             .to_string(),
+        args.component_spanning_final_fragment_pattern_protection_mode
+            .name()
+            .to_string(),
         args.component_spanning_final_fragment_pattern_protected_longest_proper_units
             .to_string(),
         args.component_spanning_final_fragment_pattern_protected_length_slack_bases
@@ -9712,6 +9850,7 @@ mod tests {
             FinalFragmentPatternSelectionMode::Greedy,
             1000,
             0,
+            FinalFragmentPatternProtectionMode::Evidence,
             260,
             1,
             0,
@@ -9768,6 +9907,7 @@ mod tests {
             FinalFragmentPatternSelectionMode::Greedy,
             1000,
             0,
+            FinalFragmentPatternProtectionMode::Evidence,
             260,
             1,
             0,
@@ -9815,6 +9955,7 @@ mod tests {
             FinalFragmentPatternSelectionMode::Greedy,
             1000,
             0,
+            FinalFragmentPatternProtectionMode::Evidence,
             260,
             1,
             0,
@@ -9828,6 +9969,61 @@ mod tests {
             .any(|record| record.name == "MinTx_c0_g1_i3"));
         assert_eq!(stats.final_fragment_pattern_retained_proper_units, 2);
         assert_eq!(stats.final_fragment_pattern_filtered_records, 0);
+    }
+
+    #[test]
+    fn final_fragment_source_path_protection_diversifies_short_representatives() {
+        let unit = |record, source_path: &str, max_len, fractional| FinalFragmentPatternUnit {
+            records: vec![record],
+            proper: true,
+            source_path: Some(source_path.to_string()),
+            max_len,
+            support: ProperMateSupport {
+                raw: 10,
+                unique: 0,
+                fractional,
+            },
+            kmers: Vec::new(),
+            classes: Vec::new(),
+        };
+        let units = vec![
+            unit(0, "source_a+", 100, 30),
+            unit(1, "source_a+", 90, 20),
+            unit(2, "source_b+", 80, 10),
+        ];
+        let evidence = protected_final_fragment_pattern_units(
+            &[0, 1, 2],
+            &units,
+            FinalFragmentPatternProtectionMode::Evidence,
+            2,
+            100,
+            0,
+        );
+        assert_eq!(evidence, HashSet::from([0, 1]));
+
+        let source_path = protected_final_fragment_pattern_units(
+            &[0, 1, 2],
+            &units,
+            FinalFragmentPatternProtectionMode::SourcePath,
+            2,
+            100,
+            0,
+        );
+        assert_eq!(source_path, HashSet::from([1, 2]));
+
+        let simple_units = vec![
+            unit(0, "source_a+,source_b-", 100, 30),
+            unit(1, "source_c+", 90, 10),
+        ];
+        let simple = protected_final_fragment_pattern_units(
+            &[0, 1],
+            &simple_units,
+            FinalFragmentPatternProtectionMode::SourcePath,
+            1,
+            15,
+            0,
+        );
+        assert_eq!(simple, HashSet::from([1]));
     }
 
     #[test]
@@ -9866,6 +10062,7 @@ mod tests {
             FinalFragmentPatternUnit {
                 records: vec![0],
                 proper: true,
+                source_path: None,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: 10,
@@ -9878,6 +10075,7 @@ mod tests {
             FinalFragmentPatternUnit {
                 records: vec![1],
                 proper: true,
+                source_path: None,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: 10,
@@ -9910,6 +10108,7 @@ mod tests {
             .map(|record| FinalFragmentPatternUnit {
                 records: vec![record],
                 proper: true,
+                source_path: None,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: if record == 2 { 1 } else { 20 },
@@ -9989,6 +10188,7 @@ mod tests {
             FinalFragmentPatternSelectionMode::Likelihood,
             1000,
             0,
+            FinalFragmentPatternProtectionMode::Evidence,
             3,
             0,
             0,
@@ -10010,6 +10210,7 @@ mod tests {
             .map(|record| FinalFragmentPatternUnit {
                 records: vec![record],
                 proper: true,
+                source_path: None,
                 max_len: 1000,
                 support: ProperMateSupport {
                     raw: 10,
