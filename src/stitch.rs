@@ -200,6 +200,14 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_containment_max_coverer_added_bases",
     "component_spanning_final_containment_filtered_records",
     "component_spanning_final_path_kmer_containment_min_coverers",
+    "component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent",
+    "component_spanning_final_path_kmer_containment_very_low_confidence_max_family_units",
+    "component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent",
+    "component_spanning_final_path_kmer_containment_low_confidence_max_family_units",
+    "component_spanning_final_path_kmer_containment_high_confidence_max_length_delta",
+    "component_spanning_final_path_kmer_containment_very_low_confidence_families",
+    "component_spanning_final_path_kmer_containment_low_confidence_families",
+    "component_spanning_final_path_kmer_containment_backup_records",
     "component_spanning_final_path_kmer_containment_filtered_records",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
@@ -443,8 +451,25 @@ pub struct StitchArgs {
     #[arg(long, default_value_t = 200)]
     pub component_spanning_final_containment_max_coverer_added_bases: usize,
     /// Minimum retained paths that must each contain every query path k-mer. Zero disables compaction.
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, default_value_t = 1)]
     pub component_spanning_final_path_kmer_containment_min_coverers: usize,
+    /// Fractional/raw proper-mate support percentage below which a family is very low confidence.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent:
+        u64,
+    /// Maximum units retained from a very-low-confidence containment family.
+    #[arg(long, default_value_t = 6)]
+    pub component_spanning_final_path_kmer_containment_very_low_confidence_max_family_units: usize,
+    /// Fractional/raw proper-mate support percentage below which a containment family is low confidence.
+    #[arg(long, default_value_t = 10)]
+    pub component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent:
+        u64,
+    /// Maximum units retained from a low-confidence containment family.
+    #[arg(long, default_value_t = 5)]
+    pub component_spanning_final_path_kmer_containment_low_confidence_max_family_units: usize,
+    /// Maximum bases shorter than the root for high-confidence family backups. Zero disables them.
+    #[arg(long, default_value_t = 105)]
+    pub component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -722,6 +747,9 @@ struct ComponentSpanningStats {
     proper_mate_fragment_equivalent_containment_filtered_candidates: usize,
     proper_mate_fragment_equivalent_containment_residual_protected_candidates: usize,
     final_containment_filtered_records: usize,
+    final_path_kmer_containment_very_low_confidence_families: usize,
+    final_path_kmer_containment_low_confidence_families: usize,
+    final_path_kmer_containment_backup_records: usize,
     final_path_kmer_containment_filtered_records: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
@@ -859,7 +887,14 @@ pub(crate) fn run_continuous_full(
             0,
         component_spanning_final_containment_min_coverers: 4,
         component_spanning_final_containment_max_coverer_added_bases: 200,
-        component_spanning_final_path_kmer_containment_min_coverers: 3,
+        component_spanning_final_path_kmer_containment_min_coverers: 1,
+        component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent:
+            1,
+        component_spanning_final_path_kmer_containment_very_low_confidence_max_family_units: 6,
+        component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent:
+            10,
+        component_spanning_final_path_kmer_containment_low_confidence_max_family_units: 5,
+        component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: 105,
         scan_revcomp_reads: true,
     })
 }
@@ -1466,6 +1501,11 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let final_records = compact_final_path_kmer_containments(
         final_records,
         args.component_spanning_final_path_kmer_containment_min_coverers,
+        args.component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent,
+        args.component_spanning_final_path_kmer_containment_very_low_confidence_max_family_units,
+        args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
+        args.component_spanning_final_path_kmer_containment_low_confidence_max_family_units,
+        args.component_spanning_final_path_kmer_containment_high_confidence_max_length_delta,
         args.k,
         &mut component_spanning_stats,
     );
@@ -1703,6 +1743,15 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
                 == 0)
     {
         bail!("proper-mate fragment-equivalent support percentages must be positive");
+    }
+    if args
+        .component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent
+        > args
+            .component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent
+    {
+        bail!(
+            "final path-kmer very-low-confidence percentage must not exceed the low-confidence percentage"
+        );
     }
     Ok(())
 }
@@ -4010,6 +4059,13 @@ struct FinalPathKmerUnit {
     kmers: Vec<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FinalPathKmerConfidence {
+    VeryLow,
+    Low,
+    High,
+}
+
 fn proper_mate_original_candidate(record: &Record) -> &str {
     header_value(&record.header, "original_candidate").unwrap_or(record.name.as_str())
 }
@@ -4736,6 +4792,7 @@ fn compact_proper_mate_path_kmer_dominance(
                 .then_with(|| units[right].max_len.cmp(&units[left].max_len))
                 .then_with(|| left.cmp(&right))
         });
+        // Partition dominated units by their first retained root before budgeting backups.
         let mut retained = Vec::<usize>::new();
         for unit_index in order {
             let query = &units[unit_index];
@@ -5088,6 +5145,11 @@ fn compact_bounded_final_containments(
 fn compact_final_path_kmer_containments(
     records: Vec<Record>,
     min_coverers: usize,
+    very_low_confidence_fractional_per_raw_percent: u64,
+    very_low_confidence_max_family_units: usize,
+    low_confidence_fractional_per_raw_percent: u64,
+    low_confidence_max_family_units: usize,
+    high_confidence_max_length_delta: usize,
     k: usize,
     stats: &mut ComponentSpanningStats,
 ) -> Vec<Record> {
@@ -5185,28 +5247,80 @@ fn compact_final_path_kmer_containments(
                 .then_with(|| left.cmp(&right))
         });
         let mut retained = Vec::<usize>::new();
+        let mut families = Vec::<Vec<usize>>::new();
         for unit_index in order {
             let query = &units[unit_index];
-            let dominated = !query.kmers.is_empty()
-                && retained
-                    .iter()
-                    .copied()
-                    .filter(|&retained_index| {
-                        query
-                            .kmers
-                            .iter()
-                            .all(|kmer| units[retained_index].kmers.binary_search(kmer).is_ok())
-                    })
-                    .take(min_coverers)
-                    .count()
-                    == min_coverers;
-            if dominated {
-                for &record in &query.records {
-                    keep[record] = false;
+            let mut first_family = None;
+            let mut coverers = 0;
+            if !query.kmers.is_empty() {
+                for (family_index, &retained_index) in retained.iter().enumerate() {
+                    if query
+                        .kmers
+                        .iter()
+                        .all(|kmer| units[retained_index].kmers.binary_search(kmer).is_ok())
+                    {
+                        first_family.get_or_insert(family_index);
+                        coverers += 1;
+                        if coverers == min_coverers {
+                            break;
+                        }
+                    }
                 }
-                stats.final_path_kmer_containment_filtered_records += query.records.len();
+            }
+            if coverers == min_coverers {
+                families[first_family.expect("dominated unit has a coverer")].push(unit_index);
             } else {
                 retained.push(unit_index);
+                families.push(vec![unit_index]);
+            }
+        }
+        for family in families {
+            let root = family[0];
+            let confidence = final_path_kmer_unit_confidence(
+                &units[root],
+                &records,
+                very_low_confidence_fractional_per_raw_percent,
+                low_confidence_fractional_per_raw_percent,
+            );
+            if family.len() > 1 {
+                match confidence {
+                    FinalPathKmerConfidence::VeryLow => {
+                        stats.final_path_kmer_containment_very_low_confidence_families += 1;
+                    }
+                    FinalPathKmerConfidence::Low => {
+                        stats.final_path_kmer_containment_low_confidence_families += 1;
+                    }
+                    FinalPathKmerConfidence::High => {}
+                }
+            }
+            for (family_position, unit_index) in family.into_iter().enumerate() {
+                let retain_backup = match confidence {
+                    FinalPathKmerConfidence::VeryLow => {
+                        family_position < very_low_confidence_max_family_units
+                    }
+                    FinalPathKmerConfidence::Low => {
+                        family_position < low_confidence_max_family_units
+                    }
+                    FinalPathKmerConfidence::High => {
+                        high_confidence_max_length_delta > 0
+                            && units[root]
+                                .max_len
+                                .saturating_sub(units[unit_index].max_len)
+                                <= high_confidence_max_length_delta
+                    }
+                };
+                if family_position == 0 || retain_backup {
+                    if family_position > 0 {
+                        stats.final_path_kmer_containment_backup_records +=
+                            units[unit_index].records.len();
+                    }
+                    continue;
+                }
+                for &record in &units[unit_index].records {
+                    keep[record] = false;
+                }
+                stats.final_path_kmer_containment_filtered_records +=
+                    units[unit_index].records.len();
             }
         }
         gene_start = gene_end;
@@ -5216,6 +5330,44 @@ fn compact_final_path_kmer_containments(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+fn final_path_kmer_unit_confidence(
+    unit: &FinalPathKmerUnit,
+    records: &[Record],
+    very_low_fractional_per_raw_percent: u64,
+    low_fractional_per_raw_percent: u64,
+) -> FinalPathKmerConfidence {
+    let first = &records[unit.records[0]];
+    if first.header.contains("read_thread_path=1") {
+        return FinalPathKmerConfidence::VeryLow;
+    }
+    if !first
+        .header
+        .contains("component_spanning_proper_mate_selected=1")
+    {
+        return FinalPathKmerConfidence::High;
+    }
+    let support_reaches = |percent: u64| {
+        percent == 0
+            || unit.records.iter().any(|&index| {
+                let raw = header_u64(&records[index].header, "proper_mate_support");
+                let fractional =
+                    header_u64(&records[index].header, "proper_mate_fractional_support");
+                raw > 0
+                    && fractional.saturating_mul(100)
+                        >= raw
+                            .saturating_mul(COMPONENT_SPANNING_PROPER_MATE_FRACTIONAL_SCALE)
+                            .saturating_mul(percent)
+            })
+    };
+    if !support_reaches(very_low_fractional_per_raw_percent) {
+        FinalPathKmerConfidence::VeryLow
+    } else if !support_reaches(low_fractional_per_raw_percent) {
+        FinalPathKmerConfidence::Low
+    } else {
+        FinalPathKmerConfidence::High
+    }
 }
 
 fn proper_mate_rank_order(
@@ -6721,6 +6873,25 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_path_kmer_containment_min_coverers
             .to_string(),
+        args.component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent
+            .to_string(),
+        args.component_spanning_final_path_kmer_containment_very_low_confidence_max_family_units
+            .to_string(),
+        args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent
+            .to_string(),
+        args.component_spanning_final_path_kmer_containment_low_confidence_max_family_units
+            .to_string(),
+        args.component_spanning_final_path_kmer_containment_high_confidence_max_length_delta
+            .to_string(),
+        component_spanning
+            .final_path_kmer_containment_very_low_confidence_families
+            .to_string(),
+        component_spanning
+            .final_path_kmer_containment_low_confidence_families
+            .to_string(),
+        component_spanning
+            .final_path_kmer_containment_backup_records
+            .to_string(),
         component_spanning
             .final_path_kmer_containment_filtered_records
             .to_string(),
@@ -7643,12 +7814,23 @@ mod tests {
             record("MinTx_c0_g2_i1", 2, b"AAACCC"),
         ];
         let mut strict_stats = ComponentSpanningStats::default();
-        let strict = compact_final_path_kmer_containments(records.clone(), 3, 3, &mut strict_stats);
+        let strict = compact_final_path_kmer_containments(
+            records.clone(),
+            3,
+            0,
+            1,
+            0,
+            1,
+            0,
+            3,
+            &mut strict_stats,
+        );
         assert_eq!(strict.len(), records.len());
         assert_eq!(strict_stats.final_path_kmer_containment_filtered_records, 0);
 
         let mut stats = ComponentSpanningStats::default();
-        let compacted = compact_final_path_kmer_containments(records, 2, 3, &mut stats);
+        let compacted =
+            compact_final_path_kmer_containments(records, 2, 0, 1, 0, 1, 0, 3, &mut stats);
         assert!(!compacted
             .iter()
             .any(|record| record.name == "MinTx_c0_g1_i1"));
@@ -7677,11 +7859,115 @@ mod tests {
             test_group_record("MinTx_c0_g1_i4", b"TTTAAACCCACGTACTTT"),
         ];
         let mut stats = ComponentSpanningStats::default();
-        let compacted = compact_final_path_kmer_containments(records, 2, 3, &mut stats);
+        let compacted =
+            compact_final_path_kmer_containments(records, 2, 0, 1, 0, 1, 0, 3, &mut stats);
         assert!(!compacted
             .iter()
             .any(|record| { record.name == "MinTx_c0_g1_i1" || record.name == "MinTx_c0_g1_i2" }));
         assert_eq!(stats.final_path_kmer_containment_filtered_records, 2);
+    }
+
+    #[test]
+    fn final_path_kmer_containment_backs_up_low_confidence_families() {
+        let record = |name: &str, sequence: &[u8]| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = "MinTx_c0_g1".to_string();
+            record
+        };
+        let mut root = record("MinTx_c0_g1_i1", b"GGGAAACCCTTT");
+        root.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=100 \
+             proper_mate_fractional_support=9000000 original_candidate=root",
+            root.name
+        );
+        let records = vec![
+            root,
+            record("MinTx_c0_g1_i2", b"GGAAACCCTT"),
+            record("MinTx_c0_g1_i3", b"GAAACCCT"),
+            record("MinTx_c0_g1_i4", b"AAACCC"),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_final_path_kmer_containments(records, 1, 1, 6, 10, 3, 110, 3, &mut stats);
+        assert_eq!(compacted.len(), 3);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i4"));
+        assert_eq!(stats.final_path_kmer_containment_low_confidence_families, 1);
+        assert_eq!(
+            stats.final_path_kmer_containment_very_low_confidence_families,
+            0
+        );
+        assert_eq!(stats.final_path_kmer_containment_backup_records, 2);
+        assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_path_kmer_containment_backs_up_near_high_confidence_paths() {
+        let record = |name: &str, sequence: &[u8]| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = "MinTx_c0_g1".to_string();
+            record
+        };
+        let mut root = record("MinTx_c0_g1_i1", b"GGGAAACCCTTT");
+        root.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=100 \
+             proper_mate_fractional_support=20000000 original_candidate=root",
+            root.name
+        );
+        let records = vec![
+            root,
+            record("MinTx_c0_g1_i2", b"GGAAACCCTT"),
+            record("MinTx_c0_g1_i3", b"AAACCC"),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_final_path_kmer_containments(records, 1, 1, 6, 10, 5, 2, 3, &mut stats);
+        assert_eq!(compacted.len(), 2);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert_eq!(stats.final_path_kmer_containment_low_confidence_families, 0);
+        assert_eq!(
+            stats.final_path_kmer_containment_very_low_confidence_families,
+            0
+        );
+        assert_eq!(stats.final_path_kmer_containment_backup_records, 1);
+        assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_path_kmer_containment_uses_the_very_low_confidence_budget() {
+        let record = |name: &str, sequence: &[u8]| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = "MinTx_c0_g1".to_string();
+            record
+        };
+        let mut root = record("MinTx_c0_g1_i1", b"GGGAAACCCTTT");
+        root.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=100 \
+             proper_mate_fractional_support=500000 original_candidate=root",
+            root.name
+        );
+        let records = vec![
+            root,
+            record("MinTx_c0_g1_i2", b"GGAAACCCTT"),
+            record("MinTx_c0_g1_i3", b"GAAACCCT"),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_final_path_kmer_containments(records, 1, 1, 2, 10, 3, 110, 3, &mut stats);
+        assert_eq!(compacted.len(), 2);
+        assert_eq!(
+            stats.final_path_kmer_containment_very_low_confidence_families,
+            1
+        );
+        assert_eq!(stats.final_path_kmer_containment_low_confidence_families, 0);
+        assert_eq!(stats.final_path_kmer_containment_backup_records, 1);
+        assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
     }
 
     #[test]
