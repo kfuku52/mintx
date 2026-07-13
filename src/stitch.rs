@@ -179,6 +179,10 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_multi_terminal_containment_min_raw_support_percent",
     "component_spanning_proper_mate_multi_terminal_containment_min_fractional_support_percent",
     "component_spanning_proper_mate_multi_terminal_containment_filtered_candidates",
+    "component_spanning_proper_mate_multi_internal_containment_min_containers",
+    "component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent",
+    "component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent",
+    "component_spanning_proper_mate_multi_internal_containment_filtered_candidates",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -376,6 +380,16 @@ pub struct StitchArgs {
     /// Minimum fractional support of each container as a percentage of the contained path.
     #[arg(long, default_value_t = 125)]
     pub component_spanning_proper_mate_multi_terminal_containment_min_fractional_support_percent:
+        u64,
+    /// Minimum independently selected internal containers required for fractional dominance. Zero disables compaction.
+    #[arg(long, default_value_t = 3)]
+    pub component_spanning_proper_mate_multi_internal_containment_min_containers: usize,
+    /// Minimum raw support of each internal container as a percentage of the contained path.
+    #[arg(long, default_value_t = 125)]
+    pub component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent: u64,
+    /// Minimum fractional support of each internal container as a percentage of the contained path.
+    #[arg(long, default_value_t = 125)]
+    pub component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent:
         u64,
     #[arg(
         long = "no-scan-revcomp-reads",
@@ -647,6 +661,7 @@ struct ComponentSpanningStats {
     proper_mate_terminal_signature_filtered_candidates: usize,
     proper_mate_terminal_containment_filtered_candidates: usize,
     proper_mate_multi_terminal_containment_filtered_candidates: usize,
+    proper_mate_multi_internal_containment_filtered_candidates: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -764,6 +779,10 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_multi_terminal_containment_min_containers: 2,
         component_spanning_proper_mate_multi_terminal_containment_min_raw_support_percent: 150,
         component_spanning_proper_mate_multi_terminal_containment_min_fractional_support_percent:
+            125,
+        component_spanning_proper_mate_multi_internal_containment_min_containers: 3,
+        component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent: 125,
+        component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent:
             125,
         scan_revcomp_reads: true,
     })
@@ -1556,6 +1575,16 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
                 == 0)
     {
         bail!("proper-mate multi-terminal containment support percentages must be positive");
+    }
+    if args.component_spanning_proper_mate_multi_internal_containment_min_containers > 0
+        && (args
+            .component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent
+            == 0
+            || args
+                .component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent
+                == 0)
+    {
+        bail!("proper-mate multi-internal containment support percentages must be positive");
     }
     Ok(())
 }
@@ -4269,6 +4298,18 @@ fn terminally_contains(container: &[u8], query: &[u8], reverse_query: &[u8]) -> 
         || container.ends_with(reverse_query)
 }
 
+fn internally_contains(container: &[u8], query: &[u8], reverse_query: &[u8]) -> bool {
+    let contains = |needle: &[u8]| {
+        container.len() > needle.len()
+            && container
+                .windows(needle.len())
+                .any(|window| window == needle)
+            && !container.starts_with(needle)
+            && !container.ends_with(needle)
+    };
+    contains(query) || contains(reverse_query)
+}
+
 fn compact_fractionally_dominated_proper_mate_terminal_containments(
     records: Vec<Record>,
     min_containers: usize,
@@ -4348,6 +4389,89 @@ fn compact_fractionally_dominated_proper_mate_terminal_containments(
     stats.proper_mate_selected_candidates = stats
         .proper_mate_selected_candidates
         .saturating_sub(stats.proper_mate_multi_terminal_containment_filtered_candidates);
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn compact_fractionally_dominated_proper_mate_internal_containments(
+    records: Vec<Record>,
+    min_containers: usize,
+    min_raw_support_percent: u64,
+    min_fractional_support_percent: u64,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_containers == 0 {
+        return records;
+    }
+    let mut candidates = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        records[left]
+            .gene
+            .cmp(&records[right].gene)
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut start = 0;
+    while start < candidates.len() {
+        let gene = records[candidates[start]].gene.as_str();
+        let end = candidates[start..].partition_point(|&index| records[index].gene == gene) + start;
+        for &query_index in &candidates[start..end] {
+            let query = &records[query_index];
+            let query_raw = header_u64(&query.header, "proper_mate_support");
+            let query_fractional = header_u64(&query.header, "proper_mate_fractional_support");
+            if query_raw == 0 || query_fractional == 0 {
+                continue;
+            }
+            let reverse_query = dna::revcomp(&query.seq);
+            let mut container_candidates = Vec::<&str>::new();
+            for &container_index in &candidates[start..end] {
+                if query_index == container_index {
+                    continue;
+                }
+                let container = &records[container_index];
+                if !support_reaches_percent(
+                    header_u64(&container.header, "proper_mate_support"),
+                    query_raw,
+                    min_raw_support_percent,
+                ) || !support_reaches_percent(
+                    header_u64(&container.header, "proper_mate_fractional_support"),
+                    query_fractional,
+                    min_fractional_support_percent,
+                ) || !internally_contains(&container.seq, &query.seq, &reverse_query)
+                {
+                    continue;
+                }
+                let candidate = header_value(&container.header, "original_candidate")
+                    .unwrap_or(container.name.as_str());
+                if !container_candidates.contains(&candidate) {
+                    container_candidates.push(candidate);
+                }
+                if container_candidates.len() == min_containers {
+                    break;
+                }
+            }
+            if container_candidates.len() == min_containers {
+                keep[query_index] = false;
+                stats.proper_mate_multi_internal_containment_filtered_candidates += 1;
+            }
+        }
+        start = end;
+    }
+    stats.proper_mate_selected_candidates = stats
+        .proper_mate_selected_candidates
+        .saturating_sub(stats.proper_mate_multi_internal_containment_filtered_candidates);
     records
         .into_iter()
         .zip(keep)
@@ -4646,11 +4770,18 @@ fn add_component_spanning_proper_mate_candidates(
         args.component_spanning_proper_mate_terminal_containment_min_support_ratio,
         stats,
     );
-    compact_fractionally_dominated_proper_mate_terminal_containments(
+    let incumbents = compact_fractionally_dominated_proper_mate_terminal_containments(
         incumbents,
         args.component_spanning_proper_mate_multi_terminal_containment_min_containers,
         args.component_spanning_proper_mate_multi_terminal_containment_min_raw_support_percent,
         args.component_spanning_proper_mate_multi_terminal_containment_min_fractional_support_percent,
+        stats,
+    );
+    compact_fractionally_dominated_proper_mate_internal_containments(
+        incumbents,
+        args.component_spanning_proper_mate_multi_internal_containment_min_containers,
+        args.component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent,
+        args.component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent,
         stats,
     )
 }
@@ -5780,6 +5911,15 @@ fn write_summary(
         component_spanning
             .proper_mate_multi_terminal_containment_filtered_candidates
             .to_string(),
+        args.component_spanning_proper_mate_multi_internal_containment_min_containers
+            .to_string(),
+        args.component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent
+            .to_string(),
+        args.component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent
+            .to_string(),
+        component_spanning
+            .proper_mate_multi_internal_containment_filtered_candidates
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -6391,6 +6531,65 @@ mod tests {
             1
         );
         assert_eq!(stats.proper_mate_selected_candidates, 8);
+    }
+
+    #[test]
+    fn fractional_internal_containment_requires_three_distinct_dominant_containers() {
+        let proper = |name: &str, sequence: &[u8], raw: u64, fractional: u64, original: &str| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = name
+                .rsplit_once("_i")
+                .expect("test record has an isoform suffix")
+                .0
+                .to_string();
+            record.header = format!(
+                "{name} component_spanning_proper_mate_selected=1 proper_mate_support={raw} \
+                 proper_mate_fractional_support={fractional} original_candidate={original}"
+            );
+            record
+        };
+        let records = vec![
+            proper("MinTx_c0_g1_i1", b"AAACCC", 4, 100, "query1"),
+            proper("MinTx_c0_g1_i2", b"GGGAAACCCT", 5, 125, "container1"),
+            proper("MinTx_c0_g1_i3", b"TAAACCCGGG", 6, 130, "container2"),
+            proper("MinTx_c0_g1_i4", b"CCAAACCCAA", 7, 140, "container3"),
+            proper("MinTx_c0_g2_i1", b"AAACCC", 10, 100, "query2"),
+            proper("MinTx_c0_g2_i2", b"AAACCCTTT", 13, 125, "terminal1"),
+            proper("MinTx_c0_g2_i3", b"GGGAAACCC", 13, 125, "terminal2"),
+            proper("MinTx_c0_g2_i4", b"AAACCCGGG", 13, 125, "terminal3"),
+            proper("MinTx_c0_g3_i1", b"AAACCC", 10, 100, "query3"),
+            proper("MinTx_c0_g3_i2", b"GGGAAACCCT", 13, 125, "same"),
+            proper("MinTx_c0_g3_i3", b"TAAACCCGGG", 14, 130, "same"),
+            proper("MinTx_c0_g3_i4", b"CCAAACCCAA", 15, 140, "other"),
+        ];
+        let mut stats = ComponentSpanningStats {
+            proper_mate_selected_candidates: records.len(),
+            ..ComponentSpanningStats::default()
+        };
+        let compacted = compact_fractionally_dominated_proper_mate_internal_containments(
+            records, 3, 125, 125, &mut stats,
+        );
+        assert_eq!(compacted.len(), 11);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g2_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g3_i1"));
+        assert_eq!(
+            stats.proper_mate_multi_internal_containment_filtered_candidates,
+            1
+        );
+        assert_eq!(stats.proper_mate_selected_candidates, 11);
+        let reverse_query = dna::revcomp(b"AAACCC");
+        assert!(internally_contains(
+            b"AAAGGGTTTCCC",
+            b"AAACCC",
+            &reverse_query
+        ));
     }
 
     #[test]
