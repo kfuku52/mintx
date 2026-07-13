@@ -212,6 +212,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_path_kmer_containment_terminal_signature_filtered_records",
     "component_spanning_final_path_kmer_containment_filtered_records",
     "component_spanning_final_fragment_pattern_min_residual_pair_support",
+    "component_spanning_final_fragment_pattern_selection_mode",
+    "component_spanning_final_fragment_pattern_likelihood_penalty_milli",
     "component_spanning_final_fragment_pattern_protected_longest_proper_units",
     "component_spanning_final_fragment_pattern_protected_length_slack_bases",
     "component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases",
@@ -273,6 +275,21 @@ pub enum FinalSourcePathRepresentativeMode {
     Evidence,
     Shortest,
     ShortestClusters,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum FinalFragmentPatternSelectionMode {
+    Greedy,
+    Likelihood,
+}
+
+impl FinalFragmentPatternSelectionMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Greedy => "greedy",
+            Self::Likelihood => "likelihood",
+        }
+    }
 }
 
 impl FinalSourcePathRepresentativeMode {
@@ -512,6 +529,12 @@ pub struct StitchArgs {
     /// Minimum previously unexplained proper-pair credits required to retain another final path. Zero disables fragment-pattern selection.
     #[arg(long, default_value_t = 1)]
     pub component_spanning_final_fragment_pattern_min_residual_pair_support: u64,
+    /// Joint final-path selector used after rescoring paired-read equivalence classes.
+    #[arg(long, value_enum, default_value_t = FinalFragmentPatternSelectionMode::Greedy)]
+    pub component_spanning_final_fragment_pattern_selection_mode: FinalFragmentPatternSelectionMode,
+    /// BIC candidate-count penalty multiplier in thousandths for likelihood selection.
+    #[arg(long, default_value_t = 1000)]
+    pub component_spanning_final_fragment_pattern_likelihood_penalty_milli: u64,
     /// Longest proper-mate path units protected per gene before final fragment-pattern selection.
     #[arg(long, default_value_t = 6)]
     pub component_spanning_final_fragment_pattern_protected_longest_proper_units: usize,
@@ -970,6 +993,9 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: 105,
         component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases: 35,
         component_spanning_final_fragment_pattern_min_residual_pair_support: 1,
+        component_spanning_final_fragment_pattern_selection_mode:
+            FinalFragmentPatternSelectionMode::Greedy,
+        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 1000,
         component_spanning_final_fragment_pattern_protected_longest_proper_units: 6,
         component_spanning_final_fragment_pattern_protected_length_slack_bases: 35,
         component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 75,
@@ -5537,6 +5563,16 @@ struct FinalFragmentPatternUnit {
     classes: Vec<usize>,
 }
 
+#[derive(Debug)]
+struct FinalFragmentLikelihoodClass {
+    units: Vec<usize>,
+    count: u32,
+}
+
+const FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS: usize = 16;
+const FINAL_FRAGMENT_LIKELIHOOD_EM_ITERATIONS: usize = 200;
+const FINAL_FRAGMENT_LIKELIHOOD_EM_TOLERANCE: f64 = 1e-12;
+
 fn compact_final_fragment_patterns(
     records: Vec<Record>,
     args: &StitchArgs,
@@ -5574,6 +5610,11 @@ fn compact_final_fragment_patterns(
         &support,
         &classes,
         args.component_spanning_final_fragment_pattern_min_residual_pair_support,
+        args.component_spanning_final_fragment_pattern_selection_mode,
+        args.component_spanning_final_fragment_pattern_likelihood_penalty_milli,
+        args.component_spanning_proper_mate_min_span
+            .saturating_add(args.component_spanning_proper_mate_max_span)
+            / 2,
         args.component_spanning_final_fragment_pattern_protected_longest_proper_units,
         args.component_spanning_final_fragment_pattern_protected_length_slack_bases,
         args.component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases,
@@ -5587,6 +5628,9 @@ fn compact_final_fragment_pattern_units(
     support: &[ProperMateSupport],
     classes: &[ProperMateEquivalenceClass],
     min_residual_pair_support: u64,
+    selection_mode: FinalFragmentPatternSelectionMode,
+    likelihood_penalty_milli: u64,
+    effective_fragment_span: usize,
     protected_longest_proper_units: usize,
     protected_length_slack_bases: usize,
     protected_length_cluster_separation_bases: usize,
@@ -5686,6 +5730,20 @@ fn compact_final_fragment_pattern_units(
             classes: unit_classes,
         });
         start = end;
+    }
+
+    if selection_mode == FinalFragmentPatternSelectionMode::Likelihood {
+        return compact_final_fragment_pattern_likelihood_units(
+            records,
+            &units,
+            classes,
+            likelihood_penalty_milli,
+            effective_fragment_span,
+            protected_longest_proper_units,
+            protected_length_slack_bases,
+            protected_length_cluster_separation_bases,
+            stats,
+        );
     }
 
     let mut keep = records
@@ -5882,6 +5940,424 @@ fn compact_final_fragment_pattern_units(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+fn compact_final_fragment_pattern_likelihood_units(
+    records: Vec<Record>,
+    units: &[FinalFragmentPatternUnit],
+    classes: &[ProperMateEquivalenceClass],
+    penalty_milli: u64,
+    effective_fragment_span: usize,
+    protected_longest_proper_units: usize,
+    protected_length_slack_bases: usize,
+    protected_length_cluster_separation_bases: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    let mut record_to_unit = vec![usize::MAX; records.len()];
+    for (unit_index, unit) in units.iter().enumerate() {
+        for &record in &unit.records {
+            record_to_unit[record] = unit_index;
+        }
+    }
+    let mut keep = records
+        .iter()
+        .map(|record| {
+            !record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+        })
+        .collect::<Vec<_>>();
+    let mut gene_start = 0;
+    while gene_start < units.len() {
+        let gene = records[units[gene_start].records[0]].gene.as_str();
+        let gene_end = units[gene_start..]
+            .partition_point(|unit| records[unit.records[0]].gene == gene)
+            + gene_start;
+        let proper_units = (gene_start..gene_end)
+            .filter(|&unit_index| units[unit_index].proper)
+            .collect::<Vec<_>>();
+        if proper_units.is_empty() {
+            gene_start = gene_end;
+            continue;
+        }
+        let fixed_units = (gene_start..gene_end)
+            .filter(|&unit_index| !units[unit_index].proper)
+            .collect::<Vec<_>>();
+        let gene_classes = classes
+            .iter()
+            .filter_map(|class| {
+                let mut class_units = class
+                    .candidates
+                    .iter()
+                    .filter_map(|&record| record_to_unit.get(record).copied())
+                    .filter(|&unit_index| (gene_start..gene_end).contains(&unit_index))
+                    .collect::<Vec<_>>();
+                class_units.sort_unstable();
+                class_units.dedup();
+                (!class_units.is_empty()).then_some(FinalFragmentLikelihoodClass {
+                    units: class_units,
+                    count: class.count,
+                })
+            })
+            .collect::<Vec<_>>();
+        let protected = protected_final_fragment_pattern_units(
+            &proper_units,
+            units,
+            protected_longest_proper_units,
+            protected_length_slack_bases,
+            protected_length_cluster_separation_bases,
+        );
+        let selected = if gene_classes.is_empty()
+            || proper_units.len() > FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS
+        {
+            proper_units.clone()
+        } else {
+            select_final_fragment_likelihood_subset(
+                &fixed_units,
+                &proper_units,
+                &protected,
+                &gene_classes,
+                units,
+                penalty_milli,
+                effective_fragment_span,
+            )
+        };
+        for unit_index in selected {
+            for &record in &units[unit_index].records {
+                keep[record] = true;
+            }
+            stats.final_fragment_pattern_retained_proper_units += 1;
+        }
+        gene_start = gene_end;
+    }
+    stats.final_fragment_pattern_filtered_records = keep.iter().filter(|&&keep| !keep).count();
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn protected_final_fragment_pattern_units(
+    proper_units: &[usize],
+    units: &[FinalFragmentPatternUnit],
+    protected_longest_proper_units: usize,
+    protected_length_slack_bases: usize,
+    protected_length_cluster_separation_bases: usize,
+) -> HashSet<usize> {
+    let mut protected = HashSet::<usize>::new();
+    let mut available = proper_units.iter().copied().collect::<HashSet<_>>();
+    for _ in 0..protected_longest_proper_units.min(proper_units.len()) {
+        let longest = proper_units
+            .iter()
+            .copied()
+            .filter(|unit_index| available.contains(unit_index))
+            .map(|unit_index| units[unit_index].max_len)
+            .max()
+            .expect("protected proper unit has an available path");
+        let unit_index = proper_units
+            .iter()
+            .copied()
+            .filter(|&unit_index| {
+                available.contains(&unit_index)
+                    && units[unit_index]
+                        .max_len
+                        .saturating_add(protected_length_slack_bases)
+                        >= longest
+            })
+            .max_by(|&left, &right| final_fragment_pattern_evidence_order(left, right, units))
+            .expect("protected proper unit has a ranked path");
+        protected.insert(unit_index);
+        available.remove(&unit_index);
+    }
+    if protected_length_cluster_separation_bases == 0 {
+        return protected;
+    }
+    let mut length_order = proper_units.to_vec();
+    length_order.sort_by(|&left, &right| {
+        units[right]
+            .max_len
+            .cmp(&units[left].max_len)
+            .then_with(|| left.cmp(&right))
+    });
+    let mut cluster_start = 0;
+    while cluster_start < length_order.len() {
+        let mut cluster_end = cluster_start + 1;
+        while cluster_end < length_order.len()
+            && units[length_order[cluster_end - 1]]
+                .max_len
+                .saturating_sub(units[length_order[cluster_end]].max_len)
+                < protected_length_cluster_separation_bases
+        {
+            cluster_end += 1;
+        }
+        let cluster = &length_order[cluster_start..cluster_end];
+        if cluster
+            .iter()
+            .all(|unit_index| available.contains(unit_index))
+        {
+            let unit_index = cluster
+                .iter()
+                .copied()
+                .max_by(|&left, &right| final_fragment_pattern_evidence_order(left, right, units))
+                .expect("length cluster contains a proper unit");
+            protected.insert(unit_index);
+            available.remove(&unit_index);
+        }
+        cluster_start = cluster_end;
+    }
+    protected
+}
+
+fn final_fragment_pattern_evidence_order(
+    left: usize,
+    right: usize,
+    units: &[FinalFragmentPatternUnit],
+) -> Ordering {
+    units[left]
+        .support
+        .unique
+        .cmp(&units[right].support.unique)
+        .then_with(|| {
+            units[left]
+                .support
+                .fractional
+                .cmp(&units[right].support.fractional)
+        })
+        .then_with(|| units[left].support.raw.cmp(&units[right].support.raw))
+        .then_with(|| units[left].max_len.cmp(&units[right].max_len))
+        .then_with(|| right.cmp(&left))
+}
+
+#[derive(Debug)]
+struct FinalFragmentLikelihoodSubsetScore {
+    objective: f64,
+    likelihood: f64,
+    record_cost: usize,
+    proper_units: usize,
+    unique_support: u64,
+    fractional_support: u64,
+    raw_support: u64,
+    total_bases: usize,
+    mask: u64,
+}
+
+fn select_final_fragment_likelihood_subset(
+    fixed_units: &[usize],
+    proper_units: &[usize],
+    protected_units: &HashSet<usize>,
+    classes: &[FinalFragmentLikelihoodClass],
+    units: &[FinalFragmentPatternUnit],
+    penalty_milli: u64,
+    effective_fragment_span: usize,
+) -> Vec<usize> {
+    debug_assert!(!proper_units.is_empty());
+    debug_assert!(proper_units.len() <= FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS);
+    let fixed = fixed_units.iter().copied().collect::<HashSet<_>>();
+    let required_mask = proper_units
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, unit_index)| {
+            protected_units
+                .contains(unit_index)
+                .then_some(1_u64 << offset)
+        })
+        .fold(0_u64, |mask, bit| mask | bit);
+    let total_pairs = classes
+        .iter()
+        .map(|class| class.count as u64)
+        .sum::<u64>()
+        .max(2);
+    let penalty_per_unit = 0.5 * (penalty_milli as f64 / 1000.0) * (total_pairs as f64).ln();
+    let mut best: Option<FinalFragmentLikelihoodSubsetScore> = None;
+    // The normal proper-path cap is ten, so exhaustive subsets stay small and deterministic.
+    for mask in 1_u64..(1_u64 << proper_units.len()) {
+        if mask & required_mask != required_mask {
+            continue;
+        }
+        let mut selected = fixed.clone();
+        for (offset, &unit_index) in proper_units.iter().enumerate() {
+            if mask & (1_u64 << offset) != 0 {
+                selected.insert(unit_index);
+            }
+        }
+        let Some(likelihood) = final_fragment_equivalence_class_log_likelihood(
+            &selected,
+            classes,
+            units,
+            effective_fragment_span,
+        ) else {
+            continue;
+        };
+        let selected_proper = proper_units
+            .iter()
+            .enumerate()
+            .filter_map(|(offset, &unit_index)| {
+                (mask & (1_u64 << offset) != 0).then_some(unit_index)
+            })
+            .collect::<Vec<_>>();
+        let score = FinalFragmentLikelihoodSubsetScore {
+            objective: likelihood - penalty_per_unit * selected_proper.len() as f64,
+            likelihood,
+            record_cost: selected_proper
+                .iter()
+                .map(|&unit_index| units[unit_index].records.len())
+                .sum(),
+            proper_units: selected_proper.len(),
+            unique_support: selected_proper
+                .iter()
+                .map(|&unit_index| units[unit_index].support.unique as u64)
+                .sum(),
+            fractional_support: selected_proper
+                .iter()
+                .map(|&unit_index| units[unit_index].support.fractional)
+                .sum(),
+            raw_support: selected_proper
+                .iter()
+                .map(|&unit_index| units[unit_index].support.raw as u64)
+                .sum(),
+            total_bases: selected_proper
+                .iter()
+                .map(|&unit_index| units[unit_index].max_len)
+                .sum(),
+            mask,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|current| final_fragment_likelihood_score_better(&score, current))
+        {
+            best = Some(score);
+        }
+    }
+    let best_mask = best
+        .map(|score| score.mask)
+        .unwrap_or_else(|| (1_u64 << proper_units.len()) - 1);
+    proper_units
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, &unit_index)| {
+            (best_mask & (1_u64 << offset) != 0).then_some(unit_index)
+        })
+        .collect()
+}
+
+fn final_fragment_likelihood_score_better(
+    candidate: &FinalFragmentLikelihoodSubsetScore,
+    current: &FinalFragmentLikelihoodSubsetScore,
+) -> bool {
+    let objective_delta = candidate.objective - current.objective;
+    if objective_delta.abs() > 1e-9 {
+        return objective_delta > 0.0;
+    }
+    let likelihood_delta = candidate.likelihood - current.likelihood;
+    if likelihood_delta.abs() > 1e-9 {
+        return likelihood_delta > 0.0;
+    }
+    candidate
+        .proper_units
+        .cmp(&current.proper_units)
+        .reverse()
+        .then_with(|| candidate.unique_support.cmp(&current.unique_support))
+        .then_with(|| {
+            candidate
+                .fractional_support
+                .cmp(&current.fractional_support)
+        })
+        .then_with(|| candidate.raw_support.cmp(&current.raw_support))
+        .then_with(|| candidate.total_bases.cmp(&current.total_bases))
+        .then_with(|| candidate.record_cost.cmp(&current.record_cost).reverse())
+        .then_with(|| current.mask.cmp(&candidate.mask))
+        .is_gt()
+}
+
+fn final_fragment_equivalence_class_log_likelihood(
+    selected_units: &HashSet<usize>,
+    classes: &[FinalFragmentLikelihoodClass],
+    units: &[FinalFragmentPatternUnit],
+    effective_fragment_span: usize,
+) -> Option<f64> {
+    let mut active_units = classes
+        .iter()
+        .flat_map(|class| class.units.iter().copied())
+        .filter(|unit_index| selected_units.contains(unit_index))
+        .collect::<Vec<_>>();
+    active_units.sort_unstable();
+    active_units.dedup();
+    if active_units.is_empty() {
+        return None;
+    }
+    let active_offsets = active_units
+        .iter()
+        .enumerate()
+        .map(|(offset, &unit_index)| (unit_index, offset))
+        .collect::<HashMap<_, _>>();
+    let class_offsets = classes
+        .iter()
+        .map(|class| {
+            class
+                .units
+                .iter()
+                .filter_map(|unit_index| active_offsets.get(unit_index).copied())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    if class_offsets.iter().any(Vec::is_empty) {
+        return None;
+    }
+    let inverse_effective_lengths = active_units
+        .iter()
+        .map(|&unit_index| {
+            1.0 / units[unit_index]
+                .max_len
+                .saturating_sub(effective_fragment_span)
+                .saturating_add(1) as f64
+        })
+        .collect::<Vec<_>>();
+    let total_pairs = classes.iter().map(|class| class.count as f64).sum::<f64>();
+    if total_pairs == 0.0 {
+        return None;
+    }
+    let mut abundance = vec![1.0 / active_units.len() as f64; active_units.len()];
+    let mut expected = vec![0.0; active_units.len()];
+    for _ in 0..FINAL_FRAGMENT_LIKELIHOOD_EM_ITERATIONS {
+        expected.fill(0.0);
+        for (class, offsets) in classes.iter().zip(&class_offsets) {
+            // Each pair class is a repeated fragment observation with alpha/effective-length weight.
+            let denominator = offsets
+                .iter()
+                .map(|&offset| abundance[offset] * inverse_effective_lengths[offset])
+                .sum::<f64>();
+            if denominator <= 0.0 {
+                return None;
+            }
+            for &offset in offsets {
+                expected[offset] +=
+                    class.count as f64 * abundance[offset] * inverse_effective_lengths[offset]
+                        / denominator;
+            }
+        }
+        let mut max_delta = 0.0_f64;
+        for (value, &next) in abundance.iter_mut().zip(&expected) {
+            let next = next / total_pairs;
+            max_delta = max_delta.max((*value - next).abs());
+            *value = next;
+        }
+        if max_delta < FINAL_FRAGMENT_LIKELIHOOD_EM_TOLERANCE {
+            break;
+        }
+    }
+    let mut likelihood = 0.0_f64;
+    for (class, offsets) in classes.iter().zip(&class_offsets) {
+        let probability = offsets
+            .iter()
+            .map(|&offset| abundance[offset] * inverse_effective_lengths[offset])
+            .sum::<f64>();
+        if probability <= 0.0 {
+            return None;
+        }
+        likelihood += class.count as f64 * probability.ln();
+    }
+    Some(likelihood)
 }
 
 #[derive(Debug)]
@@ -7894,6 +8370,11 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_fragment_pattern_min_residual_pair_support
             .to_string(),
+        args.component_spanning_final_fragment_pattern_selection_mode
+            .name()
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_likelihood_penalty_milli
+            .to_string(),
         args.component_spanning_final_fragment_pattern_protected_longest_proper_units
             .to_string(),
         args.component_spanning_final_fragment_pattern_protected_length_slack_bases
@@ -9128,7 +9609,18 @@ mod tests {
         ];
         let mut stats = ComponentSpanningStats::default();
         let compacted = compact_final_fragment_pattern_units(
-            records, &support, &classes, 1, 1, 0, 0, 3, &mut stats,
+            records,
+            &support,
+            &classes,
+            1,
+            FinalFragmentPatternSelectionMode::Greedy,
+            1000,
+            260,
+            1,
+            0,
+            0,
+            3,
+            &mut stats,
         );
         assert_eq!(compacted.len(), 3);
         assert!(compacted
@@ -9171,8 +9663,20 @@ mod tests {
             ProperMateSupport::default(),
         ];
         let mut stats = ComponentSpanningStats::default();
-        let compacted =
-            compact_final_fragment_pattern_units(records, &support, &[], 1, 1, 0, 0, 3, &mut stats);
+        let compacted = compact_final_fragment_pattern_units(
+            records,
+            &support,
+            &[],
+            1,
+            FinalFragmentPatternSelectionMode::Greedy,
+            1000,
+            260,
+            1,
+            0,
+            0,
+            3,
+            &mut stats,
+        );
         let observed = compacted
             .iter()
             .flat_map(|record| canonical_kmers_sorted(&record.seq, 3))
@@ -9205,14 +9709,201 @@ mod tests {
             ProperMateSupport::default(),
         ];
         let mut stats = ComponentSpanningStats::default();
-        let compacted =
-            compact_final_fragment_pattern_units(records, &support, &[], 1, 1, 0, 3, 3, &mut stats);
+        let compacted = compact_final_fragment_pattern_units(
+            records,
+            &support,
+            &[],
+            1,
+            FinalFragmentPatternSelectionMode::Greedy,
+            1000,
+            260,
+            1,
+            0,
+            3,
+            3,
+            &mut stats,
+        );
         assert_eq!(compacted.len(), 3);
         assert!(compacted
             .iter()
             .any(|record| record.name == "MinTx_c0_g1_i3"));
         assert_eq!(stats.final_fragment_pattern_retained_proper_units, 2);
         assert_eq!(stats.final_fragment_pattern_filtered_records, 0);
+    }
+
+    #[test]
+    fn final_fragment_likelihood_prunes_an_ambiguous_redundant_unit() {
+        let units = vec![
+            FinalFragmentPatternUnit {
+                records: vec![0],
+                proper: true,
+                max_len: 1000,
+                support: ProperMateSupport {
+                    raw: 10,
+                    unique: 4,
+                    fractional: 4_000_000,
+                },
+                kmers: Vec::new(),
+                classes: vec![0],
+            },
+            FinalFragmentPatternUnit {
+                records: vec![1],
+                proper: true,
+                max_len: 1000,
+                support: ProperMateSupport {
+                    raw: 10,
+                    unique: 2,
+                    fractional: 2_000_000,
+                },
+                kmers: Vec::new(),
+                classes: vec![0],
+            },
+        ];
+        let classes = vec![FinalFragmentLikelihoodClass {
+            units: vec![0, 1],
+            count: 20,
+        }];
+        let selected = select_final_fragment_likelihood_subset(
+            &[],
+            &[0, 1],
+            &HashSet::new(),
+            &classes,
+            &units,
+            1000,
+            260,
+        );
+        assert_eq!(selected, vec![0]);
+    }
+
+    #[test]
+    fn final_fragment_likelihood_keeps_a_low_count_unique_class() {
+        let units = (0..3)
+            .map(|record| FinalFragmentPatternUnit {
+                records: vec![record],
+                proper: true,
+                max_len: 1000,
+                support: ProperMateSupport {
+                    raw: if record == 2 { 1 } else { 20 },
+                    unique: if record == 0 { 5 } else { 0 },
+                    fractional: if record == 0 { 5_000_000 } else { 0 },
+                },
+                kmers: Vec::new(),
+                classes: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        let classes = vec![
+            FinalFragmentLikelihoodClass {
+                units: vec![0, 1],
+                count: 20,
+            },
+            FinalFragmentLikelihoodClass {
+                units: vec![2],
+                count: 1,
+            },
+        ];
+        let selected = select_final_fragment_likelihood_subset(
+            &[],
+            &[0, 1, 2],
+            &HashSet::new(),
+            &classes,
+            &units,
+            1000,
+            260,
+        );
+        assert_eq!(selected, vec![0, 2]);
+    }
+
+    #[test]
+    fn final_fragment_likelihood_keeps_original_candidate_variants_atomic() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i3", b"AAACCCGGG"),
+        ];
+        for record in &mut records[..2] {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate=A",
+                record.name
+            );
+        }
+        records[2].header = format!(
+            "{} component_spanning_proper_mate_selected=1 original_candidate=B",
+            records[2].name
+        );
+        let support = vec![
+            ProperMateSupport {
+                raw: 10,
+                unique: 5,
+                fractional: 5_000_000,
+            },
+            ProperMateSupport {
+                raw: 10,
+                unique: 5,
+                fractional: 5_000_000,
+            },
+            ProperMateSupport {
+                raw: 10,
+                unique: 1,
+                fractional: 1_000_000,
+            },
+        ];
+        let classes = vec![ProperMateEquivalenceClass {
+            candidates: vec![0, 1, 2],
+            count: 20,
+        }];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_fragment_pattern_units(
+            records,
+            &support,
+            &classes,
+            1,
+            FinalFragmentPatternSelectionMode::Likelihood,
+            1000,
+            3,
+            0,
+            0,
+            0,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 2);
+        assert!(compacted
+            .iter()
+            .all(|record| proper_mate_original_candidate(record) == "A"));
+        assert_eq!(stats.final_fragment_pattern_retained_proper_units, 1);
+        assert_eq!(stats.final_fragment_pattern_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_fragment_likelihood_respects_forced_units() {
+        let units = (0..2)
+            .map(|record| FinalFragmentPatternUnit {
+                records: vec![record],
+                proper: true,
+                max_len: 1000,
+                support: ProperMateSupport {
+                    raw: 10,
+                    unique: if record == 0 { 1 } else { 5 },
+                    fractional: 0,
+                },
+                kmers: Vec::new(),
+                classes: vec![0],
+            })
+            .collect::<Vec<_>>();
+        let classes = vec![FinalFragmentLikelihoodClass {
+            units: vec![0, 1],
+            count: 20,
+        }];
+        let selected = select_final_fragment_likelihood_subset(
+            &[],
+            &[0, 1],
+            &HashSet::from([0]),
+            &classes,
+            &units,
+            1000,
+            260,
+        );
+        assert_eq!(selected, vec![0]);
     }
 
     #[test]
