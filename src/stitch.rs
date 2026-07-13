@@ -215,6 +215,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_protected_longest_proper_units",
     "component_spanning_final_fragment_pattern_protected_length_slack_bases",
     "component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases",
+    "component_spanning_final_source_path_representative_mode",
+    "component_spanning_final_source_path_min_novel_kmers",
+    "component_spanning_final_source_path_length_cluster_separation_bases",
+    "component_spanning_final_source_path_groups",
+    "component_spanning_final_source_path_retained_units",
+    "component_spanning_final_source_path_filtered_records",
     "component_spanning_final_fragment_pattern_index_markers",
     "component_spanning_final_fragment_pattern_mapped_pairs",
     "component_spanning_final_fragment_pattern_equivalence_classes",
@@ -258,6 +264,23 @@ impl ProperMateRankMode {
             Self::Raw => "raw",
             Self::Fractional => "fractional",
             Self::Unique => "unique",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum FinalSourcePathRepresentativeMode {
+    Evidence,
+    Shortest,
+    ShortestClusters,
+}
+
+impl FinalSourcePathRepresentativeMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Evidence => "evidence",
+            Self::Shortest => "shortest",
+            Self::ShortestClusters => "shortest-clusters",
         }
     }
 }
@@ -498,6 +521,15 @@ pub struct StitchArgs {
     /// Adjacent final-path length gap that starts another protected terminal-length cluster. Zero disables cluster protection.
     #[arg(long, default_value_t = 75)]
     pub component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: usize,
+    /// Representative priority within one ordered native-source path.
+    #[arg(long, value_enum, default_value_t = FinalSourcePathRepresentativeMode::ShortestClusters)]
+    pub component_spanning_final_source_path_representative_mode: FinalSourcePathRepresentativeMode,
+    /// Minimum candidate-specific k-mers required to retain another final path with the same ordered native-source path. Zero disables this evidence.
+    #[arg(long, default_value_t = 10)]
+    pub component_spanning_final_source_path_min_novel_kmers: usize,
+    /// Adjacent maximum-length gap that starts another protected source-path terminal-length cluster. Zero treats the path as one cluster.
+    #[arg(long, default_value_t = 75)]
+    pub component_spanning_final_source_path_length_cluster_separation_bases: usize,
     /// Minimum retained, equal-or-higher-confidence genes that must exactly contain a singleton gene. Zero disables compaction.
     #[arg(long, default_value_t = 1)]
     pub component_spanning_final_cross_gene_singleton_containment_min_coverers: usize,
@@ -788,6 +820,9 @@ struct ComponentSpanningStats {
     final_fragment_pattern_equivalence_classes: usize,
     final_fragment_pattern_retained_proper_units: usize,
     final_fragment_pattern_filtered_records: usize,
+    final_source_path_groups: usize,
+    final_source_path_retained_units: usize,
+    final_source_path_filtered_records: usize,
     final_cross_gene_singleton_containment_filtered_records: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
@@ -938,6 +973,10 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_fragment_pattern_protected_longest_proper_units: 6,
         component_spanning_final_fragment_pattern_protected_length_slack_bases: 35,
         component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 75,
+        component_spanning_final_source_path_representative_mode:
+            FinalSourcePathRepresentativeMode::ShortestClusters,
+        component_spanning_final_source_path_min_novel_kmers: 10,
+        component_spanning_final_source_path_length_cluster_separation_bases: 75,
         component_spanning_final_cross_gene_singleton_containment_min_coverers: 1,
         scan_revcomp_reads: true,
     })
@@ -1561,6 +1600,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.component_spanning_final_cross_gene_singleton_containment_min_coverers,
         args.component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent,
         args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
+        args.k,
+        &mut component_spanning_stats,
+    );
+    let final_records = compact_final_source_paths(
+        final_records,
+        args.component_spanning_final_source_path_representative_mode,
+        args.component_spanning_final_source_path_min_novel_kmers,
+        args.component_spanning_final_source_path_length_cluster_separation_bases,
         args.k,
         &mut component_spanning_stats,
     );
@@ -4418,6 +4465,19 @@ fn component_spanning_foreign_source_count(
         .count()
 }
 
+fn component_spanning_native_source_path(
+    candidate: &ComponentSpanningPath,
+    source_genes: &HashMap<&str, &str>,
+) -> Option<String> {
+    let members = candidate
+        .members
+        .iter()
+        .filter(|member| source_genes.contains_key(member.trim_end_matches(['+', '-'])))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then(|| members.join(","))
+}
+
 fn proper_mate_boundary_has_novelty(
     foreign_sources: usize,
     max_foreign_sources: usize,
@@ -5824,6 +5884,273 @@ fn compact_final_fragment_pattern_units(
         .collect()
 }
 
+#[derive(Debug)]
+struct FinalSourcePathUnit {
+    records: Vec<usize>,
+    source_path: String,
+    max_len: usize,
+    support: ProperMateSupport,
+    kmers: Vec<u64>,
+}
+
+fn compact_final_source_paths(
+    records: Vec<Record>,
+    representative_mode: FinalSourcePathRepresentativeMode,
+    min_novel_kmers: usize,
+    length_cluster_separation_bases: usize,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_novel_kmers == 0
+        || records.len() < 2
+        || !records.iter().any(|record| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                && header_value(&record.header, "proper_mate_source_path").is_some()
+        })
+    {
+        return records;
+    }
+
+    let mut candidates = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            (record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                && header_value(&record.header, "proper_mate_source_path").is_some())
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        records[left]
+            .gene
+            .cmp(&records[right].gene)
+            .then_with(|| {
+                proper_mate_original_candidate(&records[left])
+                    .cmp(proper_mate_original_candidate(&records[right]))
+            })
+            .then_with(|| left.cmp(&right))
+    });
+
+    let mut units = Vec::<FinalSourcePathUnit>::new();
+    let mut start = 0;
+    while start < candidates.len() {
+        let first = candidates[start];
+        let gene = records[first].gene.as_str();
+        let original = proper_mate_original_candidate(&records[first]);
+        let end = candidates[start..].partition_point(|&index| {
+            records[index].gene == gene
+                && proper_mate_original_candidate(&records[index]) == original
+        }) + start;
+        let unit_records = candidates[start..end].to_vec();
+        let source_path = header_value(&records[first].header, "proper_mate_source_path")
+            .expect("source-path candidate has metadata");
+        if !unit_records.iter().all(|&index| {
+            header_value(&records[index].header, "proper_mate_source_path") == Some(source_path)
+        }) {
+            start = end;
+            continue;
+        }
+        let mut kmers = unit_records
+            .iter()
+            .flat_map(|&record| canonical_kmers_sorted(&records[record].seq, k))
+            .collect::<Vec<_>>();
+        kmers.sort_unstable();
+        kmers.dedup();
+        let support = unit_records
+            .iter()
+            .map(|&record| ProperMateSupport {
+                raw: header_u64(&records[record].header, "proper_mate_support").min(u32::MAX as u64)
+                    as u32,
+                unique: header_u64(&records[record].header, "proper_mate_unique_support")
+                    .min(u32::MAX as u64) as u32,
+                fractional: header_u64(&records[record].header, "proper_mate_fractional_support"),
+            })
+            .max_by_key(|score| (score.unique, score.fractional, score.raw))
+            .unwrap_or_default();
+        units.push(FinalSourcePathUnit {
+            records: unit_records,
+            source_path: source_path.to_owned(),
+            max_len: candidates[start..end]
+                .iter()
+                .map(|&record| records[record].seq.len())
+                .max()
+                .unwrap_or(0),
+            support,
+            kmers,
+        });
+        start = end;
+    }
+
+    let mut grouped = BTreeMap::<(String, String), Vec<usize>>::new();
+    for (unit_index, unit) in units.iter().enumerate() {
+        grouped
+            .entry((
+                records[unit.records[0]].gene.clone(),
+                unit.source_path.clone(),
+            ))
+            .or_default()
+            .push(unit_index);
+    }
+    let mut keep = vec![true; records.len()];
+    for group in grouped.values().filter(|group| group.len() > 1) {
+        stats.final_source_path_groups += 1;
+        let representatives = final_source_path_representatives(
+            group,
+            &units,
+            representative_mode,
+            length_cluster_separation_bases,
+        );
+        let mut retained = representatives.iter().copied().collect::<HashSet<_>>();
+        stats.final_source_path_retained_units += representatives.len();
+        let mut covered_kmers = representatives
+            .iter()
+            .flat_map(|&unit_index| units[unit_index].kmers.iter().copied())
+            .collect::<HashSet<_>>();
+        let mut available = group
+            .iter()
+            .copied()
+            .filter(|unit_index| !retained.contains(unit_index))
+            .collect::<Vec<_>>();
+        loop {
+            let best = available
+                .iter()
+                .copied()
+                .map(|unit_index| {
+                    let novel_kmers = units[unit_index]
+                        .kmers
+                        .iter()
+                        .filter(|kmer| !covered_kmers.contains(kmer))
+                        .count();
+                    (unit_index, novel_kmers)
+                })
+                .filter(|&(_, novel_kmers)| novel_kmers >= min_novel_kmers)
+                .max_by(|left, right| {
+                    left.1
+                        .cmp(&right.1)
+                        .then_with(|| final_source_path_evidence_order(left.0, right.0, &units))
+                });
+            let Some((unit_index, _)) = best else {
+                break;
+            };
+            retained.insert(unit_index);
+            stats.final_source_path_retained_units += 1;
+            covered_kmers.extend(units[unit_index].kmers.iter().copied());
+            available.retain(|&other| other != unit_index);
+        }
+        for &unit_index in group {
+            if retained.contains(&unit_index) {
+                continue;
+            }
+            for &record in &units[unit_index].records {
+                keep[record] = false;
+                stats.final_source_path_filtered_records += 1;
+            }
+        }
+    }
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn final_source_path_representatives(
+    group: &[usize],
+    units: &[FinalSourcePathUnit],
+    mode: FinalSourcePathRepresentativeMode,
+    length_cluster_separation_bases: usize,
+) -> Vec<usize> {
+    if mode != FinalSourcePathRepresentativeMode::ShortestClusters {
+        return vec![group
+            .iter()
+            .copied()
+            .max_by(|&left, &right| {
+                final_source_path_representative_order(left, right, units, mode)
+            })
+            .expect("source-path group contains a unit")];
+    }
+
+    let mut length_order = group.to_vec();
+    length_order.sort_by(|&left, &right| {
+        units[right]
+            .max_len
+            .cmp(&units[left].max_len)
+            .then_with(|| left.cmp(&right))
+    });
+    let mut representatives = Vec::new();
+    let mut cluster_start = 0;
+    while cluster_start < length_order.len() {
+        let mut cluster_end = cluster_start + 1;
+        while cluster_end < length_order.len()
+            && (length_cluster_separation_bases == 0
+                || units[length_order[cluster_end - 1]]
+                    .max_len
+                    .saturating_sub(units[length_order[cluster_end]].max_len)
+                    < length_cluster_separation_bases)
+        {
+            cluster_end += 1;
+        }
+        representatives.push(
+            length_order[cluster_start..cluster_end]
+                .iter()
+                .copied()
+                .max_by(|&left, &right| {
+                    final_source_path_representative_order(
+                        left,
+                        right,
+                        units,
+                        FinalSourcePathRepresentativeMode::Shortest,
+                    )
+                })
+                .expect("source-path length cluster contains a unit"),
+        );
+        cluster_start = cluster_end;
+    }
+    representatives
+}
+
+fn final_source_path_representative_order(
+    left: usize,
+    right: usize,
+    units: &[FinalSourcePathUnit],
+    mode: FinalSourcePathRepresentativeMode,
+) -> Ordering {
+    match mode {
+        FinalSourcePathRepresentativeMode::Evidence => {
+            final_source_path_evidence_order(left, right, units)
+        }
+        FinalSourcePathRepresentativeMode::Shortest
+        | FinalSourcePathRepresentativeMode::ShortestClusters => units[right]
+            .max_len
+            .cmp(&units[left].max_len)
+            .then_with(|| final_source_path_evidence_order(left, right, units)),
+    }
+}
+
+fn final_source_path_evidence_order(
+    left: usize,
+    right: usize,
+    units: &[FinalSourcePathUnit],
+) -> Ordering {
+    units[left]
+        .support
+        .unique
+        .cmp(&units[right].support.unique)
+        .then_with(|| {
+            units[left]
+                .support
+                .fractional
+                .cmp(&units[right].support.fractional)
+        })
+        .then_with(|| units[left].support.raw.cmp(&units[right].support.raw))
+        .then_with(|| units[left].max_len.cmp(&units[right].max_len))
+        .then_with(|| right.cmp(&left))
+}
+
 fn retain_final_fragment_pattern_unit(
     unit: &FinalFragmentPatternUnit,
     keep: &mut [bool],
@@ -6169,6 +6496,10 @@ fn add_component_spanning_proper_mate_candidates(
         let selected = select_ranked_proper_mate_candidates(available, candidates, args);
         for (index, count, foreign_sources) in selected {
             let candidate = &candidates[index];
+            let source_path_metadata =
+                component_spanning_native_source_path(candidate, &source_genes)
+                    .map(|path| format!(" proper_mate_source_path={path}"))
+                    .unwrap_or_default();
             let eligible = foreign_sources == 0
                 && candidate.members.len() <= CANONICAL_TERMINAL_BUBBLE_MAX_PATH_RECORDS
                 && args.component_spanning_singleton_terminal_walk;
@@ -6279,11 +6610,12 @@ fn add_component_spanning_proper_mate_candidates(
                     name: name.clone(),
                     header: format!(
                         "{name} component_spanning_proper_mate_selected=1 proper_mate_support={}{} \
-                         proper_mate_candidate_index={} \
+                         proper_mate_candidate_index={}{} \
                          original_candidate={}_candidate{}{}",
                         count.raw,
                         rank_metadata,
                         index,
+                        source_path_metadata,
                         candidate.component,
                         index + 1,
                         if terminal_bubble {
@@ -7567,6 +7899,20 @@ fn write_summary(
         args.component_spanning_final_fragment_pattern_protected_length_slack_bases
             .to_string(),
         args.component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases
+            .to_string(),
+        args.component_spanning_final_source_path_representative_mode
+            .name()
+            .to_string(),
+        args.component_spanning_final_source_path_min_novel_kmers
+            .to_string(),
+        args.component_spanning_final_source_path_length_cluster_separation_bases
+            .to_string(),
+        component_spanning.final_source_path_groups.to_string(),
+        component_spanning
+            .final_source_path_retained_units
+            .to_string(),
+        component_spanning
+            .final_source_path_filtered_records
             .to_string(),
         component_spanning
             .final_fragment_pattern_index_markers
@@ -8867,6 +9213,259 @@ mod tests {
             .any(|record| record.name == "MinTx_c0_g1_i3"));
         assert_eq!(stats.final_fragment_pattern_retained_proper_units, 2);
         assert_eq!(stats.final_fragment_pattern_filtered_records, 0);
+    }
+
+    #[test]
+    fn native_source_path_ignores_virtual_members_and_preserves_orientation() {
+        let candidate = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: b"AAACCC".to_vec(),
+            members: vec![
+                "native_a+".to_string(),
+                "MinTx_c0_bridge1-".to_string(),
+                "native_b-".to_string(),
+                "MinTx_c0_read_unitig1+".to_string(),
+            ],
+        };
+        let source_genes = HashMap::from([("native_a", "gene1"), ("native_b", "gene1")]);
+        assert_eq!(
+            component_spanning_native_source_path(&candidate, &source_genes).as_deref(),
+            Some("native_a+,native_b-")
+        );
+    }
+
+    #[test]
+    fn final_source_path_is_a_noop_without_source_metadata_or_when_disabled() {
+        let records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGG"),
+        ];
+        let expected = records
+            .iter()
+            .map(|record| (record.name.clone(), record.seq.clone()))
+            .collect::<Vec<_>>();
+        let mut stats = ComponentSpanningStats::default();
+        let marker_free = compact_final_source_paths(
+            records.clone(),
+            FinalSourcePathRepresentativeMode::ShortestClusters,
+            10,
+            75,
+            3,
+            &mut stats,
+        );
+        assert_eq!(
+            marker_free
+                .iter()
+                .map(|record| (record.name.clone(), record.seq.clone()))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(stats.final_source_path_groups, 0);
+
+        let mut marked = records;
+        for (record, original) in marked.iter_mut().zip(["A", "B"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original} \
+                 proper_mate_source_path=native_a+",
+                record.name
+            );
+        }
+        let disabled = compact_final_source_paths(
+            marked,
+            FinalSourcePathRepresentativeMode::ShortestClusters,
+            0,
+            75,
+            3,
+            &mut stats,
+        );
+        assert_eq!(disabled.len(), 2);
+        assert_eq!(stats.final_source_path_groups, 0);
+    }
+
+    #[test]
+    fn final_source_path_compacts_only_matching_ordered_paths() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"CCCCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i3", b"AAATTTGGG"),
+            test_group_record("MinTx_c0_g1_i4", b"AAAGGGTTT"),
+        ];
+        for (record, (original, source_path)) in records[1..].iter_mut().zip([
+            ("A", "native_a+,native_b-"),
+            ("B", "native_a+,native_b-"),
+            ("C", "native_a+,native_c-"),
+        ]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original} \
+                 proper_mate_source_path={source_path} proper_mate_support={} \
+                 proper_mate_unique_support={} proper_mate_fractional_support={}",
+                record.name,
+                usize::from(original == "A") * 10,
+                usize::from(original == "A"),
+                usize::from(original == "A") * 10_000_000,
+            );
+        }
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_source_paths(
+            records,
+            FinalSourcePathRepresentativeMode::Evidence,
+            100,
+            0,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 3);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i4"));
+        assert_eq!(stats.final_source_path_groups, 1);
+        assert_eq!(stats.final_source_path_retained_units, 1);
+        assert_eq!(stats.final_source_path_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_source_path_can_choose_the_shortest_representative() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"CCCCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGGTTT"),
+            test_group_record("MinTx_c0_g1_i3", b"AAACCC"),
+        ];
+        for (record, original) in records[1..].iter_mut().zip(["long", "short"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original} \
+                 proper_mate_source_path=native_a+,native_b-",
+                record.name
+            );
+        }
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_source_paths(
+            records,
+            FinalSourcePathRepresentativeMode::Shortest,
+            100,
+            0,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 2);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+    }
+
+    #[test]
+    fn final_source_path_protects_shortest_representatives_of_length_clusters() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCCGGGTTT"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCCGGGT"),
+            test_group_record("MinTx_c0_g1_i3", b"AAACCC"),
+        ];
+        for (record, original) in records.iter_mut().zip(["long", "middle", "short"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original} \
+                 proper_mate_source_path=native_a+,native_b-",
+                record.name
+            );
+        }
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_source_paths(
+            records,
+            FinalSourcePathRepresentativeMode::ShortestClusters,
+            100,
+            4,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 2);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert_eq!(stats.final_source_path_retained_units, 2);
+        assert_eq!(stats.final_source_path_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_source_path_retains_a_novel_candidate_after_skipping_a_duplicate() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"CCCCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCC"),
+            test_group_record("MinTx_c0_g1_i3", b"AAACCC"),
+            test_group_record("MinTx_c0_g1_i4", b"ATGCGTA"),
+        ];
+        for (record, original) in records[1..].iter_mut().zip(["first", "duplicate", "novel"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original} \
+                 proper_mate_source_path=native_a+,native_b-",
+                record.name
+            );
+        }
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_source_paths(
+            records,
+            FinalSourcePathRepresentativeMode::Shortest,
+            3,
+            0,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 3);
+        assert_eq!(
+            compacted
+                .iter()
+                .filter(|record| {
+                    record.name == "MinTx_c0_g1_i2" || record.name == "MinTx_c0_g1_i3"
+                })
+                .count(),
+            1
+        );
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i4"));
+    }
+
+    #[test]
+    fn final_source_path_keeps_original_candidate_variants_atomic() {
+        let mut records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCCGGG"),
+            test_group_record("MinTx_c0_g1_i2", b"AAACCC"),
+            test_group_record("MinTx_c0_g1_i3", b"AAATTTGGG"),
+        ];
+        for (record, original) in records.iter_mut().zip(["A", "A", "B"]) {
+            record.header = format!(
+                "{} component_spanning_proper_mate_selected=1 original_candidate={original} \
+                 proper_mate_source_path=native_a+,native_b- proper_mate_support={}",
+                record.name,
+                usize::from(original == "A") * 10
+            );
+        }
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_source_paths(
+            records,
+            FinalSourcePathRepresentativeMode::Evidence,
+            100,
+            0,
+            3,
+            &mut stats,
+        );
+        assert_eq!(compacted.len(), 2);
+        assert!(compacted
+            .iter()
+            .all(|record| record.name != "MinTx_c0_g1_i3"));
+        assert_eq!(stats.final_source_path_filtered_records, 1);
     }
 
     #[test]
