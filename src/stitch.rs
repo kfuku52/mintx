@@ -183,6 +183,10 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent",
     "component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent",
     "component_spanning_proper_mate_multi_internal_containment_filtered_candidates",
+    "component_spanning_proper_mate_path_kmer_dominance_min_coverers",
+    "component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent",
+    "component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent",
+    "component_spanning_proper_mate_path_kmer_dominance_filtered_candidates",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -391,6 +395,15 @@ pub struct StitchArgs {
     #[arg(long, default_value_t = 125)]
     pub component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent:
         u64,
+    /// Minimum retained candidates that must cover every path k-mer. Zero disables compaction.
+    #[arg(long, default_value_t = 4)]
+    pub component_spanning_proper_mate_path_kmer_dominance_min_coverers: usize,
+    /// Minimum raw support of each path-k-mer coverer as a percentage of the query.
+    #[arg(long, default_value_t = 116)]
+    pub component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent: u64,
+    /// Minimum fractional support of each path-k-mer coverer as a percentage of the query.
+    #[arg(long, default_value_t = 100)]
+    pub component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent: u64,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -662,6 +675,7 @@ struct ComponentSpanningStats {
     proper_mate_terminal_containment_filtered_candidates: usize,
     proper_mate_multi_terminal_containment_filtered_candidates: usize,
     proper_mate_multi_internal_containment_filtered_candidates: usize,
+    proper_mate_path_kmer_dominance_filtered_candidates: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -784,6 +798,9 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent: 125,
         component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent:
             125,
+        component_spanning_proper_mate_path_kmer_dominance_min_coverers: 4,
+        component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent: 116,
+        component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent: 100,
         scan_revcomp_reads: true,
     })
 }
@@ -1585,6 +1602,14 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
                 == 0)
     {
         bail!("proper-mate multi-internal containment support percentages must be positive");
+    }
+    if args.component_spanning_proper_mate_path_kmer_dominance_min_coverers > 0
+        && (args.component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent == 0
+            || args
+                .component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent
+                == 0)
+    {
+        bail!("proper-mate path-kmer dominance support percentages must be positive");
     }
     Ok(())
 }
@@ -3853,6 +3878,19 @@ struct ProperMateMultiplicityStats {
     max_gene_candidates_per_pair: usize,
 }
 
+#[derive(Debug)]
+struct ProperMatePathKmerUnit {
+    records: Vec<usize>,
+    raw: u64,
+    fractional: u64,
+    max_len: usize,
+    kmers: Vec<u64>,
+}
+
+fn proper_mate_original_candidate(record: &Record) -> &str {
+    header_value(&record.header, "original_candidate").unwrap_or(record.name.as_str())
+}
+
 fn score_component_spanning_proper_mates(
     args: &StitchArgs,
     candidates: &[ComponentSpanningPath],
@@ -4479,6 +4517,128 @@ fn compact_fractionally_dominated_proper_mate_internal_containments(
         .collect()
 }
 
+fn compact_proper_mate_path_kmer_dominance(
+    records: Vec<Record>,
+    min_coverers: usize,
+    min_raw_support_percent: u64,
+    min_fractional_support_percent: u64,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_coverers == 0 {
+        return records;
+    }
+    let mut candidates = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        records[left]
+            .gene
+            .cmp(&records[right].gene)
+            .then_with(|| {
+                proper_mate_original_candidate(&records[left])
+                    .cmp(proper_mate_original_candidate(&records[right]))
+            })
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut gene_start = 0;
+    while gene_start < candidates.len() {
+        let gene = records[candidates[gene_start]].gene.as_str();
+        let gene_end = candidates[gene_start..]
+            .partition_point(|&index| records[index].gene == gene)
+            + gene_start;
+        let mut units = Vec::<ProperMatePathKmerUnit>::new();
+        let mut start = gene_start;
+        while start < gene_end {
+            let first = candidates[start];
+            let original = proper_mate_original_candidate(&records[first]);
+            let end = candidates[start..gene_end].partition_point(|&index| {
+                proper_mate_original_candidate(&records[index]) == original
+            }) + start;
+            let unit_records = candidates[start..end].to_vec();
+            let mut kmers = unit_records
+                .iter()
+                .flat_map(|&index| canonical_kmers_sorted(&records[index].seq, k))
+                .collect::<Vec<_>>();
+            kmers.sort_unstable();
+            kmers.dedup();
+            units.push(ProperMatePathKmerUnit {
+                records: unit_records,
+                raw: header_u64(&records[first].header, "proper_mate_support"),
+                fractional: header_u64(&records[first].header, "proper_mate_fractional_support"),
+                max_len: candidates[start..end]
+                    .iter()
+                    .map(|&index| records[index].seq.len())
+                    .max()
+                    .unwrap_or(0),
+                kmers,
+            });
+            start = end;
+        }
+        let mut order = (0..units.len()).collect::<Vec<_>>();
+        order.sort_by(|&left, &right| {
+            units[right]
+                .raw
+                .cmp(&units[left].raw)
+                .then_with(|| units[right].fractional.cmp(&units[left].fractional))
+                .then_with(|| units[right].max_len.cmp(&units[left].max_len))
+                .then_with(|| left.cmp(&right))
+        });
+        let mut retained = Vec::<usize>::new();
+        for unit_index in order {
+            let query = &units[unit_index];
+            let eligible = retained
+                .iter()
+                .copied()
+                .filter(|&retained_index| {
+                    let coverer = &units[retained_index];
+                    support_reaches_percent(coverer.raw, query.raw, min_raw_support_percent)
+                        && support_reaches_percent(
+                            coverer.fractional,
+                            query.fractional,
+                            min_fractional_support_percent,
+                        )
+                })
+                .collect::<Vec<_>>();
+            let dominated = !query.kmers.is_empty()
+                && eligible.len() >= min_coverers
+                && query.kmers.iter().all(|kmer| {
+                    eligible
+                        .iter()
+                        .filter(|&&coverer| units[coverer].kmers.binary_search(kmer).is_ok())
+                        .take(min_coverers)
+                        .count()
+                        == min_coverers
+                });
+            if dominated {
+                for &record in &query.records {
+                    keep[record] = false;
+                }
+                stats.proper_mate_path_kmer_dominance_filtered_candidates += query.records.len();
+            } else {
+                retained.push(unit_index);
+            }
+        }
+        gene_start = gene_end;
+    }
+    stats.proper_mate_selected_candidates = stats
+        .proper_mate_selected_candidates
+        .saturating_sub(stats.proper_mate_path_kmer_dominance_filtered_candidates);
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
 fn proper_mate_rank_order(
     mode: ProperMateRankMode,
     left: ProperMateSupport,
@@ -4712,6 +4872,9 @@ fn add_component_spanning_proper_mate_candidates(
                     != ProperMateRankMode::Raw
                     || args.component_spanning_proper_mate_multi_terminal_containment_min_containers
                         > 0
+                    || args.component_spanning_proper_mate_multi_internal_containment_min_containers
+                        > 0
+                    || args.component_spanning_proper_mate_path_kmer_dominance_min_coverers > 0
                 {
                     format!(
                         " proper_mate_unique_support={} proper_mate_fractional_support={}",
@@ -4777,11 +4940,19 @@ fn add_component_spanning_proper_mate_candidates(
         args.component_spanning_proper_mate_multi_terminal_containment_min_fractional_support_percent,
         stats,
     );
-    compact_fractionally_dominated_proper_mate_internal_containments(
+    let incumbents = compact_fractionally_dominated_proper_mate_internal_containments(
         incumbents,
         args.component_spanning_proper_mate_multi_internal_containment_min_containers,
         args.component_spanning_proper_mate_multi_internal_containment_min_raw_support_percent,
         args.component_spanning_proper_mate_multi_internal_containment_min_fractional_support_percent,
+        stats,
+    );
+    compact_proper_mate_path_kmer_dominance(
+        incumbents,
+        args.component_spanning_proper_mate_path_kmer_dominance_min_coverers,
+        args.component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent,
+        args.component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent,
+        args.k,
         stats,
     )
 }
@@ -5920,6 +6091,15 @@ fn write_summary(
         component_spanning
             .proper_mate_multi_internal_containment_filtered_candidates
             .to_string(),
+        args.component_spanning_proper_mate_path_kmer_dominance_min_coverers
+            .to_string(),
+        args.component_spanning_proper_mate_path_kmer_dominance_min_raw_support_percent
+            .to_string(),
+        args.component_spanning_proper_mate_path_kmer_dominance_min_fractional_support_percent
+            .to_string(),
+        component_spanning
+            .proper_mate_path_kmer_dominance_filtered_candidates
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -6590,6 +6770,64 @@ mod tests {
             b"AAACCC",
             &reverse_query
         ));
+    }
+
+    #[test]
+    fn path_kmer_dominance_requires_four_retained_supported_candidates() {
+        let proper = |gene: usize,
+                      isoform: usize,
+                      sequence: &[u8],
+                      raw: u64,
+                      fractional: u64,
+                      original: &str| {
+            let name = format!("MinTx_c0_g{gene}_i{isoform}");
+            let mut record = test_group_record(&name, sequence);
+            record.gene = format!("MinTx_c0_g{gene}");
+            record.header = format!(
+                "{name} component_spanning_proper_mate_selected=1 proper_mate_support={raw} \
+                 proper_mate_fractional_support={fractional} original_candidate={original}"
+            );
+            record
+        };
+        let coverer_sequences: [&[u8]; 4] = [
+            b"AAATTAACGGACCTTCCC",
+            b"CCCAAATTAACGGACC",
+            b"AACGGACCTTCCCGGAAA",
+            b"TTAAACCCAACAACCGG",
+        ];
+        let mut records = Vec::new();
+        for gene in 1..=3 {
+            records.push(proper(gene, 1, b"AAACCC", 100, 100, "query"));
+            for (offset, sequence) in coverer_sequences.iter().enumerate() {
+                let raw = if gene == 3 && offset == 3 { 115 } else { 116 };
+                records.push(proper(
+                    gene,
+                    offset + 2,
+                    sequence,
+                    raw,
+                    100,
+                    &format!("coverer{}", offset + 1),
+                ));
+            }
+        }
+        records.remove(9);
+        let mut stats = ComponentSpanningStats {
+            proper_mate_selected_candidates: records.len(),
+            ..ComponentSpanningStats::default()
+        };
+        let compacted =
+            compact_proper_mate_path_kmer_dominance(records, 4, 116, 100, 3, &mut stats);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g2_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g3_i1"));
+        assert_eq!(stats.proper_mate_path_kmer_dominance_filtered_candidates, 1);
+        assert_eq!(stats.proper_mate_selected_candidates, compacted.len());
     }
 
     #[test]
