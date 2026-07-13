@@ -199,6 +199,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_containment_min_coverers",
     "component_spanning_final_containment_max_coverer_added_bases",
     "component_spanning_final_containment_filtered_records",
+    "component_spanning_final_path_kmer_containment_min_coverers",
+    "component_spanning_final_path_kmer_containment_filtered_records",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -440,6 +442,9 @@ pub struct StitchArgs {
     /// Maximum extra bases in each final-output container.
     #[arg(long, default_value_t = 200)]
     pub component_spanning_final_containment_max_coverer_added_bases: usize,
+    /// Minimum retained paths that must each contain every query path k-mer. Zero disables compaction.
+    #[arg(long, default_value_t = 3)]
+    pub component_spanning_final_path_kmer_containment_min_coverers: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -717,6 +722,7 @@ struct ComponentSpanningStats {
     proper_mate_fragment_equivalent_containment_filtered_candidates: usize,
     proper_mate_fragment_equivalent_containment_residual_protected_candidates: usize,
     final_containment_filtered_records: usize,
+    final_path_kmer_containment_filtered_records: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -853,6 +859,7 @@ pub(crate) fn run_continuous_full(
             0,
         component_spanning_final_containment_min_coverers: 4,
         component_spanning_final_containment_max_coverer_added_bases: 200,
+        component_spanning_final_path_kmer_containment_min_coverers: 3,
         scan_revcomp_reads: true,
     })
 }
@@ -1454,6 +1461,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         final_records,
         args.component_spanning_final_containment_min_coverers,
         args.component_spanning_final_containment_max_coverer_added_bases,
+        &mut component_spanning_stats,
+    );
+    let final_records = compact_final_path_kmer_containments(
+        final_records,
+        args.component_spanning_final_path_kmer_containment_min_coverers,
+        args.k,
         &mut component_spanning_stats,
     );
     let output_records = final_records.len();
@@ -3989,6 +4002,14 @@ struct FinalContainmentUnit {
     proper_mate_support: u64,
 }
 
+#[derive(Debug)]
+struct FinalPathKmerUnit {
+    records: Vec<usize>,
+    max_len: usize,
+    proper_mate_support: u64,
+    kmers: Vec<u64>,
+}
+
 fn proper_mate_original_candidate(record: &Record) -> &str {
     header_value(&record.header, "original_candidate").unwrap_or(record.name.as_str())
 }
@@ -5051,6 +5072,139 @@ fn compact_bounded_final_containments(
                     keep[record] = false;
                 }
                 stats.final_containment_filtered_records += query.records.len();
+            } else {
+                retained.push(unit_index);
+            }
+        }
+        gene_start = gene_end;
+    }
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
+fn compact_final_path_kmer_containments(
+    records: Vec<Record>,
+    min_coverers: usize,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_coverers == 0 {
+        return records;
+    }
+    let mut candidates = (0..records.len()).collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        let left_record = &records[left];
+        let right_record = &records[right];
+        let left_proper = left_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let right_proper = right_record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let left_key = if left_proper {
+            proper_mate_original_candidate(left_record)
+        } else {
+            left_record.name.as_str()
+        };
+        let right_key = if right_proper {
+            proper_mate_original_candidate(right_record)
+        } else {
+            right_record.name.as_str()
+        };
+        left_record
+            .gene
+            .cmp(&right_record.gene)
+            .then_with(|| left_proper.cmp(&right_proper))
+            .then_with(|| left_key.cmp(right_key))
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut gene_start = 0;
+    while gene_start < candidates.len() {
+        let gene = records[candidates[gene_start]].gene.as_str();
+        let gene_end = candidates[gene_start..]
+            .partition_point(|&index| records[index].gene == gene)
+            + gene_start;
+        let mut units = Vec::<FinalPathKmerUnit>::new();
+        let mut start = gene_start;
+        while start < gene_end {
+            let first = candidates[start];
+            let first_record = &records[first];
+            let proper = first_record
+                .header
+                .contains("component_spanning_proper_mate_selected=1");
+            let key = if proper {
+                proper_mate_original_candidate(first_record)
+            } else {
+                first_record.name.as_str()
+            };
+            let end = candidates[start..gene_end].partition_point(|&index| {
+                let record = &records[index];
+                let other_proper = record
+                    .header
+                    .contains("component_spanning_proper_mate_selected=1");
+                let other_key = if other_proper {
+                    proper_mate_original_candidate(record)
+                } else {
+                    record.name.as_str()
+                };
+                other_proper == proper && other_key == key
+            }) + start;
+            let unit_records = candidates[start..end].to_vec();
+            let mut kmers = unit_records
+                .iter()
+                .flat_map(|&record| canonical_kmers_sorted(&records[record].seq, k))
+                .collect::<Vec<_>>();
+            kmers.sort_unstable();
+            kmers.dedup();
+            units.push(FinalPathKmerUnit {
+                max_len: unit_records
+                    .iter()
+                    .map(|&record| records[record].seq.len())
+                    .max()
+                    .unwrap_or(0),
+                proper_mate_support: header_u64(&records[first].header, "proper_mate_support"),
+                records: unit_records,
+                kmers,
+            });
+            start = end;
+        }
+        let mut order = (0..units.len()).collect::<Vec<_>>();
+        order.sort_by(|&left, &right| {
+            units[right]
+                .max_len
+                .cmp(&units[left].max_len)
+                .then_with(|| {
+                    units[right]
+                        .proper_mate_support
+                        .cmp(&units[left].proper_mate_support)
+                })
+                .then_with(|| left.cmp(&right))
+        });
+        let mut retained = Vec::<usize>::new();
+        for unit_index in order {
+            let query = &units[unit_index];
+            let dominated = !query.kmers.is_empty()
+                && retained
+                    .iter()
+                    .copied()
+                    .filter(|&retained_index| {
+                        query
+                            .kmers
+                            .iter()
+                            .all(|kmer| units[retained_index].kmers.binary_search(kmer).is_ok())
+                    })
+                    .take(min_coverers)
+                    .count()
+                    == min_coverers;
+            if dominated {
+                for &record in &query.records {
+                    keep[record] = false;
+                }
+                stats.final_path_kmer_containment_filtered_records += query.records.len();
             } else {
                 retained.push(unit_index);
             }
@@ -6565,6 +6719,11 @@ fn write_summary(
         component_spanning
             .final_containment_filtered_records
             .to_string(),
+        args.component_spanning_final_path_kmer_containment_min_coverers
+            .to_string(),
+        component_spanning
+            .final_path_kmer_containment_filtered_records
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -7467,6 +7626,62 @@ mod tests {
             .any(|record| record.name == "MinTx_c0_g2_i1"));
         assert_eq!(stats.final_containment_filtered_records, 2);
         assert_eq!(compacted.len(), original_len - 2);
+    }
+
+    #[test]
+    fn final_path_kmer_containment_requires_independent_same_gene_coverers() {
+        let record = |name: &str, gene: usize, sequence: &[u8]| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = format!("MinTx_c0_g{gene}");
+            record.header = name.to_string();
+            record
+        };
+        let records = vec![
+            record("MinTx_c0_g1_i1", 1, b"AAACCC"),
+            record("MinTx_c0_g1_i2", 1, b"GGGAAACCCGGG"),
+            record("MinTx_c0_g1_i3", 1, b"TTTAAACCCTTT"),
+            record("MinTx_c0_g2_i1", 2, b"AAACCC"),
+        ];
+        let mut strict_stats = ComponentSpanningStats::default();
+        let strict = compact_final_path_kmer_containments(records.clone(), 3, 3, &mut strict_stats);
+        assert_eq!(strict.len(), records.len());
+        assert_eq!(strict_stats.final_path_kmer_containment_filtered_records, 0);
+
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_path_kmer_containments(records, 2, 3, &mut stats);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g2_i1"));
+        assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_path_kmer_containment_keeps_proper_variants_atomic() {
+        let mut first = test_group_record("MinTx_c0_g1_i1", b"AAACCC");
+        first.header = format!(
+            "{} component_spanning_proper_mate_selected=1 original_candidate=query",
+            first.name
+        );
+        let mut second = test_group_record("MinTx_c0_g1_i2", b"ACGTAC");
+        second.header = format!(
+            "{} component_spanning_proper_mate_selected=1 original_candidate=query",
+            second.name
+        );
+        let records = vec![
+            first,
+            second,
+            test_group_record("MinTx_c0_g1_i3", b"GGGAAACCCACGTACGGG"),
+            test_group_record("MinTx_c0_g1_i4", b"TTTAAACCCACGTACTTT"),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let compacted = compact_final_path_kmer_containments(records, 2, 3, &mut stats);
+        assert!(!compacted
+            .iter()
+            .any(|record| { record.name == "MinTx_c0_g1_i1" || record.name == "MinTx_c0_g1_i2" }));
+        assert_eq!(stats.final_path_kmer_containment_filtered_records, 2);
     }
 
     #[test]
