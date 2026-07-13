@@ -656,8 +656,8 @@ pub struct StitchArgs {
     /// Representative priority within one ordered native-source path.
     #[arg(long, value_enum, default_value_t = FinalSourcePathRepresentativeMode::ShortestClusters)]
     pub component_spanning_final_source_path_representative_mode: FinalSourcePathRepresentativeMode,
-    /// Minimum candidate-specific k-mers required to retain another final path with the same ordered native-source path. Zero disables this evidence.
-    #[arg(long, default_value_t = 10)]
+    /// Minimum candidate-specific k-mers required to retain another final path with the same ordered native-source path. Zero disables source-path compaction.
+    #[arg(long, default_value_t = 0)]
     pub component_spanning_final_source_path_min_novel_kmers: usize,
     /// Adjacent maximum-length gap that starts another protected source-path terminal-length cluster. Zero treats the path as one cluster.
     #[arg(long, default_value_t = 75)]
@@ -1160,7 +1160,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases: 0,
         component_spanning_final_source_path_representative_mode:
             FinalSourcePathRepresentativeMode::ShortestClusters,
-        component_spanning_final_source_path_min_novel_kmers: 10,
+        component_spanning_final_source_path_min_novel_kmers: 0,
         component_spanning_final_source_path_length_cluster_separation_bases: 75,
         component_spanning_final_cross_gene_singleton_containment_min_coverers: 1,
         scan_revcomp_reads: true,
@@ -1251,9 +1251,6 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             );
             stats.distinct_read_kmers = distinct_read_kmers;
             stats.solid_read_kmers = solid_read_kmers;
-            if let Some(path) = &args.component_spanning_candidates_out {
-                write_component_spanning_candidates(path, &candidates)?;
-            }
             (candidates, stats)
         } else {
             (Vec::new(), ComponentSpanningStats::default())
@@ -1298,6 +1295,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     } else {
         (Vec::new(), Vec::new())
     };
+    if let Some(path) = &args.component_spanning_candidates_out {
+        write_component_spanning_candidates(
+            path,
+            &component_spanning_candidates,
+            &component_spanning_proper_mate_support,
+            &component_spanning_candidate_genes,
+        )?;
+    }
     let read_thread_candidate_edges = read_thread_counts.len();
     let read_thread_bridges = supported_read_thread_bridges(
         read_thread_counts,
@@ -9366,20 +9371,32 @@ fn collect_component_spanning_path_dfs(
 fn write_component_spanning_candidates(
     path: &Path,
     records: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    genes: &[Option<String>],
 ) -> Result<()> {
     ensure_parent(path)?;
     let mut out = BufWriter::new(File::create(path)?);
     let mut component_isoforms = HashMap::<&str, usize>::new();
-    for record in records {
+    for (index, record) in records.iter().enumerate() {
         let isoform = component_isoforms
             .entry(record.component.as_str())
             .and_modify(|value| *value += 1)
             .or_insert(1);
+        let support = support.get(index).copied().unwrap_or_default();
+        let gene = genes
+            .get(index)
+            .and_then(Option::as_deref)
+            .unwrap_or("none");
         writeln!(
             out,
-            ">{}_g1_i{} component_spanning_candidate=1 path_record_count={} path_records={}",
+            ">{}_g1_i{} component_spanning_candidate=1 candidate_index={} candidate_gene={} proper_mate_support={} proper_mate_unique_support={} proper_mate_fractional_support={} path_record_count={} path_records={}",
             record.component,
             isoform,
+            index,
+            gene,
+            support.raw,
+            support.unique,
+            support.fractional,
             record.members.len(),
             record.members.join(",")
         )?;
@@ -12665,6 +12682,42 @@ mod tests {
         );
         assert_eq!(disabled.len(), 2);
         assert_eq!(stats.final_source_path_groups, 0);
+    }
+
+    #[test]
+    fn candidate_diagnostic_reports_gene_and_proper_mate_evidence() {
+        let path = std::env::temp_dir().join(format!(
+            "mintx-candidate-diagnostic-{}-{}.fa",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        ));
+        let candidates = vec![ComponentSpanningPath {
+            component: "MinTx_c7".to_string(),
+            seq: b"AAACCC".to_vec(),
+            members: vec!["source+".to_string(), "bridge-".to_string()],
+        }];
+        let support = vec![ProperMateSupport {
+            raw: 17,
+            unique: 3,
+            fractional: 12_500_000,
+        }];
+        write_component_spanning_candidates(
+            &path,
+            &candidates,
+            &support,
+            &[Some("MinTx_c7_g2".to_string())],
+        )
+        .expect("write candidate diagnostics");
+        let fasta = std::fs::read_to_string(&path).expect("read candidate diagnostics");
+        std::fs::remove_file(path).expect("remove candidate diagnostics");
+        assert!(fasta.contains("candidate_index=0"));
+        assert!(fasta.contains("candidate_gene=MinTx_c7_g2"));
+        assert!(fasta.contains("proper_mate_support=17"));
+        assert!(fasta.contains("proper_mate_unique_support=3"));
+        assert!(fasta.contains("proper_mate_fractional_support=12500000"));
     }
 
     #[test]
