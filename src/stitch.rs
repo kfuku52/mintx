@@ -163,6 +163,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_max_span",
     "component_spanning_proper_mate_min_support",
     "component_spanning_proper_mate_max_paths_per_group",
+    "component_spanning_proper_mate_max_foreign_sources",
+    "component_spanning_proper_mate_boundary_min_novel_kmers",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -316,6 +318,12 @@ pub struct StitchArgs {
     /// Maximum proper-mate candidates added per gene-like group.
     #[arg(long, default_value_t = 10)]
     pub component_spanning_proper_mate_max_paths_per_group: usize,
+    /// Maximum explicit source records from another gene-like group in a proper-mate path.
+    #[arg(long, default_value_t = 2)]
+    pub component_spanning_proper_mate_max_foreign_sources: usize,
+    /// Minimum novel k-mers for a path at the foreign-source limit.
+    #[arg(long, default_value_t = 1)]
+    pub component_spanning_proper_mate_boundary_min_novel_kmers: usize,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -688,6 +696,8 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_max_span: 340,
         component_spanning_proper_mate_min_support: 1,
         component_spanning_proper_mate_max_paths_per_group: 10,
+        component_spanning_proper_mate_max_foreign_sources: 2,
+        component_spanning_proper_mate_boundary_min_novel_kmers: 1,
         scan_revcomp_reads: true,
     })
 }
@@ -3902,6 +3912,23 @@ fn component_spanning_foreign_source_count(
         .count()
 }
 
+fn proper_mate_boundary_has_novelty(
+    foreign_sources: usize,
+    max_foreign_sources: usize,
+    min_novel_kmers: usize,
+    sequence_kmers: &[u64],
+    covered_kmers: Option<&[u64]>,
+) -> bool {
+    foreign_sources != max_foreign_sources
+        || sequence_kmers
+            .iter()
+            .filter(|kmer| {
+                !covered_kmers.is_some_and(|covered| covered.binary_search(kmer).is_ok())
+            })
+            .count()
+            >= min_novel_kmers
+}
+
 fn add_component_spanning_proper_mate_candidates(
     mut incumbents: Vec<Record>,
     candidates: &[ComponentSpanningPath],
@@ -3949,10 +3976,37 @@ fn add_component_spanning_proper_mate_candidates(
         };
         let foreign_sources =
             component_spanning_foreign_source_count(candidate, &gene, &source_genes);
+        if foreign_sources > args.component_spanning_proper_mate_max_foreign_sources {
+            continue;
+        }
         grouped
             .entry(gene)
             .or_default()
             .push((index, count, foreign_sources));
+    }
+    let boundary_genes = grouped
+        .iter()
+        .filter_map(|(gene, candidates)| {
+            candidates
+                .iter()
+                .any(|candidate| {
+                    candidate.2 == args.component_spanning_proper_mate_max_foreign_sources
+                })
+                .then_some(gene.as_str())
+        })
+        .collect::<HashSet<_>>();
+    let mut covered_kmers = BTreeMap::<String, Vec<u64>>::new();
+    for record in &incumbents {
+        if boundary_genes.contains(record.gene.as_str()) {
+            covered_kmers
+                .entry(record.gene.clone())
+                .or_default()
+                .extend(canonical_kmers_sorted(&record.seq, args.k));
+        }
+    }
+    for kmers in covered_kmers.values_mut() {
+        kmers.sort_unstable();
+        kmers.dedup();
     }
     stats.proper_mate_groups = grouped.len();
     for (gene, mut available) in grouped {
@@ -4034,9 +4088,27 @@ fn add_component_spanning_proper_mate_candidates(
                 vec![candidate.seq.clone()]
             };
             for (variant_index, seq) in sequences.into_iter().enumerate() {
+                let gene_kmers = covered_kmers.get_mut(&gene);
+                let sequence_kmers = gene_kmers
+                    .is_some()
+                    .then(|| canonical_kmers_sorted(&seq, args.k));
+                if let Some(sequence_kmers) = &sequence_kmers {
+                    if !proper_mate_boundary_has_novelty(
+                        foreign_sources,
+                        args.component_spanning_proper_mate_max_foreign_sources,
+                        args.component_spanning_proper_mate_boundary_min_novel_kmers,
+                        sequence_kmers,
+                        gene_kmers.as_ref().map(|kmers| kmers.as_slice()),
+                    ) {
+                        continue;
+                    }
+                }
                 let canonical = canonical_sequence(&seq);
                 if !seen_sequences.insert(canonical) {
                     continue;
+                }
+                if let (Some(gene_kmers), Some(sequence_kmers)) = (gene_kmers, sequence_kmers) {
+                    merge_sorted_unique(gene_kmers, &sequence_kmers);
                 }
                 let isoform = *next_isoform.entry(gene.clone()).or_insert(1);
                 *next_isoform
@@ -4703,6 +4775,47 @@ fn canonical_kmer_set(sequence: &[u8], k: usize) -> HashSet<u64> {
         .collect()
 }
 
+fn canonical_kmers_sorted(sequence: &[u8], k: usize) -> Vec<u64> {
+    let mut kmers = sequence
+        .windows(k)
+        .filter_map(|window| {
+            let forward = dna::encode_kmer(window)?;
+            Some(canonical_kmer_code(forward, k))
+        })
+        .collect::<Vec<_>>();
+    kmers.sort_unstable();
+    kmers.dedup();
+    kmers
+}
+
+fn merge_sorted_unique(target: &mut Vec<u64>, incoming: &[u64]) {
+    if incoming.is_empty() {
+        return;
+    }
+    let mut merged = Vec::with_capacity(target.len() + incoming.len());
+    let (mut left, mut right) = (0, 0);
+    while left < target.len() && right < incoming.len() {
+        match target[left].cmp(&incoming[right]) {
+            Ordering::Less => {
+                merged.push(target[left]);
+                left += 1;
+            }
+            Ordering::Greater => {
+                merged.push(incoming[right]);
+                right += 1;
+            }
+            Ordering::Equal => {
+                merged.push(target[left]);
+                left += 1;
+                right += 1;
+            }
+        }
+    }
+    merged.extend_from_slice(&target[left..]);
+    merged.extend_from_slice(&incoming[right..]);
+    *target = merged;
+}
+
 fn sequence_shape(record_ids: &[usize], records: &[Record], min_overlap: usize) -> Shape {
     if record_ids.is_empty() {
         return Shape::default();
@@ -5127,6 +5240,10 @@ fn write_summary(
         args.component_spanning_proper_mate_min_support.to_string(),
         args.component_spanning_proper_mate_max_paths_per_group
             .to_string(),
+        args.component_spanning_proper_mate_max_foreign_sources
+            .to_string(),
+        args.component_spanning_proper_mate_boundary_min_novel_kmers
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -5532,6 +5649,32 @@ mod tests {
             ),
             1
         );
+
+        assert!(!proper_mate_boundary_has_novelty(
+            2,
+            2,
+            1,
+            &[1_u64, 2],
+            Some(&[1_u64, 2, 3]),
+        ));
+        assert!(proper_mate_boundary_has_novelty(
+            2,
+            2,
+            1,
+            &[2_u64, 4],
+            Some(&[1_u64, 2, 3]),
+        ));
+        assert!(proper_mate_boundary_has_novelty(
+            1,
+            2,
+            1,
+            &[1_u64],
+            Some(&[1_u64, 2, 3]),
+        ));
+
+        let mut merged = vec![1_u64, 3, 5];
+        merge_sorted_unique(&mut merged, &[2_u64, 3, 4]);
+        assert_eq!(merged, vec![1_u64, 2, 3, 4, 5]);
     }
 
     #[test]
