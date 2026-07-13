@@ -220,6 +220,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_selection_mode",
     "component_spanning_final_fragment_pattern_likelihood_penalty_milli",
     "component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli",
+    "component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli",
+    "component_spanning_final_fragment_pattern_continuous_cover_max_added_bases",
     "component_spanning_final_fragment_pattern_select_materialized_paths",
     "component_spanning_final_fragment_pattern_protection_mode",
     "component_spanning_final_fragment_pattern_adaptive_source_path_min_families",
@@ -243,6 +245,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_fragment_pattern_retained_proper_units",
     "component_spanning_final_fragment_pattern_single_cover_rescued_units",
     "component_spanning_final_fragment_pattern_single_cover_rescued_records",
+    "component_spanning_final_fragment_pattern_continuous_cover_reference_records",
+    "component_spanning_final_fragment_pattern_continuous_cover_rescued_records",
+    "component_spanning_final_fragment_pattern_continuous_cover_dominated_selected_records",
     "component_spanning_final_fragment_pattern_materialized_filtered_records",
     "component_spanning_final_fragment_pattern_filtered_records",
     "component_spanning_final_cross_gene_singleton_containment_min_coverers",
@@ -576,11 +581,17 @@ pub struct StitchArgs {
     #[arg(long, value_enum, default_value_t = FinalFragmentPatternSelectionMode::Likelihood)]
     pub component_spanning_final_fragment_pattern_selection_mode: FinalFragmentPatternSelectionMode,
     /// BIC candidate-count penalty multiplier in thousandths for likelihood selection.
-    #[arg(long, default_value_t = 100)]
+    #[arg(long, default_value_t = 5000)]
     pub component_spanning_final_fragment_pattern_likelihood_penalty_milli: u64,
     /// Minimum thousandths of a removed unit's pair-class credits that one selected unit must explain. Zero disables single-cover rescue.
     #[arg(long, default_value_t = 1000)]
     pub component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: u64,
+    /// Low-penalty selector whose final records define continuous-cover rescue candidates. Zero disables continuous-cover rescue.
+    #[arg(long, default_value_t = 100)]
+    pub component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli: u64,
+    /// Maximum extra bases in one selected continuous-sequence substitute. Zero disables continuous-cover rescue.
+    #[arg(long, default_value_t = 50)]
+    pub component_spanning_final_fragment_pattern_continuous_cover_max_added_bases: usize,
     /// Include generated overlap and read-thread paths in guarded gene-local likelihood selection.
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub component_spanning_final_fragment_pattern_select_materialized_paths: bool,
@@ -915,6 +926,9 @@ struct ComponentSpanningStats {
     final_fragment_pattern_retained_proper_units: usize,
     final_fragment_pattern_single_cover_rescued_units: usize,
     final_fragment_pattern_single_cover_rescued_records: usize,
+    final_fragment_pattern_continuous_cover_reference_records: usize,
+    final_fragment_pattern_continuous_cover_rescued_records: usize,
+    final_fragment_pattern_continuous_cover_dominated_selected_records: usize,
     final_fragment_pattern_materialized_filtered_records: usize,
     final_fragment_pattern_filtered_records: usize,
     final_source_path_groups: usize,
@@ -1072,8 +1086,10 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_fragment_pattern_min_residual_pair_support: 1,
         component_spanning_final_fragment_pattern_selection_mode:
             FinalFragmentPatternSelectionMode::Likelihood,
-        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 100,
+        component_spanning_final_fragment_pattern_likelihood_penalty_milli: 5000,
         component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli: 1000,
+        component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli: 100,
+        component_spanning_final_fragment_pattern_continuous_cover_max_added_bases: 50,
         component_spanning_final_fragment_pattern_select_materialized_paths: true,
         component_spanning_final_fragment_pattern_protection_mode:
             FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
@@ -1706,24 +1722,24 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     );
-    let final_records =
+    let fragment_compaction =
         compact_final_fragment_patterns(final_records, &args, &mut component_spanning_stats)?;
-    let final_records = compact_cross_gene_singleton_containments(
-        final_records,
-        args.component_spanning_final_cross_gene_singleton_containment_min_coverers,
-        args.component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent,
-        args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
-        args.k,
+    let mut final_records = compact_post_fragment_records(
+        fragment_compaction.selected,
+        &args,
         &mut component_spanning_stats,
     );
-    let final_records = compact_final_source_paths(
-        final_records,
-        args.component_spanning_final_source_path_representative_mode,
-        args.component_spanning_final_source_path_min_novel_kmers,
-        args.component_spanning_final_source_path_length_cluster_separation_bases,
-        args.k,
-        &mut component_spanning_stats,
-    );
+    if let Some(reference_records) = fragment_compaction.reference {
+        let mut reference_stats = ComponentSpanningStats::default();
+        let reference_records =
+            compact_post_fragment_records(reference_records, &args, &mut reference_stats);
+        final_records = rescue_final_continuous_cover_reference_records(
+            final_records,
+            reference_records,
+            args.component_spanning_final_fragment_pattern_continuous_cover_max_added_bases,
+            &mut component_spanning_stats,
+        );
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -5672,15 +5688,111 @@ struct FinalFragmentLikelihoodClass {
     count: u32,
 }
 
+struct FinalFragmentPatternCompaction {
+    selected: Vec<Record>,
+    reference: Option<Vec<Record>>,
+}
+
 const FINAL_FRAGMENT_LIKELIHOOD_MAX_EXACT_PROPER_UNITS: usize = 16;
 const FINAL_FRAGMENT_LIKELIHOOD_EM_ITERATIONS: usize = 200;
 const FINAL_FRAGMENT_LIKELIHOOD_EM_TOLERANCE: f64 = 1e-12;
+
+fn compact_post_fragment_records(
+    records: Vec<Record>,
+    args: &StitchArgs,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    let records = compact_cross_gene_singleton_containments(
+        records,
+        args.component_spanning_final_cross_gene_singleton_containment_min_coverers,
+        args.component_spanning_final_path_kmer_containment_very_low_confidence_fractional_per_raw_percent,
+        args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
+        args.k,
+        stats,
+    );
+    compact_final_source_paths(
+        records,
+        args.component_spanning_final_source_path_representative_mode,
+        args.component_spanning_final_source_path_min_novel_kmers,
+        args.component_spanning_final_source_path_length_cluster_separation_bases,
+        args.k,
+        stats,
+    )
+}
+
+fn rescue_final_continuous_cover_reference_records(
+    mut selected: Vec<Record>,
+    reference: Vec<Record>,
+    max_added_bases: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    stats.final_fragment_pattern_continuous_cover_reference_records = reference.len();
+    let rescued = reference
+        .iter()
+        .filter(|query| {
+            let reverse_query = dna::revcomp(&query.seq);
+            !selected.iter().any(|coverer| {
+                coverer.gene == query.gene
+                    && coverer.seq.len() >= query.seq.len()
+                    && coverer.seq.len() - query.seq.len() <= max_added_bases
+                    && (contains(&coverer.seq, &query.seq)
+                        || contains(&coverer.seq, &reverse_query))
+            })
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    stats.final_fragment_pattern_continuous_cover_rescued_records = rescued.len();
+    let selected_in_reference = selected
+        .iter()
+        .map(|candidate| {
+            let reverse_candidate = dna::revcomp(&candidate.seq);
+            reference.iter().any(|record| {
+                record.gene == candidate.gene
+                    && (record.seq == candidate.seq || record.seq == reverse_candidate)
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut retained_reference_containers = selected
+        .iter()
+        .zip(&selected_in_reference)
+        .filter(|(_, retained)| **retained)
+        .map(|(record, _)| (record.gene.clone(), record.seq.clone()))
+        .collect::<Vec<_>>();
+    retained_reference_containers.extend(
+        rescued
+            .iter()
+            .map(|record| (record.gene.clone(), record.seq.clone())),
+    );
+    let selected_before = selected.len();
+    let mut candidate_index = 0;
+    selected.retain(|candidate| {
+        let retained_by_reference = selected_in_reference[candidate_index];
+        candidate_index += 1;
+        retained_by_reference
+            || !retained_reference_containers
+                .iter()
+                .any(|(container_gene, container_seq)| {
+                    if container_gene != &candidate.gene
+                        || container_seq.len() < candidate.seq.len()
+                    {
+                        return false;
+                    }
+                    let reverse_candidate = dna::revcomp(&candidate.seq);
+                    contains(container_seq, &candidate.seq)
+                        || contains(container_seq, &reverse_candidate)
+                })
+    });
+    stats.final_fragment_pattern_continuous_cover_dominated_selected_records =
+        selected_before - selected.len();
+    selected.extend(rescued);
+    selected
+}
 
 fn compact_final_fragment_patterns(
     records: Vec<Record>,
     args: &StitchArgs,
     stats: &mut ComponentSpanningStats,
-) -> Result<Vec<Record>> {
+) -> Result<FinalFragmentPatternCompaction> {
     if args.component_spanning_final_fragment_pattern_min_residual_pair_support == 0
         || args.right.is_none()
         || !records.iter().any(|record| {
@@ -5689,7 +5801,10 @@ fn compact_final_fragment_patterns(
                 .contains("component_spanning_proper_mate_selected=1")
         })
     {
-        return Ok(records);
+        return Ok(FinalFragmentPatternCompaction {
+            selected: records,
+            reference: None,
+        });
     }
     let candidates = records
         .iter()
@@ -5708,7 +5823,42 @@ fn compact_final_fragment_patterns(
     stats.final_fragment_pattern_index_markers = markers;
     stats.final_fragment_pattern_mapped_pairs = multiplicity.mapped_pairs;
     stats.final_fragment_pattern_equivalence_classes = classes.len();
-    Ok(compact_final_fragment_pattern_units(
+    let reference = (args.component_spanning_final_fragment_pattern_selection_mode
+        == FinalFragmentPatternSelectionMode::Likelihood
+        && args.component_spanning_final_fragment_pattern_continuous_cover_max_added_bases > 0
+        && args
+            .component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli
+            > 0
+        && args.component_spanning_final_fragment_pattern_likelihood_penalty_milli
+            > args
+                .component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli)
+        .then(|| {
+            let mut reference_stats = ComponentSpanningStats::default();
+            compact_final_fragment_pattern_units(
+                records.clone(),
+                &support,
+                &classes,
+                args.component_spanning_final_fragment_pattern_min_residual_pair_support,
+                args.component_spanning_final_fragment_pattern_selection_mode,
+                args.component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli,
+                args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli,
+                args.component_spanning_final_fragment_pattern_select_materialized_paths,
+                args.component_spanning_final_fragment_pattern_protection_mode,
+                args.component_spanning_final_fragment_pattern_adaptive_source_path_min_families,
+                args.component_spanning_final_fragment_pattern_adaptive_source_path_min_rescue_members,
+                args.component_spanning_final_fragment_pattern_adaptive_source_path_max_protected_foreign_members,
+                args.component_spanning_final_fragment_pattern_adaptive_source_path_max_rescue_length_delta_bases,
+                args.component_spanning_proper_mate_min_span
+                    .saturating_add(args.component_spanning_proper_mate_max_span)
+                    / 2,
+                args.component_spanning_final_fragment_pattern_protected_longest_proper_units,
+                args.component_spanning_final_fragment_pattern_protected_length_slack_bases,
+                args.component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases,
+                args.k,
+                &mut reference_stats,
+            )
+        });
+    let selected = compact_final_fragment_pattern_units(
         records,
         &support,
         &classes,
@@ -5730,7 +5880,11 @@ fn compact_final_fragment_patterns(
         args.component_spanning_final_fragment_pattern_protected_length_cluster_separation_bases,
         args.k,
         stats,
-    ))
+    );
+    Ok(FinalFragmentPatternCompaction {
+        selected,
+        reference,
+    })
 }
 
 fn compact_final_fragment_pattern_units(
@@ -9276,6 +9430,10 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_fragment_pattern_likelihood_min_single_cover_milli
             .to_string(),
+        args.component_spanning_final_fragment_pattern_continuous_cover_reference_penalty_milli
+            .to_string(),
+        args.component_spanning_final_fragment_pattern_continuous_cover_max_added_bases
+            .to_string(),
         py_bool(args.component_spanning_final_fragment_pattern_select_materialized_paths)
             .to_string(),
         args.component_spanning_final_fragment_pattern_protection_mode
@@ -9332,6 +9490,15 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_fragment_pattern_single_cover_rescued_records
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_continuous_cover_reference_records
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_continuous_cover_rescued_records
+            .to_string(),
+        component_spanning
+            .final_fragment_pattern_continuous_cover_dominated_selected_records
             .to_string(),
         component_spanning
             .final_fragment_pattern_materialized_filtered_records
@@ -11042,6 +11209,87 @@ mod tests {
             vec![0]
         );
         assert!(final_fragment_single_kmer_cover_rescues(&[0, 1], &[], &[0], &units).is_empty());
+    }
+
+    #[test]
+    fn final_fragment_continuous_cover_bounds_added_bases_and_gene() {
+        let selected = vec![test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT")];
+        let reference = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCC"),
+            test_group_record("MinTx_c0_g1_i3", b"AAAGGG"),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let rescued = rescue_final_continuous_cover_reference_records(
+            selected.clone(),
+            reference.clone(),
+            3,
+            &mut stats,
+        );
+        assert_eq!(rescued.len(), 3);
+        assert_eq!(
+            stats.final_fragment_pattern_continuous_cover_reference_records,
+            2
+        );
+        assert_eq!(
+            stats.final_fragment_pattern_continuous_cover_rescued_records,
+            2
+        );
+
+        let mut stats = ComponentSpanningStats::default();
+        let rescued =
+            rescue_final_continuous_cover_reference_records(selected, reference, 4, &mut stats);
+        assert_eq!(rescued.len(), 2);
+        assert_eq!(rescued[1].name, "MinTx_c0_g1_i3");
+        assert_eq!(
+            stats.final_fragment_pattern_continuous_cover_rescued_records,
+            1
+        );
+        assert_eq!(
+            stats.final_fragment_pattern_continuous_cover_dominated_selected_records,
+            0
+        );
+
+        let mut stats = ComponentSpanningStats::default();
+        let reverse_dominated = rescue_final_continuous_cover_reference_records(
+            vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")],
+            vec![test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT")],
+            4,
+            &mut stats,
+        );
+        assert_eq!(reverse_dominated.len(), 1);
+        assert_eq!(reverse_dominated[0].name, "MinTx_c0_g1_i2");
+        assert_eq!(
+            stats.final_fragment_pattern_continuous_cover_dominated_selected_records,
+            1
+        );
+
+        let mut stats = ComponentSpanningStats::default();
+        let shared_reference_container = rescue_final_continuous_cover_reference_records(
+            vec![
+                test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT"),
+                test_group_record("MinTx_c0_g1_i1", b"AAACCC"),
+            ],
+            vec![test_group_record("MinTx_c0_g1_i2", b"TTAAACCCTT")],
+            4,
+            &mut stats,
+        );
+        assert_eq!(shared_reference_container.len(), 1);
+        assert_eq!(shared_reference_container[0].name, "MinTx_c0_g1_i2");
+        assert_eq!(
+            stats.final_fragment_pattern_continuous_cover_dominated_selected_records,
+            1
+        );
+
+        let mut stats = ComponentSpanningStats::default();
+        let mut cross_gene_coverer = test_group_record("MinTx_c0_g2_i1", b"TTAAACCCTT");
+        cross_gene_coverer.gene = "MinTx_c0_g2".to_string();
+        let cross_gene = rescue_final_continuous_cover_reference_records(
+            vec![cross_gene_coverer],
+            vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")],
+            4,
+            &mut stats,
+        );
+        assert_eq!(cross_gene.len(), 2);
     }
 
     #[test]
