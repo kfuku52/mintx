@@ -205,9 +205,11 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent",
     "component_spanning_final_path_kmer_containment_low_confidence_max_family_units",
     "component_spanning_final_path_kmer_containment_high_confidence_max_length_delta",
+    "component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases",
     "component_spanning_final_path_kmer_containment_very_low_confidence_families",
     "component_spanning_final_path_kmer_containment_low_confidence_families",
     "component_spanning_final_path_kmer_containment_backup_records",
+    "component_spanning_final_path_kmer_containment_terminal_signature_filtered_records",
     "component_spanning_final_path_kmer_containment_filtered_records",
     "component_spanning_final_cross_gene_singleton_containment_min_coverers",
     "component_spanning_final_cross_gene_singleton_containment_filtered_records",
@@ -472,6 +474,9 @@ pub struct StitchArgs {
     /// Maximum bases shorter than the root for high-confidence family backups. Zero disables them.
     #[arg(long, default_value_t = 105)]
     pub component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: usize,
+    /// Minimum root-relative terminal-trim difference between retained family backups. Zero disables clustering.
+    #[arg(long, default_value_t = 35)]
+    pub component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases: usize,
     /// Minimum retained, equal-or-higher-confidence genes that must exactly contain a singleton gene. Zero disables compaction.
     #[arg(long, default_value_t = 1)]
     pub component_spanning_final_cross_gene_singleton_containment_min_coverers: usize,
@@ -755,6 +760,7 @@ struct ComponentSpanningStats {
     final_path_kmer_containment_very_low_confidence_families: usize,
     final_path_kmer_containment_low_confidence_families: usize,
     final_path_kmer_containment_backup_records: usize,
+    final_path_kmer_containment_terminal_signature_filtered_records: usize,
     final_path_kmer_containment_filtered_records: usize,
     final_cross_gene_singleton_containment_filtered_records: usize,
     proper_mate_groups: usize,
@@ -901,6 +907,7 @@ pub(crate) fn run_continuous_full(
             10,
         component_spanning_final_path_kmer_containment_low_confidence_max_family_units: 5,
         component_spanning_final_path_kmer_containment_high_confidence_max_length_delta: 105,
+        component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases: 35,
         component_spanning_final_cross_gene_singleton_containment_min_coverers: 1,
         scan_revcomp_reads: true,
     })
@@ -1513,6 +1520,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.component_spanning_final_path_kmer_containment_low_confidence_fractional_per_raw_percent,
         args.component_spanning_final_path_kmer_containment_low_confidence_max_family_units,
         args.component_spanning_final_path_kmer_containment_high_confidence_max_length_delta,
+        args.component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases,
         args.k,
         &mut component_spanning_stats,
     );
@@ -5165,6 +5173,7 @@ fn compact_final_path_kmer_containments(
     low_confidence_fractional_per_raw_percent: u64,
     low_confidence_max_family_units: usize,
     high_confidence_max_length_delta: usize,
+    backup_terminal_min_separation_bases: usize,
     k: usize,
     stats: &mut ComponentSpanningStats,
 ) -> Vec<Record> {
@@ -5308,6 +5317,8 @@ fn compact_final_path_kmer_containments(
                     FinalPathKmerConfidence::High => {}
                 }
             }
+            let mut retained_backup = false;
+            let mut backup_terminal_signatures = Vec::<Vec<(usize, usize)>>::new();
             for (family_position, unit_index) in family.into_iter().enumerate() {
                 let retain_backup = match confidence {
                     FinalPathKmerConfidence::VeryLow => {
@@ -5324,12 +5335,42 @@ fn compact_final_path_kmer_containments(
                                 <= high_confidence_max_length_delta
                     }
                 };
-                if family_position == 0 || retain_backup {
-                    if family_position > 0 {
+                if family_position == 0 {
+                    continue;
+                }
+                if retain_backup {
+                    let terminal_signature = if backup_terminal_min_separation_bases > 0 {
+                        final_path_kmer_unit_terminal_signature(
+                            &units[root],
+                            &units[unit_index],
+                            &records,
+                        )
+                    } else {
+                        None
+                    };
+                    let terminal_distinct = backup_terminal_min_separation_bases == 0
+                        || !retained_backup
+                        || terminal_signature.as_ref().is_none_or(|signature| {
+                            backup_terminal_signatures.is_empty()
+                                || backup_terminal_signatures.iter().all(|prior| {
+                                    final_path_kmer_terminal_signatures_separated(
+                                        signature,
+                                        prior,
+                                        backup_terminal_min_separation_bases,
+                                    )
+                                })
+                        });
+                    if terminal_distinct {
+                        retained_backup = true;
+                        if let Some(signature) = terminal_signature {
+                            backup_terminal_signatures.push(signature);
+                        }
                         stats.final_path_kmer_containment_backup_records +=
                             units[unit_index].records.len();
+                        continue;
                     }
-                    continue;
+                    stats.final_path_kmer_containment_terminal_signature_filtered_records +=
+                        units[unit_index].records.len();
                 }
                 for &record in &units[unit_index].records {
                     keep[record] = false;
@@ -5345,6 +5386,53 @@ fn compact_final_path_kmer_containments(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+fn final_path_kmer_unit_terminal_signature(
+    root: &FinalPathKmerUnit,
+    query: &FinalPathKmerUnit,
+    records: &[Record],
+) -> Option<Vec<(usize, usize)>> {
+    let mut signature = Vec::<(usize, usize)>::with_capacity(query.records.len());
+    for &query_index in &query.records {
+        let query_sequence = &records[query_index].seq;
+        let reverse_query = dna::revcomp(query_sequence);
+        let mut best = None::<(usize, usize)>;
+        for &root_index in &root.records {
+            let root_sequence = &records[root_index].seq;
+            if root_sequence.len() < query_sequence.len() {
+                continue;
+            }
+            for candidate in [query_sequence.as_slice(), reverse_query.as_slice()] {
+                if let Some(left_trim) = root_sequence
+                    .windows(candidate.len())
+                    .position(|window| window == candidate)
+                {
+                    let terminal = (left_trim, root_sequence.len() - left_trim - candidate.len());
+                    if best.is_none_or(|prior| terminal < prior) {
+                        best = Some(terminal);
+                    }
+                }
+            }
+        }
+        signature.push(best?);
+    }
+    signature.sort_unstable();
+    Some(signature)
+}
+
+fn final_path_kmer_terminal_signatures_separated(
+    left: &[(usize, usize)],
+    right: &[(usize, usize)],
+    min_separation_bases: usize,
+) -> bool {
+    left.len() != right.len()
+        || left.iter().zip(right).any(
+            |(&(left_prefix, left_suffix), &(right_prefix, right_suffix))| {
+                left_prefix.abs_diff(right_prefix) >= min_separation_bases
+                    || left_suffix.abs_diff(right_suffix) >= min_separation_bases
+            },
+        )
 }
 
 fn compact_cross_gene_singleton_containments(
@@ -7051,6 +7139,8 @@ fn write_summary(
             .to_string(),
         args.component_spanning_final_path_kmer_containment_high_confidence_max_length_delta
             .to_string(),
+        args.component_spanning_final_path_kmer_containment_backup_terminal_min_separation_bases
+            .to_string(),
         component_spanning
             .final_path_kmer_containment_very_low_confidence_families
             .to_string(),
@@ -7059,6 +7149,9 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_path_kmer_containment_backup_records
+            .to_string(),
+        component_spanning
+            .final_path_kmer_containment_terminal_signature_filtered_records
             .to_string(),
         component_spanning
             .final_path_kmer_containment_filtered_records
@@ -7995,6 +8088,7 @@ mod tests {
             0,
             1,
             0,
+            0,
             3,
             &mut strict_stats,
         );
@@ -8003,7 +8097,7 @@ mod tests {
 
         let mut stats = ComponentSpanningStats::default();
         let compacted =
-            compact_final_path_kmer_containments(records, 2, 0, 1, 0, 1, 0, 3, &mut stats);
+            compact_final_path_kmer_containments(records, 2, 0, 1, 0, 1, 0, 0, 3, &mut stats);
         assert!(!compacted
             .iter()
             .any(|record| record.name == "MinTx_c0_g1_i1"));
@@ -8033,7 +8127,7 @@ mod tests {
         ];
         let mut stats = ComponentSpanningStats::default();
         let compacted =
-            compact_final_path_kmer_containments(records, 2, 0, 1, 0, 1, 0, 3, &mut stats);
+            compact_final_path_kmer_containments(records, 2, 0, 1, 0, 1, 0, 0, 3, &mut stats);
         assert!(!compacted
             .iter()
             .any(|record| { record.name == "MinTx_c0_g1_i1" || record.name == "MinTx_c0_g1_i2" }));
@@ -8061,7 +8155,7 @@ mod tests {
         ];
         let mut stats = ComponentSpanningStats::default();
         let compacted =
-            compact_final_path_kmer_containments(records, 1, 1, 6, 10, 3, 110, 3, &mut stats);
+            compact_final_path_kmer_containments(records, 1, 1, 6, 10, 3, 110, 0, 3, &mut stats);
         assert_eq!(compacted.len(), 3);
         assert!(!compacted
             .iter()
@@ -8095,7 +8189,7 @@ mod tests {
         ];
         let mut stats = ComponentSpanningStats::default();
         let compacted =
-            compact_final_path_kmer_containments(records, 1, 1, 6, 10, 5, 2, 3, &mut stats);
+            compact_final_path_kmer_containments(records, 1, 1, 6, 10, 5, 2, 0, 3, &mut stats);
         assert_eq!(compacted.len(), 2);
         assert!(compacted
             .iter()
@@ -8132,7 +8226,7 @@ mod tests {
         ];
         let mut stats = ComponentSpanningStats::default();
         let compacted =
-            compact_final_path_kmer_containments(records, 1, 1, 2, 10, 3, 110, 3, &mut stats);
+            compact_final_path_kmer_containments(records, 1, 1, 2, 10, 3, 110, 0, 3, &mut stats);
         assert_eq!(compacted.len(), 2);
         assert_eq!(
             stats.final_path_kmer_containment_very_low_confidence_families,
@@ -8141,6 +8235,80 @@ mod tests {
         assert_eq!(stats.final_path_kmer_containment_low_confidence_families, 0);
         assert_eq!(stats.final_path_kmer_containment_backup_records, 1);
         assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_path_kmer_containment_clusters_nearby_backup_terminals() {
+        let record = |name: &str, sequence: &[u8]| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = "MinTx_c0_g1".to_string();
+            record
+        };
+        let records = vec![
+            record("MinTx_c0_g1_i1", b"TTTAAACCCGGGTTT"),
+            record("MinTx_c0_g1_i2", b"TTAAACCCGGGTT"),
+            record("MinTx_c0_g1_i3", b"TAAACCCGGGTT"),
+            record("MinTx_c0_g1_i4", b"AAACCC"),
+        ];
+        let mut disabled_stats = ComponentSpanningStats::default();
+        let disabled = compact_final_path_kmer_containments(
+            records.clone(),
+            1,
+            0,
+            10,
+            0,
+            10,
+            100,
+            0,
+            3,
+            &mut disabled_stats,
+        );
+        assert_eq!(disabled.len(), 4);
+
+        let mut stats = ComponentSpanningStats::default();
+        let compacted =
+            compact_final_path_kmer_containments(records, 1, 0, 10, 0, 10, 100, 3, 3, &mut stats);
+        assert_eq!(compacted.len(), 3);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i2"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i4"));
+        assert_eq!(stats.final_path_kmer_containment_backup_records, 2);
+        assert_eq!(
+            stats.final_path_kmer_containment_terminal_signature_filtered_records,
+            1
+        );
+        assert_eq!(stats.final_path_kmer_containment_filtered_records, 1);
+    }
+
+    #[test]
+    fn final_path_kmer_terminal_signature_detects_non_substrings() {
+        let records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAACCCAAA"),
+            test_group_record("MinTx_c0_g1_i2", b"CCCAAACCC"),
+        ];
+        let root = FinalPathKmerUnit {
+            records: vec![0],
+            max_len: records[0].seq.len(),
+            proper_mate_support: 0,
+            kmers: canonical_kmers_sorted(&records[0].seq, 3),
+        };
+        let query = FinalPathKmerUnit {
+            records: vec![1],
+            max_len: records[1].seq.len(),
+            proper_mate_support: 0,
+            kmers: canonical_kmers_sorted(&records[1].seq, 3),
+        };
+        assert!(query
+            .kmers
+            .iter()
+            .all(|kmer| root.kmers.binary_search(kmer).is_ok()));
+        assert!(final_path_kmer_unit_terminal_signature(&root, &query, &records).is_none());
     }
 
     #[test]
