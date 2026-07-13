@@ -168,6 +168,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_terminal_signature_anchor_bases",
     "component_spanning_proper_mate_max_paths_per_terminal_signature",
     "component_spanning_proper_mate_terminal_signature_filtered_candidates",
+    "component_spanning_proper_mate_terminal_containment_min_support_ratio",
+    "component_spanning_proper_mate_terminal_containment_filtered_candidates",
     "component_spanning_proper_mate_index_markers",
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
@@ -333,6 +335,9 @@ pub struct StitchArgs {
     /// Maximum proper-mate paths retained for one terminal pair. Zero disables compaction.
     #[arg(long, default_value_t = 3)]
     pub component_spanning_proper_mate_max_paths_per_terminal_signature: usize,
+    /// Remove a terminally contained proper-mate path when its container has this support ratio. Zero disables compaction.
+    #[arg(long, default_value_t = 3)]
+    pub component_spanning_proper_mate_terminal_containment_min_support_ratio: u64,
     #[arg(
         long = "no-scan-revcomp-reads",
         action = clap::ArgAction::SetFalse,
@@ -598,6 +603,7 @@ struct ComponentSpanningStats {
     proper_mate_index_markers: usize,
     proper_mate_supported_candidates: usize,
     proper_mate_terminal_signature_filtered_candidates: usize,
+    proper_mate_terminal_containment_filtered_candidates: usize,
     proper_mate_groups: usize,
     proper_mate_selected_candidates: usize,
 }
@@ -710,6 +716,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_boundary_min_novel_kmers: 1,
         component_spanning_proper_mate_terminal_signature_anchor_bases: 25,
         component_spanning_proper_mate_max_paths_per_terminal_signature: 3,
+        component_spanning_proper_mate_terminal_containment_min_support_ratio: 3,
         scan_revcomp_reads: true,
     })
 }
@@ -4025,6 +4032,72 @@ fn compact_proper_mate_terminal_signatures(
         .collect()
 }
 
+fn compact_support_dominated_proper_mate_terminal_containments(
+    records: Vec<Record>,
+    min_support_ratio: u64,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if min_support_ratio == 0 {
+        return records;
+    }
+    let mut candidates = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|&left, &right| {
+        records[left]
+            .gene
+            .cmp(&records[right].gene)
+            .then_with(|| left.cmp(&right))
+    });
+    let mut keep = vec![true; records.len()];
+    let mut start = 0;
+    while start < candidates.len() {
+        let gene = records[candidates[start]].gene.as_str();
+        let end = candidates[start..].partition_point(|&index| records[index].gene == gene) + start;
+        for &query_index in &candidates[start..end] {
+            let query = &records[query_index];
+            let query_support = header_u64(&query.header, "proper_mate_support");
+            let required_support = query_support.saturating_mul(min_support_ratio);
+            let reverse_query = dna::revcomp(&query.seq);
+            let dominated = candidates[start..end]
+                .iter()
+                .copied()
+                .any(|container_index| {
+                    if query_index == container_index {
+                        return false;
+                    }
+                    let container = &records[container_index];
+                    container.seq.len() > query.seq.len()
+                        && header_u64(&container.header, "proper_mate_support") >= required_support
+                        && (container.seq.starts_with(&query.seq)
+                            || container.seq.ends_with(&query.seq)
+                            || container.seq.starts_with(&reverse_query)
+                            || container.seq.ends_with(&reverse_query))
+                });
+            if dominated {
+                keep[query_index] = false;
+                stats.proper_mate_terminal_containment_filtered_candidates += 1;
+            }
+        }
+        start = end;
+    }
+    stats.proper_mate_selected_candidates = stats
+        .proper_mate_selected_candidates
+        .saturating_sub(stats.proper_mate_terminal_containment_filtered_candidates);
+    records
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(record, keep)| keep.then_some(record))
+        .collect()
+}
+
 fn add_component_spanning_proper_mate_candidates(
     mut incumbents: Vec<Record>,
     candidates: &[ComponentSpanningPath],
@@ -4247,10 +4320,15 @@ fn add_component_spanning_proper_mate_candidates(
             }
         }
     }
-    compact_proper_mate_terminal_signatures(
+    let incumbents = compact_proper_mate_terminal_signatures(
         incumbents,
         args.component_spanning_proper_mate_terminal_signature_anchor_bases,
         args.component_spanning_proper_mate_max_paths_per_terminal_signature,
+        stats,
+    );
+    compact_support_dominated_proper_mate_terminal_containments(
+        incumbents,
+        args.component_spanning_proper_mate_terminal_containment_min_support_ratio,
         stats,
     )
 }
@@ -5352,6 +5430,11 @@ fn write_summary(
         component_spanning
             .proper_mate_terminal_signature_filtered_candidates
             .to_string(),
+        args.component_spanning_proper_mate_terminal_containment_min_support_ratio
+            .to_string(),
+        component_spanning
+            .proper_mate_terminal_containment_filtered_candidates
+            .to_string(),
         component_spanning.proper_mate_index_markers.to_string(),
         component_spanning
             .proper_mate_supported_candidates
@@ -5822,6 +5905,59 @@ mod tests {
             .any(|record| record.name == "MinTx_c0_g1_i4"));
         assert_eq!(stats.proper_mate_terminal_signature_filtered_candidates, 1);
         assert_eq!(stats.proper_mate_selected_candidates, 3);
+    }
+
+    #[test]
+    fn proper_mate_terminal_containment_requires_threefold_same_gene_support() {
+        let proper = |name: &str, sequence: &[u8], support: u64| {
+            let mut record = test_group_record(name, sequence);
+            record.gene = name
+                .rsplit_once("_i")
+                .expect("test record has an isoform suffix")
+                .0
+                .to_string();
+            record.header = format!(
+                "{name} component_spanning_proper_mate_selected=1 \
+                 proper_mate_support={support}"
+            );
+            record
+        };
+        let mut non_proper_container = test_group_record("MinTx_c0_g4_i2", b"TTTAAACCC");
+        non_proper_container.gene = "MinTx_c0_g4".to_string();
+        let records = vec![
+            proper("MinTx_c0_g1_i1", b"AAACCC", 5),
+            proper("MinTx_c0_g1_i2", b"AAACCCGGG", 15),
+            proper("MinTx_c0_g2_i1", b"CCCGGG", 5),
+            proper("MinTx_c0_g2_i2", b"AAACCCGGG", 14),
+            proper("MinTx_c0_g3_i1", b"AAACCC", 5),
+            proper("MinTx_c0_g3_i2", b"GGGTTTAAA", 15),
+            proper("MinTx_c0_g4_i1", b"TTTAAA", 5),
+            non_proper_container,
+        ];
+        let mut stats = ComponentSpanningStats {
+            proper_mate_selected_candidates: 7,
+            ..ComponentSpanningStats::default()
+        };
+        let compacted =
+            compact_support_dominated_proper_mate_terminal_containments(records, 3, &mut stats);
+        assert_eq!(compacted.len(), 6);
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g2_i1"));
+        assert!(!compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g3_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g4_i1"));
+        assert_eq!(
+            stats.proper_mate_terminal_containment_filtered_candidates,
+            2
+        );
+        assert_eq!(stats.proper_mate_selected_candidates, 5);
     }
 
     #[test]
