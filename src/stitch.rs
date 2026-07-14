@@ -66,6 +66,10 @@ const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_ROUNDS: usize = 2;
 const FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_OVERLAP_BASES: usize = 100;
 const FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MAX_ADDED_EACH_SIDE: usize = 4;
 const FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_RECIPROCAL_OVERLAP_PERCENT: usize = 98;
+const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_RAW_SUPPORT: u32 = 40;
+const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_ADDED_BASES: usize = 25;
+const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE: usize = 985;
+const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS: usize = 2;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -407,6 +411,15 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_same_provenance_near_containment_candidate_records",
     "component_spanning_final_same_provenance_near_containment_added_records",
     "component_spanning_final_same_provenance_near_containment_novel_bases",
+    "component_spanning_final_cross_isoform_internal_completion_min_raw_support",
+    "component_spanning_final_cross_isoform_internal_completion_max_added_bases",
+    "component_spanning_final_cross_isoform_internal_completion_min_kmer_jaccard_permille",
+    "component_spanning_final_cross_isoform_internal_completion_max_final_gene_records",
+    "component_spanning_final_cross_isoform_internal_completion_structural_candidates",
+    "component_spanning_final_cross_isoform_internal_completion_family_dominated_candidates",
+    "component_spanning_final_cross_isoform_internal_completion_eligible_candidates",
+    "component_spanning_final_cross_isoform_internal_completion_added_records",
+    "component_spanning_final_cross_isoform_internal_completion_added_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1513,6 +1526,11 @@ struct ComponentSpanningStats {
     final_same_provenance_near_containment_candidate_records: usize,
     final_same_provenance_near_containment_added_records: usize,
     final_same_provenance_near_containment_novel_bases: usize,
+    final_cross_isoform_internal_completion_structural_candidates: usize,
+    final_cross_isoform_internal_completion_family_dominated_candidates: usize,
+    final_cross_isoform_internal_completion_eligible_candidates: usize,
+    final_cross_isoform_internal_completion_added_records: usize,
+    final_cross_isoform_internal_completion_added_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2880,6 +2898,28 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             near_containment_stats.added_records;
         component_spanning_stats.final_same_provenance_near_containment_novel_bases =
             near_containment_stats.novel_bases;
+
+        let (completed, internal_completion_stats) =
+            append_final_cross_isoform_internal_completions(
+                final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &records,
+                args.k,
+            );
+        final_records = completed;
+        component_spanning_stats.final_cross_isoform_internal_completion_structural_candidates =
+            internal_completion_stats.structural_candidates;
+        component_spanning_stats
+            .final_cross_isoform_internal_completion_family_dominated_candidates =
+            internal_completion_stats.family_dominated_candidates;
+        component_spanning_stats.final_cross_isoform_internal_completion_eligible_candidates =
+            internal_completion_stats.eligible_candidates;
+        component_spanning_stats.final_cross_isoform_internal_completion_added_records =
+            internal_completion_stats.added_records;
+        component_spanning_stats.final_cross_isoform_internal_completion_added_bases =
+            internal_completion_stats.added_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -12683,6 +12723,278 @@ fn append_final_same_provenance_near_containment_unions(
     (records, stats)
 }
 
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct FinalCrossIsoformInternalCompletionFamily {
+    gene: String,
+    source: String,
+    first_terminal: String,
+    second_terminal: String,
+}
+
+#[derive(Clone, Debug)]
+struct FinalCrossIsoformInternalCompletionProposal {
+    candidate_index: usize,
+    seq: Vec<u8>,
+    gene: String,
+    component: String,
+    incumbent: String,
+    source_member: String,
+    members: String,
+    support: ProperMateSupport,
+    added_bases: usize,
+    kmer_intersection: usize,
+    kmer_union: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalCrossIsoformInternalCompletionStats {
+    structural_candidates: usize,
+    family_dominated_candidates: usize,
+    eligible_candidates: usize,
+    added_records: usize,
+    added_bases: usize,
+}
+
+fn final_cross_isoform_internal_completion_family(
+    candidate: &ComponentSpanningPath,
+    gene: &str,
+    source_genes: &HashMap<&str, &str>,
+) -> Option<(FinalCrossIsoformInternalCompletionFamily, String)> {
+    let first = candidate.members.first()?;
+    let last = candidate.members.last()?;
+    let native = candidate
+        .members
+        .iter()
+        .filter(|member| source_genes.contains_key(member.trim_end_matches(['+', '-'])))
+        .collect::<Vec<_>>();
+    if native.len() != 1 {
+        return None;
+    }
+    let source_member = native[0].clone();
+    let source = source_member.trim_end_matches(['+', '-']).to_string();
+    let mut terminals = [
+        first.trim_end_matches(['+', '-']).to_string(),
+        last.trim_end_matches(['+', '-']).to_string(),
+    ];
+    terminals.sort();
+    Some((
+        FinalCrossIsoformInternalCompletionFamily {
+            gene: gene.to_string(),
+            source,
+            first_terminal: terminals[0].clone(),
+            second_terminal: terminals[1].clone(),
+        },
+        source_member,
+    ))
+}
+
+fn final_cross_isoform_internal_completion_is_structural(
+    candidate: &ComponentSpanningPath,
+) -> bool {
+    candidate.members.len() == 4
+        && candidate
+            .members
+            .first()
+            .is_some_and(|member| member.contains("_read_unitig"))
+        && candidate
+            .members
+            .last()
+            .is_some_and(|member| member.contains("_read_unitig"))
+        && candidate
+            .members
+            .iter()
+            .filter(|member| member.contains("_read_unitig"))
+            .count()
+            == 2
+        && candidate
+            .members
+            .iter()
+            .filter(|member| member.contains("_bridge"))
+            .count()
+            == 1
+}
+
+fn final_cross_isoform_internal_completion_is_better(
+    candidate: &FinalCrossIsoformInternalCompletionProposal,
+    incumbent: &FinalCrossIsoformInternalCompletionProposal,
+) -> bool {
+    let candidate_jaccard = (candidate.kmer_intersection as u128) * (incumbent.kmer_union as u128);
+    let incumbent_jaccard = (incumbent.kmer_intersection as u128) * (candidate.kmer_union as u128);
+    candidate_jaccard
+        .cmp(&incumbent_jaccard)
+        .then_with(|| incumbent.added_bases.cmp(&candidate.added_bases))
+        .then_with(|| candidate.support.raw.cmp(&incumbent.support.raw))
+        .then_with(|| incumbent.seq.cmp(&candidate.seq))
+        .then_with(|| incumbent.candidate_index.cmp(&candidate.candidate_index))
+        == Ordering::Greater
+}
+
+fn append_final_cross_isoform_internal_completions(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    k: usize,
+) -> (Vec<Record>, FinalCrossIsoformInternalCompletionStats) {
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut family_max_support =
+        HashMap::<FinalCrossIsoformInternalCompletionFamily, ProperMateSupport>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        let Some((family, _source_member)) =
+            final_cross_isoform_internal_completion_family(candidate, gene, &source_genes)
+        else {
+            continue;
+        };
+        let support = supports.get(index).copied().unwrap_or_default();
+        let maximum = family_max_support.entry(family).or_default();
+        maximum.raw = maximum.raw.max(support.raw);
+        maximum.fractional = maximum.fractional.max(support.fractional);
+    }
+
+    let seen_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut proposals = BTreeMap::<String, FinalCrossIsoformInternalCompletionProposal>::new();
+    let mut stats = FinalCrossIsoformInternalCompletionStats::default();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        let Some((family, source_member)) =
+            final_cross_isoform_internal_completion_family(candidate, gene, &source_genes)
+        else {
+            continue;
+        };
+        if source_genes.get(family.source.as_str()).copied() != Some(gene)
+            || !final_cross_isoform_internal_completion_is_structural(candidate)
+        {
+            continue;
+        }
+        stats.structural_candidates += 1;
+        let support = supports.get(index).copied().unwrap_or_default();
+        if support.raw < FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_RAW_SUPPORT {
+            continue;
+        }
+        let maximum = family_max_support.get(&family).copied().unwrap_or_default();
+        if support.raw != maximum.raw || support.fractional != maximum.fractional {
+            stats.family_dominated_candidates += 1;
+            continue;
+        }
+        if seen_sequences.contains(&canonical_sequence(&candidate.seq)) {
+            continue;
+        }
+
+        let same_gene_records = records
+            .iter()
+            .filter(|record| record.gene == gene)
+            .collect::<Vec<_>>();
+        if same_gene_records.len() != FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS
+        {
+            continue;
+        }
+        let reverse = dna::revcomp(&candidate.seq);
+        let contained = same_gene_records
+            .into_iter()
+            .filter(|record| {
+                contains(&candidate.seq, &record.seq) || contains(&reverse, &record.seq)
+            })
+            .collect::<Vec<_>>();
+        if contained.len() != 1 || contained[0].name == family.source {
+            continue;
+        }
+        let added_bases = candidate.seq.len().saturating_sub(contained[0].seq.len());
+        if !(1..=FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_ADDED_BASES).contains(&added_bases) {
+            continue;
+        }
+        let candidate_kmers = canonical_kmer_set(&candidate.seq, k);
+        let incumbent_kmers = canonical_kmer_set(&contained[0].seq, k);
+        let kmer_intersection = candidate_kmers.intersection(&incumbent_kmers).count();
+        let kmer_union = candidate_kmers.len() + incumbent_kmers.len() - kmer_intersection;
+        if kmer_union == 0
+            || kmer_intersection.saturating_mul(1_000)
+                < kmer_union.saturating_mul(
+                    FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE,
+                )
+        {
+            continue;
+        }
+        stats.eligible_candidates += 1;
+        let proposal = FinalCrossIsoformInternalCompletionProposal {
+            candidate_index: index,
+            seq: candidate.seq.clone(),
+            gene: gene.to_string(),
+            component: candidate.component.clone(),
+            incumbent: contained[0].name.clone(),
+            source_member,
+            members: candidate.members.join(","),
+            support,
+            added_bases,
+            kmer_intersection,
+            kmer_union,
+        };
+        match proposals.get_mut(gene) {
+            Some(incumbent)
+                if final_cross_isoform_internal_completion_is_better(&proposal, incumbent) =>
+            {
+                *incumbent = proposal;
+            }
+            None => {
+                proposals.insert(gene.to_string(), proposal);
+            }
+            _ => {}
+        }
+    }
+
+    let mut next_isoforms = BTreeMap::<String, usize>::new();
+    for record in &records {
+        let next = next_isoforms.entry(record.gene.clone()).or_insert(1);
+        *next = (*next).max(record.isoform.saturating_add(1));
+    }
+    for proposal in proposals.into_values() {
+        let isoform = *next_isoforms.entry(proposal.gene.clone()).or_insert(1);
+        *next_isoforms
+            .get_mut(&proposal.gene)
+            .expect("cross-isoform internal completion counter inserted") += 1;
+        let name = format!("{}_i{isoform}", proposal.gene);
+        stats.added_records += 1;
+        stats.added_bases += proposal.added_bases;
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_cross_isoform_internal_completion=1 \
+                 internal_completion_candidate_index={} internal_completion_incumbent_record={} \
+                 proper_mate_source_path={} internal_completion_path_records={} \
+                 proper_mate_support={} proper_mate_unique_support={} \
+                 proper_mate_fractional_support={} internal_completion_added_bases={} \
+                 internal_completion_kmer_intersection={} internal_completion_kmer_union={}",
+                proposal.candidate_index,
+                proposal.incumbent,
+                proposal.source_member,
+                proposal.members,
+                proposal.support.raw,
+                proposal.support.unique,
+                proposal.support.fractional,
+                proposal.added_bases,
+                proposal.kmer_intersection,
+                proposal.kmer_union,
+            ),
+            seq: proposal.seq,
+            gene: proposal.gene,
+            component: proposal.component,
+            isoform,
+        });
+    }
+    (records, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -15276,6 +15588,25 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_same_provenance_near_containment_novel_bases
+            .to_string(),
+        FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_RAW_SUPPORT.to_string(),
+        FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_ADDED_BASES.to_string(),
+        FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE.to_string(),
+        FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS.to_string(),
+        component_spanning
+            .final_cross_isoform_internal_completion_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_cross_isoform_internal_completion_family_dominated_candidates
+            .to_string(),
+        component_spanning
+            .final_cross_isoform_internal_completion_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_cross_isoform_internal_completion_added_records
+            .to_string(),
+        component_spanning
+            .final_cross_isoform_internal_completion_added_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -19607,6 +19938,149 @@ mod tests {
         let (records, stats) =
             append_final_same_provenance_near_containment_unions(vec![incumbent, unrelated]);
         assert_eq!(stats.candidate_records, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn final_cross_isoform_internal_completion_appends_dominant_path() {
+        let make_sequence = |mut state: u32| {
+            (0..2_000)
+                .map(|_| {
+                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    b"ACGT"[((state >> 30) & 3) as usize]
+                })
+                .collect::<Vec<_>>()
+        };
+        let source_seq = make_sequence(0x319a_45c7);
+        let incumbent_seq = make_sequence(0x82d4_1e69);
+        let candidate_seq = [b"ACGTACGT".as_slice(), &incumbent_seq, b"TTGCAACGTA"].concat();
+        let source = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: source_seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let incumbent = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2".to_string(),
+            seq: incumbent_seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let candidate = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: candidate_seq.clone(),
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g1_i1+".to_string(),
+                "MinTx_c0_bridge1-".to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ],
+        };
+        let support = ProperMateSupport {
+            raw: 50,
+            unique: 0,
+            fractional: 10_000_000,
+        };
+        let (records, stats) = append_final_cross_isoform_internal_completions(
+            vec![source.clone(), incumbent.clone()],
+            &[candidate],
+            &[support],
+            &[Some("MinTx_c0_g1".to_string())],
+            &[source, incumbent],
+            25,
+        );
+        assert_eq!(stats.structural_candidates, 1);
+        assert_eq!(stats.family_dominated_candidates, 0);
+        assert_eq!(stats.eligible_candidates, 1);
+        assert_eq!(stats.added_records, 1);
+        assert_eq!(stats.added_bases, 18);
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[2].name, "MinTx_c0_g1_i3");
+        assert_eq!(records[2].seq, candidate_seq);
+        assert!(records[2]
+            .header
+            .contains("component_spanning_final_cross_isoform_internal_completion=1"));
+        assert!(records[2]
+            .header
+            .contains("internal_completion_incumbent_record=MinTx_c0_g1_i2"));
+    }
+
+    #[test]
+    fn final_cross_isoform_internal_completion_rejects_dominated_bridge() {
+        let make_sequence = |mut state: u32| {
+            (0..2_000)
+                .map(|_| {
+                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    b"ACGT"[((state >> 30) & 3) as usize]
+                })
+                .collect::<Vec<_>>()
+        };
+        let source_seq = make_sequence(0x164b_c2a1);
+        let incumbent_seq = make_sequence(0x7f04_3d9e);
+        let source = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: source_seq.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let incumbent = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2".to_string(),
+            seq: incumbent_seq.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let members = |bridge: &str| {
+            vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g1_i1+".to_string(),
+                bridge.to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ]
+        };
+        let dominant_source_extension = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: [b"ACGTACGT".as_slice(), &source_seq, b"TTGCAACGTA"].concat(),
+            members: members("MinTx_c0_bridge1-"),
+        };
+        let dominated_cross_isoform = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: [b"ACGTACGT".as_slice(), &incumbent_seq, b"TTGCAACGTA"].concat(),
+            members: members("MinTx_c0_bridge2-"),
+        };
+        let (records, stats) = append_final_cross_isoform_internal_completions(
+            vec![source.clone(), incumbent.clone()],
+            &[dominant_source_extension, dominated_cross_isoform],
+            &[
+                ProperMateSupport {
+                    raw: 51,
+                    unique: 0,
+                    fractional: 10_100_000,
+                },
+                ProperMateSupport {
+                    raw: 50,
+                    unique: 0,
+                    fractional: 10_000_000,
+                },
+            ],
+            &[
+                Some("MinTx_c0_g1".to_string()),
+                Some("MinTx_c0_g1".to_string()),
+            ],
+            &[source, incumbent],
+            25,
+        );
+        assert_eq!(stats.structural_candidates, 2);
+        assert_eq!(stats.family_dominated_candidates, 1);
+        assert_eq!(stats.eligible_candidates, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(records.len(), 2);
     }
