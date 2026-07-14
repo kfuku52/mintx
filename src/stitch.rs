@@ -63,6 +63,9 @@ const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT: u32 = 3;
 const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
 const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES: usize = 15;
 const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_ROUNDS: usize = 2;
+const FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_OVERLAP_BASES: usize = 100;
+const FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MAX_ADDED_EACH_SIDE: usize = 4;
+const FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_RECIPROCAL_OVERLAP_PERCENT: usize = 98;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -398,6 +401,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_transformed_nested_phased_overhang_second_round_redundant_filtered_records",
     "component_spanning_final_transformed_nested_phased_overhang_second_round_prefix_bases",
     "component_spanning_final_transformed_nested_phased_overhang_second_round_suffix_bases",
+    "component_spanning_final_same_provenance_near_containment_min_overlap_bases",
+    "component_spanning_final_same_provenance_near_containment_max_added_each_side",
+    "component_spanning_final_same_provenance_near_containment_min_reciprocal_overlap_percent",
+    "component_spanning_final_same_provenance_near_containment_candidate_records",
+    "component_spanning_final_same_provenance_near_containment_added_records",
+    "component_spanning_final_same_provenance_near_containment_novel_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1501,6 +1510,9 @@ struct ComponentSpanningStats {
     final_transformed_nested_phased_overhang_second_round_redundant_filtered_records: usize,
     final_transformed_nested_phased_overhang_second_round_prefix_bases: usize,
     final_transformed_nested_phased_overhang_second_round_suffix_bases: usize,
+    final_same_provenance_near_containment_candidate_records: usize,
+    final_same_provenance_near_containment_added_records: usize,
+    final_same_provenance_near_containment_novel_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2858,6 +2870,16 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats
             .final_transformed_nested_phased_overhang_second_round_suffix_bases =
             transformed_nested_second_round_suffix_bases;
+
+        let (completed, near_containment_stats) =
+            append_final_same_provenance_near_containment_unions(final_records);
+        final_records = completed;
+        component_spanning_stats.final_same_provenance_near_containment_candidate_records =
+            near_containment_stats.candidate_records;
+        component_spanning_stats.final_same_provenance_near_containment_added_records =
+            near_containment_stats.added_records;
+        component_spanning_stats.final_same_provenance_near_containment_novel_bases =
+            near_containment_stats.novel_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -12459,6 +12481,208 @@ fn extend_final_long_prefix_phased_overhangs(
     })
 }
 
+#[derive(Clone, Debug)]
+struct FinalSameProvenanceNearContainmentProposal {
+    seq: Vec<u8>,
+    gene: String,
+    component: String,
+    left_record: String,
+    right_record: String,
+    source_path: String,
+    overlap: usize,
+    left_added: usize,
+    right_added: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalSameProvenanceNearContainmentStats {
+    candidate_records: usize,
+    added_records: usize,
+    novel_bases: usize,
+}
+
+fn oriented_final_source_path(record: &Record, reverse: bool) -> String {
+    let source_path = header_value(&record.header, "proper_mate_source_path")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{}+", record.name));
+    if !reverse {
+        return source_path;
+    }
+    source_path
+        .split(',')
+        .rev()
+        .map(|member| {
+            member
+                .strip_suffix('+')
+                .map(|name| format!("{name}-"))
+                .or_else(|| member.strip_suffix('-').map(|name| format!("{name}+")))
+                .unwrap_or_else(|| member.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn final_same_provenance_near_containment_overlap(
+    left: &[u8],
+    right: &[u8],
+) -> Option<(usize, usize, usize)> {
+    let maximum = left
+        .len()
+        .saturating_sub(1)
+        .min(right.len().saturating_sub(1));
+    let reciprocal_left = left
+        .len()
+        .saturating_mul(FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_RECIPROCAL_OVERLAP_PERCENT)
+        .div_ceil(100);
+    let reciprocal_right = right
+        .len()
+        .saturating_mul(FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_RECIPROCAL_OVERLAP_PERCENT)
+        .div_ceil(100);
+    let minimum = FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_OVERLAP_BASES
+        .max(
+            left.len()
+                .saturating_sub(FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MAX_ADDED_EACH_SIDE),
+        )
+        .max(
+            right
+                .len()
+                .saturating_sub(FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MAX_ADDED_EACH_SIDE),
+        )
+        .max(reciprocal_left)
+        .max(reciprocal_right);
+    if minimum > maximum {
+        return None;
+    }
+    (minimum..=maximum).rev().find_map(|overlap| {
+        (left[left.len() - overlap..] == right[..overlap]).then_some((
+            overlap,
+            left.len() - overlap,
+            right.len() - overlap,
+        ))
+    })
+}
+
+fn append_final_same_provenance_near_containment_unions(
+    mut records: Vec<Record>,
+) -> (Vec<Record>, FinalSameProvenanceNearContainmentStats) {
+    let mut seen_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut proposals = Vec::<FinalSameProvenanceNearContainmentProposal>::new();
+    let mut gene_records = BTreeMap::<String, Vec<usize>>::new();
+    for (index, record) in records.iter().enumerate() {
+        gene_records
+            .entry(record.gene.clone())
+            .or_default()
+            .push(index);
+    }
+    for group in gene_records.values() {
+        for &left in group {
+            for left_reverse in [false, true] {
+                let left_seq = if left_reverse {
+                    dna::revcomp(&records[left].seq)
+                } else {
+                    records[left].seq.clone()
+                };
+                let left_source_path = oriented_final_source_path(&records[left], left_reverse);
+                for &right in group {
+                    if left == right {
+                        continue;
+                    }
+                    for right_reverse in [false, true] {
+                        let right_source_path =
+                            oriented_final_source_path(&records[right], right_reverse);
+                        if left_source_path != right_source_path {
+                            continue;
+                        }
+                        let right_seq = if right_reverse {
+                            dna::revcomp(&records[right].seq)
+                        } else {
+                            records[right].seq.clone()
+                        };
+                        let Some((overlap, left_added, right_added)) =
+                            final_same_provenance_near_containment_overlap(&left_seq, &right_seq)
+                        else {
+                            continue;
+                        };
+                        let mut seq = Vec::with_capacity(left_seq.len() + right_added);
+                        seq.extend_from_slice(&left_seq);
+                        seq.extend_from_slice(&right_seq[overlap..]);
+                        if !seen_sequences.insert(canonical_sequence(&seq)) {
+                            continue;
+                        }
+                        proposals.push(FinalSameProvenanceNearContainmentProposal {
+                            seq,
+                            gene: records[left].gene.clone(),
+                            component: records[left].component.clone(),
+                            left_record: format!(
+                                "{}{}",
+                                records[left].name,
+                                if left_reverse { '-' } else { '+' }
+                            ),
+                            right_record: format!(
+                                "{}{}",
+                                records[right].name,
+                                if right_reverse { '-' } else { '+' }
+                            ),
+                            source_path: left_source_path.clone(),
+                            overlap,
+                            left_added,
+                            right_added,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    proposals.sort_by(|left, right| {
+        left.gene
+            .cmp(&right.gene)
+            .then_with(|| left.seq.cmp(&right.seq))
+            .then_with(|| left.left_record.cmp(&right.left_record))
+            .then_with(|| left.right_record.cmp(&right.right_record))
+    });
+    let mut next_isoforms = BTreeMap::<String, usize>::new();
+    for record in &records {
+        let next = next_isoforms.entry(record.gene.clone()).or_insert(1);
+        *next = (*next).max(record.isoform.saturating_add(1));
+    }
+    let mut stats = FinalSameProvenanceNearContainmentStats {
+        candidate_records: proposals.len(),
+        ..FinalSameProvenanceNearContainmentStats::default()
+    };
+    for proposal in proposals {
+        let isoform = *next_isoforms.entry(proposal.gene.clone()).or_insert(1);
+        *next_isoforms
+            .get_mut(&proposal.gene)
+            .expect("near-containment isoform counter inserted") += 1;
+        let name = format!("{}_i{isoform}", proposal.gene);
+        stats.added_records += 1;
+        stats.novel_bases += proposal.left_added.min(proposal.right_added);
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_same_provenance_near_containment_union=1 \
+                 near_containment_left_record={} near_containment_right_record={} \
+                 near_containment_source_path={} near_containment_overlap_bases={} \
+                 near_containment_left_added_bases={} near_containment_right_added_bases={}",
+                proposal.left_record,
+                proposal.right_record,
+                proposal.source_path,
+                proposal.overlap,
+                proposal.left_added,
+                proposal.right_added,
+            ),
+            seq: proposal.seq,
+            gene: proposal.gene,
+            component: proposal.component,
+            isoform,
+        });
+    }
+    (records, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -15040,6 +15264,18 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_transformed_nested_phased_overhang_second_round_suffix_bases
+            .to_string(),
+        FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_OVERLAP_BASES.to_string(),
+        FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MAX_ADDED_EACH_SIDE.to_string(),
+        FINAL_SAME_PROVENANCE_NEAR_CONTAINMENT_MIN_RECIPROCAL_OVERLAP_PERCENT.to_string(),
+        component_spanning
+            .final_same_provenance_near_containment_candidate_records
+            .to_string(),
+        component_spanning
+            .final_same_provenance_near_containment_added_records
+            .to_string(),
+        component_spanning
+            .final_same_provenance_near_containment_novel_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -19317,6 +19553,62 @@ mod tests {
             .header
             .contains("component_spanning_final_long_prefix_phased_overhang=1"));
         assert_eq!(result.records[1].seq, unmarked.seq);
+    }
+
+    #[test]
+    fn final_same_provenance_near_containment_union_completes_complementary_tips() {
+        let mut state = 0x6d91_42ab_u32;
+        let core = (0..120)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let incumbent_seq = [core.as_slice(), b"T"].concat();
+        let complementary_seq = dna::revcomp(&[b"A", core.as_slice()].concat());
+        let incumbent = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1".to_string(),
+            seq: incumbent_seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let complementary = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2 component_spanning_proper_mate_selected=1 \
+                     proper_mate_source_path=MinTx_c0_g1_i1-"
+                .to_string(),
+            seq: complementary_seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+
+        let (records, stats) = append_final_same_provenance_near_containment_unions(vec![
+            incumbent.clone(),
+            complementary.clone(),
+        ]);
+        assert_eq!(stats.candidate_records, 1);
+        assert_eq!(stats.added_records, 1);
+        assert_eq!(stats.novel_bases, 1);
+        assert_eq!(records.len(), 3);
+        assert_eq!(
+            canonical_sequence(&records[2].seq),
+            canonical_sequence(&[b"A", core.as_slice(), b"T"].concat())
+        );
+        assert_eq!(records[2].name, "MinTx_c0_g1_i3");
+        assert!(records[2]
+            .header
+            .contains("component_spanning_final_same_provenance_near_containment_union=1"));
+
+        let mut unrelated = complementary;
+        unrelated.header = "MinTx_c0_g1_i2 component_spanning_selected=1".to_string();
+        let (records, stats) =
+            append_final_same_provenance_near_containment_unions(vec![incumbent, unrelated]);
+        assert_eq!(stats.candidate_records, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(records.len(), 2);
     }
 
     #[test]
