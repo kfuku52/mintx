@@ -138,9 +138,13 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_final_candidate_terminal_replacements: bool,
 
-    /// Disable one-pass raw-read overhang extension of a longest native incumbent.
+    /// Disable iterative raw-read overhang extension of a longest native incumbent.
     #[arg(long)]
     pub no_continuous_full_final_incumbent_read_overhangs: bool,
+
+    /// Maximum sparse raw-read overhang scans for a longest native incumbent. Zero disables them.
+    #[arg(long, default_value_t = 4)]
+    pub continuous_full_final_incumbent_read_overhang_max_iterations: usize,
 
     /// Disable short one-source singleton-tip rescue corroborated by another source path.
     #[arg(long)]
@@ -3768,6 +3772,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             continuous_full_proper_mate_second_order_singleton_rejoins_enabled(&args),
             continuous_full_final_candidate_terminal_replacements_enabled(&args),
             continuous_full_final_incumbent_read_overhangs_enabled(&args),
+            args.continuous_full_final_incumbent_read_overhang_max_iterations,
             continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(&args),
             continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args),
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args),
@@ -3920,6 +3925,7 @@ fn continuous_full_final_incumbent_read_overhangs_enabled(args: &AssembleArgs) -
     continuous_full_read_unitig_terminals_enabled(args)
         && args.right.is_some()
         && !args.no_continuous_full_final_incumbent_read_overhangs
+        && args.continuous_full_final_incumbent_read_overhang_max_iterations > 0
 }
 
 fn continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(args: &AssembleArgs) -> bool {
@@ -44310,6 +44316,10 @@ mod tests {
         assert!(continuous_full_final_incumbent_read_overhangs_enabled(
             &args
         ));
+        assert_eq!(
+            args.continuous_full_final_incumbent_read_overhang_max_iterations,
+            4
+        );
         assert!(continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(&args));
         assert!(continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args));
         assert!(continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args));
@@ -44561,6 +44571,57 @@ mod tests {
         );
         assert!(!continuous_full_final_incumbent_read_overhangs_enabled(
             &read_overhang_disabled_args
+        ));
+
+        let one_pass_read_overhang_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                    "--continuous-full-final-incumbent-read-overhang-max-iterations",
+                    "1",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(
+            one_pass_read_overhang_args
+                .continuous_full_final_incumbent_read_overhang_max_iterations,
+            1
+        );
+        assert!(continuous_full_final_incumbent_read_overhangs_enabled(
+            &one_pass_read_overhang_args
+        ));
+
+        let zero_pass_read_overhang_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                    "--continuous-full-final-incumbent-read-overhang-max-iterations",
+                    "0",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(!continuous_full_final_incumbent_read_overhangs_enabled(
+            &zero_pass_read_overhang_args
         ));
 
         let source2_disabled_args = std::thread::Builder::new()
@@ -49588,6 +49649,7 @@ mod tests {
             no_continuous_full_proper_mate_second_order_singleton_rejoins: false,
             no_continuous_full_final_candidate_terminal_replacements: false,
             no_continuous_full_final_incumbent_read_overhangs: false,
+            continuous_full_final_incumbent_read_overhang_max_iterations: 4,
             no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: false,
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
@@ -49939,6 +50001,7 @@ mod tests {
             no_continuous_full_proper_mate_second_order_singleton_rejoins: false,
             no_continuous_full_final_candidate_terminal_replacements: false,
             no_continuous_full_final_incumbent_read_overhangs: false,
+            continuous_full_final_incumbent_read_overhang_max_iterations: 4,
             no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: false,
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
@@ -50304,6 +50367,7 @@ mod tests {
             no_continuous_full_proper_mate_second_order_singleton_rejoins: false,
             no_continuous_full_final_candidate_terminal_replacements: false,
             no_continuous_full_final_incumbent_read_overhangs: false,
+            continuous_full_final_incumbent_read_overhang_max_iterations: 4,
             no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: false,
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
