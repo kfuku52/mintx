@@ -126,6 +126,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_proper_mate_additive: bool,
 
+    /// Disable bounded singleton-tip completion of selected proper-mate candidates.
+    #[arg(long)]
+    pub no_continuous_full_proper_mate_singleton_tip_variants: bool,
+
     /// Keep the four-base continuous-full terminal extension at high error.
     #[arg(long)]
     pub no_continuous_full_high_error_terminal_extension: bool,
@@ -3732,6 +3736,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             !args.no_continuous_full_cross_group_rescue,
             continuous_full_read_unitig_terminals_enabled(&args),
             continuous_full_proper_mate_additive_enabled(&args),
+            continuous_full_proper_mate_singleton_tip_variants_enabled(&args),
             continuous_full_solid.is_some_and(|stats| stats.selected_min_count >= 8)
                 && !args.no_continuous_full_high_error_terminal_extension,
         )?;
@@ -3857,6 +3862,11 @@ fn continuous_full_proper_mate_additive_enabled(args: &AssembleArgs) -> bool {
     continuous_full_read_unitig_terminals_enabled(args)
         && args.right.is_some()
         && !args.no_continuous_full_proper_mate_additive
+}
+
+fn continuous_full_proper_mate_singleton_tip_variants_enabled(args: &AssembleArgs) -> bool {
+    continuous_full_proper_mate_additive_enabled(args)
+        && !args.no_continuous_full_proper_mate_singleton_tip_variants
 }
 
 fn apply_component_preset(args: &mut AssembleArgs) {
@@ -44146,6 +44156,9 @@ mod tests {
 
         assert!(!continuous_full_read_unitig_terminals_enabled(&args));
         assert!(!continuous_full_proper_mate_additive_enabled(&args));
+        assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
+            &args
+        ));
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
@@ -44214,6 +44227,9 @@ mod tests {
         );
         assert!(continuous_full_read_unitig_terminals_enabled(&args));
         assert!(continuous_full_proper_mate_additive_enabled(&args));
+        assert!(continuous_full_proper_mate_singleton_tip_variants_enabled(
+            &args
+        ));
 
         let disabled_args = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -44237,6 +44253,9 @@ mod tests {
             &disabled_args
         ));
         assert!(!continuous_full_proper_mate_additive_enabled(
+            &disabled_args
+        ));
+        assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
             &disabled_args
         ));
 
@@ -44264,6 +44283,34 @@ mod tests {
         assert!(!continuous_full_proper_mate_additive_enabled(
             &proper_disabled_args
         ));
+        assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
+            &proper_disabled_args
+        ));
+
+        let singleton_tip_disabled_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                    "--no-continuous-full-proper-mate-singleton-tip-variants",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(continuous_full_proper_mate_additive_enabled(
+            &singleton_tip_disabled_args
+        ));
+        assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
+            &singleton_tip_disabled_args
+        ));
 
         let single_end_args = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -44278,6 +44325,9 @@ mod tests {
             &single_end_args
         ));
         assert!(!continuous_full_proper_mate_additive_enabled(
+            &single_end_args
+        ));
+        assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
             &single_end_args
         ));
 
@@ -49191,6 +49241,7 @@ mod tests {
             no_continuous_full_cross_group_rescue: false,
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
+            no_continuous_full_proper_mate_singleton_tip_variants: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49534,6 +49585,7 @@ mod tests {
             no_continuous_full_cross_group_rescue: false,
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
+            no_continuous_full_proper_mate_singleton_tip_variants: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49891,6 +49943,7 @@ mod tests {
             no_continuous_full_cross_group_rescue: false,
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
+            no_continuous_full_proper_mate_singleton_tip_variants: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,

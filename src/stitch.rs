@@ -180,6 +180,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_additive_max_source_records",
     "component_spanning_proper_mate_additive_filtered_candidates",
     "component_spanning_proper_mate_additive_records",
+    "component_spanning_proper_mate_singleton_tip_variants",
+    "component_spanning_proper_mate_singleton_tip_redundant_filtered_records",
+    "component_spanning_proper_mate_singleton_tip_records",
     "component_spanning_proper_mate_rank_mode",
     "component_spanning_proper_mate_fractional_scale",
     "component_spanning_proper_mate_mapped_pairs",
@@ -515,6 +518,9 @@ pub struct StitchArgs {
     /// Preserve the compacted baseline and append proper-mate candidates after final compaction.
     #[arg(long)]
     pub component_spanning_proper_mate_additive: bool,
+    /// Append a bounded singleton-to-solid terminal-tip variant after proper-mate selection.
+    #[arg(long)]
+    pub component_spanning_proper_mate_singleton_tip_variants: bool,
     /// Minimum fractional proper-mate support for an additive candidate. Zero disables the gate.
     #[arg(long, default_value_t = 0)]
     pub component_spanning_proper_mate_additive_min_fractional_support: u64,
@@ -960,6 +966,13 @@ struct CanonicalTerminalPath {
 }
 
 #[derive(Clone, Debug)]
+struct SingletonTipTerminalVariant {
+    seq: Vec<u8>,
+    prefix: bool,
+    added_bases: usize,
+}
+
+#[derive(Clone, Debug)]
 struct CanonicalLongTerminalState {
     bases: Vec<u8>,
     node: u64,
@@ -1004,6 +1017,8 @@ struct ComponentSpanningStats {
     proper_mate_max_gene_candidates_per_pair: usize,
     proper_mate_additive_filtered_candidates: usize,
     proper_mate_additive_records: usize,
+    proper_mate_singleton_tip_redundant_filtered_records: usize,
+    proper_mate_singleton_tip_records: usize,
     proper_mate_fragment_pattern_filtered_candidates: usize,
     proper_mate_fragment_pattern_subset_filtered_candidates: usize,
     proper_mate_terminal_signature_filtered_candidates: usize,
@@ -1113,6 +1128,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_cross_group_rescue: bool,
     component_spanning_read_unitig_terminals: bool,
     component_spanning_proper_mate_additive: bool,
+    component_spanning_proper_mate_singleton_tip_variants: bool,
     high_error_terminal_extension: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
@@ -1171,6 +1187,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_terminal_source_rejoin_min_support_gain: 5,
         component_spanning_proper_mate_selection: component_spanning_proper_mate_additive,
         component_spanning_proper_mate_additive,
+        component_spanning_proper_mate_singleton_tip_variants,
         component_spanning_proper_mate_additive_min_fractional_support:
             CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT,
         component_spanning_proper_mate_additive_max_source_records:
@@ -1924,8 +1941,22 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             args.component_spanning_proper_mate_additive_min_fractional_support,
             args.component_spanning_proper_mate_additive_max_source_records,
         );
+        let (combined, singleton_tip_added, singleton_tip_redundant_filtered) =
+            if args.component_spanning_proper_mate_singleton_tip_variants {
+                append_selected_proper_mate_singleton_tip_variants(
+                    combined,
+                    &component_read_kmer_counts,
+                    &component_spanning_singleton_kmers,
+                    args.k,
+                )
+            } else {
+                (combined, 0, 0)
+            };
+        component_spanning_stats.proper_mate_singleton_tip_records = singleton_tip_added;
+        component_spanning_stats.proper_mate_singleton_tip_redundant_filtered_records =
+            singleton_tip_redundant_filtered;
         final_records = combined;
-        component_spanning_stats.proper_mate_additive_records = added;
+        component_spanning_stats.proper_mate_additive_records = added + singleton_tip_added;
         component_spanning_stats.proper_mate_additive_filtered_candidates = filtered;
     }
     if args.component_spanning_terminal_source_rejoin {
@@ -2160,6 +2191,22 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
         bail!(
             "--component-spanning-proper-mate-additive requires \
              --component-spanning-proper-mate-selection"
+        );
+    }
+    if args.component_spanning_proper_mate_singleton_tip_variants
+        && !args.component_spanning_proper_mate_additive
+    {
+        bail!(
+            "--component-spanning-proper-mate-singleton-tip-variants requires \
+             --component-spanning-proper-mate-additive"
+        );
+    }
+    if args.component_spanning_proper_mate_singleton_tip_variants
+        && !args.component_spanning_singleton_terminal_walk
+    {
+        bail!(
+            "--component-spanning-proper-mate-singleton-tip-variants requires \
+             --component-spanning-singleton-terminal-walk"
         );
     }
     if args.component_spanning_proper_mate_min_span > args.component_spanning_proper_mate_max_span {
@@ -4235,6 +4282,8 @@ fn canonical_long_terminal_variants(
 const CANONICAL_DOMINANT_TERMINAL_MIN_BASES: usize = 32;
 const CANONICAL_DOMINANT_TERMINAL_MAX_BASES: usize = 64;
 const CANONICAL_DOMINANT_TERMINAL_MIN_RATIO: u32 = 4;
+const CANONICAL_SINGLETON_TIP_MAX_BASES: usize = 31;
+const CANONICAL_SINGLETON_TIP_MAX_INITIAL_BRANCHES: usize = 2;
 const UNSUPPORTED_PREFIX_QUARTET_MIN_SEQUENCE_KMERS: usize = 12;
 const UNSUPPORTED_PREFIX_QUARTET_MAX_SEQUENCE_KMERS: usize = 16;
 const UNSUPPORTED_PREFIX_QUARTET_MAX_INCUMBENTS: usize = 2;
@@ -4331,6 +4380,138 @@ fn canonical_dominant_terminal_completion(
     completed.extend_from_slice(sequence);
     completed.extend_from_slice(&suffix_bases);
     Some((completed, added))
+}
+
+fn canonical_singleton_tip_terminal_variants(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Vec<SingletonTipTerminalVariant> {
+    if sequence.len() < k {
+        return Vec::new();
+    }
+    let mut variants = Vec::new();
+    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    for prefix in [true, false] {
+        let terminal = if prefix {
+            &sequence[..k]
+        } else {
+            &sequence[sequence.len() - k..]
+        };
+        let Some(start) = dna::encode_kmer(terminal) else {
+            continue;
+        };
+        if !canonical_terminal_graph_neighbors(
+            start,
+            prefix,
+            2,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        )
+        .is_empty()
+        {
+            continue;
+        }
+        let initial = canonical_terminal_graph_neighbors(
+            start,
+            prefix,
+            1,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        );
+        if initial.is_empty()
+            || initial.len() > CANONICAL_SINGLETON_TIP_MAX_INITIAL_BRANCHES
+            || initial.iter().any(|choice| choice.2 != 1)
+        {
+            continue;
+        }
+        for (base, mut node, _) in initial {
+            let mut bases = vec![base];
+            let mut visited = HashSet::<u64>::from([start, node]);
+            let mut dead_end = false;
+            while bases.len() < CANONICAL_SINGLETON_TIP_MAX_BASES {
+                let mut choices = canonical_terminal_graph_neighbors(
+                    node,
+                    prefix,
+                    1,
+                    solid_read_kmers,
+                    singleton_read_kmers,
+                    k,
+                );
+                if choices.is_empty() {
+                    dead_end = true;
+                    break;
+                }
+                choices.sort_by(|left, right| {
+                    right
+                        .2
+                        .cmp(&left.2)
+                        .then_with(|| left.0.cmp(&right.0))
+                        .then_with(|| left.1.cmp(&right.1))
+                });
+                if choices.len() > 1
+                    && choices[0].2
+                        < choices[1]
+                            .2
+                            .saturating_mul(CANONICAL_DOMINANT_TERMINAL_MIN_RATIO)
+                {
+                    break;
+                }
+                let (next_base, next, _) = choices[0];
+                if !visited.insert(next) {
+                    break;
+                }
+                bases.push(next_base);
+                node = next;
+            }
+            if !dead_end
+                && bases.len() == CANONICAL_SINGLETON_TIP_MAX_BASES
+                && canonical_terminal_graph_neighbors(
+                    node,
+                    prefix,
+                    1,
+                    solid_read_kmers,
+                    singleton_read_kmers,
+                    k,
+                )
+                .is_empty()
+            {
+                dead_end = true;
+            }
+            if !dead_end {
+                continue;
+            }
+            if prefix {
+                bases.reverse();
+            }
+            let mut seq = Vec::with_capacity(sequence.len() + bases.len());
+            if prefix {
+                seq.extend_from_slice(&bases);
+            }
+            seq.extend_from_slice(sequence);
+            if !prefix {
+                seq.extend_from_slice(&bases);
+            }
+            if seen_sequences.insert(canonical_sequence(&seq)) {
+                variants.push(SingletonTipTerminalVariant {
+                    seq,
+                    prefix,
+                    added_bases: bases.len(),
+                });
+            }
+        }
+    }
+    variants.sort_by(|left, right| {
+        left.added_bases
+            .cmp(&right.added_bases)
+            .then_with(|| right.prefix.cmp(&left.prefix))
+            .then_with(|| left.seq.cmp(&right.seq))
+    });
+    variants.truncate(1);
+    variants
 }
 
 fn canonical_terminal_is_unobserved(
@@ -9099,6 +9280,81 @@ fn preserve_additive_records(
     (baseline, added, filtered)
 }
 
+fn append_selected_proper_mate_singleton_tip_variants(
+    mut records: Vec<Record>,
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> (Vec<Record>, usize, usize) {
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for record in &records {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|next| *next = (*next).max(record.isoform + 1))
+            .or_insert(record.isoform + 1);
+    }
+    let mut appended = Vec::new();
+    let mut redundant_filtered = 0usize;
+    for record in &records {
+        if !record
+            .header
+            .contains("component_spanning_proper_mate_selected=1")
+        {
+            continue;
+        }
+        for terminal in canonical_singleton_tip_terminal_variants(
+            &record.seq,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        ) {
+            let reverse = dna::revcomp(&terminal.seq);
+            if records.iter().any(|existing| {
+                contains(&existing.seq, &terminal.seq) || contains(&existing.seq, &reverse)
+            }) {
+                redundant_filtered += 1;
+                continue;
+            }
+            if !seen.insert(canonical_sequence(&terminal.seq)) {
+                redundant_filtered += 1;
+                continue;
+            }
+            let isoform = *next_isoform.entry(record.gene.clone()).or_insert(1);
+            *next_isoform
+                .get_mut(&record.gene)
+                .expect("singleton-tip gene inserted") += 1;
+            let name = format!("{}_i{isoform}", record.gene);
+            let metadata = record
+                .header
+                .split_once(' ')
+                .map(|(_, metadata)| metadata)
+                .unwrap_or_default();
+            appended.push(Record {
+                name: name.clone(),
+                header: format!(
+                    "{name} {metadata} component_spanning_singleton_tip_terminal_extension=1 \
+                     singleton_tip_terminal_side={} singleton_tip_terminal_added_bases={} \
+                     original_record={}",
+                    if terminal.prefix { "prefix" } else { "suffix" },
+                    terminal.added_bases,
+                    record.name,
+                ),
+                seq: terminal.seq,
+                gene: record.gene.clone(),
+                component: record.component.clone(),
+                isoform,
+            });
+        }
+    }
+    let added = appended.len();
+    records.extend(appended);
+    (records, added, redundant_filtered)
+}
+
 fn collect_final_terminal_source_rejoins(
     records: &[Record],
     sources: &[Record],
@@ -10633,6 +10889,13 @@ fn write_summary(
             .proper_mate_additive_filtered_candidates
             .to_string(),
         component_spanning.proper_mate_additive_records.to_string(),
+        py_bool(args.component_spanning_proper_mate_singleton_tip_variants).to_string(),
+        component_spanning
+            .proper_mate_singleton_tip_redundant_filtered_records
+            .to_string(),
+        component_spanning
+            .proper_mate_singleton_tip_records
+            .to_string(),
         args.component_spanning_proper_mate_rank_mode
             .name()
             .to_string(),
@@ -13831,6 +14094,112 @@ mod tests {
                 b"TCG".to_vec()
             ]
         );
+    }
+
+    #[test]
+    fn singleton_tip_terminal_variant_reaches_a_supported_dead_end() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let sequence = pseudo_bases(41, 60);
+        let suffix = pseudo_bases(43, 7);
+        let k = 25;
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut singletons = HashSet::<u64>::new();
+        let mut node = dna::encode_kmer(&sequence[sequence.len() - k..]).unwrap();
+        for (index, &base) in suffix.iter().enumerate() {
+            node = dna::successor(node, k, dna::enc_base(base).unwrap());
+            let canonical = canonical_kmer_code(node, k);
+            if index == 0 {
+                singletons.insert(canonical);
+            } else {
+                solid.insert(canonical, 8);
+            }
+        }
+
+        let variants = canonical_singleton_tip_terminal_variants(&sequence, &solid, &singletons, k);
+        let mut expected = sequence.clone();
+        expected.extend_from_slice(&suffix);
+        assert_eq!(variants.len(), 1);
+        assert_eq!(variants[0].seq, expected);
+        assert!(!variants[0].prefix);
+        assert_eq!(variants[0].added_bases, suffix.len());
+    }
+
+    #[test]
+    fn selected_singleton_tip_variant_is_appended_without_replacing_parent() {
+        let sequence = b"ACGTTGCACTGATCGTACCATGGCATAGCTTACGGA".to_vec();
+        let suffix = b"TCA";
+        let k = 9;
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut singletons = HashSet::<u64>::new();
+        let mut node = dna::encode_kmer(&sequence[sequence.len() - k..]).unwrap();
+        for (index, &base) in suffix.iter().enumerate() {
+            node = dna::successor(node, k, dna::enc_base(base).unwrap());
+            let canonical = canonical_kmer_code(node, k);
+            if index == 0 {
+                singletons.insert(canonical);
+            } else {
+                solid.insert(canonical, 8);
+            }
+        }
+        let parent = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_proper_mate_selected=1 \
+                     proper_mate_fractional_support=30000000 \
+                     proper_mate_source_path=MinTx_c0_g1_i1+"
+                .to_string(),
+            seq: sequence.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+
+        let (records, added, redundant_filtered) =
+            append_selected_proper_mate_singleton_tip_variants(
+                vec![parent.clone()],
+                &solid,
+                &singletons,
+                k,
+            );
+
+        assert_eq!(added, 1);
+        assert_eq!(redundant_filtered, 0);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].seq, parent.seq);
+        let mut expected = sequence;
+        expected.extend_from_slice(suffix);
+        assert_eq!(records[1].seq, expected);
+        assert!(records[1]
+            .header
+            .contains("component_spanning_singleton_tip_terminal_extension=1"));
+        assert!(records[1]
+            .header
+            .contains("proper_mate_fractional_support=30000000"));
+
+        let mut container = parent.clone();
+        container.name = "MinTx_c0_g1_i2".to_string();
+        container.header = container.name.clone();
+        container.seq = expected;
+        container.isoform = 2;
+        let (contained, added, redundant_filtered) =
+            append_selected_proper_mate_singleton_tip_variants(
+                vec![parent, container],
+                &solid,
+                &singletons,
+                k,
+            );
+        assert_eq!(added, 0);
+        assert_eq!(redundant_filtered, 1);
+        assert_eq!(contained.len(), 2);
     }
 
     #[test]

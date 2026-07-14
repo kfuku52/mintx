@@ -27544,3 +27544,36 @@ reaches `0.11` and `0.13`. Median paired seed1 time rises from `3.15` to `4.87`
 seconds and RSS from `63.0` to `65.4` MB, remaining 1.65x faster and about 43%
 lower-RAM than rnaSPAdes. Full tables, verification, and artifact locations are
 in `docs/cycle947_filtered_additive_proper_mate.md`.
+
+## Cycle 948: additive singleton-tip completion
+
+Cycle948 completes short terminal gaps on the final Cycle947 proper-mate
+candidates. A candidate end must start with one count-1 k-mer, continue through
+a unique or 4x-dominant canonical path, and reach a dead end within 31 bases.
+The selected parent is preserved, and variants already contained in the final
+output are filtered. The feature is limited to paired-end
+`degraded-recall-full-chase-noisy`; `MinTx precise` and single-end output are
+unchanged. Use
+`--no-continuous-full-proper-mate-singleton-tip-variants` to disable it.
+
+| Cycle | scope/profile | exact sequence | full 1-record | full+contained | >=90% single-record | mean transcript coverage | mean best 1-record | records | gene groups | chimeric | chimeric rate | uncontained | k-mer precision | k-mer recall | seconds | max RSS MB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 947 | all 6, singleton-tip OFF | 0.116667 | 0.136667 | **0.633333** | **0.603333** | 0.778215 | 0.770442 | 485 | 294 | **35** | 0.072165 | **43** | **0.999740** | 0.857267 | 16.59 | 70.2 |
+| 948 | all 6, **default singleton-tip ON** | **0.133333** | **0.153333** | **0.633333** | **0.603333** | **0.778771** | **0.770990** | 517 | 294 | 36 | **0.069632** | 44 | 0.999708 | **0.857801** | **15.88** | **69.7** |
+| 947 | holdout 4, singleton-tip OFF | 0.120000 | 0.140000 | **0.635000** | **0.590000** | 0.783873 | 0.774672 | 316 | 194 | **25** | 0.079114 | **30** | **0.999695** | 0.856169 | 10.63 | **69.4** |
+| 948 | holdout 4, **default singleton-tip ON** | **0.135000** | **0.155000** | **0.635000** | **0.590000** | **0.784339** | **0.775139** | 333 | 194 | 26 | **0.078078** | 31 | 0.999647 | **0.856539** | **10.11** | 69.7 |
+
+All six cases gain exact and strict full recall without losing
+full+contained or >=90% recall. The four seed2-3 holdouts independently gain
+`0.015` in both exact and strict full recall. The final pass adds 32 records,
+of which 31 are truth-contained and one is chimeric/uncontained; weighted
+chimeric rate falls. On three repeated seed1 paired runs, median aggregate
+time is `5.16` seconds and median maximum RSS is `67.1` MB. This remains 1.56x
+faster and about 42% lower-RAM than rnaSPAdes.
+
+On the common tool panel, MinTx default now reaches `0.13` exact and `0.15`
+strict full recall, above RNA-Bloom's `0.12` and `0.14`, while retaining the
+best full+contained, >=90%, coverage, artifact-rate, speed, and RAM values.
+Trinity still leads exact (`0.14`), strict full (`0.19`), and k-mer recall, so
+overall SOTA remains unproven. Complete tool tables, verification, and artifact
+locations are in `docs/cycle948_additive_singleton_tip_completion.md`.
