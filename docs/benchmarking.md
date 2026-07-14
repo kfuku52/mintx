@@ -27577,3 +27577,38 @@ best full+contained, >=90%, coverage, artifact-rate, speed, and RAM values.
 Trinity still leads exact (`0.14`), strict full (`0.19`), and k-mer recall, so
 overall SOTA remains unproven. Complete tool tables, verification, and artifact
 locations are in `docs/cycle948_additive_singleton_tip_completion.md`.
+
+## Cycle 949: final-incumbent terminal completion
+
+Cycle949 adds a paired-default-only completion pass for final incumbent
+records. Exactly one terminal may follow a count-2-or-higher canonical k-mer
+path; every branch must be unique or have a 4x winner, the path must be
+acyclic and reach a dead end after 32-128 added bases, and the completed
+sequence must not already be contained in the output. The incumbent parent is
+retained. Use
+`--no-continuous-full-final-incumbent-dominant-terminal-variants` to restore
+Cycle948 output. `MinTx precise` and single-end output remain unchanged.
+
+| Cycle | scope/profile | exact sequence | full 1-record | full+contained | >=90% single-record | mean transcript coverage | mean best 1-record | records | gene groups | chimeric | chimeric rate | uncontained | k-mer precision | k-mer recall | seconds | max RSS MB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 948 | all 6, completion OFF | 0.133333 | 0.153333 | 0.633333 | 0.603333 | 0.778771 | 0.770990 | 517 | 294 | 36 | 0.069632 | 44 | **0.999708** | 0.857801 | 15.88 | 69.7 |
+| 949 | all 6, **default completion ON** | **0.136667** | **0.156667** | **0.640000** | **0.610000** | **0.779812** | **0.772031** | 520 | 294 | 36 | **0.069231** | 44 | **0.999708** | **0.858325** | **15.29** | **68.7** |
+| 948 | holdout 4, completion OFF | **0.135000** | **0.155000** | **0.635000** | **0.590000** | 0.784339 | 0.775139 | **333** | 194 | 26 | 0.078078 | 31 | **0.999647** | 0.856539 | 10.11 | 69.7 |
+| 949 | holdout 4, **default completion ON** | **0.135000** | **0.155000** | **0.635000** | **0.590000** | **0.784638** | **0.775438** | 334 | 194 | 26 | **0.077844** | 31 | **0.999648** | **0.856793** | **9.84** | **68.7** |
+
+The accepted pass adds three truth-contained variants across the six cases,
+including one exact yeast transcript. Exact, strict full, full+contained,
+`>=90%`, both coverage means, and k-mer recall improve without adding a
+chimeric or uncontained record. On the common seed1 tool panel, MinTx default
+ties Trinity at `0.14` exact recall, reaches `0.16` strict full recall and
+leads full+contained at `0.65`; Trinity remains ahead at `0.19` strict full
+and in k-mer recall. Three repeated common-panel runs give `5.15` aggregate
+seconds and `66.1` MB maximum median RSS, versus rnaSPAdes at `8.06` seconds
+and `115.1` MB.
+
+A broader source2 proper-mate rescue was rejected after an external mouse
+holdout added one record, one chimeric record, and one uncontained record with
+no quality gain. The accepted completion emits nothing on independent human
+and mouse seed1, and their default hashes match explicit feature-off runs.
+Complete tables, rejection evidence, verification, and artifacts are in
+`docs/cycle949_final_incumbent_terminal_completion.md`.
