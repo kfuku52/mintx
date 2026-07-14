@@ -27482,3 +27482,37 @@ On the seed2-3 holdouts alone, all four cases improve `>=90%` recall, averaging
 assemble behavior. The implementation, complete Cycle-numbered tables,
 external-tool comparison, and artifact locations are in
 `docs/cycle945_cross_group_continuous_rescue.md`.
+
+## Cycle 946: read-unitig terminal candidates
+
+Cycle946 promotes two bounded candidate generators into the product-default
+`continuous-full` path: directional paired-read unitigs and singleton-terminal
+graph walks capped at 80 edges and 1,600 bases. They are enabled only for the
+option-default `degraded-recall-full-chase-noisy` profile. `MinTx precise`
+remains unchanged, and
+`--no-continuous-full-read-unitig-terminals` restores Cycle945 behavior.
+
+The final implementation avoids a second canonical read-k-mer count by
+collapsing the directional map once before selection. All six optimized FASTA
+outputs are byte-identical to the pre-optimization candidate outputs.
+
+| Cycle | scope/profile | exact sequence | full 1-record | full+contained | >=90% single-record | mean transcript coverage | mean best 1-record | records | gene groups | chimeric | chimeric rate | uncontained | k-mer precision | k-mer recall | seconds | max RSS MB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 946 | all 6, terminal candidates OFF | 0.103333 | 0.103333 | 0.536667 | 0.500000 | 0.745834 | 0.726484 | 362 | 291 | 33 | 0.091160 | 33 | 0.999899 | **0.836357** | 9.770 | **54.3** |
+| 946 | all 6, **terminal candidates ON** | 0.103333 | **0.106667** | **0.543333** | **0.506667** | **0.751256** | **0.729919** | **361** | 293 | **27** | **0.074792** | **28** | **0.999899** | 0.834717 | **9.370** | 66.5 |
+| 946 | holdout 4, terminal candidates OFF | 0.105000 | 0.105000 | 0.560000 | 0.505000 | **0.755651** | **0.732467** | **235** | **192** | 22 | 0.093617 | 22 | 0.999849 | **0.833548** | n/a | n/a |
+| 946 | holdout 4, **terminal candidates ON** | 0.105000 | **0.110000** | **0.565000** | **0.510000** | 0.754280 | 0.730660 | 236 | 193 | **19** | **0.080508** | **20** | **0.999849** | 0.831214 | n/a | n/a |
+
+Across all six cases the default gains strict full, full+contained, >=90%,
+mean coverage, and mean best-record coverage while removing six chimeric and
+five uncontained records. Mean k-mer recall falls by 0.001640. The holdout-only
+result independently improves all three continuous-recovery thresholds and
+lowers chimeric rate, although mean coverage and k-mer recall fall slightly.
+
+The all-six timing is one run per case and its apparent speedup is noise. On
+three repeated seed1 paired runs, median aggregate time changes from `2.80` to
+`3.15` seconds and median maximum RSS from `51.7` to `63.0` MB. The accepted
+default remains 2.56x faster and about 45% lower-RAM than rnaSPAdes on the same
+seed1 pair. The complete tool comparison, profile-separation hashes, metric
+definitions, and artifact locations are in
+`docs/cycle946_read_unitig_terminal_candidates.md`.

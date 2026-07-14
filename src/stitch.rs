@@ -1092,6 +1092,7 @@ pub(crate) fn run_continuous_full(
     adaptive_read_anchor: bool,
     component_spanning_selection: bool,
     component_spanning_cross_group_rescue: bool,
+    component_spanning_read_unitig_terminals: bool,
     high_error_terminal_extension: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
@@ -1141,9 +1142,9 @@ pub(crate) fn run_continuous_full(
         component_spanning_beam_width: 128,
         component_spanning_max_bridges_per_pair: 4,
         component_spanning_max_paths: 250_000,
-        component_spanning_read_unitigs: false,
+        component_spanning_read_unitigs: component_spanning_read_unitig_terminals,
         component_spanning_read_unitig_min_len: 80,
-        component_spanning_singleton_terminal_walk: false,
+        component_spanning_singleton_terminal_walk: component_spanning_read_unitig_terminals,
         component_spanning_singleton_terminal_max_edges: 80,
         component_spanning_singleton_terminal_max_bases: 1600,
         component_spanning_terminal_source_rejoin: false,
@@ -1285,6 +1286,13 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &mut component_read_unitig_kmer_counts,
         component_spanning_generation_enabled,
     )?;
+    if args.component_spanning_read_unitigs {
+        collapse_oriented_kmer_counts(
+            &component_read_unitig_kmer_counts,
+            args.k,
+            &mut component_read_kmer_counts,
+        );
+    }
     let mut component_spanning_singleton_kmers = HashSet::<u64>::new();
     let (component_spanning_candidates, mut component_spanning_stats) =
         if component_spanning_generation_enabled {
@@ -2083,10 +2091,12 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     if args.component_spanning_read_unitigs
         && args.component_spanning_candidates_out.is_none()
         && !args.component_spanning_proper_mate_selection
+        && (args.stitch_preset != StitchPreset::ContinuousFull
+            || args.no_component_spanning_selection)
     {
         bail!(
             "--component-spanning-read-unitigs requires --component-spanning-candidates-out or \
-             --component-spanning-proper-mate-selection"
+             active continuous-full selection or --component-spanning-proper-mate-selection"
         );
     }
     if args.component_spanning_proper_mate_selection && args.right.is_none() {
@@ -2297,11 +2307,12 @@ fn score_read_pairs(
             right.clear();
         }
         if collect_component_read_kmers {
-            count_canonical_kmers(&left, args.k, component_read_kmer_counts);
-            count_canonical_kmers(&right, args.k, component_read_kmer_counts);
             if args.component_spanning_read_unitigs {
                 count_forward_kmers(&left, args.k, component_read_unitig_kmer_counts);
                 count_reverse_kmers(&right, args.k, component_read_unitig_kmer_counts);
+            } else {
+                count_canonical_kmers(&left, args.k, component_read_kmer_counts);
+                count_canonical_kmers(&right, args.k, component_read_kmer_counts);
             }
         }
         process_pair(
@@ -3434,6 +3445,21 @@ fn count_reverse_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>
             .entry(reverse)
             .and_modify(|count| *count = count.saturating_add(1))
             .or_insert(1);
+    }
+}
+
+fn collapse_oriented_kmer_counts(
+    oriented: &HashMap<u64, u32>,
+    k: usize,
+    canonical: &mut HashMap<u64, u32>,
+) {
+    canonical.reserve(oriented.len().div_ceil(2));
+    for (&kmer, &count) in oriented {
+        let marker = canonical_kmer_code(kmer, k);
+        canonical
+            .entry(marker)
+            .and_modify(|total| *total = total.saturating_add(count))
+            .or_insert(count);
     }
 }
 
@@ -11071,6 +11097,10 @@ mod tests {
         assert_eq!(directed.values().sum::<u32>(), 4);
         assert_eq!(directed.len(), 2);
         assert!(directed.values().all(|&count| count == 2));
+
+        let mut collapsed = HashMap::new();
+        collapse_oriented_kmer_counts(&directed, 3, &mut collapsed);
+        assert_eq!(collapsed, counts);
     }
 
     #[test]

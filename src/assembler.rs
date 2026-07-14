@@ -118,6 +118,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_cross_group_rescue: bool,
 
+    /// Disable noisy-profile read-unitig candidates and topology-bounded singleton completion.
+    #[arg(long)]
+    pub no_continuous_full_read_unitig_terminals: bool,
+
     /// Keep the four-base continuous-full terminal extension at high error.
     #[arg(long)]
     pub no_continuous_full_high_error_terminal_extension: bool,
@@ -3722,6 +3726,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             !args.no_continuous_full_adaptive_read_anchor,
             !args.no_continuous_full_component_spanning,
             !args.no_continuous_full_cross_group_rescue,
+            continuous_full_read_unitig_terminals_enabled(&args),
             continuous_full_solid.is_some_and(|stats| stats.selected_min_count >= 8)
                 && !args.no_continuous_full_high_error_terminal_extension,
         )?;
@@ -3836,6 +3841,11 @@ fn swissprot_candidate_queries(args: &AssembleArgs) -> Result<Vec<swissprot::Swi
         });
     }
     Ok(queries)
+}
+
+fn continuous_full_read_unitig_terminals_enabled(args: &AssembleArgs) -> bool {
+    !args.no_continuous_full_read_unitig_terminals
+        && args.component_preset == ComponentPreset::DegradedRecallFullChaseNoisy
 }
 
 fn apply_component_preset(args: &mut AssembleArgs) {
@@ -44123,6 +44133,7 @@ mod tests {
             .join()
             .unwrap();
 
+        assert!(!continuous_full_read_unitig_terminals_enabled(&args));
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
@@ -44181,6 +44192,28 @@ mod tests {
             args.component_preset,
             ComponentPreset::DegradedRecallFullChaseNoisy
         );
+        assert!(continuous_full_read_unitig_terminals_enabled(&args));
+
+        let disabled_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-o",
+                    "out.fa",
+                    "--no-continuous-full-read-unitig-terminals",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(!continuous_full_read_unitig_terminals_enabled(
+            &disabled_args
+        ));
+
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
@@ -49089,6 +49122,7 @@ mod tests {
             no_continuous_full_adaptive_read_anchor: false,
             no_continuous_full_component_spanning: false,
             no_continuous_full_cross_group_rescue: false,
+            no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49430,6 +49464,7 @@ mod tests {
             no_continuous_full_adaptive_read_anchor: false,
             no_continuous_full_component_spanning: false,
             no_continuous_full_cross_group_rescue: false,
+            no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49785,6 +49820,7 @@ mod tests {
             no_continuous_full_adaptive_read_anchor: false,
             no_continuous_full_component_spanning: false,
             no_continuous_full_cross_group_rescue: false,
+            no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
