@@ -27456,3 +27456,29 @@ seconds with `54.1` and `48.1` MB maximum RSS, while the two-stage stitch takes
 `15.680` seconds and `82.8` MB. The complete metric definitions, six-seed
 table, correctly labelled Trinity/rnaSPAdes/RNA-Bloom comparison, and commands
 are in `docs/cycle944_terminal_source_rejoin.md`.
+
+## Cycle 945: cross-group continuous rescue
+
+Cycle945 moves partial-to-continuous recovery into the current product-default
+`continuous-full` path. A candidate is added only when final records from at
+least two MinTx gene-like groups exactly explain at least 90% of it, every
+k-mer has at least two-read support, no more than 25 k-mers have support two,
+and both the candidate and one contained record are at least four observed read
+lengths. Candidates that explain overlapping final-record sets compete for one
+slot. The original fragments remain to preserve sibling-isoform coverage.
+
+Across Arabidopsis and yeast seeds 1-3, the default rescue raises `>=90%`
+single-record recall from `0.463333` to `0.500000`, mean best one-record
+coverage from `0.718456` to `0.726484`, and full+contained recall from
+`0.533333` to `0.536667`. Exact/full one-record recall and k-mer precision are
+unchanged. Records rise from `339` to `362`; chimeric records rise from `31` to
+`33`, while the weighted chimeric rate changes from `0.091445` to `0.091160`.
+Aggregate runtime changes from `8.410` to `8.540` seconds and maximum RSS from
+`50.7` to `54.7` MB.
+
+On the seed2-3 holdouts alone, all four cases improve `>=90%` recall, averaging
+`0.470000` to `0.505000`, and mean best coverage improves from `0.725044` to
+`0.732467`. Use `--no-continuous-full-cross-group-rescue` for the previous
+assemble behavior. The implementation, complete Cycle-numbered tables,
+external-tool comparison, and artifact locations are in
+`docs/cycle945_cross_group_continuous_rescue.md`.

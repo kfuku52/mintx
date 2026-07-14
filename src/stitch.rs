@@ -163,6 +163,14 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_selection_groups",
     "component_spanning_selection_selected_incumbents",
     "component_spanning_selection_selected_candidates",
+    "component_spanning_cross_group_rescue",
+    "component_spanning_cross_group_rescue_min_explained_percent",
+    "component_spanning_cross_group_rescue_max_low_count_kmers",
+    "component_spanning_cross_group_rescue_min_candidate_bases",
+    "component_spanning_cross_group_rescue_min_anchor_record_bases",
+    "component_spanning_cross_group_rescue_candidates",
+    "component_spanning_cross_group_rescue_explained_records",
+    "component_spanning_cross_group_rescue_added_bases",
     "component_spanning_proper_mate_selection",
     "component_spanning_proper_mate_rank_mode",
     "component_spanning_proper_mate_fractional_scale",
@@ -454,6 +462,9 @@ pub struct StitchArgs {
     /// Keep the pre-Cycle903 continuous-full selector for long reads.
     #[arg(long)]
     pub no_component_spanning_selection: bool,
+    /// Disable conservative completion of paths already explained by final records from multiple groups.
+    #[arg(long)]
+    pub no_component_spanning_cross_group_rescue: bool,
     /// Minimum read k-mer count used only by component-spanning candidate recovery.
     #[arg(long, default_value_t = 2)]
     pub component_spanning_min_count: u32,
@@ -883,6 +894,20 @@ struct ComponentSelectionCandidate {
     kmers: HashSet<u64>,
 }
 
+#[derive(Clone, Debug)]
+struct CrossGroupRescueProposal {
+    candidate: usize,
+    covered_bases: usize,
+    low_count_kmers: usize,
+    contained_records: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+struct CrossGroupRescueOrientedRecord {
+    record: usize,
+    seq: Vec<u8>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct CandidateSequenceMarker {
     candidate: usize,
@@ -950,6 +975,9 @@ struct ComponentSpanningStats {
     selection_groups: usize,
     selection_selected_incumbents: usize,
     selection_selected_candidates: usize,
+    cross_group_rescue_candidates: usize,
+    cross_group_rescue_explained_records: usize,
+    cross_group_rescue_added_bases: usize,
     proper_mate_index_markers: usize,
     proper_mate_supported_candidates: usize,
     proper_mate_mapped_pairs: usize,
@@ -1014,6 +1042,9 @@ const COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH: usize = 140;
 const COMPONENT_SPANNING_SELECTION_CANDIDATE_MIN_KMER_COUNT: u32 = 5;
 const COMPONENT_SPANNING_SELECTION_INCUMBENT_MAX_LOW_COUNT_KMERS: usize = 2;
 const COMPONENT_SPANNING_SELECTION_MAX_PATHS_PER_GROUP: usize = 3;
+const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT: usize = 90;
+const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS: usize = 25;
+const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS: usize = 4;
 const FINAL_EVIDENCE_BUDGET_MIN_GENES: usize = 30;
 const FINAL_EVIDENCE_BUDGET_MAX_RECORDS_PER_GENE: usize = 4;
 const FINAL_EVIDENCE_BUDGET_SUPPORT_FACTOR_PERCENT: u64 = 130;
@@ -1060,6 +1091,7 @@ pub(crate) fn run_continuous_full(
     k: usize,
     adaptive_read_anchor: bool,
     component_spanning_selection: bool,
+    component_spanning_cross_group_rescue: bool,
     high_error_terminal_extension: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
@@ -1103,6 +1135,7 @@ pub(crate) fn run_continuous_full(
         materialized_paths_only: false,
         component_spanning_candidates_out: None,
         no_component_spanning_selection: !component_spanning_selection,
+        no_component_spanning_cross_group_rescue: !component_spanning_cross_group_rescue,
         component_spanning_min_count: 2,
         component_spanning_max_bridge_edges: 360,
         component_spanning_beam_width: 128,
@@ -1842,6 +1875,22 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.terminal_source_rejoined_candidates = replaced;
         component_spanning_stats.terminal_source_rejoin_prefix_bases = prefix_bases;
         component_spanning_stats.terminal_source_rejoin_suffix_bases = suffix_bases;
+    }
+    if component_spanning_selection_applied && !args.no_component_spanning_cross_group_rescue {
+        let (rescued, candidates, explained_records, added_bases) =
+            add_cross_group_continuous_rescues(
+                final_records,
+                &component_spanning_candidates,
+                &component_read_kmer_counts,
+                args.k,
+                read_anchor_stats
+                    .observed_read_length
+                    .saturating_mul(COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS),
+            );
+        final_records = rescued;
+        component_spanning_stats.cross_group_rescue_candidates = candidates;
+        component_spanning_stats.cross_group_rescue_explained_records = explained_records;
+        component_spanning_stats.cross_group_rescue_added_bases = added_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -9198,6 +9247,206 @@ fn add_read_thread_long_terminal_variants(
     output
 }
 
+fn add_cross_group_continuous_rescues(
+    records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    read_kmers: &HashMap<u64, u32>,
+    k: usize,
+    min_candidate_bases: usize,
+) -> (Vec<Record>, usize, usize, usize) {
+    if records.len() < 2 || candidates.is_empty() || k == 0 {
+        return (records, 0, 0, 0);
+    }
+
+    let mut oriented = Vec::<CrossGroupRescueOrientedRecord>::with_capacity(records.len() * 2);
+    let mut anchors = HashMap::<u64, Vec<usize>>::new();
+    for (record, source) in records.iter().enumerate() {
+        let reverse = dna::revcomp(&source.seq);
+        for (orientation, seq) in [source.seq.clone(), reverse].into_iter().enumerate() {
+            if seq.len() < k || (orientation == 1 && seq == source.seq) {
+                continue;
+            }
+            let Some(anchor) = dna::encode_kmer(&seq[..k]) else {
+                continue;
+            };
+            let index = oriented.len();
+            oriented.push(CrossGroupRescueOrientedRecord { record, seq });
+            anchors.entry(anchor).or_default().push(index);
+        }
+    }
+
+    let mut proposals = Vec::<CrossGroupRescueProposal>::new();
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        if candidate.seq.len() < k || candidate.seq.len() < min_candidate_bases {
+            continue;
+        }
+        let mut matched_records = HashSet::<usize>::new();
+        let mut contained_records = Vec::<usize>::new();
+        let mut intervals = Vec::<(usize, usize)>::new();
+        for (start, window) in candidate.seq.windows(k).enumerate() {
+            let Some(anchor) = dna::encode_kmer(window) else {
+                continue;
+            };
+            let Some(hits) = anchors.get(&anchor) else {
+                continue;
+            };
+            for &oriented_index in hits {
+                let query = &oriented[oriented_index];
+                if matched_records.contains(&query.record)
+                    || start + query.seq.len() > candidate.seq.len()
+                    || candidate.seq[start..start + query.seq.len()] != query.seq
+                {
+                    continue;
+                }
+                matched_records.insert(query.record);
+                contained_records.push(query.record);
+                intervals.push((start, start + query.seq.len()));
+            }
+        }
+        let genes = contained_records
+            .iter()
+            .map(|&record| records[record].gene.as_str())
+            .collect::<HashSet<_>>();
+        if genes.len() < 2
+            || contained_records
+                .iter()
+                .all(|&record| records[record].seq.len() < min_candidate_bases)
+        {
+            continue;
+        }
+        let covered_bases = merged_interval_bases(&mut intervals);
+        if covered_bases * 100
+            < candidate.seq.len() * COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT
+        {
+            continue;
+        }
+        if low_read_kmer_count(&candidate.seq, k, read_kmers, 1) > 0 {
+            continue;
+        }
+        let low_count_kmers = low_read_kmer_count(&candidate.seq, k, read_kmers, 2);
+        if low_count_kmers > COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS {
+            continue;
+        }
+        contained_records.sort_unstable();
+        proposals.push(CrossGroupRescueProposal {
+            candidate: candidate_index,
+            covered_bases,
+            low_count_kmers,
+            contained_records,
+        });
+    }
+
+    proposals.sort_by(|left, right| {
+        let left_len = candidates[left.candidate].seq.len() as u128;
+        let right_len = candidates[right.candidate].seq.len() as u128;
+        let left_ratio = left.covered_bases as u128 * right_len;
+        let right_ratio = right.covered_bases as u128 * left_len;
+        right_ratio
+            .cmp(&left_ratio)
+            .then_with(|| left.low_count_kmers.cmp(&right.low_count_kmers))
+            .then_with(|| {
+                right
+                    .contained_records
+                    .len()
+                    .cmp(&left.contained_records.len())
+            })
+            .then_with(|| left_len.cmp(&right_len))
+            .then_with(|| left.candidate.cmp(&right.candidate))
+    });
+
+    let mut used_records = HashSet::<usize>::new();
+    let mut seen_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut next_isoforms = BTreeMap::<String, usize>::new();
+    for record in &records {
+        let next = next_isoforms.entry(record.gene.clone()).or_insert(1);
+        *next = (*next).max(record.isoform.saturating_add(1));
+    }
+    let mut output = records;
+    let mut rescued_candidates = 0_usize;
+    let mut explained_records = 0_usize;
+    let mut added_bases = 0_usize;
+    for proposal in proposals {
+        if proposal
+            .contained_records
+            .iter()
+            .any(|record| used_records.contains(record))
+        {
+            continue;
+        }
+        let candidate = &candidates[proposal.candidate];
+        if !seen_sequences.insert(canonical_sequence(&candidate.seq)) {
+            continue;
+        }
+        let &parent = proposal
+            .contained_records
+            .iter()
+            .max_by(|&&left, &&right| {
+                output[left]
+                    .seq
+                    .len()
+                    .cmp(&output[right].seq.len())
+                    .then_with(|| right.cmp(&left))
+            })
+            .expect("cross-group rescue has contained records");
+        let gene = output[parent].gene.clone();
+        let isoform = *next_isoforms.entry(gene.clone()).or_insert(1);
+        *next_isoforms
+            .get_mut(&gene)
+            .expect("cross-group rescue isoform counter inserted") += 1;
+        let name = format!("{gene}_i{isoform}");
+        let explained_names = proposal
+            .contained_records
+            .iter()
+            .map(|&record| output[record].name.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+        output.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_cross_group_rescue=1 candidate_index={} \
+                 explained_records={} explained_bases={} explained_percent={} \
+                 low_count_kmers={}",
+                proposal.candidate + 1,
+                explained_names,
+                proposal.covered_bases,
+                proposal.covered_bases * 100 / candidate.seq.len(),
+                proposal.low_count_kmers,
+            ),
+            seq: candidate.seq.clone(),
+            gene,
+            component: candidate.component.clone(),
+            isoform,
+        });
+        used_records.extend(proposal.contained_records.iter().copied());
+        rescued_candidates += 1;
+        explained_records += proposal.contained_records.len();
+        added_bases += candidate.seq.len().saturating_sub(proposal.covered_bases);
+    }
+    (output, rescued_candidates, explained_records, added_bases)
+}
+
+fn merged_interval_bases(intervals: &mut [(usize, usize)]) -> usize {
+    if intervals.is_empty() {
+        return 0;
+    }
+    intervals.sort_unstable();
+    let (mut start, mut end) = intervals[0];
+    let mut covered = 0_usize;
+    for &(next_start, next_end) in &intervals[1..] {
+        if next_start > end {
+            covered += end - start;
+            start = next_start;
+            end = next_end;
+        } else {
+            end = end.max(next_end);
+        }
+    }
+    covered + end - start
+}
+
 fn select_component_spanning_output(
     incumbents: Vec<Record>,
     candidates: &[ComponentSpanningPath],
@@ -10235,6 +10484,22 @@ fn write_summary(
         component_spanning.selection_groups.to_string(),
         component_spanning.selection_selected_incumbents.to_string(),
         component_spanning.selection_selected_candidates.to_string(),
+        py_bool(!args.no_component_spanning_cross_group_rescue).to_string(),
+        COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT.to_string(),
+        COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS.to_string(),
+        read_anchor_stats
+            .observed_read_length
+            .saturating_mul(COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS)
+            .to_string(),
+        read_anchor_stats
+            .observed_read_length
+            .saturating_mul(COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS)
+            .to_string(),
+        component_spanning.cross_group_rescue_candidates.to_string(),
+        component_spanning
+            .cross_group_rescue_explained_records
+            .to_string(),
+        component_spanning.cross_group_rescue_added_bases.to_string(),
         py_bool(args.component_spanning_proper_mate_selection).to_string(),
         args.component_spanning_proper_mate_rank_mode
             .name()
@@ -13472,6 +13737,54 @@ mod tests {
         assert_eq!(stats.selection_selected_incumbents, 2);
         assert_eq!(stats.selection_selected_candidates, 1);
         assert!(selected.iter().all(|record| record.gene == "MinTx_c0_g1"));
+    }
+
+    #[test]
+    fn cross_group_rescue_adds_read_supported_continuous_container() {
+        let records = vec![
+            Record {
+                name: "MinTx_c0_g1_i1".to_string(),
+                header: "MinTx_c0_g1_i1".to_string(),
+                seq: b"AAACCC".to_vec(),
+                gene: "MinTx_c0_g1".to_string(),
+                component: "MinTx_c0".to_string(),
+                isoform: 1,
+            },
+            Record {
+                name: "MinTx_c0_g2_i1".to_string(),
+                header: "MinTx_c0_g2_i1".to_string(),
+                seq: b"GGGAAA".to_vec(),
+                gene: "MinTx_c0_g2".to_string(),
+                component: "MinTx_c0".to_string(),
+                isoform: 1,
+            },
+        ];
+        let candidates = vec![ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: b"AAACCCGGGAAA".to_vec(),
+            members: vec!["left".to_string(), "right".to_string()],
+        }];
+        let mut read_kmers = HashMap::new();
+        for window in candidates[0].seq.windows(3) {
+            let code = dna::encode_kmer(window).unwrap();
+            read_kmers.insert(canonical_kmer_code(code, 3), 2);
+        }
+
+        let (rescued, candidate_count, explained_records, added_bases) =
+            add_cross_group_continuous_rescues(records.clone(), &candidates, &read_kmers, 3, 0);
+        assert_eq!(rescued.len(), 3);
+        assert_eq!(candidate_count, 1);
+        assert_eq!(explained_records, 2);
+        assert_eq!(added_bases, 0);
+        assert_eq!(rescued[2].seq, candidates[0].seq);
+        assert!(rescued[2]
+            .header
+            .contains("component_spanning_cross_group_rescue=1"));
+
+        let (blocked, candidate_count, _, _) =
+            add_cross_group_continuous_rescues(records, &candidates, &read_kmers, 3, 10);
+        assert_eq!(blocked.len(), 2);
+        assert_eq!(candidate_count, 0);
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {
