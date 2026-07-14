@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::fs::{create_dir_all, File};
@@ -42,6 +43,11 @@ const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MAX_ADDED_BASES: usize = 100;
+const FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_PREFIX_MIN_COMPATIBLE_SUPPORT: u32 = 3;
+const FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_SUFFIX_MIN_COMPATIBLE_SUPPORT: u32 = 2;
+const FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_SUFFIX_MIN_RAW_SUPPORT: u32 = 2;
+const FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
+const FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES: usize = 15;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -327,6 +333,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_long_prefix_phased_overhang_redundant_filtered_records",
     "component_spanning_final_long_prefix_phased_overhang_prefix_bases",
     "component_spanning_final_long_prefix_phased_overhang_suffix_bases",
+    "component_spanning_final_selected_two_sided_phased_overhang_anchor_bases",
+    "component_spanning_final_selected_two_sided_phased_overhang_prefix_min_compatible_support",
+    "component_spanning_final_selected_two_sided_phased_overhang_suffix_min_compatible_support",
+    "component_spanning_final_selected_two_sided_phased_overhang_suffix_min_raw_support",
+    "component_spanning_final_selected_two_sided_phased_overhang_min_mate_support",
+    "component_spanning_final_selected_two_sided_phased_overhang_max_total_added_bases",
+    "component_spanning_final_selected_two_sided_phased_overhang_eligible_records",
+    "component_spanning_final_selected_two_sided_phased_overhang_candidate_records",
+    "component_spanning_final_selected_two_sided_phased_overhang_replaced_records",
+    "component_spanning_final_selected_two_sided_phased_overhang_redundant_filtered_records",
+    "component_spanning_final_selected_two_sided_phased_overhang_prefix_bases",
+    "component_spanning_final_selected_two_sided_phased_overhang_suffix_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1214,6 +1232,7 @@ struct FinalReadOverhangEvidence {
 #[derive(Debug)]
 struct FinalReadOverhangChoice {
     extension: Vec<u8>,
+    raw_support: u32,
     support: u32,
     conflicts: u32,
     mate_source_support: u32,
@@ -1229,7 +1248,8 @@ struct FinalReadOverhangCollectionContext<'a> {
 
 struct FinalLongPrefixPhasedOverhangCollectionContext<'a> {
     targets: &'a HashMap<u128, FinalLongPrefixPhasedOverhangTargets>,
-    source_kmers: &'a [Option<HashSet<u64>>],
+    records: &'a [Record],
+    source_kmers: &'a [OnceCell<HashSet<u64>>],
     k: usize,
 }
 
@@ -1262,6 +1282,12 @@ struct FinalLongPrefixPhasedOverhangResult {
     redundant_filtered_records: usize,
     prefix_bases: usize,
     suffix_bases: usize,
+    selected_two_sided_eligible_records: usize,
+    selected_two_sided_candidate_records: usize,
+    selected_two_sided_replaced_records: usize,
+    selected_two_sided_redundant_filtered_records: usize,
+    selected_two_sided_prefix_bases: usize,
+    selected_two_sided_suffix_bases: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1355,6 +1381,12 @@ struct ComponentSpanningStats {
     final_long_prefix_phased_overhang_redundant_filtered_records: usize,
     final_long_prefix_phased_overhang_prefix_bases: usize,
     final_long_prefix_phased_overhang_suffix_bases: usize,
+    final_selected_two_sided_phased_overhang_eligible_records: usize,
+    final_selected_two_sided_phased_overhang_candidate_records: usize,
+    final_selected_two_sided_phased_overhang_replaced_records: usize,
+    final_selected_two_sided_phased_overhang_redundant_filtered_records: usize,
+    final_selected_two_sided_phased_overhang_prefix_bases: usize,
+    final_selected_two_sided_phased_overhang_suffix_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2598,6 +2630,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             redundant_filtered_records,
             prefix_bases,
             suffix_bases,
+            selected_two_sided_eligible_records,
+            selected_two_sided_candidate_records,
+            selected_two_sided_replaced_records,
+            selected_two_sided_redundant_filtered_records,
+            selected_two_sided_prefix_bases,
+            selected_two_sided_suffix_bases,
         } = extend_final_long_prefix_phased_overhangs(
             final_records,
             &args.left,
@@ -2617,6 +2655,19 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             redundant_filtered_records;
         component_spanning_stats.final_long_prefix_phased_overhang_prefix_bases = prefix_bases;
         component_spanning_stats.final_long_prefix_phased_overhang_suffix_bases = suffix_bases;
+        component_spanning_stats.final_selected_two_sided_phased_overhang_eligible_records =
+            selected_two_sided_eligible_records;
+        component_spanning_stats.final_selected_two_sided_phased_overhang_candidate_records =
+            selected_two_sided_candidate_records;
+        component_spanning_stats.final_selected_two_sided_phased_overhang_replaced_records =
+            selected_two_sided_replaced_records;
+        component_spanning_stats
+            .final_selected_two_sided_phased_overhang_redundant_filtered_records =
+            selected_two_sided_redundant_filtered_records;
+        component_spanning_stats.final_selected_two_sided_phased_overhang_prefix_bases =
+            selected_two_sided_prefix_bases;
+        component_spanning_stats.final_selected_two_sided_phased_overhang_suffix_bases =
+            selected_two_sided_suffix_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -10746,11 +10797,11 @@ fn final_read_overhang_mate_shares_source_kmer(
 }
 
 fn final_read_overhang_source_kmers(sequence: &[u8], k: usize) -> HashSet<u64> {
-    sequence
-        .windows(k)
-        .filter_map(dna::encode_kmer)
-        .map(|encoded| canonical_kmer_code(encoded, k))
-        .collect()
+    let mut kmers = HashSet::with_capacity(sequence.len().saturating_sub(k).saturating_add(1));
+    for encoded in sequence.windows(k).filter_map(dna::encode_kmer) {
+        kmers.insert(canonical_kmer_code(encoded, k));
+    }
+    kmers
 }
 
 fn collect_final_read_overhangs_from_path(
@@ -10840,6 +10891,17 @@ fn build_final_long_prefix_phased_overhang_targets(
     targets
 }
 
+fn final_long_prefix_phased_overhang_mate_shares_source_kmer(
+    mate: &[u8],
+    record_index: usize,
+    context: &FinalLongPrefixPhasedOverhangCollectionContext<'_>,
+) -> bool {
+    let source_kmers = context.source_kmers[record_index].get_or_init(|| {
+        final_read_overhang_source_kmers(&context.records[record_index].seq, context.k)
+    });
+    final_read_overhang_mate_shares_source_kmer(mate, Some(source_kmers), context.k)
+}
+
 fn collect_final_long_prefix_phased_overhangs_from_sequence(
     sequence: &[u8],
     mate: Option<&[u8]>,
@@ -10901,10 +10963,10 @@ fn collect_final_long_prefix_phased_overhangs_from_sequence(
         let extension = sequence[extension_start..offset].to_vec();
         for &record_index in &context.targets[&key].prefix {
             let mate_source_supported = mate.is_some_and(|mate| {
-                final_read_overhang_mate_shares_source_kmer(
+                final_long_prefix_phased_overhang_mate_shares_source_kmer(
                     mate,
-                    context.source_kmers[record_index].as_ref(),
-                    context.k,
+                    record_index,
+                    context,
                 )
             });
             let evidence = candidates[record_index]
@@ -10930,10 +10992,10 @@ fn collect_final_long_prefix_phased_overhangs_from_sequence(
         let extension = sequence[extension_start..extension_end].to_vec();
         for &record_index in &context.targets[&key].suffix {
             let mate_source_supported = mate.is_some_and(|mate| {
-                final_read_overhang_mate_shares_source_kmer(
+                final_long_prefix_phased_overhang_mate_shares_source_kmer(
                     mate,
-                    context.source_kmers[record_index].as_ref(),
-                    context.k,
+                    record_index,
+                    context,
                 )
             });
             let evidence = candidates[record_index]
@@ -11063,6 +11125,9 @@ fn best_final_read_overhang_extension(
     }
     best.map(
         |(support, _, conflicts, extension, mate_source_support)| FinalReadOverhangChoice {
+            raw_support: candidates
+                .get(&extension)
+                .map_or(0, |evidence| evidence.support),
             extension,
             support,
             conflicts,
@@ -11117,10 +11182,36 @@ fn best_final_long_prefix_phased_overhang_extension(
     }
     Some(FinalReadOverhangChoice {
         extension: extension.clone(),
+        raw_support: evidence.support,
         support,
         conflicts,
         mate_source_support: evidence.mate_source_support,
     })
+}
+
+fn choose_final_selected_two_sided_phased_overhangs(
+    prefix_candidates: &HashMap<Vec<u8>, FinalReadOverhangEvidence>,
+    suffix_candidates: &HashMap<Vec<u8>, FinalReadOverhangEvidence>,
+) -> Option<(FinalReadOverhangChoice, FinalReadOverhangChoice)> {
+    let prefix = best_final_long_prefix_phased_overhang_extension(prefix_candidates, true)?;
+    let suffix = best_final_long_prefix_phased_overhang_extension(suffix_candidates, false)?;
+    let conflict_gate = |choice: &FinalReadOverhangChoice| {
+        choice.conflicts == 0 || choice.support >= choice.conflicts.saturating_mul(2)
+    };
+    if prefix.support < FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_PREFIX_MIN_COMPATIBLE_SUPPORT
+        || suffix.support < FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_SUFFIX_MIN_COMPATIBLE_SUPPORT
+        || suffix.raw_support < FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_SUFFIX_MIN_RAW_SUPPORT
+        || prefix.mate_source_support < FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MIN_MATE_SUPPORT
+        || suffix.mate_source_support < FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MIN_MATE_SUPPORT
+        || prefix.extension.len() + suffix.extension.len()
+            > FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES
+        || !conflict_gate(&prefix)
+        || !conflict_gate(&suffix)
+    {
+        None
+    } else {
+        Some((prefix, suffix))
+    }
 }
 
 fn final_read_overhang_kmers_supported(
@@ -11467,6 +11558,12 @@ fn extend_final_long_prefix_phased_overhangs(
             redundant_filtered_records: 0,
             prefix_bases: 0,
             suffix_bases: 0,
+            selected_two_sided_eligible_records: 0,
+            selected_two_sided_candidate_records: 0,
+            selected_two_sided_replaced_records: 0,
+            selected_two_sided_redundant_filtered_records: 0,
+            selected_two_sided_prefix_bases: 0,
+            selected_two_sided_suffix_bases: 0,
         });
     };
     let eligible = records
@@ -11479,7 +11576,27 @@ fn extend_final_long_prefix_phased_overhangs(
                 .then_some(index)
         })
         .collect::<Vec<_>>();
-    if eligible.is_empty() {
+    let selected_two_sided_eligible = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            (record.header.contains("component_spanning_selected=1")
+                && !record
+                    .header
+                    .contains("component_spanning_final_incumbent_long_prefix_replacement=1")
+                && !record.header.contains(
+                    "component_spanning_final_incumbent_short_opposite_tip_replacement=1",
+                )
+                && !record
+                    .header
+                    .contains("component_spanning_final_candidate_terminal_replacement=1")
+                && !record
+                    .header
+                    .contains("component_spanning_proper_mate_selected=1"))
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if eligible.is_empty() && selected_two_sided_eligible.is_empty() {
         return Ok(FinalLongPrefixPhasedOverhangResult {
             records,
             eligible_records: 0,
@@ -11488,25 +11605,30 @@ fn extend_final_long_prefix_phased_overhangs(
             redundant_filtered_records: 0,
             prefix_bases: 0,
             suffix_bases: 0,
+            selected_two_sided_eligible_records: 0,
+            selected_two_sided_candidate_records: 0,
+            selected_two_sided_replaced_records: 0,
+            selected_two_sided_redundant_filtered_records: 0,
+            selected_two_sided_prefix_bases: 0,
+            selected_two_sided_suffix_bases: 0,
         });
     }
 
-    let targets = build_final_long_prefix_phased_overhang_targets(&records, &eligible);
-    let eligible_set = eligible.iter().copied().collect::<HashSet<_>>();
-    let source_kmers = records
+    let all_eligible = eligible
         .iter()
-        .enumerate()
-        .map(|(index, record)| {
-            eligible_set
-                .contains(&index)
-                .then(|| final_read_overhang_source_kmers(&record.seq, k))
-        })
+        .chain(&selected_two_sided_eligible)
+        .copied()
+        .collect::<Vec<_>>();
+    let targets = build_final_long_prefix_phased_overhang_targets(&records, &all_eligible);
+    let source_kmers = (0..records.len())
+        .map(|_| OnceCell::<HashSet<u64>>::new())
         .collect::<Vec<_>>();
     let mut candidates = (0..records.len())
         .map(|_| FinalReadOverhangCandidates::default())
         .collect::<Vec<_>>();
     let context = FinalLongPrefixPhasedOverhangCollectionContext {
         targets: &targets,
+        records: &records,
         source_kmers: &source_kmers,
         k,
     };
@@ -11537,6 +11659,28 @@ fn extend_final_long_prefix_phased_overhangs(
             proposals.push((index, prefix, suffix));
         }
     }
+    let mut selected_two_sided_proposals =
+        Vec::<(usize, FinalReadOverhangChoice, FinalReadOverhangChoice)>::new();
+    for index in selected_two_sided_eligible.iter().copied() {
+        let Some(prefix_candidates) = candidates[index]
+            .prefix
+            .get(&CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES)
+        else {
+            continue;
+        };
+        let Some(suffix_candidates) = candidates[index]
+            .suffix
+            .get(&CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES)
+        else {
+            continue;
+        };
+        if let Some((prefix, suffix)) =
+            choose_final_selected_two_sided_phased_overhangs(prefix_candidates, suffix_candidates)
+        {
+            selected_two_sided_proposals.push((index, prefix, suffix));
+        }
+    }
+    let selected_two_sided_candidate_records = selected_two_sided_proposals.len();
 
     let mut seen = records
         .iter()
@@ -11576,6 +11720,54 @@ fn extend_final_long_prefix_phased_overhangs(
         prefix_bases += prefix.len();
         suffix_bases += suffix.len();
     }
+    let mut selected_two_sided_replaced_records = 0_usize;
+    let mut selected_two_sided_redundant_filtered_records = 0_usize;
+    let mut selected_two_sided_prefix_bases = 0_usize;
+    let mut selected_two_sided_suffix_bases = 0_usize;
+    for (index, prefix, suffix) in selected_two_sided_proposals {
+        let mut sequence = Vec::with_capacity(
+            prefix.extension.len() + records[index].seq.len() + suffix.extension.len(),
+        );
+        sequence.extend_from_slice(&prefix.extension);
+        sequence.extend_from_slice(&records[index].seq);
+        sequence.extend_from_slice(&suffix.extension);
+        let reverse = dna::revcomp(&sequence);
+        if records.iter().enumerate().any(|(other_index, existing)| {
+            other_index != index
+                && (contains(&existing.seq, &sequence) || contains(&existing.seq, &reverse))
+        }) || !seen.insert(canonical_sequence(&sequence))
+        {
+            selected_two_sided_redundant_filtered_records += 1;
+            continue;
+        }
+        let record = &mut records[index];
+        record.header.push_str(&format!(
+            " component_spanning_final_selected_two_sided_phased_overhang=1 \
+             selected_two_sided_overhang_anchor_bases={} \
+             selected_two_sided_overhang_prefix_bases={} \
+             selected_two_sided_overhang_suffix_bases={} \
+             selected_two_sided_overhang_prefix_raw_support={} \
+             selected_two_sided_overhang_prefix_compatible_support={} \
+             selected_two_sided_overhang_prefix_mate_support={} \
+             selected_two_sided_overhang_suffix_raw_support={} \
+             selected_two_sided_overhang_suffix_compatible_support={} \
+             selected_two_sided_overhang_suffix_mate_support={} original_record={}",
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES,
+            prefix.extension.len(),
+            suffix.extension.len(),
+            prefix.raw_support,
+            prefix.support,
+            prefix.mate_source_support,
+            suffix.raw_support,
+            suffix.support,
+            suffix.mate_source_support,
+            record.name,
+        ));
+        record.seq = sequence;
+        selected_two_sided_replaced_records += 1;
+        selected_two_sided_prefix_bases += prefix.extension.len();
+        selected_two_sided_suffix_bases += suffix.extension.len();
+    }
     Ok(FinalLongPrefixPhasedOverhangResult {
         records,
         eligible_records: eligible.len(),
@@ -11584,6 +11776,12 @@ fn extend_final_long_prefix_phased_overhangs(
         redundant_filtered_records,
         prefix_bases,
         suffix_bases,
+        selected_two_sided_eligible_records: selected_two_sided_eligible.len(),
+        selected_two_sided_candidate_records,
+        selected_two_sided_replaced_records,
+        selected_two_sided_redundant_filtered_records,
+        selected_two_sided_prefix_bases,
+        selected_two_sided_suffix_bases,
     })
 }
 
@@ -14060,6 +14258,30 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_long_prefix_phased_overhang_suffix_bases
+            .to_string(),
+        CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES.to_string(),
+        FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_PREFIX_MIN_COMPATIBLE_SUPPORT.to_string(),
+        FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_SUFFIX_MIN_COMPATIBLE_SUPPORT.to_string(),
+        FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_SUFFIX_MIN_RAW_SUPPORT.to_string(),
+        FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MIN_MATE_SUPPORT.to_string(),
+        FINAL_SELECTED_TWO_SIDED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES.to_string(),
+        component_spanning
+            .final_selected_two_sided_phased_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_selected_two_sided_phased_overhang_candidate_records
+            .to_string(),
+        component_spanning
+            .final_selected_two_sided_phased_overhang_replaced_records
+            .to_string(),
+        component_spanning
+            .final_selected_two_sided_phased_overhang_redundant_filtered_records
+            .to_string(),
+        component_spanning
+            .final_selected_two_sided_phased_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_selected_two_sided_phased_overhang_suffix_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -18030,6 +18252,113 @@ mod tests {
     }
 
     #[test]
+    fn final_selected_two_sided_phased_overhang_requires_both_corroborated_short_sides() {
+        let prefix = HashMap::from([
+            (
+                b"ACGTAC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"CGTAC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"GTAC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+        ]);
+        let suffix = HashMap::from([(
+            b"TT".to_vec(),
+            FinalReadOverhangEvidence {
+                support: 2,
+                mate_source_support: 2,
+            },
+        )]);
+        let (selected_prefix, selected_suffix) =
+            choose_final_selected_two_sided_phased_overhangs(&prefix, &suffix)
+                .expect("corroborated short sides pass");
+        assert_eq!(selected_prefix.extension, b"ACGTAC");
+        assert_eq!(selected_prefix.raw_support, 1);
+        assert_eq!(selected_prefix.support, 3);
+        assert_eq!(selected_suffix.extension, b"TT");
+        assert_eq!(selected_suffix.raw_support, 2);
+
+        let weak_prefix = HashMap::from([
+            (
+                b"ACGTAC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"CGTAC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+        ]);
+        assert!(choose_final_selected_two_sided_phased_overhangs(&weak_prefix, &suffix).is_none());
+
+        let nested_singleton_suffix = HashMap::from([
+            (
+                b"TT".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"T".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+        ]);
+        assert!(choose_final_selected_two_sided_phased_overhangs(
+            &prefix,
+            &nested_singleton_suffix,
+        )
+        .is_none());
+
+        let long_prefix = HashMap::from([
+            (
+                b"AACCGGTTAACCGG".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"ACCGGTTAACCGG".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"CCGGTTAACCGG".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+        ]);
+        assert!(choose_final_selected_two_sided_phased_overhangs(&long_prefix, &suffix).is_none());
+    }
+
+    #[test]
     fn final_long_prefix_phased_overhang_replaces_only_marked_records_in_place() {
         let mut state = 0x51c7_9a2d_u32;
         let source = (0..200)
@@ -18120,6 +18449,94 @@ mod tests {
             .header
             .contains("component_spanning_final_long_prefix_phased_overhang=1"));
         assert_eq!(result.records[1].seq, unmarked.seq);
+    }
+
+    #[test]
+    fn final_selected_two_sided_phased_overhang_replaces_selected_record_in_place() {
+        let mut state = 0x8e31_4b7d_u32;
+        let source = (0..200)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let selected = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 selection_source=incumbent"
+                .to_string(),
+            seq: source.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let prefix = b"ACGTAC";
+        let suffix = b"TT";
+        let mut reads = Vec::<Vec<u8>>::new();
+        for extension in [prefix.as_slice(), &prefix[1..], &prefix[2..]] {
+            let mut read = extension.to_vec();
+            read.extend_from_slice(&source[..50]);
+            reads.push(read);
+        }
+        for _ in 0..2 {
+            let mut read = source[source.len() - 50..].to_vec();
+            read.extend_from_slice(suffix);
+            reads.push(read);
+        }
+        let mate = &source[70..130];
+        let mut left_text = String::new();
+        let mut right_text = String::new();
+        for (index, read) in reads.iter().enumerate() {
+            left_text.push_str(&format!(
+                ">read{index}\n{}\n",
+                String::from_utf8_lossy(read)
+            ));
+            right_text.push_str(&format!(
+                ">mate{index}\n{}\n",
+                String::from_utf8_lossy(mate)
+            ));
+        }
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock follows Unix epoch")
+            .as_nanos();
+        let left = std::env::temp_dir().join(format!(
+            "mintx-selected-two-sided-left-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        let right = std::env::temp_dir().join(format!(
+            "mintx-selected-two-sided-right-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        std::fs::write(&left, left_text).expect("write selected two-sided overhang reads");
+        std::fs::write(&right, right_text).expect("write selected two-sided overhang mates");
+
+        let result = extend_final_long_prefix_phased_overhangs(
+            vec![selected],
+            &left,
+            Some(&right),
+            false,
+            false,
+            9,
+        )
+        .expect("extend selected record from both terminal sides");
+        std::fs::remove_file(left).expect("remove selected two-sided overhang reads");
+        std::fs::remove_file(right).expect("remove selected two-sided overhang mates");
+
+        assert_eq!(result.eligible_records, 0);
+        assert_eq!(result.replaced_records, 0);
+        assert_eq!(result.selected_two_sided_eligible_records, 1);
+        assert_eq!(result.selected_two_sided_candidate_records, 1);
+        assert_eq!(result.selected_two_sided_replaced_records, 1);
+        assert_eq!(result.selected_two_sided_redundant_filtered_records, 0);
+        assert_eq!(result.selected_two_sided_prefix_bases, prefix.len());
+        assert_eq!(result.selected_two_sided_suffix_bases, suffix.len());
+        assert_eq!(
+            result.records[0].seq,
+            [prefix.as_slice(), source.as_slice(), suffix.as_slice()].concat()
+        );
+        assert!(result.records[0]
+            .header
+            .contains("component_spanning_final_selected_two_sided_phased_overhang=1"));
     }
 
     #[test]
