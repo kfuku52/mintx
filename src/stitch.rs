@@ -305,6 +305,13 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_incumbent_dominant_terminal_short_opposite_candidates",
     "component_spanning_final_incumbent_dominant_terminal_short_opposite_replaced_records",
     "component_spanning_final_incumbent_dominant_terminal_short_opposite_redundant_filtered_records",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_min_bases",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_max_bases",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_min_source_read_lengths",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_max_opposite_bases",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_candidates",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_replaced_records",
+    "component_spanning_final_incumbent_dominant_terminal_long_prefix_redundant_filtered_records",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1294,6 +1301,9 @@ struct ComponentSpanningStats {
     final_incumbent_dominant_terminal_short_opposite_candidates: usize,
     final_incumbent_dominant_terminal_short_opposite_replaced_records: usize,
     final_incumbent_dominant_terminal_short_opposite_redundant_filtered_records: usize,
+    final_incumbent_dominant_terminal_long_prefix_candidates: usize,
+    final_incumbent_dominant_terminal_long_prefix_replaced_records: usize,
+    final_incumbent_dominant_terminal_long_prefix_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2507,6 +2517,27 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             short_opposite_stats.prefix_bases;
         component_spanning_stats.final_incumbent_dominant_terminal_suffix_bases +=
             short_opposite_stats.suffix_bases;
+
+        let (completed, long_prefix_stats) = replace_final_incumbent_long_prefix_completions(
+            final_records,
+            &component_read_kmer_counts,
+            read_anchor_stats.observed_read_length,
+            args.k,
+        );
+        final_records = completed;
+        component_spanning_stats.final_incumbent_dominant_terminal_long_prefix_candidates =
+            long_prefix_stats.candidates;
+        component_spanning_stats.final_incumbent_dominant_terminal_long_prefix_replaced_records =
+            long_prefix_stats.replaced_records;
+        component_spanning_stats
+            .final_incumbent_dominant_terminal_long_prefix_redundant_filtered_records =
+            long_prefix_stats.redundant_filtered_records;
+        component_spanning_stats.final_incumbent_dominant_terminal_records +=
+            long_prefix_stats.replaced_records;
+        component_spanning_stats.final_incumbent_dominant_terminal_redundant_filtered_records +=
+            long_prefix_stats.redundant_filtered_records;
+        component_spanning_stats.final_incumbent_dominant_terminal_prefix_bases +=
+            long_prefix_stats.prefix_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -4852,6 +4883,9 @@ const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_BASES: usize = 129;
 const FINAL_INCUMBENT_DOMINANT_TERMINAL_MAX_BASES_EXCLUSIVE: usize = 301;
 const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_FAMILY_RECORDS: usize = 2;
 const FINAL_INCUMBENT_DOMINANT_TERMINAL_SHORT_OPPOSITE_MIN_K: usize = 4;
+const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MIN_BASES: usize = 301;
+const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MAX_BASES: usize = 1_000;
+const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MIN_READ_LENGTHS: usize = 4;
 const CANONICAL_SINGLETON_TIP_MAX_BASES: usize = 31;
 const CANONICAL_SINGLETON_TIP_MAX_INITIAL_BRANCHES: usize = 2;
 const UNSUPPORTED_PREFIX_QUARTET_MIN_SEQUENCE_KMERS: usize = 12;
@@ -5015,6 +5049,33 @@ fn canonical_dominant_terminal_completion_with_short_opposite_tip(
     completed.extend_from_slice(sequence);
     completed.extend_from_slice(&suffix_bases);
     Some((completed, added, opposite_tip_bases))
+}
+
+fn canonical_dominant_long_prefix_completion_with_short_opposite_tip(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    k: usize,
+) -> Option<(Vec<u8>, usize, usize)> {
+    let max_bases_exclusive =
+        FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MAX_BASES.saturating_add(1);
+    let prefix =
+        canonical_dominant_terminal_path(sequence, true, solid_read_kmers, k, max_bases_exclusive)?;
+    let suffix = canonical_dominant_terminal_path(sequence, false, solid_read_kmers, k, k)?;
+    if !prefix.dead_end
+        || !suffix.dead_end
+        || !(FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MIN_BASES
+            ..=FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MAX_BASES)
+            .contains(&prefix.bases.len())
+        || suffix.bases.len() > k.saturating_sub(1)
+    {
+        return None;
+    }
+    let added_bases = prefix.bases.len();
+    let opposite_tip_bases = suffix.bases.len();
+    let mut completed = Vec::with_capacity(added_bases + sequence.len());
+    completed.extend_from_slice(&prefix.bases);
+    completed.extend_from_slice(sequence);
+    Some((completed, added_bases, opposite_tip_bases))
 }
 
 fn canonical_singleton_tip_terminal_variants(
@@ -11697,6 +11758,87 @@ fn replace_final_incumbent_short_opposite_tip_completions(
     (records, stats)
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FinalIncumbentLongPrefixStats {
+    candidates: usize,
+    replaced_records: usize,
+    redundant_filtered_records: usize,
+    prefix_bases: usize,
+}
+
+struct FinalIncumbentLongPrefixCandidate {
+    record_index: usize,
+    seq: Vec<u8>,
+    added_bases: usize,
+    opposite_tip_bases: usize,
+}
+
+fn replace_final_incumbent_long_prefix_completions(
+    mut records: Vec<Record>,
+    solid_read_kmers: &HashMap<u64, u32>,
+    observed_read_length: usize,
+    k: usize,
+) -> (Vec<Record>, FinalIncumbentLongPrefixStats) {
+    let min_source_bases = observed_read_length
+        .saturating_mul(FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MIN_READ_LENGTHS);
+    let mut candidates = Vec::<FinalIncumbentLongPrefixCandidate>::new();
+    for (record_index, record) in records.iter().enumerate() {
+        if observed_read_length == 0
+            || record.seq.len() < min_source_bases
+            || !record.header.contains("component_spanning_selected=1")
+            || !record.header.contains("selection_source=incumbent")
+        {
+            continue;
+        }
+        let Some((seq, added_bases, opposite_tip_bases)) =
+            canonical_dominant_long_prefix_completion_with_short_opposite_tip(
+                &record.seq,
+                solid_read_kmers,
+                k,
+            )
+        else {
+            continue;
+        };
+        candidates.push(FinalIncumbentLongPrefixCandidate {
+            record_index,
+            seq,
+            added_bases,
+            opposite_tip_bases,
+        });
+    }
+
+    let mut stats = FinalIncumbentLongPrefixStats {
+        candidates: candidates.len(),
+        ..FinalIncumbentLongPrefixStats::default()
+    };
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for candidate in candidates {
+        let reverse = dna::revcomp(&candidate.seq);
+        if records.iter().enumerate().any(|(index, existing)| {
+            index != candidate.record_index
+                && (contains(&existing.seq, &candidate.seq) || contains(&existing.seq, &reverse))
+        }) || !seen.insert(canonical_sequence(&candidate.seq))
+        {
+            stats.redundant_filtered_records += 1;
+            continue;
+        }
+        stats.prefix_bases += candidate.added_bases;
+        stats.replaced_records += 1;
+        let record = &mut records[candidate.record_index];
+        record.header = format!(
+            "{} component_spanning_final_incumbent_long_prefix_replacement=1 \
+             dominant_terminal_side=prefix dominant_terminal_added_bases={} \
+             dominant_terminal_opposite_tip_bases={} original_record={}",
+            record.header, candidate.added_bases, candidate.opposite_tip_bases, record.name,
+        );
+        record.seq = candidate.seq;
+    }
+    (records, stats)
+}
+
 fn collect_final_terminal_source_rejoins(
     records: &[Record],
     sources: &[Record],
@@ -13423,6 +13565,19 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_short_opposite_redundant_filtered_records
+            .to_string(),
+        FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MIN_BASES.to_string(),
+        FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MAX_BASES.to_string(),
+        FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_PREFIX_MIN_READ_LENGTHS.to_string(),
+        args.k.saturating_sub(1).to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_prefix_candidates
+            .to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_prefix_replaced_records
+            .to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_prefix_redundant_filtered_records
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -17823,6 +17978,144 @@ mod tests {
             )
             .is_some()
         );
+    }
+
+    #[test]
+    fn long_prefix_dominant_terminal_replaces_long_native_incumbent() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let k = 25;
+        let sequence = pseudo_bases(131, 700);
+        let prefix = pseudo_bases(137, 400);
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut node = dna::encode_kmer(&sequence[..k]).unwrap();
+        for &base in prefix.iter().rev() {
+            node = dna::predecessor(node, k, dna::enc_base(base).unwrap());
+            solid.insert(canonical_kmer_code(node, k), 8);
+        }
+        let parent = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 \
+                     selection_source=incumbent"
+                .to_string(),
+            seq: sequence.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+
+        let (records, stats) =
+            replace_final_incumbent_long_prefix_completions(vec![parent], &solid, 150, k);
+        assert_eq!(records.len(), 1);
+        assert_eq!(stats.candidates, 1);
+        assert_eq!(stats.replaced_records, 1);
+        assert_eq!(stats.redundant_filtered_records, 0);
+        assert_eq!(stats.prefix_bases, prefix.len());
+        let mut expected = prefix;
+        expected.extend_from_slice(&sequence);
+        assert_eq!(records[0].seq, expected);
+        assert_eq!(records[0].name, "MinTx_c0_g1_i1");
+        assert!(records[0]
+            .header
+            .contains("component_spanning_final_incumbent_long_prefix_replacement=1"));
+        assert!(records[0]
+            .header
+            .contains("dominant_terminal_opposite_tip_bases=0"));
+    }
+
+    #[test]
+    fn long_prefix_dominant_terminal_rejects_suffix_and_short_source() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        fn add_path(
+            sequence: &[u8],
+            extension: &[u8],
+            prefix: bool,
+            k: usize,
+            solid: &mut HashMap<u64, u32>,
+        ) {
+            let terminal = if prefix {
+                &sequence[..k]
+            } else {
+                &sequence[sequence.len() - k..]
+            };
+            let mut node = dna::encode_kmer(terminal).unwrap();
+            let bases = if prefix {
+                extension.iter().rev().copied().collect::<Vec<_>>()
+            } else {
+                extension.to_vec()
+            };
+            for base in bases {
+                node = if prefix {
+                    dna::predecessor(node, k, dna::enc_base(base).unwrap())
+                } else {
+                    dna::successor(node, k, dna::enc_base(base).unwrap())
+                };
+                solid.insert(canonical_kmer_code(node, k), 8);
+            }
+        }
+
+        let k = 25;
+        let sequence = pseudo_bases(139, 700);
+        let extension = pseudo_bases(149, 400);
+        let parent = |seq: Vec<u8>| Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 \
+                     selection_source=incumbent"
+                .to_string(),
+            seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+
+        let mut solid = HashMap::<u64, u32>::new();
+        add_path(&sequence, &extension, false, k, &mut solid);
+        let (_, stats) =
+            replace_final_incumbent_long_prefix_completions(vec![parent(sequence)], &solid, 150, k);
+        assert_eq!(stats.candidates, 0);
+
+        let bounded_sequence = pseudo_bases(151, 700);
+        let opposite = pseudo_bases(157, k);
+        solid.clear();
+        add_path(&bounded_sequence, &extension, true, k, &mut solid);
+        add_path(&bounded_sequence, &opposite, false, k, &mut solid);
+        let (_, stats) = replace_final_incumbent_long_prefix_completions(
+            vec![parent(bounded_sequence)],
+            &solid,
+            150,
+            k,
+        );
+        assert_eq!(stats.candidates, 0);
+
+        let short_sequence = pseudo_bases(163, 599);
+        solid.clear();
+        add_path(&short_sequence, &extension, true, k, &mut solid);
+        let (_, stats) = replace_final_incumbent_long_prefix_completions(
+            vec![parent(short_sequence)],
+            &solid,
+            150,
+            k,
+        );
+        assert_eq!(stats.candidates, 0);
     }
 
     #[test]
