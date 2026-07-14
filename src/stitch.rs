@@ -52,6 +52,10 @@ const FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_RAW_SUPPORT: u32 = 2;
 const FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT: u32 = 2;
 const FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
 const FINAL_SELECTED_STRONG_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES: usize = 15;
+const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_RAW_SUPPORT: u32 = 1;
+const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT: u32 = 3;
+const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
+const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES: usize = 15;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -358,6 +362,16 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_selected_strong_phased_overhang_redundant_filtered_records",
     "component_spanning_final_selected_strong_phased_overhang_prefix_bases",
     "component_spanning_final_selected_strong_phased_overhang_suffix_bases",
+    "component_spanning_final_transformed_nested_phased_overhang_min_raw_support",
+    "component_spanning_final_transformed_nested_phased_overhang_min_compatible_support",
+    "component_spanning_final_transformed_nested_phased_overhang_min_mate_support",
+    "component_spanning_final_transformed_nested_phased_overhang_max_total_added_bases",
+    "component_spanning_final_transformed_nested_phased_overhang_eligible_records",
+    "component_spanning_final_transformed_nested_phased_overhang_candidate_records",
+    "component_spanning_final_transformed_nested_phased_overhang_replaced_records",
+    "component_spanning_final_transformed_nested_phased_overhang_redundant_filtered_records",
+    "component_spanning_final_transformed_nested_phased_overhang_prefix_bases",
+    "component_spanning_final_transformed_nested_phased_overhang_suffix_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1306,6 +1320,12 @@ struct FinalLongPrefixPhasedOverhangResult {
     selected_strong_redundant_filtered_records: usize,
     selected_strong_prefix_bases: usize,
     selected_strong_suffix_bases: usize,
+    transformed_nested_eligible_records: usize,
+    transformed_nested_candidate_records: usize,
+    transformed_nested_replaced_records: usize,
+    transformed_nested_redundant_filtered_records: usize,
+    transformed_nested_prefix_bases: usize,
+    transformed_nested_suffix_bases: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1410,6 +1430,12 @@ struct ComponentSpanningStats {
     final_selected_strong_phased_overhang_redundant_filtered_records: usize,
     final_selected_strong_phased_overhang_prefix_bases: usize,
     final_selected_strong_phased_overhang_suffix_bases: usize,
+    final_transformed_nested_phased_overhang_eligible_records: usize,
+    final_transformed_nested_phased_overhang_candidate_records: usize,
+    final_transformed_nested_phased_overhang_replaced_records: usize,
+    final_transformed_nested_phased_overhang_redundant_filtered_records: usize,
+    final_transformed_nested_phased_overhang_prefix_bases: usize,
+    final_transformed_nested_phased_overhang_suffix_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2664,6 +2690,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             selected_strong_redundant_filtered_records,
             selected_strong_prefix_bases,
             selected_strong_suffix_bases,
+            transformed_nested_eligible_records,
+            transformed_nested_candidate_records,
+            transformed_nested_replaced_records,
+            transformed_nested_redundant_filtered_records,
+            transformed_nested_prefix_bases,
+            transformed_nested_suffix_bases,
         } = extend_final_long_prefix_phased_overhangs(
             final_records,
             &args.left,
@@ -2706,6 +2738,19 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             selected_strong_prefix_bases;
         component_spanning_stats.final_selected_strong_phased_overhang_suffix_bases =
             selected_strong_suffix_bases;
+        component_spanning_stats.final_transformed_nested_phased_overhang_eligible_records =
+            transformed_nested_eligible_records;
+        component_spanning_stats.final_transformed_nested_phased_overhang_candidate_records =
+            transformed_nested_candidate_records;
+        component_spanning_stats.final_transformed_nested_phased_overhang_replaced_records =
+            transformed_nested_replaced_records;
+        component_spanning_stats
+            .final_transformed_nested_phased_overhang_redundant_filtered_records =
+            transformed_nested_redundant_filtered_records;
+        component_spanning_stats.final_transformed_nested_phased_overhang_prefix_bases =
+            transformed_nested_prefix_bases;
+        component_spanning_stats.final_transformed_nested_phased_overhang_suffix_bases =
+            transformed_nested_suffix_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -11252,9 +11297,13 @@ fn choose_final_selected_two_sided_phased_overhangs(
     }
 }
 
-fn choose_final_selected_strong_phased_overhangs(
+fn choose_final_supported_phased_overhangs(
     prefix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
     suffix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+    min_raw_support: u32,
+    min_compatible_support: u32,
+    min_mate_support: u32,
+    max_total_added_bases: usize,
 ) -> Option<(
     Option<FinalReadOverhangChoice>,
     Option<FinalReadOverhangChoice>,
@@ -11264,9 +11313,9 @@ fn choose_final_selected_strong_phased_overhangs(
         let choice = best_final_long_prefix_phased_overhang_extension(candidates?, prefix)?;
         let conflict_supported =
             choice.conflicts == 0 || choice.support >= choice.conflicts.saturating_mul(2);
-        (choice.raw_support >= FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_RAW_SUPPORT
-            && choice.support >= FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT
-            && choice.mate_source_support >= FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_MATE_SUPPORT
+        (choice.raw_support >= min_raw_support
+            && choice.support >= min_compatible_support
+            && choice.mate_source_support >= min_mate_support
             && conflict_supported)
             .then_some(choice)
     };
@@ -11274,13 +11323,45 @@ fn choose_final_selected_strong_phased_overhangs(
     let suffix = choose(suffix_candidates, false);
     let total_added_bases = prefix.as_ref().map_or(0, |choice| choice.extension.len())
         + suffix.as_ref().map_or(0, |choice| choice.extension.len());
-    if (prefix.is_some() || suffix.is_some())
-        && total_added_bases <= FINAL_SELECTED_STRONG_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES
-    {
+    if (prefix.is_some() || suffix.is_some()) && total_added_bases <= max_total_added_bases {
         Some((prefix, suffix))
     } else {
         None
     }
+}
+
+fn choose_final_selected_strong_phased_overhangs(
+    prefix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+    suffix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+) -> Option<(
+    Option<FinalReadOverhangChoice>,
+    Option<FinalReadOverhangChoice>,
+)> {
+    choose_final_supported_phased_overhangs(
+        prefix_candidates,
+        suffix_candidates,
+        FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_RAW_SUPPORT,
+        FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT,
+        FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_MATE_SUPPORT,
+        FINAL_SELECTED_STRONG_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES,
+    )
+}
+
+fn choose_final_transformed_nested_phased_overhangs(
+    prefix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+    suffix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+) -> Option<(
+    Option<FinalReadOverhangChoice>,
+    Option<FinalReadOverhangChoice>,
+)> {
+    choose_final_supported_phased_overhangs(
+        prefix_candidates,
+        suffix_candidates,
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_RAW_SUPPORT,
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT,
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT,
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES,
+    )
 }
 
 fn final_read_overhang_kmers_supported(
@@ -11638,6 +11719,12 @@ fn extend_final_long_prefix_phased_overhangs(
             selected_strong_redundant_filtered_records: 0,
             selected_strong_prefix_bases: 0,
             selected_strong_suffix_bases: 0,
+            transformed_nested_eligible_records: 0,
+            transformed_nested_candidate_records: 0,
+            transformed_nested_replaced_records: 0,
+            transformed_nested_redundant_filtered_records: 0,
+            transformed_nested_prefix_bases: 0,
+            transformed_nested_suffix_bases: 0,
         });
     };
     let eligible = records
@@ -11670,7 +11757,25 @@ fn extend_final_long_prefix_phased_overhangs(
             .then_some(index)
         })
         .collect::<Vec<_>>();
-    if eligible.is_empty() && selected_two_sided_eligible.is_empty() {
+    let transformed_nested_eligible = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            ((!record
+                .header
+                .contains("component_spanning_final_incumbent_long_prefix_replacement=1"))
+                && (record.header.contains(
+                    "component_spanning_final_incumbent_short_opposite_tip_replacement=1",
+                ) || record
+                    .header
+                    .contains("component_spanning_final_candidate_terminal_replacement=1")))
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if eligible.is_empty()
+        && selected_two_sided_eligible.is_empty()
+        && transformed_nested_eligible.is_empty()
+    {
         return Ok(FinalLongPrefixPhasedOverhangResult {
             records,
             eligible_records: 0,
@@ -11690,12 +11795,19 @@ fn extend_final_long_prefix_phased_overhangs(
             selected_strong_redundant_filtered_records: 0,
             selected_strong_prefix_bases: 0,
             selected_strong_suffix_bases: 0,
+            transformed_nested_eligible_records: 0,
+            transformed_nested_candidate_records: 0,
+            transformed_nested_replaced_records: 0,
+            transformed_nested_redundant_filtered_records: 0,
+            transformed_nested_prefix_bases: 0,
+            transformed_nested_suffix_bases: 0,
         });
     }
 
     let all_eligible = eligible
         .iter()
         .chain(&selected_two_sided_eligible)
+        .chain(&transformed_nested_eligible)
         .copied()
         .collect::<Vec<_>>();
     let targets = build_final_long_prefix_phased_overhang_targets(&records, &all_eligible);
@@ -11745,6 +11857,11 @@ fn extend_final_long_prefix_phased_overhangs(
         Option<FinalReadOverhangChoice>,
         Option<FinalReadOverhangChoice>,
     )>::new();
+    let mut transformed_nested_proposals = Vec::<(
+        usize,
+        Option<FinalReadOverhangChoice>,
+        Option<FinalReadOverhangChoice>,
+    )>::new();
     for index in selected_two_sided_eligible.iter().copied() {
         let prefix_candidates = candidates[index]
             .prefix
@@ -11769,8 +11886,22 @@ fn extend_final_long_prefix_phased_overhangs(
             selected_strong_proposals.push((index, prefix, suffix));
         }
     }
+    for index in transformed_nested_eligible.iter().copied() {
+        let prefix_candidates = candidates[index]
+            .prefix
+            .get(&CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES);
+        let suffix_candidates = candidates[index]
+            .suffix
+            .get(&CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES);
+        if let Some((prefix, suffix)) =
+            choose_final_transformed_nested_phased_overhangs(prefix_candidates, suffix_candidates)
+        {
+            transformed_nested_proposals.push((index, prefix, suffix));
+        }
+    }
     let selected_two_sided_candidate_records = selected_two_sided_proposals.len();
     let selected_strong_candidate_records = selected_strong_proposals.len();
+    let transformed_nested_candidate_records = transformed_nested_proposals.len();
 
     let mut seen = records
         .iter()
@@ -11916,6 +12047,64 @@ fn extend_final_long_prefix_phased_overhangs(
         selected_strong_prefix_bases += prefix_sequence.len();
         selected_strong_suffix_bases += suffix_sequence.len();
     }
+    let mut transformed_nested_replaced_records = 0_usize;
+    let mut transformed_nested_redundant_filtered_records = 0_usize;
+    let mut transformed_nested_prefix_bases = 0_usize;
+    let mut transformed_nested_suffix_bases = 0_usize;
+    for (index, prefix, suffix) in transformed_nested_proposals {
+        let prefix_sequence = prefix
+            .as_ref()
+            .map_or(&[][..], |choice| choice.extension.as_slice());
+        let suffix_sequence = suffix
+            .as_ref()
+            .map_or(&[][..], |choice| choice.extension.as_slice());
+        let mut sequence = Vec::with_capacity(
+            prefix_sequence.len() + records[index].seq.len() + suffix_sequence.len(),
+        );
+        sequence.extend_from_slice(prefix_sequence);
+        sequence.extend_from_slice(&records[index].seq);
+        sequence.extend_from_slice(suffix_sequence);
+        let reverse = dna::revcomp(&sequence);
+        if records.iter().enumerate().any(|(other_index, existing)| {
+            other_index != index
+                && (contains(&existing.seq, &sequence) || contains(&existing.seq, &reverse))
+        }) || !seen.insert(canonical_sequence(&sequence))
+        {
+            transformed_nested_redundant_filtered_records += 1;
+            continue;
+        }
+        let record = &mut records[index];
+        record.header.push_str(&format!(
+            " component_spanning_final_transformed_nested_phased_overhang=1 \
+             transformed_nested_overhang_anchor_bases={} \
+             transformed_nested_overhang_prefix_bases={} \
+             transformed_nested_overhang_suffix_bases={} \
+             transformed_nested_overhang_prefix_raw_support={} \
+             transformed_nested_overhang_prefix_compatible_support={} \
+             transformed_nested_overhang_prefix_mate_support={} \
+             transformed_nested_overhang_suffix_raw_support={} \
+             transformed_nested_overhang_suffix_compatible_support={} \
+             transformed_nested_overhang_suffix_mate_support={} original_record={}",
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES,
+            prefix_sequence.len(),
+            suffix_sequence.len(),
+            prefix.as_ref().map_or(0, |choice| choice.raw_support),
+            prefix.as_ref().map_or(0, |choice| choice.support),
+            prefix
+                .as_ref()
+                .map_or(0, |choice| choice.mate_source_support),
+            suffix.as_ref().map_or(0, |choice| choice.raw_support),
+            suffix.as_ref().map_or(0, |choice| choice.support),
+            suffix
+                .as_ref()
+                .map_or(0, |choice| choice.mate_source_support),
+            record.name,
+        ));
+        record.seq = sequence;
+        transformed_nested_replaced_records += 1;
+        transformed_nested_prefix_bases += prefix_sequence.len();
+        transformed_nested_suffix_bases += suffix_sequence.len();
+    }
     Ok(FinalLongPrefixPhasedOverhangResult {
         records,
         eligible_records: eligible.len(),
@@ -11935,6 +12124,12 @@ fn extend_final_long_prefix_phased_overhangs(
         selected_strong_redundant_filtered_records,
         selected_strong_prefix_bases,
         selected_strong_suffix_bases,
+        transformed_nested_eligible_records: transformed_nested_eligible.len(),
+        transformed_nested_candidate_records,
+        transformed_nested_replaced_records,
+        transformed_nested_redundant_filtered_records,
+        transformed_nested_prefix_bases,
+        transformed_nested_suffix_bases,
     })
 }
 
@@ -14454,6 +14649,28 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_selected_strong_phased_overhang_suffix_bases
+            .to_string(),
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_RAW_SUPPORT.to_string(),
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT.to_string(),
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT.to_string(),
+        FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES.to_string(),
+        component_spanning
+            .final_transformed_nested_phased_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_transformed_nested_phased_overhang_candidate_records
+            .to_string(),
+        component_spanning
+            .final_transformed_nested_phased_overhang_replaced_records
+            .to_string(),
+        component_spanning
+            .final_transformed_nested_phased_overhang_redundant_filtered_records
+            .to_string(),
+        component_spanning
+            .final_transformed_nested_phased_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_transformed_nested_phased_overhang_suffix_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -18578,6 +18795,69 @@ mod tests {
     }
 
     #[test]
+    fn final_transformed_nested_phased_overhang_requires_three_compatible_observations() {
+        let nested = HashMap::from([
+            (
+                b"TTT".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"TT".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"T".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+        ]);
+        assert!(choose_final_selected_strong_phased_overhangs(None, Some(&nested)).is_none());
+        let (prefix, suffix) =
+            choose_final_transformed_nested_phased_overhangs(None, Some(&nested))
+                .expect("three compatible transformed observations pass");
+        assert!(prefix.is_none());
+        let suffix = suffix.expect("nested suffix choice");
+        assert_eq!(suffix.extension, b"TTT");
+        assert_eq!(suffix.raw_support, 1);
+        assert_eq!(suffix.support, 3);
+
+        let weak = HashMap::from([
+            (
+                b"TT".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"T".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+        ]);
+        assert!(choose_final_transformed_nested_phased_overhangs(None, Some(&weak)).is_none());
+
+        let too_long = HashMap::from([(
+            b"AACCGGTTAACCGGTT".to_vec(),
+            FinalReadOverhangEvidence {
+                support: 3,
+                mate_source_support: 1,
+            },
+        )]);
+        assert!(choose_final_transformed_nested_phased_overhangs(None, Some(&too_long)).is_none());
+    }
+
+    #[test]
     fn final_long_prefix_phased_overhang_replaces_only_marked_records_in_place() {
         let mut state = 0x51c7_9a2d_u32;
         let source = (0..200)
@@ -18834,6 +19114,89 @@ mod tests {
         assert!(result.records[0]
             .header
             .contains("component_spanning_final_selected_strong_phased_overhang=1"));
+    }
+
+    #[test]
+    fn final_transformed_nested_phased_overhang_replaces_transformed_record_in_place() {
+        let mut state = 0x9b31_75ad_u32;
+        let source = (0..200)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let transformed = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 \
+                     selection_source=incumbent \
+                     component_spanning_final_incumbent_short_opposite_tip_replacement=1"
+                .to_string(),
+            seq: source.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let suffix = b"TTT";
+        let reads = [suffix.as_slice(), &suffix[1..], &suffix[2..]]
+            .into_iter()
+            .map(|extension| {
+                let mut read = source[source.len() - 50..].to_vec();
+                read.extend_from_slice(extension);
+                read
+            })
+            .collect::<Vec<_>>();
+        let mate = &source[70..130];
+        let mut left_text = String::new();
+        let mut right_text = String::new();
+        for (index, read) in reads.iter().enumerate() {
+            left_text.push_str(&format!(
+                ">read{index}\n{}\n",
+                String::from_utf8_lossy(read)
+            ));
+            right_text.push_str(&format!(
+                ">mate{index}\n{}\n",
+                String::from_utf8_lossy(mate)
+            ));
+        }
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock follows Unix epoch")
+            .as_nanos();
+        let left = std::env::temp_dir().join(format!(
+            "mintx-transformed-nested-left-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        let right = std::env::temp_dir().join(format!(
+            "mintx-transformed-nested-right-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        std::fs::write(&left, left_text).expect("write transformed nested overhang reads");
+        std::fs::write(&right, right_text).expect("write transformed nested overhang mates");
+
+        let result = extend_final_long_prefix_phased_overhangs(
+            vec![transformed],
+            &left,
+            Some(&right),
+            false,
+            false,
+            9,
+        )
+        .expect("extend transformed record from nested observations");
+        std::fs::remove_file(left).expect("remove transformed nested overhang reads");
+        std::fs::remove_file(right).expect("remove transformed nested overhang mates");
+
+        assert_eq!(result.selected_two_sided_candidate_records, 0);
+        assert_eq!(result.selected_strong_candidate_records, 0);
+        assert_eq!(result.transformed_nested_eligible_records, 1);
+        assert_eq!(result.transformed_nested_candidate_records, 1);
+        assert_eq!(result.transformed_nested_replaced_records, 1);
+        assert_eq!(result.transformed_nested_redundant_filtered_records, 0);
+        assert_eq!(result.transformed_nested_prefix_bases, 0);
+        assert_eq!(result.transformed_nested_suffix_bases, suffix.len());
+        assert_eq!(result.records[0].seq, [source.as_slice(), suffix].concat());
+        assert!(result.records[0]
+            .header
+            .contains("component_spanning_final_transformed_nested_phased_overhang=1"));
     }
 
     #[test]
