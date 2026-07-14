@@ -27516,3 +27516,31 @@ default remains 2.56x faster and about 45% lower-RAM than rnaSPAdes on the same
 seed1 pair. The complete tool comparison, profile-separation hashes, metric
 definitions, and artifact locations are in
 `docs/cycle946_read_unitig_terminal_candidates.md`.
+
+## Cycle 947: filtered additive proper-mate rescue
+
+Cycle947 enables a filtered additive proper-mate pass for paired-end assembly
+under the current product-default `degraded-recall-full-chase-noisy` profile.
+It preserves all records from final compaction, then appends only novel
+proper-mate-ranked candidates with at least 20 pair-equivalents of fractional
+support and at most one native source record. `MinTx precise`, single-end
+assembly, and `--no-continuous-full-proper-mate-additive` retain the previous
+behavior.
+
+| Cycle | scope/profile | exact sequence | full 1-record | full+contained | >=90% single-record | mean transcript coverage | mean best 1-record | records | gene groups | chimeric | chimeric rate | uncontained | k-mer precision | k-mer recall | seconds | max RSS MB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 946 | all 6, additive OFF | 0.103333 | 0.106667 | 0.543333 | 0.506667 | 0.751256 | 0.729919 | 361 | 293 | 27 | 0.074792 | 28 | **0.999899** | 0.834717 | **9.37** | **66.5** |
+| 947 | all 6, **default additive ON** | **0.116667** | **0.136667** | **0.633333** | **0.603333** | **0.778215** | **0.770442** | 485 | 294 | 35 | **0.072165** | 43 | 0.999740 | **0.857267** | 16.59 | 70.2 |
+| 946 | holdout 4, additive OFF | 0.105000 | 0.110000 | 0.565000 | 0.510000 | 0.754280 | 0.730660 | 236 | 193 | 19 | 0.080508 | 20 | **0.999849** | 0.831214 | n/a | n/a |
+| 947 | holdout 4, **default additive ON** | **0.120000** | **0.140000** | **0.635000** | **0.590000** | **0.783873** | **0.774672** | 316 | 194 | 25 | **0.079114** | 30 | 0.999695 | **0.856169** | 10.63 | 69.4 |
+
+The fixed gates were chosen on seed1 and then evaluated once on seeds 2-3.
+All four holdouts improve every headline recovery mean, while weighted
+chimeric rate falls slightly. On the common seed1 tool panel, MinTx default now
+leads full+contained (`0.63`) and >=90% single-record (`0.63`) as well as both
+coverage means, speed, RAM, and artifact rates. Trinity still leads exact
+sequence (`0.14`) and strict full-one-record recall (`0.19`), while MinTx
+reaches `0.11` and `0.13`. Median paired seed1 time rises from `3.15` to `4.87`
+seconds and RSS from `63.0` to `65.4` MB, remaining 1.65x faster and about 43%
+lower-RAM than rnaSPAdes. Full tables, verification, and artifact locations are
+in `docs/cycle947_filtered_additive_proper_mate.md`.

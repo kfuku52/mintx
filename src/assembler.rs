@@ -122,6 +122,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_read_unitig_terminals: bool,
 
+    /// Disable filtered additive proper-mate candidates in the noisy product profile.
+    #[arg(long)]
+    pub no_continuous_full_proper_mate_additive: bool,
+
     /// Keep the four-base continuous-full terminal extension at high error.
     #[arg(long)]
     pub no_continuous_full_high_error_terminal_extension: bool,
@@ -3727,6 +3731,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             !args.no_continuous_full_component_spanning,
             !args.no_continuous_full_cross_group_rescue,
             continuous_full_read_unitig_terminals_enabled(&args),
+            continuous_full_proper_mate_additive_enabled(&args),
             continuous_full_solid.is_some_and(|stats| stats.selected_min_count >= 8)
                 && !args.no_continuous_full_high_error_terminal_extension,
         )?;
@@ -3846,6 +3851,12 @@ fn swissprot_candidate_queries(args: &AssembleArgs) -> Result<Vec<swissprot::Swi
 fn continuous_full_read_unitig_terminals_enabled(args: &AssembleArgs) -> bool {
     !args.no_continuous_full_read_unitig_terminals
         && args.component_preset == ComponentPreset::DegradedRecallFullChaseNoisy
+}
+
+fn continuous_full_proper_mate_additive_enabled(args: &AssembleArgs) -> bool {
+    continuous_full_read_unitig_terminals_enabled(args)
+        && args.right.is_some()
+        && !args.no_continuous_full_proper_mate_additive
 }
 
 fn apply_component_preset(args: &mut AssembleArgs) {
@@ -44134,6 +44145,7 @@ mod tests {
             .unwrap();
 
         assert!(!continuous_full_read_unitig_terminals_enabled(&args));
+        assert!(!continuous_full_proper_mate_additive_enabled(&args));
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
@@ -44181,8 +44193,16 @@ mod tests {
         let mut args = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
             .spawn(|| {
-                <TestCli as clap::Parser>::parse_from(["test", "-1", "reads.fq", "-o", "out.fa"])
-                    .args
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                ])
+                .args
             })
             .unwrap()
             .join()
@@ -44193,6 +44213,7 @@ mod tests {
             ComponentPreset::DegradedRecallFullChaseNoisy
         );
         assert!(continuous_full_read_unitig_terminals_enabled(&args));
+        assert!(continuous_full_proper_mate_additive_enabled(&args));
 
         let disabled_args = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -44200,7 +44221,9 @@ mod tests {
                 <TestCli as clap::Parser>::parse_from([
                     "test",
                     "-1",
-                    "reads.fq",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
                     "-o",
                     "out.fa",
                     "--no-continuous-full-read-unitig-terminals",
@@ -44212,6 +44235,50 @@ mod tests {
             .unwrap();
         assert!(!continuous_full_read_unitig_terminals_enabled(
             &disabled_args
+        ));
+        assert!(!continuous_full_proper_mate_additive_enabled(
+            &disabled_args
+        ));
+
+        let proper_disabled_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                    "--no-continuous-full-proper-mate-additive",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(continuous_full_read_unitig_terminals_enabled(
+            &proper_disabled_args
+        ));
+        assert!(!continuous_full_proper_mate_additive_enabled(
+            &proper_disabled_args
+        ));
+
+        let single_end_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from(["test", "-1", "reads.fq", "-o", "out.fa"])
+                    .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(continuous_full_read_unitig_terminals_enabled(
+            &single_end_args
+        ));
+        assert!(!continuous_full_proper_mate_additive_enabled(
+            &single_end_args
         ));
 
         apply_component_preset(&mut args);
@@ -49123,6 +49190,7 @@ mod tests {
             no_continuous_full_component_spanning: false,
             no_continuous_full_cross_group_rescue: false,
             no_continuous_full_read_unitig_terminals: false,
+            no_continuous_full_proper_mate_additive: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49465,6 +49533,7 @@ mod tests {
             no_continuous_full_component_spanning: false,
             no_continuous_full_cross_group_rescue: false,
             no_continuous_full_read_unitig_terminals: false,
+            no_continuous_full_proper_mate_additive: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49821,6 +49890,7 @@ mod tests {
             no_continuous_full_component_spanning: false,
             no_continuous_full_cross_group_rescue: false,
             no_continuous_full_read_unitig_terminals: false,
+            no_continuous_full_proper_mate_additive: false,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,

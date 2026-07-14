@@ -12,6 +12,9 @@ use crate::assembler;
 use crate::dna;
 use crate::fastx::FastxReader;
 
+const CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT: u64 = 20_000_000;
+const CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MAX_SOURCE_RECORDS: usize = 1;
+
 const DETAIL_FIELDS: &[&str] = &[
     "pack_id",
     "output_gene",
@@ -172,6 +175,11 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_cross_group_rescue_explained_records",
     "component_spanning_cross_group_rescue_added_bases",
     "component_spanning_proper_mate_selection",
+    "component_spanning_proper_mate_additive",
+    "component_spanning_proper_mate_additive_min_fractional_support",
+    "component_spanning_proper_mate_additive_max_source_records",
+    "component_spanning_proper_mate_additive_filtered_candidates",
+    "component_spanning_proper_mate_additive_records",
     "component_spanning_proper_mate_rank_mode",
     "component_spanning_proper_mate_fractional_scale",
     "component_spanning_proper_mate_mapped_pairs",
@@ -504,6 +512,15 @@ pub struct StitchArgs {
     /// Add component-spanning candidates ranked by ordered proper-mate support.
     #[arg(long)]
     pub component_spanning_proper_mate_selection: bool,
+    /// Preserve the compacted baseline and append proper-mate candidates after final compaction.
+    #[arg(long)]
+    pub component_spanning_proper_mate_additive: bool,
+    /// Minimum fractional proper-mate support for an additive candidate. Zero disables the gate.
+    #[arg(long, default_value_t = 0)]
+    pub component_spanning_proper_mate_additive_min_fractional_support: u64,
+    /// Maximum native source records in an additive candidate. Zero disables the gate.
+    #[arg(long, default_value_t = 0)]
+    pub component_spanning_proper_mate_additive_max_source_records: usize,
     /// Proper-mate evidence used to rank candidates within one gene-like group.
     #[arg(long, value_enum, default_value_t = ProperMateRankMode::Raw)]
     pub component_spanning_proper_mate_rank_mode: ProperMateRankMode,
@@ -985,6 +1002,8 @@ struct ComponentSpanningStats {
     proper_mate_equivalence_classes: usize,
     proper_mate_equivalence_class_pair_credits: usize,
     proper_mate_max_gene_candidates_per_pair: usize,
+    proper_mate_additive_filtered_candidates: usize,
+    proper_mate_additive_records: usize,
     proper_mate_fragment_pattern_filtered_candidates: usize,
     proper_mate_fragment_pattern_subset_filtered_candidates: usize,
     proper_mate_terminal_signature_filtered_candidates: usize,
@@ -1093,6 +1112,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_selection: bool,
     component_spanning_cross_group_rescue: bool,
     component_spanning_read_unitig_terminals: bool,
+    component_spanning_proper_mate_additive: bool,
     high_error_terminal_extension: bool,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
@@ -1149,7 +1169,12 @@ pub(crate) fn run_continuous_full(
         component_spanning_singleton_terminal_max_bases: 1600,
         component_spanning_terminal_source_rejoin: false,
         component_spanning_terminal_source_rejoin_min_support_gain: 5,
-        component_spanning_proper_mate_selection: false,
+        component_spanning_proper_mate_selection: component_spanning_proper_mate_additive,
+        component_spanning_proper_mate_additive,
+        component_spanning_proper_mate_additive_min_fractional_support:
+            CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT,
+        component_spanning_proper_mate_additive_max_source_records:
+            CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MAX_SOURCE_RECORDS,
         component_spanning_proper_mate_rank_mode: ProperMateRankMode::Raw,
         component_spanning_proper_mate_min_span: 180,
         component_spanning_proper_mate_max_span: 340,
@@ -1809,7 +1834,9 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     } else {
         current_records
     };
-    let final_records = if args.component_spanning_proper_mate_selection {
+    let final_records = if args.component_spanning_proper_mate_selection
+        && !args.component_spanning_proper_mate_additive
+    {
         add_component_spanning_proper_mate_candidates(
             final_records,
             &component_spanning_candidates,
@@ -1876,6 +1903,31 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     );
+    if args.component_spanning_proper_mate_selection && args.component_spanning_proper_mate_additive
+    {
+        let baseline = final_records;
+        let selected = add_component_spanning_proper_mate_candidates(
+            baseline.clone(),
+            &component_spanning_candidates,
+            &component_spanning_proper_mate_support,
+            &component_spanning_proper_mate_equivalence_classes,
+            &component_spanning_candidate_genes,
+            &records,
+            &component_read_kmer_counts,
+            &component_spanning_singleton_kmers,
+            &args,
+            &mut component_spanning_stats,
+        );
+        let (combined, added, filtered) = preserve_additive_records(
+            baseline,
+            selected,
+            args.component_spanning_proper_mate_additive_min_fractional_support,
+            args.component_spanning_proper_mate_additive_max_source_records,
+        );
+        final_records = combined;
+        component_spanning_stats.proper_mate_additive_records = added;
+        component_spanning_stats.proper_mate_additive_filtered_candidates = filtered;
+    }
     if args.component_spanning_terminal_source_rejoin {
         let (rejoined, replaced, prefix_bases, suffix_bases) =
             apply_final_terminal_source_rejoins(final_records, &records, &args)?;
@@ -2101,6 +2153,14 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     }
     if args.component_spanning_proper_mate_selection && args.right.is_none() {
         bail!("--component-spanning-proper-mate-selection requires --right");
+    }
+    if args.component_spanning_proper_mate_additive
+        && !args.component_spanning_proper_mate_selection
+    {
+        bail!(
+            "--component-spanning-proper-mate-additive requires \
+             --component-spanning-proper-mate-selection"
+        );
     }
     if args.component_spanning_proper_mate_min_span > args.component_spanning_proper_mate_max_span {
         bail!("component-spanning proper-mate minimum span must not exceed maximum span");
@@ -9002,6 +9062,43 @@ fn add_component_spanning_proper_mate_candidates(
     )
 }
 
+fn preserve_additive_records(
+    mut baseline: Vec<Record>,
+    selected: Vec<Record>,
+    min_fractional_support: u64,
+    max_source_records: usize,
+) -> (Vec<Record>, usize, usize) {
+    let mut seen = baseline
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut added = 0_usize;
+    let mut filtered = 0_usize;
+    for record in selected {
+        if seen.contains(&canonical_sequence(&record.seq)) {
+            continue;
+        }
+        let is_proper_mate = record
+            .header
+            .contains("component_spanning_proper_mate_selected=1");
+        let fractional_support = header_u64(&record.header, "proper_mate_fractional_support");
+        let source_records = header_value(&record.header, "proper_mate_source_path")
+            .map(|path| path.split(',').count())
+            .unwrap_or(0);
+        if is_proper_mate
+            && (fractional_support < min_fractional_support
+                || (max_source_records > 0 && source_records > max_source_records))
+        {
+            filtered += 1;
+            continue;
+        }
+        seen.insert(canonical_sequence(&record.seq));
+        baseline.push(record);
+        added += 1;
+    }
+    (baseline, added, filtered)
+}
+
 fn collect_final_terminal_source_rejoins(
     records: &[Record],
     sources: &[Record],
@@ -10527,6 +10624,15 @@ fn write_summary(
             .to_string(),
         component_spanning.cross_group_rescue_added_bases.to_string(),
         py_bool(args.component_spanning_proper_mate_selection).to_string(),
+        py_bool(args.component_spanning_proper_mate_additive).to_string(),
+        args.component_spanning_proper_mate_additive_min_fractional_support
+            .to_string(),
+        args.component_spanning_proper_mate_additive_max_source_records
+            .to_string(),
+        component_spanning
+            .proper_mate_additive_filtered_candidates
+            .to_string(),
+        component_spanning.proper_mate_additive_records.to_string(),
         args.component_spanning_proper_mate_rank_mode
             .name()
             .to_string(),
@@ -10806,6 +10912,7 @@ fn write_summary(
             .proper_mate_selected_candidates
             .to_string(),
     ];
+    debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
     writeln!(out, "{}", values.join("\t"))?;
@@ -13815,6 +13922,49 @@ mod tests {
             add_cross_group_continuous_rescues(records, &candidates, &read_kmers, 3, 10);
         assert_eq!(blocked.len(), 2);
         assert_eq!(candidate_count, 0);
+    }
+
+    #[test]
+    fn additive_proper_mate_records_preserve_baseline_and_append_novel_sequences() {
+        let baseline = vec![test_record("baseline", b"AAACCC")];
+        let selected = vec![
+            test_record("reverse_duplicate", b"GGGTTT"),
+            test_record("novel", b"AAAGGG"),
+        ];
+
+        let (combined, added, filtered) = preserve_additive_records(baseline, selected, 0, 0);
+
+        assert_eq!(combined.len(), 2);
+        assert_eq!(combined[0].name, "baseline");
+        assert_eq!(combined[1].name, "novel");
+        assert_eq!(added, 1);
+        assert_eq!(filtered, 0);
+    }
+
+    #[test]
+    fn additive_proper_mate_records_apply_fractional_and_source_path_gates() {
+        let baseline = vec![test_record("baseline", b"AAACCC")];
+        let mut weak = test_record("weak", b"AAAGGG");
+        weak.header = "weak component_spanning_proper_mate_selected=1 \
+            proper_mate_fractional_support=10000000 proper_mate_source_path=source+"
+            .to_string();
+        let mut multi_source = test_record("multi_source", b"CCCAAA");
+        multi_source.header = "multi_source component_spanning_proper_mate_selected=1 \
+            proper_mate_fractional_support=30000000 \
+            proper_mate_source_path=source1+,source2+"
+            .to_string();
+        let mut strong = test_record("strong", b"CCCGGG");
+        strong.header = "strong component_spanning_proper_mate_selected=1 \
+            proper_mate_fractional_support=30000000 proper_mate_source_path=source+"
+            .to_string();
+
+        let (combined, added, filtered) =
+            preserve_additive_records(baseline, vec![weak, multi_source, strong], 20_000_000, 1);
+
+        assert_eq!(combined.len(), 2);
+        assert_eq!(combined[1].name, "strong");
+        assert_eq!(added, 1);
+        assert_eq!(filtered, 2);
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {
