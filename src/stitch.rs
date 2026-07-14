@@ -300,6 +300,10 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_incumbent_dominant_terminal_variants",
     "component_spanning_final_incumbent_dominant_terminal_min_bases",
     "component_spanning_final_incumbent_dominant_terminal_max_bases",
+    "component_spanning_final_incumbent_dominant_terminal_long_candidates",
+    "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
+    "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
+    "component_spanning_final_incumbent_dominant_terminal_long_family_records",
     "component_spanning_final_incumbent_dominant_terminal_records",
     "component_spanning_final_incumbent_dominant_terminal_redundant_filtered_records",
     "component_spanning_final_incumbent_dominant_terminal_prefix_bases",
@@ -1278,6 +1282,10 @@ struct ComponentSpanningStats {
     proper_mate_singleton_tip_source2_accepted_variants: usize,
     proper_mate_singleton_tip_source2_records: usize,
     final_incumbent_dominant_terminal_records: usize,
+    final_incumbent_dominant_terminal_long_candidates: usize,
+    final_incumbent_dominant_terminal_long_family_groups: usize,
+    final_incumbent_dominant_terminal_long_family_filtered_candidates: usize,
+    final_incumbent_dominant_terminal_long_family_records: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2327,18 +2335,28 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.proper_mate_additive_filtered_candidates = filtered;
     }
     if args.component_spanning_final_incumbent_dominant_terminal_variants {
-        let (completed, added, redundant_filtered, prefix_bases, suffix_bases) =
-            append_final_incumbent_dominant_terminal_variants(
-                final_records,
-                &component_read_kmer_counts,
-                args.k,
-            );
+        let (completed, terminal_stats) = append_final_incumbent_dominant_terminal_variants(
+            final_records,
+            &component_read_kmer_counts,
+            args.k,
+        );
         final_records = completed;
-        component_spanning_stats.final_incumbent_dominant_terminal_records = added;
+        component_spanning_stats.final_incumbent_dominant_terminal_records = terminal_stats.records;
+        component_spanning_stats.final_incumbent_dominant_terminal_long_candidates =
+            terminal_stats.long_candidates;
+        component_spanning_stats.final_incumbent_dominant_terminal_long_family_groups =
+            terminal_stats.long_family_groups;
+        component_spanning_stats
+            .final_incumbent_dominant_terminal_long_family_filtered_candidates =
+            terminal_stats.long_family_filtered_candidates;
+        component_spanning_stats.final_incumbent_dominant_terminal_long_family_records =
+            terminal_stats.long_family_records;
         component_spanning_stats.final_incumbent_dominant_terminal_redundant_filtered_records =
-            redundant_filtered;
-        component_spanning_stats.final_incumbent_dominant_terminal_prefix_bases = prefix_bases;
-        component_spanning_stats.final_incumbent_dominant_terminal_suffix_bases = suffix_bases;
+            terminal_stats.redundant_filtered_records;
+        component_spanning_stats.final_incumbent_dominant_terminal_prefix_bases =
+            terminal_stats.prefix_bases;
+        component_spanning_stats.final_incumbent_dominant_terminal_suffix_bases =
+            terminal_stats.suffix_bases;
     }
     if args.component_spanning_terminal_source_rejoin {
         let (rejoined, replaced, prefix_bases, suffix_bases) =
@@ -4795,7 +4813,9 @@ const CANONICAL_DOMINANT_TERMINAL_MIN_BASES: usize = 32;
 const CANONICAL_DOMINANT_TERMINAL_MAX_BASES: usize = 64;
 const CANONICAL_DOMINANT_TERMINAL_MIN_RATIO: u32 = 4;
 const FINAL_INCUMBENT_DOMINANT_TERMINAL_MIN_BASES: usize = 32;
-const FINAL_INCUMBENT_DOMINANT_TERMINAL_MAX_BASES_EXCLUSIVE: usize = 129;
+const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_BASES: usize = 129;
+const FINAL_INCUMBENT_DOMINANT_TERMINAL_MAX_BASES_EXCLUSIVE: usize = 301;
+const FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_FAMILY_RECORDS: usize = 2;
 const CANONICAL_SINGLETON_TIP_MAX_BASES: usize = 31;
 const CANONICAL_SINGLETON_TIP_MAX_INITIAL_BRANCHES: usize = 2;
 const UNSUPPORTED_PREFIX_QUARTET_MIN_SEQUENCE_KMERS: usize = 12;
@@ -11348,11 +11368,31 @@ fn append_selected_proper_mate_singleton_tip_variants(
     )
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FinalIncumbentDominantTerminalStats {
+    records: usize,
+    long_candidates: usize,
+    long_family_groups: usize,
+    long_family_filtered_candidates: usize,
+    long_family_records: usize,
+    redundant_filtered_records: usize,
+    prefix_bases: usize,
+    suffix_bases: usize,
+}
+
+struct FinalIncumbentDominantTerminalCandidate {
+    record_index: usize,
+    seq: Vec<u8>,
+    added_bases: usize,
+    prefix: bool,
+    long_family_size: Option<usize>,
+}
+
 fn append_final_incumbent_dominant_terminal_variants(
     mut records: Vec<Record>,
     solid_read_kmers: &HashMap<u64, u32>,
     k: usize,
-) -> (Vec<Record>, usize, usize, usize, usize) {
+) -> (Vec<Record>, FinalIncumbentDominantTerminalStats) {
     let mut next_isoform = BTreeMap::<String, usize>::new();
     let mut seen = records
         .iter()
@@ -11364,11 +11404,9 @@ fn append_final_incumbent_dominant_terminal_variants(
             .and_modify(|next| *next = (*next).max(record.isoform + 1))
             .or_insert(record.isoform + 1);
     }
-    let mut appended = Vec::new();
-    let mut redundant_filtered = 0usize;
-    let mut prefix_bases = 0usize;
-    let mut suffix_bases = 0usize;
-    for record in &records {
+    let mut candidates = Vec::<FinalIncumbentDominantTerminalCandidate>::new();
+    let mut long_families = BTreeMap::<(String, bool, Vec<u8>), Vec<usize>>::new();
+    for (record_index, record) in records.iter().enumerate() {
         if !record.header.contains("component_spanning_selected=1")
             || !record.header.contains("selection_source=incumbent")
         {
@@ -11383,18 +11421,77 @@ fn append_final_incumbent_dominant_terminal_variants(
         ) else {
             continue;
         };
-        let reverse = dna::revcomp(&seq);
-        if records
-            .iter()
-            .any(|existing| contains(&existing.seq, &seq) || contains(&existing.seq, &reverse))
-            || !seen.insert(canonical_sequence(&seq))
-        {
-            redundant_filtered += 1;
+        let prefix = seq.ends_with(&record.seq);
+        let candidate_index = candidates.len();
+        candidates.push(FinalIncumbentDominantTerminalCandidate {
+            record_index,
+            seq,
+            added_bases,
+            prefix,
+            long_family_size: None,
+        });
+        if added_bases >= FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_BASES {
+            let completed = &candidates[candidate_index].seq;
+            let extension = if prefix {
+                completed[..added_bases].to_vec()
+            } else {
+                completed[completed.len() - added_bases..].to_vec()
+            };
+            long_families
+                .entry((record.gene.clone(), prefix, extension))
+                .or_default()
+                .push(candidate_index);
+        }
+    }
+
+    let mut stats = FinalIncumbentDominantTerminalStats {
+        long_candidates: long_families.values().map(Vec::len).sum(),
+        ..FinalIncumbentDominantTerminalStats::default()
+    };
+    // Long tails exceed fragment-range phase, so keep one minimal source only
+    // when another incumbent independently reaches the exact same tail.
+    let mut selected_long = HashSet::<usize>::new();
+    for family in long_families.values() {
+        if family.len() < FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_FAMILY_RECORDS {
+            stats.long_family_filtered_candidates += family.len();
             continue;
         }
-        let prefix = seq.ends_with(&record.seq);
-        prefix_bases += usize::from(prefix) * added_bases;
-        suffix_bases += usize::from(!prefix) * added_bases;
+        stats.long_family_groups += 1;
+        let selected = *family
+            .iter()
+            .min_by_key(|&&candidate_index| {
+                let record = &records[candidates[candidate_index].record_index];
+                (record.seq.len(), record.name.as_str())
+            })
+            .expect("non-empty dominant-terminal family");
+        selected_long.insert(selected);
+        candidates[selected].long_family_size = Some(family.len());
+        stats.long_family_filtered_candidates += family.len().saturating_sub(1);
+    }
+
+    let mut appended = Vec::new();
+    for (candidate_index, candidate) in candidates.into_iter().enumerate() {
+        let long_family_size =
+            if candidate.added_bases >= FINAL_INCUMBENT_DOMINANT_TERMINAL_LONG_MIN_BASES {
+                if !selected_long.contains(&candidate_index) {
+                    continue;
+                }
+                candidate.long_family_size
+            } else {
+                None
+            };
+        let record = &records[candidate.record_index];
+        let reverse = dna::revcomp(&candidate.seq);
+        if records.iter().any(|existing| {
+            contains(&existing.seq, &candidate.seq) || contains(&existing.seq, &reverse)
+        }) || !seen.insert(canonical_sequence(&candidate.seq))
+        {
+            stats.redundant_filtered_records += 1;
+            continue;
+        }
+        stats.prefix_bases += usize::from(candidate.prefix) * candidate.added_bases;
+        stats.suffix_bases += usize::from(!candidate.prefix) * candidate.added_bases;
+        stats.long_family_records += usize::from(long_family_size.is_some());
         let isoform = *next_isoform.entry(record.gene.clone()).or_insert(1);
         *next_isoform
             .get_mut(&record.gene)
@@ -11405,30 +11502,33 @@ fn append_final_incumbent_dominant_terminal_variants(
             .split_once(' ')
             .map(|(_, metadata)| metadata)
             .unwrap_or_default();
+        let long_family_marker = long_family_size
+            .map(|size| {
+                format!(
+                    " dominant_terminal_unphased_family_representative=1 \
+                     dominant_terminal_unphased_family_records={size}"
+                )
+            })
+            .unwrap_or_default();
         appended.push(Record {
             name: name.clone(),
             header: format!(
                 "{name} {metadata} component_spanning_final_incumbent_dominant_terminal_extension=1 \
-                 dominant_terminal_side={} dominant_terminal_added_bases={} original_record={}",
-                if prefix { "prefix" } else { "suffix" },
-                added_bases,
+                 dominant_terminal_side={} dominant_terminal_added_bases={}{} original_record={}",
+                if candidate.prefix { "prefix" } else { "suffix" },
+                candidate.added_bases,
+                long_family_marker,
                 record.name,
             ),
-            seq,
+            seq: candidate.seq,
             gene: record.gene.clone(),
             component: record.component.clone(),
             isoform,
         });
     }
-    let added = appended.len();
+    stats.records = appended.len();
     records.extend(appended);
-    (
-        records,
-        added,
-        redundant_filtered,
-        prefix_bases,
-        suffix_bases,
-    )
+    (records, stats)
 }
 
 fn collect_final_terminal_source_rejoins(
@@ -13146,6 +13246,18 @@ fn write_summary(
         FINAL_INCUMBENT_DOMINANT_TERMINAL_MIN_BASES.to_string(),
         FINAL_INCUMBENT_DOMINANT_TERMINAL_MAX_BASES_EXCLUSIVE
             .saturating_sub(1)
+            .to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_candidates
+            .to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_family_groups
+            .to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_family_filtered_candidates
+            .to_string(),
+        component_spanning
+            .final_incumbent_dominant_terminal_long_family_records
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_records
@@ -17360,12 +17472,13 @@ mod tests {
             isoform: 1,
         };
 
-        let (records, added, redundant_filtered, prefix_bases, suffix_bases) =
+        let (records, stats) =
             append_final_incumbent_dominant_terminal_variants(vec![parent.clone()], &solid, k);
-        assert_eq!(added, 1);
-        assert_eq!(redundant_filtered, 0);
-        assert_eq!(prefix_bases, 0);
-        assert_eq!(suffix_bases, suffix.len());
+        assert_eq!(stats.records, 1);
+        assert_eq!(stats.redundant_filtered_records, 0);
+        assert_eq!(stats.prefix_bases, 0);
+        assert_eq!(stats.suffix_bases, suffix.len());
+        assert_eq!(stats.long_candidates, 0);
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].seq, parent.seq);
         let mut expected = sequence;
@@ -17374,6 +17487,72 @@ mod tests {
         assert!(records[1]
             .header
             .contains("component_spanning_final_incumbent_dominant_terminal_extension=1"));
+    }
+
+    #[test]
+    fn long_dominant_terminal_requires_family_and_selects_shortest_representative() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let long_sequence = pseudo_bases(79, 200);
+        let short_sequence = long_sequence[20..].to_vec();
+        let suffix = pseudo_bases(83, 150);
+        let k = 25;
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut node = dna::encode_kmer(&long_sequence[long_sequence.len() - k..]).unwrap();
+        for &base in &suffix {
+            node = dna::successor(node, k, dna::enc_base(base).unwrap());
+            solid.insert(canonical_kmer_code(node, k), 8);
+        }
+        let parent = |name: &str, isoform: usize, seq: Vec<u8>| Record {
+            name: name.to_string(),
+            header: format!("{name} component_spanning_selected=1 selection_source=incumbent"),
+            seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform,
+        };
+        let long_parent = parent("MinTx_c0_g1_i1", 1, long_sequence.clone());
+        let short_parent = parent("MinTx_c0_g1_i2", 2, short_sequence.clone());
+
+        let (singleton_records, singleton_stats) =
+            append_final_incumbent_dominant_terminal_variants(vec![long_parent.clone()], &solid, k);
+        assert_eq!(singleton_records.len(), 1);
+        assert_eq!(singleton_stats.records, 0);
+        assert_eq!(singleton_stats.long_candidates, 1);
+        assert_eq!(singleton_stats.long_family_groups, 0);
+        assert_eq!(singleton_stats.long_family_filtered_candidates, 1);
+
+        let (records, stats) = append_final_incumbent_dominant_terminal_variants(
+            vec![long_parent, short_parent],
+            &solid,
+            k,
+        );
+        assert_eq!(records.len(), 3);
+        assert_eq!(stats.records, 1);
+        assert_eq!(stats.long_candidates, 2);
+        assert_eq!(stats.long_family_groups, 1);
+        assert_eq!(stats.long_family_filtered_candidates, 1);
+        assert_eq!(stats.long_family_records, 1);
+        assert_eq!(stats.suffix_bases, suffix.len());
+        let mut expected = short_sequence;
+        expected.extend_from_slice(&suffix);
+        assert_eq!(records[2].seq, expected);
+        assert!(records[2]
+            .header
+            .contains("dominant_terminal_unphased_family_representative=1"));
+        assert!(records[2]
+            .header
+            .contains("dominant_terminal_unphased_family_records=2"));
+        assert!(records[2].header.contains("original_record=MinTx_c0_g1_i2"));
     }
 
     #[test]
