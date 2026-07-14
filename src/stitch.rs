@@ -14,6 +14,19 @@ use crate::fastx::FastxReader;
 
 const CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT: u64 = 20_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MAX_SOURCE_RECORDS: usize = 1;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
+    15_000_000;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
+    CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_SOURCE_RECORDS: usize = 1;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FOREIGN_SOURCES: usize = 0;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_ADDED_BASES: usize = 31;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_SUPPORT_PERCENT:
+    u64 = 95;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_CANDIDATES: usize =
+    1;
+const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_SOURCE_PATHS:
+    usize = 2;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_FRACTIONAL_SUPPORT: u64 = 30_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_SOURCE_RECORDS: usize = 2;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_SUPPORT_PERCENT: u64 = 95;
@@ -188,6 +201,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_singleton_tip_variants",
     "component_spanning_proper_mate_singleton_tip_redundant_filtered_records",
     "component_spanning_proper_mate_singleton_tip_records",
+    "component_spanning_proper_mate_singleton_tip_source1_short_ladders",
+    "component_spanning_proper_mate_singleton_tip_source1_short_min_fractional_support",
+    "component_spanning_proper_mate_singleton_tip_source1_short_max_fractional_support_exclusive",
+    "component_spanning_proper_mate_singleton_tip_source1_short_source_records",
+    "component_spanning_proper_mate_singleton_tip_source1_short_max_foreign_sources",
+    "component_spanning_proper_mate_singleton_tip_source1_short_max_added_bases",
+    "component_spanning_proper_mate_singleton_tip_source1_short_min_corroborating_support_percent",
+    "component_spanning_proper_mate_singleton_tip_source1_short_min_corroborating_candidates",
+    "component_spanning_proper_mate_singleton_tip_source1_short_min_corroborating_source_paths",
+    "component_spanning_proper_mate_singleton_tip_source1_short_candidate_variants",
+    "component_spanning_proper_mate_singleton_tip_source1_short_accepted_variants",
+    "component_spanning_proper_mate_singleton_tip_source1_short_records",
     "component_spanning_proper_mate_singleton_tip_source2_ladders",
     "component_spanning_proper_mate_singleton_tip_source2_min_fractional_support",
     "component_spanning_proper_mate_singleton_tip_source2_source_records",
@@ -542,6 +567,9 @@ pub struct StitchArgs {
     /// Append a bounded singleton-to-solid terminal-tip variant after proper-mate selection.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_variants: bool,
+    /// Rescue short one-source singleton-tip variants corroborated by another source path.
+    #[arg(long)]
+    pub component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
     /// Rescue two-source singleton-tip variants only when a nested multi-path ladder corroborates them.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
@@ -1000,7 +1028,7 @@ struct SingletonTipTerminalVariant {
 }
 
 #[derive(Clone, Debug)]
-struct ProperMateSingletonTipSource2Candidate {
+struct ProperMateSingletonTipLadderCandidate {
     candidate_index: usize,
     gene: String,
     source_path: String,
@@ -1056,6 +1084,9 @@ struct ComponentSpanningStats {
     proper_mate_additive_records: usize,
     proper_mate_singleton_tip_redundant_filtered_records: usize,
     proper_mate_singleton_tip_records: usize,
+    proper_mate_singleton_tip_source1_short_candidate_variants: usize,
+    proper_mate_singleton_tip_source1_short_accepted_variants: usize,
+    proper_mate_singleton_tip_source1_short_records: usize,
     proper_mate_singleton_tip_source2_candidate_variants: usize,
     proper_mate_singleton_tip_source2_accepted_variants: usize,
     proper_mate_singleton_tip_source2_records: usize,
@@ -1173,6 +1204,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_read_unitig_terminals: bool,
     component_spanning_proper_mate_additive: bool,
     component_spanning_proper_mate_singleton_tip_variants: bool,
+    component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
     component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
     component_spanning_final_incumbent_dominant_terminal_variants: bool,
     component_spanning_candidates_out: Option<&Path>,
@@ -1235,6 +1267,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_selection: component_spanning_proper_mate_additive,
         component_spanning_proper_mate_additive,
         component_spanning_proper_mate_singleton_tip_variants,
+        component_spanning_proper_mate_singleton_tip_source1_short_ladders,
         component_spanning_proper_mate_singleton_tip_source2_ladders,
         component_spanning_final_incumbent_dominant_terminal_variants,
         component_spanning_proper_mate_additive_min_fractional_support:
@@ -1458,6 +1491,10 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &component_spanning_candidates,
             &component_spanning_proper_mate_support,
             &component_spanning_candidate_genes,
+            &records,
+            &component_read_kmer_counts,
+            &component_spanning_singleton_kmers,
+            args.k,
         )?;
     }
     let read_thread_candidate_edges = read_thread_counts.len();
@@ -1972,6 +2009,23 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     if args.component_spanning_proper_mate_selection && args.component_spanning_proper_mate_additive
     {
         let baseline = final_records;
+        let (
+            source1_short_accepted,
+            source1_short_candidate_variants,
+            source1_short_accepted_variants,
+        ) = if args.component_spanning_proper_mate_singleton_tip_source1_short_ladders {
+            collect_component_spanning_proper_mate_singleton_tip_source1_short_ladders(
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &records,
+                &component_read_kmer_counts,
+                &component_spanning_singleton_kmers,
+                args.k,
+            )
+        } else {
+            (HashMap::new(), 0, 0)
+        };
         let (source2_accepted, source2_candidate_variants, source2_accepted_variants) =
             if args.component_spanning_proper_mate_singleton_tip_source2_ladders {
                 collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
@@ -1998,9 +2052,24 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &args,
             &mut component_spanning_stats,
         );
+        let source1_short_variants =
+            if args.component_spanning_proper_mate_singleton_tip_source1_short_ladders {
+                collect_raw_proper_mate_singleton_tip_ladder_variants(
+                    &component_spanning_candidates,
+                    &component_spanning_proper_mate_support,
+                    &component_spanning_candidate_genes,
+                    &records,
+                    &source1_short_accepted,
+                    &component_read_kmer_counts,
+                    &component_spanning_singleton_kmers,
+                    args.k,
+                )
+            } else {
+                Vec::new()
+            };
         let source2_variants = if args.component_spanning_proper_mate_singleton_tip_source2_ladders
         {
-            collect_selected_proper_mate_singleton_tip_source2_variants(
+            collect_selected_proper_mate_singleton_tip_ladder_variants(
                 &selected,
                 &source2_accepted,
                 &component_read_kmer_counts,
@@ -2016,21 +2085,33 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             args.component_spanning_proper_mate_additive_min_fractional_support,
             args.component_spanning_proper_mate_additive_max_source_records,
         );
-        let (combined, singleton_tip_added, singleton_tip_redundant_filtered, source2_added) =
-            if args.component_spanning_proper_mate_singleton_tip_variants {
-                append_selected_proper_mate_singleton_tip_variants(
-                    combined,
-                    &source2_variants,
-                    &component_read_kmer_counts,
-                    &component_spanning_singleton_kmers,
-                    args.k,
-                )
-            } else {
-                (combined, 0, 0, 0)
-            };
+        let (
+            combined,
+            singleton_tip_added,
+            singleton_tip_redundant_filtered,
+            source1_short_added,
+            source2_added,
+        ) = if args.component_spanning_proper_mate_singleton_tip_variants {
+            append_selected_proper_mate_singleton_tip_variants(
+                combined,
+                &source1_short_variants,
+                &source2_variants,
+                &component_read_kmer_counts,
+                &component_spanning_singleton_kmers,
+                args.k,
+            )
+        } else {
+            (combined, 0, 0, 0, 0)
+        };
         component_spanning_stats.proper_mate_singleton_tip_records = singleton_tip_added;
         component_spanning_stats.proper_mate_singleton_tip_redundant_filtered_records =
             singleton_tip_redundant_filtered;
+        component_spanning_stats.proper_mate_singleton_tip_source1_short_candidate_variants =
+            source1_short_candidate_variants;
+        component_spanning_stats.proper_mate_singleton_tip_source1_short_accepted_variants =
+            source1_short_accepted_variants;
+        component_spanning_stats.proper_mate_singleton_tip_source1_short_records =
+            source1_short_added;
         component_spanning_stats.proper_mate_singleton_tip_source2_candidate_variants =
             source2_candidate_variants;
         component_spanning_stats.proper_mate_singleton_tip_source2_accepted_variants =
@@ -2309,6 +2390,14 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     {
         bail!(
             "--component-spanning-proper-mate-singleton-tip-source2-ladders requires \
+             --component-spanning-proper-mate-singleton-tip-variants"
+        );
+    }
+    if args.component_spanning_proper_mate_singleton_tip_source1_short_ladders
+        && !args.component_spanning_proper_mate_singleton_tip_variants
+    {
+        bail!(
+            "--component-spanning-proper-mate-singleton-tip-source1-short-ladders requires \
              --component-spanning-proper-mate-singleton-tip-variants"
         );
     }
@@ -9431,8 +9520,11 @@ fn canonical_proper_mate_source_path(path: &str) -> String {
     path.min(reverse.as_str()).to_string()
 }
 
-fn select_proper_mate_singleton_tip_source2_ladders(
-    candidates: &[ProperMateSingletonTipSource2Candidate],
+fn select_proper_mate_singleton_tip_ladders(
+    candidates: &[ProperMateSingletonTipLadderCandidate],
+    min_corroborating_support_percent: u64,
+    min_corroborating_candidates: usize,
+    min_corroborating_source_paths: usize,
 ) -> HashSet<usize> {
     candidates
         .iter()
@@ -9445,10 +9537,7 @@ fn select_proper_mate_singleton_tip_source2_ladders(
                     || target.gene != other.gene
                     || target.terminal.seq.len() <= other.terminal.seq.len()
                     || u128::from(other.support) * 100
-                        < u128::from(target.support)
-                            * u128::from(
-                                CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_SUPPORT_PERCENT,
-                            )
+                        < u128::from(target.support) * u128::from(min_corroborating_support_percent)
                 {
                     continue;
                 }
@@ -9464,16 +9553,14 @@ fn select_proper_mate_singleton_tip_source2_ladders(
                 corroborating_candidates.insert(other.candidate_index);
                 source_paths.insert(other.source_path.as_str());
             }
-            (corroborating_candidates.len()
-                >= CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_CANDIDATES
-                && source_paths.len()
-                    >= CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_SOURCE_PATHS)
+            (corroborating_candidates.len() >= min_corroborating_candidates
+                && source_paths.len() >= min_corroborating_source_paths)
                 .then_some(index)
         })
         .collect()
 }
 
-fn collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
+fn collect_component_spanning_proper_mate_singleton_tip_ladders(
     candidates: &[ComponentSpanningPath],
     support: &[ProperMateSupport],
     candidate_genes: &[Option<String>],
@@ -9481,29 +9568,42 @@ fn collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
     solid_read_kmers: &HashMap<u64, u32>,
     singleton_read_kmers: &HashSet<u64>,
     k: usize,
+    min_fractional_support: u64,
+    max_fractional_support_exclusive: u64,
+    source_records: usize,
+    max_foreign_sources: Option<usize>,
+    max_added_bases: usize,
+    min_corroborating_support_percent: u64,
+    min_corroborating_candidates: usize,
+    min_corroborating_source_paths: usize,
 ) -> (HashMap<usize, HashSet<Vec<u8>>>, usize, usize) {
     let source_genes = sources
         .iter()
         .map(|source| (source.name.as_str(), source.gene.as_str()))
         .collect::<HashMap<_, _>>();
-    let mut ladder_candidates = Vec::<ProperMateSingletonTipSource2Candidate>::new();
+    let mut ladder_candidates = Vec::<ProperMateSingletonTipLadderCandidate>::new();
     for (candidate_index, candidate) in candidates.iter().enumerate() {
         let support = support.get(candidate_index).copied().unwrap_or_default();
-        if support.fractional
-            < CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_FRACTIONAL_SUPPORT
+        if support.fractional < min_fractional_support
+            || (max_fractional_support_exclusive > 0
+                && support.fractional >= max_fractional_support_exclusive)
         {
             continue;
         }
         let Some(gene) = candidate_genes.get(candidate_index).cloned().flatten() else {
             continue;
         };
+        if max_foreign_sources.is_some_and(|max_foreign_sources| {
+            component_spanning_foreign_source_count(candidate, &gene, &source_genes)
+                > max_foreign_sources
+        }) {
+            continue;
+        }
         let Some(source_path) = component_spanning_native_source_path(candidate, &source_genes)
         else {
             continue;
         };
-        if source_path.split(',').count()
-            != CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_SOURCE_RECORDS
-        {
+        if source_path.split(',').count() != source_records {
             continue;
         }
         for terminal in canonical_singleton_tip_terminal_variants(
@@ -9512,7 +9612,10 @@ fn collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
             singleton_read_kmers,
             k,
         ) {
-            ladder_candidates.push(ProperMateSingletonTipSource2Candidate {
+            if max_added_bases > 0 && terminal.added_bases > max_added_bases {
+                continue;
+            }
+            ladder_candidates.push(ProperMateSingletonTipLadderCandidate {
                 candidate_index,
                 gene: gene.clone(),
                 source_path: canonical_proper_mate_source_path(&source_path),
@@ -9523,7 +9626,12 @@ fn collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
         }
     }
     let candidate_count = ladder_candidates.len();
-    let accepted_indices = select_proper_mate_singleton_tip_source2_ladders(&ladder_candidates);
+    let accepted_indices = select_proper_mate_singleton_tip_ladders(
+        &ladder_candidates,
+        min_corroborating_support_percent,
+        min_corroborating_candidates,
+        min_corroborating_source_paths,
+    );
     let accepted_count = accepted_indices.len();
     let mut accepted = HashMap::<usize, HashSet<Vec<u8>>>::new();
     for index in accepted_indices {
@@ -9536,7 +9644,63 @@ fn collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
     (accepted, candidate_count, accepted_count)
 }
 
-fn collect_selected_proper_mate_singleton_tip_source2_variants(
+fn collect_component_spanning_proper_mate_singleton_tip_source1_short_ladders(
+    candidates: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> (HashMap<usize, HashSet<Vec<u8>>>, usize, usize) {
+    collect_component_spanning_proper_mate_singleton_tip_ladders(
+        candidates,
+        support,
+        candidate_genes,
+        sources,
+        solid_read_kmers,
+        singleton_read_kmers,
+        k,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_SOURCE_RECORDS,
+        Some(CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FOREIGN_SOURCES),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_ADDED_BASES,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_SUPPORT_PERCENT,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_CANDIDATES,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_SOURCE_PATHS,
+    )
+}
+
+fn collect_component_spanning_proper_mate_singleton_tip_source2_ladders(
+    candidates: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> (HashMap<usize, HashSet<Vec<u8>>>, usize, usize) {
+    collect_component_spanning_proper_mate_singleton_tip_ladders(
+        candidates,
+        support,
+        candidate_genes,
+        sources,
+        solid_read_kmers,
+        singleton_read_kmers,
+        k,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_FRACTIONAL_SUPPORT,
+        0,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_SOURCE_RECORDS,
+        None,
+        0,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_SUPPORT_PERCENT,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_CANDIDATES,
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_CORROBORATING_SOURCE_PATHS,
+    )
+}
+
+fn collect_selected_proper_mate_singleton_tip_ladder_variants(
     records: &[Record],
     accepted: &HashMap<usize, HashSet<Vec<u8>>>,
     solid_read_kmers: &HashMap<u64, u32>,
@@ -9573,13 +9737,74 @@ fn collect_selected_proper_mate_singleton_tip_source2_variants(
     variants
 }
 
+fn collect_raw_proper_mate_singleton_tip_ladder_variants(
+    candidates: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    accepted: &HashMap<usize, HashSet<Vec<u8>>>,
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Vec<(Record, SingletonTipTerminalVariant)> {
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut variants = Vec::new();
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        let Some(accepted_sequences) = accepted.get(&candidate_index) else {
+            continue;
+        };
+        let Some(gene) = candidate_genes.get(candidate_index).cloned().flatten() else {
+            continue;
+        };
+        let count = support.get(candidate_index).copied().unwrap_or_default();
+        let name = format!("{}_candidate{}", candidate.component, candidate_index + 1);
+        let source_path_metadata = component_spanning_native_source_path(candidate, &source_genes)
+            .map(|path| format!(" proper_mate_source_path={path}"))
+            .unwrap_or_default();
+        let record = Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_proper_mate_source1_short_ladder_candidate=1 \
+                 proper_mate_support={} proper_mate_unique_support={} \
+                 proper_mate_fractional_support={} proper_mate_candidate_index={}{} \
+                 original_candidate={}",
+                count.raw,
+                count.unique,
+                count.fractional,
+                candidate_index,
+                source_path_metadata,
+                name,
+            ),
+            seq: candidate.seq.clone(),
+            gene,
+            component: candidate.component.clone(),
+            isoform: 0,
+        };
+        for terminal in canonical_singleton_tip_terminal_variants(
+            &record.seq,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        ) {
+            if accepted_sequences.contains(&canonical_sequence(&terminal.seq)) {
+                variants.push((record.clone(), terminal));
+            }
+        }
+    }
+    variants
+}
+
 fn append_selected_proper_mate_singleton_tip_variants(
     mut records: Vec<Record>,
+    source1_short_variants: &[(Record, SingletonTipTerminalVariant)],
     source2_variants: &[(Record, SingletonTipTerminalVariant)],
     solid_read_kmers: &HashMap<u64, u32>,
     singleton_read_kmers: &HashSet<u64>,
     k: usize,
-) -> (Vec<Record>, usize, usize, usize) {
+) -> (Vec<Record>, usize, usize, usize, usize) {
     let mut next_isoform = BTreeMap::<String, usize>::new();
     let mut seen = records
         .iter()
@@ -9591,7 +9816,7 @@ fn append_selected_proper_mate_singleton_tip_variants(
             .and_modify(|next| *next = (*next).max(record.isoform + 1))
             .or_insert(record.isoform + 1);
     }
-    let mut tip_candidates = Vec::<(&Record, SingletonTipTerminalVariant, bool)>::new();
+    let mut tip_candidates = Vec::<(&Record, SingletonTipTerminalVariant, u8)>::new();
     for record in &records {
         if !record
             .header
@@ -9605,16 +9830,20 @@ fn append_selected_proper_mate_singleton_tip_variants(
             singleton_read_kmers,
             k,
         ) {
-            tip_candidates.push((record, terminal, false));
+            tip_candidates.push((record, terminal, 0));
         }
     }
+    for (record, terminal) in source1_short_variants {
+        tip_candidates.push((record, terminal.clone(), 1));
+    }
     for (record, terminal) in source2_variants {
-        tip_candidates.push((record, terminal.clone(), true));
+        tip_candidates.push((record, terminal.clone(), 2));
     }
     let mut appended = Vec::new();
     let mut redundant_filtered = 0usize;
+    let mut source1_short_added = 0usize;
     let mut source2_added = 0usize;
-    for (record, terminal, source2_only) in tip_candidates {
+    for (record, terminal, ladder_kind) in tip_candidates {
         let reverse = dna::revcomp(&terminal.seq);
         if records.iter().any(|existing| {
             contains(&existing.seq, &terminal.seq) || contains(&existing.seq, &reverse)
@@ -9636,10 +9865,10 @@ fn append_selected_proper_mate_singleton_tip_variants(
             .split_once(' ')
             .map(|(_, metadata)| metadata)
             .unwrap_or_default();
-        let source2_marker = if source2_only {
-            " singleton_tip_source2_nested_ladder=1"
-        } else {
-            ""
+        let ladder_marker = match ladder_kind {
+            1 => " singleton_tip_source1_short_nested_ladder=1",
+            2 => " singleton_tip_source2_nested_ladder=1",
+            _ => "",
         };
         appended.push(Record {
             name: name.clone(),
@@ -9649,7 +9878,7 @@ fn append_selected_proper_mate_singleton_tip_variants(
                  original_record={}",
                 if terminal.prefix { "prefix" } else { "suffix" },
                 terminal.added_bases,
-                source2_marker,
+                ladder_marker,
                 record.name,
             ),
             seq: terminal.seq,
@@ -9657,11 +9886,18 @@ fn append_selected_proper_mate_singleton_tip_variants(
             component: record.component.clone(),
             isoform,
         });
-        source2_added += usize::from(source2_only);
+        source1_short_added += usize::from(ladder_kind == 1);
+        source2_added += usize::from(ladder_kind == 2);
     }
     let added = appended.len();
     records.extend(appended);
-    (records, added, redundant_filtered, source2_added)
+    (
+        records,
+        added,
+        redundant_filtered,
+        source1_short_added,
+        source2_added,
+    )
 }
 
 fn append_final_incumbent_dominant_terminal_variants(
@@ -10641,10 +10877,18 @@ fn write_component_spanning_candidates(
     records: &[ComponentSpanningPath],
     support: &[ProperMateSupport],
     genes: &[Option<String>],
+    sources: &[Record],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
 ) -> Result<()> {
     ensure_parent(path)?;
     let mut out = BufWriter::new(File::create(path)?);
     let mut component_isoforms = HashMap::<&str, usize>::new();
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
     for (index, record) in records.iter().enumerate() {
         let isoform = component_isoforms
             .entry(record.component.as_str())
@@ -10655,18 +10899,40 @@ fn write_component_spanning_candidates(
             .get(index)
             .and_then(Option::as_deref)
             .unwrap_or("none");
+        let foreign_sources = (gene != "none")
+            .then(|| component_spanning_foreign_source_count(record, gene, &source_genes))
+            .unwrap_or(0);
+        let terminal = canonical_singleton_tip_terminal_variants(
+            &record.seq,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        )
+        .into_iter()
+        .next();
+        let terminal_metadata = terminal
+            .map(|terminal| {
+                format!(
+                    " singleton_tip_variant=1 singleton_tip_side={} singleton_tip_added_bases={}",
+                    if terminal.prefix { "prefix" } else { "suffix" },
+                    terminal.added_bases,
+                )
+            })
+            .unwrap_or_default();
         writeln!(
             out,
-            ">{}_g1_i{} component_spanning_candidate=1 candidate_index={} candidate_gene={} proper_mate_support={} proper_mate_unique_support={} proper_mate_fractional_support={} path_record_count={} path_records={}",
+            ">{}_g1_i{} component_spanning_candidate=1 candidate_index={} candidate_gene={} foreign_source_records={} proper_mate_support={} proper_mate_unique_support={} proper_mate_fractional_support={} path_record_count={} path_records={}{}",
             record.component,
             isoform,
             index,
             gene,
+            foreign_sources,
             support.raw,
             support.unique,
             support.fractional,
             record.members.len(),
-            record.members.join(",")
+            record.members.join(","),
+            terminal_metadata,
         )?;
         for chunk in record.seq.chunks(80) {
             out.write_all(chunk)?;
@@ -11287,6 +11553,28 @@ fn write_summary(
             .to_string(),
         component_spanning
             .proper_mate_singleton_tip_records
+            .to_string(),
+        py_bool(args.component_spanning_proper_mate_singleton_tip_source1_short_ladders)
+            .to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_SOURCE_RECORDS.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FOREIGN_SOURCES.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_ADDED_BASES.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_SUPPORT_PERCENT
+            .to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_CANDIDATES
+            .to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_CORROBORATING_SOURCE_PATHS
+            .to_string(),
+        component_spanning
+            .proper_mate_singleton_tip_source1_short_candidate_variants
+            .to_string(),
+        component_spanning
+            .proper_mate_singleton_tip_source1_short_accepted_variants
+            .to_string(),
+        component_spanning
+            .proper_mate_singleton_tip_source1_short_records
             .to_string(),
         py_bool(args.component_spanning_proper_mate_singleton_tip_source2_ladders).to_string(),
         CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE2_MIN_FRACTIONAL_SUPPORT.to_string(),
@@ -14060,12 +14348,17 @@ mod tests {
             &candidates,
             &support,
             &[Some("MinTx_c7_g2".to_string())],
+            &[],
+            &HashMap::new(),
+            &HashSet::new(),
+            3,
         )
         .expect("write candidate diagnostics");
         let fasta = std::fs::read_to_string(&path).expect("read candidate diagnostics");
         std::fs::remove_file(path).expect("remove candidate diagnostics");
         assert!(fasta.contains("candidate_index=0"));
         assert!(fasta.contains("candidate_gene=MinTx_c7_g2"));
+        assert!(fasta.contains("foreign_source_records=0"));
         assert!(fasta.contains("proper_mate_support=17"));
         assert!(fasta.contains("proper_mate_unique_support=3"));
         assert!(fasta.contains("proper_mate_fractional_support=12500000"));
@@ -14589,9 +14882,10 @@ mod tests {
             isoform: 1,
         };
 
-        let (records, added, redundant_filtered, source2_added) =
+        let (records, added, redundant_filtered, source1_short_added, source2_added) =
             append_selected_proper_mate_singleton_tip_variants(
                 vec![parent.clone()],
+                &[],
                 &[],
                 &solid,
                 &singletons,
@@ -14600,6 +14894,7 @@ mod tests {
 
         assert_eq!(added, 1);
         assert_eq!(redundant_filtered, 0);
+        assert_eq!(source1_short_added, 0);
         assert_eq!(source2_added, 0);
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].seq, parent.seq);
@@ -14618,9 +14913,10 @@ mod tests {
         container.header = container.name.clone();
         container.seq = expected;
         container.isoform = 2;
-        let (contained, added, redundant_filtered, source2_added) =
+        let (contained, added, redundant_filtered, source1_short_added, source2_added) =
             append_selected_proper_mate_singleton_tip_variants(
                 vec![parent, container],
+                &[],
                 &[],
                 &solid,
                 &singletons,
@@ -14628,6 +14924,7 @@ mod tests {
             );
         assert_eq!(added, 0);
         assert_eq!(redundant_filtered, 1);
+        assert_eq!(source1_short_added, 0);
         assert_eq!(source2_added, 0);
         assert_eq!(contained.len(), 2);
     }
@@ -14658,7 +14955,7 @@ mod tests {
                 added_bases: suffix.len(),
             }
         };
-        let target_ladder = ProperMateSingletonTipSource2Candidate {
+        let target_ladder = ProperMateSingletonTipLadderCandidate {
             candidate_index: 0,
             gene: "MinTx_c0_g1".to_string(),
             source_path: "MinTx_c0_g1_i1+,MinTx_c0_g2_i1+".to_string(),
@@ -14667,7 +14964,7 @@ mod tests {
             terminal: terminal(sequence.clone()),
         };
         let same_path_seq = sequence[3..].to_vec();
-        let same_path = ProperMateSingletonTipSource2Candidate {
+        let same_path = ProperMateSingletonTipLadderCandidate {
             candidate_index: 1,
             gene: target_ladder.gene.clone(),
             source_path: target_ladder.source_path.clone(),
@@ -14676,7 +14973,7 @@ mod tests {
             terminal: terminal(same_path_seq),
         };
         let other_path_seq = sequence[6..].to_vec();
-        let other_path = ProperMateSingletonTipSource2Candidate {
+        let other_path = ProperMateSingletonTipLadderCandidate {
             candidate_index: 2,
             gene: target_ladder.gene.clone(),
             source_path: "MinTx_c0_g2_i1-,MinTx_c0_g3_i1-".to_string(),
@@ -14685,14 +14982,14 @@ mod tests {
             terminal: terminal(other_path_seq),
         };
 
-        let insufficient = select_proper_mate_singleton_tip_source2_ladders(&[
-            target_ladder.clone(),
-            other_path.clone(),
-        ]);
+        let two_candidates = [target_ladder.clone(), other_path.clone()];
+        let insufficient = select_proper_mate_singleton_tip_ladders(&two_candidates, 95, 2, 2);
         assert!(insufficient.is_empty());
+        let source1_short = select_proper_mate_singleton_tip_ladders(&two_candidates, 95, 1, 2);
+        assert_eq!(source1_short, HashSet::from([0]));
 
         let ladder = vec![target_ladder.clone(), same_path, other_path];
-        let accepted_indices = select_proper_mate_singleton_tip_source2_ladders(&ladder);
+        let accepted_indices = select_proper_mate_singleton_tip_ladders(&ladder, 95, 2, 2);
         assert_eq!(accepted_indices, HashSet::from([0]));
         let accepted = HashMap::from([(
             target_ladder.candidate_index,
@@ -14710,7 +15007,89 @@ mod tests {
             component: "MinTx_c0".to_string(),
             isoform: 7,
         };
-        let source2_variants = collect_selected_proper_mate_singleton_tip_source2_variants(
+        let mut corroborator = target.clone();
+        corroborator.name = "MinTx_c0_g1_i8".to_string();
+        corroborator.header = corroborator.name.clone();
+        corroborator.seq = sequence[3..].to_vec();
+        corroborator.isoform = 8;
+        let raw_candidates = [
+            ComponentSpanningPath {
+                component: target.component.clone(),
+                seq: sequence.clone(),
+                members: vec![format!("{}+", target.name)],
+            },
+            ComponentSpanningPath {
+                component: corroborator.component.clone(),
+                seq: corroborator.seq.clone(),
+                members: vec![format!("{}+", corroborator.name)],
+            },
+        ];
+        let source1_support = [
+            ProperMateSupport {
+                raw: 16,
+                unique: 15,
+                fractional: 16_250_000,
+            },
+            ProperMateSupport {
+                raw: 16,
+                unique: 14,
+                fractional: 16_000_000,
+            },
+        ];
+        let source1_genes = [Some(target.gene.clone()), Some(target.gene.clone())];
+        let source1_sources = [target.clone(), corroborator.clone()];
+        let (source1_accepted, candidate_variants, accepted_variants) =
+            collect_component_spanning_proper_mate_singleton_tip_source1_short_ladders(
+                &raw_candidates,
+                &source1_support,
+                &source1_genes,
+                &source1_sources,
+                &solid,
+                &singletons,
+                k,
+            );
+        assert_eq!(candidate_variants, 2);
+        assert_eq!(accepted_variants, 1);
+        assert!(source1_accepted.contains_key(&0));
+
+        let mut foreign_sources = source1_sources.clone();
+        for source in &mut foreign_sources {
+            source.gene = "MinTx_c0_g9".to_string();
+        }
+        let (foreign_accepted, candidate_variants, accepted_variants) =
+            collect_component_spanning_proper_mate_singleton_tip_source1_short_ladders(
+                &raw_candidates,
+                &source1_support,
+                &source1_genes,
+                &foreign_sources,
+                &solid,
+                &singletons,
+                k,
+            );
+        assert!(foreign_accepted.is_empty());
+        assert_eq!(candidate_variants, 0);
+        assert_eq!(accepted_variants, 0);
+
+        let source1_short_variants = collect_raw_proper_mate_singleton_tip_ladder_variants(
+            &raw_candidates,
+            &source1_support,
+            &source1_genes,
+            &source1_sources,
+            &source1_accepted,
+            &solid,
+            &singletons,
+            k,
+        );
+        assert_eq!(source1_short_variants.len(), 1);
+        assert!(source1_short_variants[0]
+            .0
+            .header
+            .contains("component_spanning_proper_mate_source1_short_ladder_candidate=1"));
+        assert!(source1_short_variants[0]
+            .0
+            .header
+            .contains("proper_mate_fractional_support=16250000"));
+        let source2_variants = collect_selected_proper_mate_singleton_tip_ladder_variants(
             &[target.clone()],
             &accepted,
             &solid,
@@ -14719,21 +15098,40 @@ mod tests {
         );
         assert_eq!(source2_variants.len(), 1);
         assert_eq!(source2_variants[0].0.name, target.name);
-        let (records, added, redundant_filtered, source2_added) =
+        let (records, added, redundant_filtered, source1_short_added, source2_added) =
             append_selected_proper_mate_singleton_tip_variants(
                 Vec::new(),
+                &[],
                 &source2_variants,
                 &solid,
                 &singletons,
                 k,
             );
         assert_eq!(added, 1);
+        assert_eq!(source1_short_added, 0);
         assert_eq!(source2_added, 1);
         assert_eq!(redundant_filtered, 0);
         assert_eq!(records.len(), 1);
         assert!(records[0]
             .header
             .contains("singleton_tip_source2_nested_ladder=1"));
+
+        let (records, added, redundant_filtered, source1_short_added, source2_added) =
+            append_selected_proper_mate_singleton_tip_variants(
+                Vec::new(),
+                &source1_short_variants,
+                &[],
+                &solid,
+                &singletons,
+                k,
+            );
+        assert_eq!(added, 1);
+        assert_eq!(source1_short_added, 1);
+        assert_eq!(source2_added, 0);
+        assert_eq!(redundant_filtered, 0);
+        assert!(records[0]
+            .header
+            .contains("singleton_tip_source1_short_nested_ladder=1"));
     }
 
     #[test]

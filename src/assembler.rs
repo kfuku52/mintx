@@ -130,6 +130,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_proper_mate_singleton_tip_variants: bool,
 
+    /// Disable short one-source singleton-tip rescue corroborated by another source path.
+    #[arg(long)]
+    pub no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: bool,
+
     /// Disable source2 singleton-tip rescue unless a nested multi-path ladder corroborates it.
     #[arg(long)]
     pub no_continuous_full_proper_mate_singleton_tip_source2_ladders: bool,
@@ -3749,6 +3753,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             continuous_full_read_unitig_terminals_enabled(&args),
             continuous_full_proper_mate_additive_enabled(&args),
             continuous_full_proper_mate_singleton_tip_variants_enabled(&args),
+            continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(&args),
             continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args),
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args),
             args.continuous_full_candidates_out.as_deref(),
@@ -3887,6 +3892,13 @@ fn continuous_full_proper_mate_singleton_tip_variants_enabled(args: &AssembleArg
 fn continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(args: &AssembleArgs) -> bool {
     continuous_full_proper_mate_singleton_tip_variants_enabled(args)
         && !args.no_continuous_full_proper_mate_singleton_tip_source2_ladders
+}
+
+fn continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(
+    args: &AssembleArgs,
+) -> bool {
+    continuous_full_proper_mate_singleton_tip_variants_enabled(args)
+        && !args.no_continuous_full_proper_mate_singleton_tip_source1_short_ladders
 }
 
 fn continuous_full_final_incumbent_dominant_terminal_variants_enabled(args: &AssembleArgs) -> bool {
@@ -44257,6 +44269,7 @@ mod tests {
         assert!(continuous_full_proper_mate_singleton_tip_variants_enabled(
             &args
         ));
+        assert!(continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(&args));
         assert!(continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args));
         assert!(continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args));
 
@@ -44287,6 +44300,11 @@ mod tests {
         assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
             &disabled_args
         ));
+        assert!(
+            !continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(
+                &disabled_args
+            )
+        );
         assert!(!continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&disabled_args));
         assert!(
             !continuous_full_final_incumbent_dominant_terminal_variants_enabled(&disabled_args)
@@ -44319,6 +44337,11 @@ mod tests {
         assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
             &proper_disabled_args
         ));
+        assert!(
+            !continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(
+                &proper_disabled_args
+            )
+        );
         assert!(
             !continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
                 &proper_disabled_args
@@ -44355,6 +44378,11 @@ mod tests {
             &singleton_tip_disabled_args
         ));
         assert!(
+            !continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(
+                &singleton_tip_disabled_args
+            )
+        );
+        assert!(
             !continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
                 &singleton_tip_disabled_args
             )
@@ -44389,6 +44417,38 @@ mod tests {
         assert!(
             !continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
                 &source2_disabled_args
+            )
+        );
+
+        let source1_short_disabled_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                    "--no-continuous-full-proper-mate-singleton-tip-source1-short-ladders",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(continuous_full_proper_mate_singleton_tip_variants_enabled(
+            &source1_short_disabled_args
+        ));
+        assert!(
+            !continuous_full_proper_mate_singleton_tip_source1_short_ladders_enabled(
+                &source1_short_disabled_args
+            )
+        );
+        assert!(
+            continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
+                &source1_short_disabled_args
             )
         );
 
@@ -49352,6 +49412,7 @@ mod tests {
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
             no_continuous_full_proper_mate_singleton_tip_variants: false,
+            no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: false,
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
@@ -49699,6 +49760,7 @@ mod tests {
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
             no_continuous_full_proper_mate_singleton_tip_variants: false,
+            no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: false,
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
@@ -50060,6 +50122,7 @@ mod tests {
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
             no_continuous_full_proper_mate_singleton_tip_variants: false,
+            no_continuous_full_proper_mate_singleton_tip_source1_short_ladders: false,
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
