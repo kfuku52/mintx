@@ -1,5 +1,12 @@
 # Cycle943: defer source-path compaction to the final budget
 
+> Cycle944 terminology correction: the six-dataset and all-tool rows below
+> used the explicit unitig-plus-standalone-stitch pipeline, so `MinTx default`
+> should be read as `MinTx high-recall stitch`, not the option-free product
+> default. The `exact full 1-record` column is `path_full_recall` (truth fully
+> contained in one record), not strict output equality; Cycle944 reports both
+> `path_exact_recall` and `path_full_recall` explicitly.
+
 Cycle942 let every surviving pre-budget unit compete for the fixed final
 record slots. A fresh candidate audit found that an older source-path
 compaction still removed useful paths before that competition. Cycle943

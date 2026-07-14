@@ -27423,3 +27423,36 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 944: post-selection terminal source rejoin
+
+Cycle944 adds the opt-in
+`--component-spanning-terminal-source-rejoin` pass to the explicit
+component-spanning stitch pipeline. After all final selection and evidence
+budgeting, it tests one unused same-component, same-gene source at either
+exact-k terminal, rescans ordered proper mates, and replaces the selected
+parent only when raw support rises by at least five. It does not add an output
+record.
+
+On the fixed Arabidopsis/yeast seeds 1-3 panel, five replacements raise
+`>=90%` best-one-record recovery from `0.446667` to `0.456667` and mean best
+one-record coverage from `0.591057` to `0.592293`. Strict exact-sequence and
+full-one-record recovery are unchanged at `0.010000` and `0.026667`;
+full+contained rises from `0.453333` to `0.456667`. Records, gene groups,
+chimeric records, and uncontained records remain `293`, `271`, `44`, and `48`.
+Average stitch time rises from `6.423` to `6.723` seconds and mean peak RSS
+from `67.6` to `70.5` MB, so the feature remains opt-in.
+
+Cycle944 also corrects benchmark terminology. The Cycle939-Cycle943 rows
+labelled `MinTx default` used the explicit unitig-plus-standalone-stitch
+pipeline and are now called `MinTx high-recall stitch`. The current product
+default output/profile uses `primary_output_mode=continuous-full` with
+`component_preset=degraded-recall-full-chase-noisy`; `MinTx precise` uses
+`component_preset=degraded-recall`. All MinTx resource rows share the explicit
+low-RAM `--counter bucket` backend and simulated-input `--revcomp-right` flag.
+On fresh Arabidopsis seed1 plus yeast seed1, product-default profile and
+precise finish in `2.790` and `2.720` aggregate
+seconds with `54.1` and `48.1` MB maximum RSS, while the two-stage stitch takes
+`15.680` seconds and `82.8` MB. The complete metric definitions, six-seed
+table, correctly labelled Trinity/rnaSPAdes/RNA-Bloom comparison, and commands
+are in `docs/cycle944_terminal_source_rejoin.md`.

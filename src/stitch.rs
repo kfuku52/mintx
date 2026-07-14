@@ -142,6 +142,11 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_singleton_terminal_extended_candidates",
     "component_spanning_singleton_terminal_prefix_bases",
     "component_spanning_singleton_terminal_suffix_bases",
+    "component_spanning_terminal_source_rejoin",
+    "component_spanning_terminal_source_rejoin_min_support_gain",
+    "component_spanning_terminal_source_rejoined_candidates",
+    "component_spanning_terminal_source_rejoin_prefix_bases",
+    "component_spanning_terminal_source_rejoin_suffix_bases",
     "component_spanning_completed_paths",
     "component_spanning_productive_starts",
     "component_spanning_path_cap_rebalanced",
@@ -479,6 +484,12 @@ pub struct StitchArgs {
     /// Maximum bases added to either side of a component-spanning candidate.
     #[arg(long, default_value_t = 1600)]
     pub component_spanning_singleton_terminal_max_bases: usize,
+    /// Replace a selected path with a better-supported exact-k rejoin to one unused same-gene source.
+    #[arg(long)]
+    pub component_spanning_terminal_source_rejoin: bool,
+    /// Minimum proper-mate support gained before replacing a selected path with a terminal source rejoin.
+    #[arg(long, default_value_t = 5)]
+    pub component_spanning_terminal_source_rejoin_min_support_gain: u32,
     /// Add component-spanning candidates ranked by ordered proper-mate support.
     #[arg(long)]
     pub component_spanning_proper_mate_selection: bool,
@@ -825,6 +836,15 @@ struct ComponentSpanningPath {
 }
 
 #[derive(Clone, Debug)]
+struct FinalTerminalSourceRejoin {
+    parent: usize,
+    source: String,
+    prefix: bool,
+    added_bases: usize,
+    path: ComponentSpanningPath,
+}
+
+#[derive(Clone, Debug)]
 struct SpanningOrientedRecord {
     record: usize,
     reverse: bool,
@@ -915,6 +935,9 @@ struct ComponentSpanningStats {
     singleton_terminal_extended_candidates: usize,
     singleton_terminal_prefix_bases: usize,
     singleton_terminal_suffix_bases: usize,
+    terminal_source_rejoined_candidates: usize,
+    terminal_source_rejoin_prefix_bases: usize,
+    terminal_source_rejoin_suffix_bases: usize,
     completed_paths: usize,
     productive_starts: usize,
     path_cap_rebalanced: bool,
@@ -1090,6 +1113,8 @@ pub(crate) fn run_continuous_full(
         component_spanning_singleton_terminal_walk: false,
         component_spanning_singleton_terminal_max_edges: 80,
         component_spanning_singleton_terminal_max_bases: 1600,
+        component_spanning_terminal_source_rejoin: false,
+        component_spanning_terminal_source_rejoin_min_support_gain: 5,
         component_spanning_proper_mate_selection: false,
         component_spanning_proper_mate_rank_mode: ProperMateRankMode::Raw,
         component_spanning_proper_mate_min_span: 180,
@@ -1810,6 +1835,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     );
+    if args.component_spanning_terminal_source_rejoin {
+        let (rejoined, replaced, prefix_bases, suffix_bases) =
+            apply_final_terminal_source_rejoins(final_records, &records, &args)?;
+        final_records = rejoined;
+        component_spanning_stats.terminal_source_rejoined_candidates = replaced;
+        component_spanning_stats.terminal_source_rejoin_prefix_bases = prefix_bases;
+        component_spanning_stats.terminal_source_rejoin_suffix_bases = suffix_bases;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -1981,6 +2014,22 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     }
     if args.component_spanning_singleton_terminal_walk && !args.component_spanning_read_unitigs {
         bail!("--component-spanning-singleton-terminal-walk requires --component-spanning-read-unitigs");
+    }
+    if args.component_spanning_terminal_source_rejoin
+        && !args.component_spanning_singleton_terminal_walk
+    {
+        bail!(
+            "--component-spanning-terminal-source-rejoin requires \
+             --component-spanning-singleton-terminal-walk"
+        );
+    }
+    if args.component_spanning_terminal_source_rejoin
+        && !args.component_spanning_proper_mate_selection
+    {
+        bail!(
+            "--component-spanning-terminal-source-rejoin requires \
+             --component-spanning-proper-mate-selection"
+        );
     }
     if args.component_spanning_read_unitigs
         && args.component_spanning_candidates_out.is_none()
@@ -8878,6 +8927,205 @@ fn add_component_spanning_proper_mate_candidates(
     )
 }
 
+fn collect_final_terminal_source_rejoins(
+    records: &[Record],
+    sources: &[Record],
+    k: usize,
+) -> Vec<FinalTerminalSourceRejoin> {
+    if k == 0 {
+        return Vec::new();
+    }
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut sources_by_gene = HashMap::<(&str, &str), Vec<&Record>>::new();
+    for source in sources {
+        sources_by_gene
+            .entry((source.component.as_str(), source.gene.as_str()))
+            .or_default()
+            .push(source);
+    }
+    let mut candidates = Vec::<FinalTerminalSourceRejoin>::new();
+    for (parent, record) in records.iter().enumerate() {
+        if record.seq.len() < k
+            || !record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+            || header_usize(&record.header, "proper_mate_support=").is_none()
+        {
+            continue;
+        }
+        let Some(source_path) = header_value(&record.header, "proper_mate_source_path") else {
+            continue;
+        };
+        let used_sources = source_path
+            .split(',')
+            .map(|member| member.trim_end_matches(['+', '-']))
+            .collect::<HashSet<_>>();
+        let Some(gene_sources) =
+            sources_by_gene.get(&(record.component.as_str(), record.gene.as_str()))
+        else {
+            continue;
+        };
+        for &source in gene_sources {
+            if used_sources.contains(source.name.as_str()) || source.seq.len() <= k {
+                continue;
+            }
+            let reverse_source = dna::revcomp(&source.seq);
+            for (reverse, source_seq) in [
+                (false, source.seq.as_slice()),
+                (true, reverse_source.as_slice()),
+            ] {
+                if contains(&record.seq, &source_seq) {
+                    continue;
+                }
+                let oriented_source = format!("{}{}", source.name, if reverse { '-' } else { '+' });
+                if source_seq[source_seq.len() - k..] == record.seq[..k] {
+                    let mut seq = Vec::with_capacity(source_seq.len() + record.seq.len() - k);
+                    seq.extend_from_slice(&source_seq[..source_seq.len() - k]);
+                    seq.extend_from_slice(&record.seq);
+                    if seen.insert(canonical_sequence(&seq)) {
+                        candidates.push(FinalTerminalSourceRejoin {
+                            parent,
+                            source: oriented_source.clone(),
+                            prefix: true,
+                            added_bases: source_seq.len() - k,
+                            path: ComponentSpanningPath {
+                                component: record.component.clone(),
+                                seq,
+                                members: Vec::new(),
+                            },
+                        });
+                    }
+                }
+                if record.seq[record.seq.len() - k..] == source_seq[..k] {
+                    let mut seq = Vec::with_capacity(record.seq.len() + source_seq.len() - k);
+                    seq.extend_from_slice(&record.seq);
+                    seq.extend_from_slice(&source_seq[k..]);
+                    if seen.insert(canonical_sequence(&seq)) {
+                        candidates.push(FinalTerminalSourceRejoin {
+                            parent,
+                            source: oriented_source,
+                            prefix: false,
+                            added_bases: source_seq.len() - k,
+                            path: ComponentSpanningPath {
+                                component: record.component.clone(),
+                                seq,
+                                members: Vec::new(),
+                            },
+                        });
+                    }
+                }
+            }
+        }
+    }
+    candidates
+}
+
+fn replace_header_value(header: &str, key: &str, value: &str) -> String {
+    let marker = format!("{key}=");
+    let mut replaced = false;
+    let mut fields = header
+        .split_whitespace()
+        .map(|field| {
+            if field.starts_with(&marker) {
+                replaced = true;
+                format!("{key}={value}")
+            } else {
+                field.to_string()
+            }
+        })
+        .collect::<Vec<_>>();
+    if !replaced {
+        fields.push(format!("{key}={value}"));
+    }
+    fields.join(" ")
+}
+
+fn apply_final_terminal_source_rejoins(
+    mut records: Vec<Record>,
+    sources: &[Record],
+    args: &StitchArgs,
+) -> Result<(Vec<Record>, usize, usize, usize)> {
+    let candidates = collect_final_terminal_source_rejoins(&records, sources, args.k);
+    if candidates.is_empty() {
+        return Ok((records, 0, 0, 0));
+    }
+    let paths = candidates
+        .iter()
+        .map(|candidate| candidate.path.clone())
+        .collect::<Vec<_>>();
+    let genes = candidates
+        .iter()
+        .map(|candidate| Some(records[candidate.parent].gene.clone()))
+        .collect::<Vec<_>>();
+    let (support, _, _, _) = score_component_spanning_proper_mates(args, &paths, &genes, false)?;
+    let mut best = BTreeMap::<usize, usize>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let parent_support = header_usize(&records[candidate.parent].header, "proper_mate_support=")
+            .unwrap_or(0) as u32;
+        if support[index].raw
+            < parent_support
+                .saturating_add(args.component_spanning_terminal_source_rejoin_min_support_gain)
+        {
+            continue;
+        }
+        let replace = best.get(&candidate.parent).is_none_or(|&prior| {
+            support[index]
+                .raw
+                .cmp(&support[prior].raw)
+                .then_with(|| support[index].fractional.cmp(&support[prior].fractional))
+                .then_with(|| candidates[prior].added_bases.cmp(&candidate.added_bases))
+                .then_with(|| candidates[prior].path.seq.cmp(&candidate.path.seq))
+                == Ordering::Greater
+        });
+        if replace {
+            best.insert(candidate.parent, index);
+        }
+    }
+
+    let mut prefix_bases = 0_usize;
+    let mut suffix_bases = 0_usize;
+    for (parent, index) in &best {
+        let candidate = &candidates[*index];
+        let count = support[*index];
+        let record = &mut records[*parent];
+        let parent_support = header_usize(&record.header, "proper_mate_support=").unwrap_or(0);
+        let old_path = header_value(&record.header, "proper_mate_source_path").unwrap_or_default();
+        let source_path = if candidate.prefix {
+            format!("{},{}", candidate.source, old_path)
+        } else {
+            format!("{},{}", old_path, candidate.source)
+        };
+        record.header = replace_header_value(
+            &record.header,
+            "proper_mate_support",
+            &count.raw.to_string(),
+        );
+        record.header =
+            replace_header_value(&record.header, "proper_mate_source_path", &source_path);
+        record.header.push_str(&format!(
+            " component_spanning_terminal_source_rejoin=1 \
+             terminal_source_rejoin_side={} terminal_source_rejoin_source={} \
+             terminal_source_rejoin_parent_support={} terminal_source_rejoin_support={} \
+             terminal_source_rejoin_added_bases={}",
+            if candidate.prefix { "prefix" } else { "suffix" },
+            candidate.source,
+            parent_support,
+            count.raw,
+            candidate.added_bases,
+        ));
+        record.seq = candidate.path.seq.clone();
+        if candidate.prefix {
+            prefix_bases += candidate.added_bases;
+        } else {
+            suffix_bases += candidate.added_bases;
+        }
+    }
+    Ok((records, best.len(), prefix_bases, suffix_bases))
+}
+
 fn header_usize(header: &str, key: &str) -> Option<usize> {
     header
         .split_whitespace()
@@ -9958,6 +10206,18 @@ fn write_summary(
             .to_string(),
         component_spanning
             .singleton_terminal_suffix_bases
+            .to_string(),
+        py_bool(args.component_spanning_terminal_source_rejoin).to_string(),
+        args.component_spanning_terminal_source_rejoin_min_support_gain
+            .to_string(),
+        component_spanning
+            .terminal_source_rejoined_candidates
+            .to_string(),
+        component_spanning
+            .terminal_source_rejoin_prefix_bases
+            .to_string(),
+        component_spanning
+            .terminal_source_rejoin_suffix_bases
             .to_string(),
         component_spanning.completed_paths.to_string(),
         component_spanning.productive_starts.to_string(),
@@ -13021,11 +13281,35 @@ mod tests {
             seq: truth[6..truth.len() - 3].to_vec(),
             members: Vec::new(),
         }];
-        assert_eq!(
-            extend_component_spanning_candidate_terminals(&mut candidates, &counts, k, 4, 100),
-            (1, 6, 3)
-        );
+        let (extended, prefix, suffix) =
+            extend_component_spanning_candidate_terminals(&mut candidates, &counts, k, 4, 100);
+        assert_eq!((extended, prefix, suffix), (1, 6, 3));
         assert_eq!(candidates[0].seq, truth);
+    }
+
+    #[test]
+    fn terminal_source_rejoin_adds_one_unused_same_gene_source() {
+        let k = 3;
+        let mut anchor = test_group_record("MinTx_c0_g1_i1", b"GGGTTTAAA");
+        anchor.gene = "MinTx_c0_g1".to_string();
+        let mut right = test_group_record("MinTx_c0_g1_i2", b"AAACCCGGT");
+        right.gene = anchor.gene.clone();
+        let mut foreign = test_group_record("MinTx_c0_g2_i1", b"AAATTTCCC");
+        foreign.gene = "MinTx_c0_g2".to_string();
+        let mut parent = anchor.clone();
+        parent.header = format!(
+            "{} component_spanning_proper_mate_selected=1 proper_mate_support=10 \
+             proper_mate_source_path={}+",
+            parent.name, anchor.name
+        );
+        let candidates =
+            collect_final_terminal_source_rejoins(&[parent], &[anchor, right.clone(), foreign], k);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].parent, 0);
+        assert_eq!(candidates[0].source, "MinTx_c0_g1_i2+");
+        assert!(!candidates[0].prefix);
+        assert_eq!(candidates[0].added_bases, right.seq.len() - k);
+        assert_eq!(candidates[0].path.seq, b"GGGTTTAAACCCGGT");
     }
 
     #[test]
