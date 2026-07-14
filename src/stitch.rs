@@ -35,6 +35,8 @@ const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_OVERLAP_BASES: usize = 1
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_SUPPORT: u32 = 1;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT: u32 = 2;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES: usize = 100;
+const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS: usize = 4;
+const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES: usize = 300;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS: usize = 4;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
@@ -259,11 +261,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_incumbent_read_overhang_max_added_bases",
     "component_spanning_final_incumbent_read_overhang_max_iterations",
     "component_spanning_final_incumbent_short_mate_read_overhangs",
+    "component_spanning_final_incumbent_long_read_overhangs",
+    "component_spanning_final_incumbent_long_read_overhang_min_read_lengths",
+    "component_spanning_final_incumbent_long_read_overhang_max_added_bases",
     "component_spanning_final_incumbent_read_overhang_min_record_bases",
     "component_spanning_final_incumbent_read_overhang_scan_passes",
     "component_spanning_final_incumbent_read_overhang_eligible_records",
     "component_spanning_final_incumbent_read_overhang_short_eligible_records",
     "component_spanning_final_incumbent_read_overhang_short_mate_activated_records",
+    "component_spanning_final_incumbent_read_overhang_long_eligible_records",
+    "component_spanning_final_incumbent_read_overhang_long_chain_records",
+    "component_spanning_final_incumbent_read_overhang_long_chain_extra_prefix_bases",
+    "component_spanning_final_incumbent_read_overhang_long_chain_extra_suffix_bases",
     "component_spanning_final_incumbent_read_overhang_extended_records",
     "component_spanning_final_incumbent_read_overhang_prefix_bases",
     "component_spanning_final_incumbent_read_overhang_suffix_bases",
@@ -655,6 +664,9 @@ pub struct StitchArgs {
     /// Admit short native incumbents only after paired-mate source corroboration.
     #[arg(long)]
     pub component_spanning_final_incumbent_short_mate_read_overhangs: bool,
+    /// Allow exact overhang chains up to 300 bases for incumbents at least four reads long.
+    #[arg(long)]
+    pub component_spanning_final_incumbent_long_read_overhangs: bool,
     /// Rescue short one-source singleton-tip variants corroborated by another source path.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
@@ -1185,6 +1197,10 @@ struct FinalReadOverhangExtensionResult {
     scan_passes: usize,
     short_eligible_records: usize,
     short_mate_activated_records: usize,
+    long_eligible_records: usize,
+    long_chain_records: usize,
+    long_chain_extra_prefix_bases: usize,
+    long_chain_extra_suffix_bases: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1251,6 +1267,10 @@ struct ComponentSpanningStats {
     final_incumbent_read_overhang_scan_passes: usize,
     final_incumbent_read_overhang_short_eligible_records: usize,
     final_incumbent_read_overhang_short_mate_activated_records: usize,
+    final_incumbent_read_overhang_long_eligible_records: usize,
+    final_incumbent_read_overhang_long_chain_records: usize,
+    final_incumbent_read_overhang_long_chain_extra_prefix_bases: usize,
+    final_incumbent_read_overhang_long_chain_extra_suffix_bases: usize,
     proper_mate_singleton_tip_source1_short_candidate_variants: usize,
     proper_mate_singleton_tip_source1_short_accepted_variants: usize,
     proper_mate_singleton_tip_source1_short_records: usize,
@@ -1376,6 +1396,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_final_incumbent_read_overhangs: bool,
     component_spanning_final_incumbent_read_overhang_max_iterations: usize,
     component_spanning_final_incumbent_short_mate_read_overhangs: bool,
+    component_spanning_final_incumbent_long_read_overhangs: bool,
     component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
     component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
     component_spanning_final_incumbent_dominant_terminal_variants: bool,
@@ -1448,6 +1469,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_incumbent_read_overhangs,
         component_spanning_final_incumbent_read_overhang_max_iterations,
         component_spanning_final_incumbent_short_mate_read_overhangs,
+        component_spanning_final_incumbent_long_read_overhangs,
         component_spanning_proper_mate_singleton_tip_source1_short_ladders,
         component_spanning_proper_mate_singleton_tip_source2_ladders,
         component_spanning_final_incumbent_dominant_terminal_variants,
@@ -2397,6 +2419,10 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             scan_passes,
             short_eligible_records,
             short_mate_activated_records,
+            long_eligible_records,
+            long_chain_records,
+            long_chain_extra_prefix_bases,
+            long_chain_extra_suffix_bases,
         } = extend_final_incumbent_read_overhangs(
             final_records,
             &args.left,
@@ -2408,6 +2434,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &component_read_kmer_counts,
             args.component_spanning_final_incumbent_read_overhang_max_iterations,
             args.component_spanning_final_incumbent_short_mate_read_overhangs,
+            args.component_spanning_final_incumbent_long_read_overhangs,
         )?;
         final_records = extended;
         component_spanning_stats.final_incumbent_read_overhang_eligible_records = eligible_records;
@@ -2419,6 +2446,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             short_eligible_records;
         component_spanning_stats.final_incumbent_read_overhang_short_mate_activated_records =
             short_mate_activated_records;
+        component_spanning_stats.final_incumbent_read_overhang_long_eligible_records =
+            long_eligible_records;
+        component_spanning_stats.final_incumbent_read_overhang_long_chain_records =
+            long_chain_records;
+        component_spanning_stats.final_incumbent_read_overhang_long_chain_extra_prefix_bases =
+            long_chain_extra_prefix_bases;
+        component_spanning_stats.final_incumbent_read_overhang_long_chain_extra_suffix_bases =
+            long_chain_extra_suffix_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -10683,6 +10718,7 @@ fn extend_final_incumbent_read_overhangs(
     solid_read_kmers: &HashMap<u64, u32>,
     max_iterations: usize,
     short_mate_read_overhangs: bool,
+    long_read_overhangs: bool,
 ) -> Result<FinalReadOverhangExtensionResult> {
     let min_record_bases = observed_read_length
         .saturating_add(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES);
@@ -10713,6 +10749,18 @@ fn extend_final_incumbent_read_overhangs(
                 && right.is_some()
         })
         .collect::<Vec<_>>();
+    let long_min_record_bases = observed_read_length
+        .saturating_mul(CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS);
+    let long_eligible = records
+        .iter()
+        .enumerate()
+        .map(|(index, record)| {
+            long_read_overhangs
+                && observed_read_length > 0
+                && native_longest[index]
+                && record.seq.len() >= long_min_record_bases
+        })
+        .collect::<Vec<_>>();
     let eligible = records
         .iter()
         .enumerate()
@@ -10732,6 +10780,10 @@ fn extend_final_incumbent_read_overhangs(
             scan_passes: 0,
             short_eligible_records: 0,
             short_mate_activated_records: 0,
+            long_eligible_records: 0,
+            long_chain_records: 0,
+            long_chain_extra_prefix_bases: 0,
+            long_chain_extra_suffix_bases: 0,
         });
     }
 
@@ -10780,6 +10832,11 @@ fn extend_final_incumbent_read_overhangs(
         scan_passes += 1;
         let mut changed = false;
         for index in eligible.iter().copied() {
+            let max_added_bases = if long_eligible[index] {
+                CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES
+            } else {
+                CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
+            };
             let (prefix, prefix_mate_source_support) = candidates[index]
                 .prefix
                 .last_key_value()
@@ -10792,9 +10849,7 @@ fn extend_final_incumbent_read_overhangs(
                 k,
                 solid_read_kmers,
             );
-            if prefix_bases[index].saturating_add(prefix.len())
-                > CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
-            {
+            if prefix_bases[index].saturating_add(prefix.len()) > max_added_bases {
                 prefix.clear();
             }
             let (suffix, suffix_mate_source_support) = candidates[index]
@@ -10809,9 +10864,7 @@ fn extend_final_incumbent_read_overhangs(
                 k,
                 solid_read_kmers,
             );
-            if suffix_bases[index].saturating_add(suffix.len())
-                > CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
-            {
+            if suffix_bases[index].saturating_add(suffix.len()) > max_added_bases {
                 suffix.clear();
             }
             let requires_mate_validation = !mate_validated[index];
@@ -10867,7 +10920,25 @@ fn extend_final_incumbent_read_overhangs(
                 .header
                 .push_str(" read_overhang_short_mate_activated=1");
         }
+        if prefix_bases[index] > CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
+            || suffix_bases[index] > CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
+        {
+            record.header.push_str(&format!(
+                " read_overhang_long_chain=1 read_overhang_long_min_record_bases={} \
+                 read_overhang_max_added_bases={}",
+                long_min_record_bases,
+                CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES,
+            ));
+        }
     }
+    let long_chain_records = eligible
+        .iter()
+        .filter(|&&index| {
+            prefix_bases[index] > CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
+                || suffix_bases[index]
+                    > CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES
+        })
+        .count();
     Ok(FinalReadOverhangExtensionResult {
         records,
         eligible_records: eligible.len(),
@@ -10880,6 +10951,20 @@ fn extend_final_incumbent_read_overhangs(
             .iter()
             .filter(|&&activated| activated)
             .count(),
+        long_eligible_records: long_eligible.iter().filter(|&&long| long).count(),
+        long_chain_records,
+        long_chain_extra_prefix_bases: prefix_bases
+            .iter()
+            .map(|&bases| {
+                bases.saturating_sub(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES)
+            })
+            .sum(),
+        long_chain_extra_suffix_bases: suffix_bases
+            .iter()
+            .map(|&bases| {
+                bases.saturating_sub(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES)
+            })
+            .sum(),
     })
 }
 
@@ -12978,6 +13063,9 @@ fn write_summary(
         args.component_spanning_final_incumbent_read_overhang_max_iterations
             .to_string(),
         py_bool(args.component_spanning_final_incumbent_short_mate_read_overhangs).to_string(),
+        py_bool(args.component_spanning_final_incumbent_long_read_overhangs).to_string(),
+        CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS.to_string(),
+        CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES.to_string(),
         read_anchor_stats
             .observed_read_length
             .saturating_add(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES)
@@ -12993,6 +13081,18 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_incumbent_read_overhang_short_mate_activated_records
+            .to_string(),
+        component_spanning
+            .final_incumbent_read_overhang_long_eligible_records
+            .to_string(),
+        component_spanning
+            .final_incumbent_read_overhang_long_chain_records
+            .to_string(),
+        component_spanning
+            .final_incumbent_read_overhang_long_chain_extra_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_incumbent_read_overhang_long_chain_extra_suffix_bases
             .to_string(),
         component_spanning
             .final_incumbent_read_overhang_extended_records
@@ -16754,6 +16854,7 @@ mod tests {
             scan_passes,
             short_eligible_records,
             short_mate_activated_records,
+            ..
         } = extend_final_incumbent_read_overhangs(
             original.clone(),
             &path,
@@ -16764,6 +16865,7 @@ mod tests {
             k,
             &solid,
             CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
             false,
         )
         .expect("extend final incumbent");
@@ -16787,6 +16889,96 @@ mod tests {
         for index in 1..records.len() {
             assert_eq!(records[index].seq, original[index].seq);
         }
+    }
+
+    #[test]
+    fn long_final_incumbent_can_chain_past_the_conservative_added_base_cap() {
+        let mut state = 0x5a17_91d3_u32;
+        let full = (0..720)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let record = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 selection_source=incumbent"
+                .to_string(),
+            seq: full[120..].to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let reads = [90, 60, 30, 0]
+            .into_iter()
+            .map(|start| full[start..start + 150].to_vec())
+            .collect::<Vec<_>>();
+        let path = std::env::temp_dir().join(format!(
+            "mintx-long-read-overhang-{}-{}.fa",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        ));
+        let fasta = reads
+            .iter()
+            .enumerate()
+            .map(|(index, read)| format!(">read{}\n{}\n", index + 1, String::from_utf8_lossy(read)))
+            .collect::<String>();
+        std::fs::write(&path, fasta).expect("write long-overhang reads");
+        let k = 9;
+        let mut solid = HashMap::<u64, u32>::new();
+        for read in &reads {
+            for window in read.windows(k) {
+                let encoded = dna::encode_kmer(window).expect("test read is DNA");
+                solid.insert(canonical_kmer_code(encoded, k), 2);
+            }
+        }
+
+        let conservative = extend_final_incumbent_read_overhangs(
+            vec![record.clone()],
+            &path,
+            None,
+            false,
+            false,
+            150,
+            k,
+            &solid,
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            false,
+        )
+        .expect("apply conservative long-incumbent cap");
+        let extended = extend_final_incumbent_read_overhangs(
+            vec![record],
+            &path,
+            None,
+            false,
+            false,
+            150,
+            k,
+            &solid,
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            true,
+        )
+        .expect("extend long incumbent beyond conservative cap");
+        std::fs::remove_file(path).expect("remove long-overhang reads");
+
+        assert_eq!(conservative.records[0].seq, full[30..]);
+        assert_eq!(conservative.prefix_bases, 90);
+        assert_eq!(conservative.long_eligible_records, 0);
+        assert_eq!(conservative.long_chain_records, 0);
+        assert_eq!(extended.records[0].seq, full);
+        assert_eq!(extended.prefix_bases, 120);
+        assert_eq!(extended.long_eligible_records, 1);
+        assert_eq!(extended.long_chain_records, 1);
+        assert_eq!(extended.long_chain_extra_prefix_bases, 20);
+        assert_eq!(extended.long_chain_extra_suffix_bases, 0);
+        assert!(extended.records[0]
+            .header
+            .contains("read_overhang_long_chain=1"));
     }
 
     #[test]
@@ -16898,6 +17090,7 @@ mod tests {
             scan_passes,
             short_eligible_records,
             short_mate_activated_records,
+            ..
         } = extend_final_incumbent_read_overhangs(
             original.clone(),
             &left,
@@ -16909,6 +17102,7 @@ mod tests {
             &solid,
             CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
             true,
+            false,
         )
         .expect("extend mate-corroborated short incumbent");
         std::fs::remove_file(left).expect("remove short-overhang reads");
