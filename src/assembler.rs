@@ -130,9 +130,17 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_proper_mate_singleton_tip_variants: bool,
 
+    /// Disable source2 singleton-tip rescue unless a nested multi-path ladder corroborates it.
+    #[arg(long)]
+    pub no_continuous_full_proper_mate_singleton_tip_source2_ladders: bool,
+
     /// Disable bounded dominant solid-k-mer terminal completion of final incumbents.
     #[arg(long)]
     pub no_continuous_full_final_incumbent_dominant_terminal_variants: bool,
+
+    /// Optional diagnostic FASTA of continuous-full component-spanning candidates.
+    #[arg(long)]
+    pub continuous_full_candidates_out: Option<PathBuf>,
 
     /// Keep the four-base continuous-full terminal extension at high error.
     #[arg(long)]
@@ -3741,7 +3749,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             continuous_full_read_unitig_terminals_enabled(&args),
             continuous_full_proper_mate_additive_enabled(&args),
             continuous_full_proper_mate_singleton_tip_variants_enabled(&args),
+            continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args),
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args),
+            args.continuous_full_candidates_out.as_deref(),
             continuous_full_solid.is_some_and(|stats| stats.selected_min_count >= 8)
                 && !args.no_continuous_full_high_error_terminal_extension,
         )?;
@@ -3872,6 +3882,11 @@ fn continuous_full_proper_mate_additive_enabled(args: &AssembleArgs) -> bool {
 fn continuous_full_proper_mate_singleton_tip_variants_enabled(args: &AssembleArgs) -> bool {
     continuous_full_proper_mate_additive_enabled(args)
         && !args.no_continuous_full_proper_mate_singleton_tip_variants
+}
+
+fn continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(args: &AssembleArgs) -> bool {
+    continuous_full_proper_mate_singleton_tip_variants_enabled(args)
+        && !args.no_continuous_full_proper_mate_singleton_tip_source2_ladders
 }
 
 fn continuous_full_final_incumbent_dominant_terminal_variants_enabled(args: &AssembleArgs) -> bool {
@@ -44242,6 +44257,7 @@ mod tests {
         assert!(continuous_full_proper_mate_singleton_tip_variants_enabled(
             &args
         ));
+        assert!(continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args));
         assert!(continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args));
 
         let disabled_args = std::thread::Builder::new()
@@ -44271,6 +44287,7 @@ mod tests {
         assert!(!continuous_full_proper_mate_singleton_tip_variants_enabled(
             &disabled_args
         ));
+        assert!(!continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&disabled_args));
         assert!(
             !continuous_full_final_incumbent_dominant_terminal_variants_enabled(&disabled_args)
         );
@@ -44303,6 +44320,11 @@ mod tests {
             &proper_disabled_args
         ));
         assert!(
+            !continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
+                &proper_disabled_args
+            )
+        );
+        assert!(
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(
                 &proper_disabled_args
             )
@@ -44333,8 +44355,40 @@ mod tests {
             &singleton_tip_disabled_args
         ));
         assert!(
+            !continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
+                &singleton_tip_disabled_args
+            )
+        );
+        assert!(
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(
                 &singleton_tip_disabled_args
+            )
+        );
+
+        let source2_disabled_args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads_1.fq",
+                    "-2",
+                    "reads_2.fq",
+                    "-o",
+                    "out.fa",
+                    "--no-continuous-full-proper-mate-singleton-tip-source2-ladders",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(continuous_full_proper_mate_singleton_tip_variants_enabled(
+            &source2_disabled_args
+        ));
+        assert!(
+            !continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(
+                &source2_disabled_args
             )
         );
 
@@ -49298,7 +49352,9 @@ mod tests {
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
             no_continuous_full_proper_mate_singleton_tip_variants: false,
+            no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
+            continuous_full_candidates_out: None,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -49643,7 +49699,9 @@ mod tests {
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
             no_continuous_full_proper_mate_singleton_tip_variants: false,
+            no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
+            continuous_full_candidates_out: None,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -50002,7 +50060,9 @@ mod tests {
             no_continuous_full_read_unitig_terminals: false,
             no_continuous_full_proper_mate_additive: false,
             no_continuous_full_proper_mate_singleton_tip_variants: false,
+            no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
+            continuous_full_candidates_out: None,
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
