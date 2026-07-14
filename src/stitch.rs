@@ -14,6 +14,17 @@ use crate::fastx::FastxReader;
 
 const CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT: u64 = 20_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MAX_SOURCE_RECORDS: usize = 1;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_RAW_SUPPORT: u32 = 4;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_RAW_SUPPORT: u32 = 32;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_SUPPORT_RATIO: u32 = 8;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_EXTENSION_SOURCE_RECORDS: usize = 1;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_CONTAINER_SOURCE_RECORDS: usize = 2;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_CONTAINER_FOREIGN_SOURCE_RECORDS: usize = 1;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_SHARED_TERMINAL_BASES: usize = 100;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_BASES: usize = 50;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_REMAINDER_BASES: usize = 500;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_BRIDGE_EDGES: usize = 80;
+const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_SINGLETON_EDGES: usize = 31;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -201,6 +212,23 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_singleton_tip_variants",
     "component_spanning_proper_mate_singleton_tip_redundant_filtered_records",
     "component_spanning_proper_mate_singleton_tip_records",
+    "component_spanning_proper_mate_second_order_singleton_rejoins",
+    "component_spanning_proper_mate_second_order_min_extension_raw_support",
+    "component_spanning_proper_mate_second_order_min_container_raw_support",
+    "component_spanning_proper_mate_second_order_min_container_support_ratio",
+    "component_spanning_proper_mate_second_order_extension_source_records",
+    "component_spanning_proper_mate_second_order_container_source_records",
+    "component_spanning_proper_mate_second_order_container_foreign_source_records",
+    "component_spanning_proper_mate_second_order_min_shared_terminal_bases",
+    "component_spanning_proper_mate_second_order_min_extension_bases",
+    "component_spanning_proper_mate_second_order_min_container_remainder_bases",
+    "component_spanning_proper_mate_second_order_max_bridge_edges",
+    "component_spanning_proper_mate_second_order_max_singleton_edges",
+    "component_spanning_proper_mate_second_order_extension_candidates",
+    "component_spanning_proper_mate_second_order_eligible_pairs",
+    "component_spanning_proper_mate_second_order_accepted_rejoins",
+    "component_spanning_proper_mate_second_order_records",
+    "component_spanning_proper_mate_second_order_redundant_filtered_records",
     "component_spanning_proper_mate_singleton_tip_source1_short_ladders",
     "component_spanning_proper_mate_singleton_tip_source1_short_min_fractional_support",
     "component_spanning_proper_mate_singleton_tip_source1_short_max_fractional_support_exclusive",
@@ -567,6 +595,9 @@ pub struct StitchArgs {
     /// Append a bounded singleton-to-solid terminal-tip variant after proper-mate selection.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_variants: bool,
+    /// Rejoin a retained cross-group candidate through a unique second-order singleton path.
+    #[arg(long)]
+    pub component_spanning_proper_mate_second_order_singleton_rejoins: bool,
     /// Rescue short one-source singleton-tip variants corroborated by another source path.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
@@ -1038,6 +1069,19 @@ struct ProperMateSingletonTipLadderCandidate {
 }
 
 #[derive(Clone, Debug)]
+struct ProperMateSecondOrderSingletonRejoin {
+    extension_candidate: usize,
+    container_candidate: usize,
+    extension_raw_support: u32,
+    container_raw_support: u32,
+    seq: Vec<u8>,
+    shared_terminal_bases: usize,
+    extension_bases: usize,
+    bridge_edges: usize,
+    singleton_edges: usize,
+}
+
+#[derive(Clone, Debug)]
 struct CanonicalLongTerminalState {
     bases: Vec<u8>,
     node: u64,
@@ -1084,6 +1128,11 @@ struct ComponentSpanningStats {
     proper_mate_additive_records: usize,
     proper_mate_singleton_tip_redundant_filtered_records: usize,
     proper_mate_singleton_tip_records: usize,
+    proper_mate_second_order_extension_candidates: usize,
+    proper_mate_second_order_eligible_pairs: usize,
+    proper_mate_second_order_accepted_rejoins: usize,
+    proper_mate_second_order_records: usize,
+    proper_mate_second_order_redundant_filtered_records: usize,
     proper_mate_singleton_tip_source1_short_candidate_variants: usize,
     proper_mate_singleton_tip_source1_short_accepted_variants: usize,
     proper_mate_singleton_tip_source1_short_records: usize,
@@ -1204,6 +1253,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_read_unitig_terminals: bool,
     component_spanning_proper_mate_additive: bool,
     component_spanning_proper_mate_singleton_tip_variants: bool,
+    component_spanning_proper_mate_second_order_singleton_rejoins: bool,
     component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
     component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
     component_spanning_final_incumbent_dominant_terminal_variants: bool,
@@ -1267,6 +1317,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_selection: component_spanning_proper_mate_additive,
         component_spanning_proper_mate_additive,
         component_spanning_proper_mate_singleton_tip_variants,
+        component_spanning_proper_mate_second_order_singleton_rejoins,
         component_spanning_proper_mate_singleton_tip_source1_short_ladders,
         component_spanning_proper_mate_singleton_tip_source2_ladders,
         component_spanning_final_incumbent_dominant_terminal_variants,
@@ -2159,6 +2210,33 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.cross_group_rescue_explained_records = explained_records;
         component_spanning_stats.cross_group_rescue_added_bases = added_bases;
     }
+    if args.component_spanning_proper_mate_second_order_singleton_rejoins {
+        let (rejoins, extension_candidates, eligible_pairs) =
+            collect_component_spanning_proper_mate_second_order_singleton_rejoins(
+                &final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &records,
+                &component_read_kmer_counts,
+                &component_spanning_singleton_kmers,
+                args.k,
+            );
+        let accepted_rejoins = rejoins.len();
+        let (rejoined, added, redundant_filtered) =
+            append_component_spanning_proper_mate_second_order_singleton_rejoins(
+                final_records,
+                &rejoins,
+            );
+        final_records = rejoined;
+        component_spanning_stats.proper_mate_second_order_extension_candidates =
+            extension_candidates;
+        component_spanning_stats.proper_mate_second_order_eligible_pairs = eligible_pairs;
+        component_spanning_stats.proper_mate_second_order_accepted_rejoins = accepted_rejoins;
+        component_spanning_stats.proper_mate_second_order_records = added;
+        component_spanning_stats.proper_mate_second_order_redundant_filtered_records =
+            redundant_filtered;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -2398,6 +2476,14 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
     {
         bail!(
             "--component-spanning-proper-mate-singleton-tip-source1-short-ladders requires \
+             --component-spanning-proper-mate-singleton-tip-variants"
+        );
+    }
+    if args.component_spanning_proper_mate_second_order_singleton_rejoins
+        && !args.component_spanning_proper_mate_singleton_tip_variants
+    {
+        bail!(
+            "--component-spanning-proper-mate-second-order-singleton-rejoins requires \
              --component-spanning-proper-mate-singleton-tip-variants"
         );
     }
@@ -9520,6 +9606,339 @@ fn canonical_proper_mate_source_path(path: &str) -> String {
     path.min(reverse.as_str()).to_string()
 }
 
+fn retained_cross_group_candidate_index(record: &Record) -> Option<usize> {
+    record
+        .header
+        .contains("component_spanning_cross_group_rescue=1")
+        .then(|| header_value(&record.header, "candidate_index"))
+        .flatten()
+        .and_then(|value| value.parse::<usize>().ok())
+        .and_then(|index| index.checked_sub(1))
+}
+
+fn component_spanning_native_source_names(
+    candidate: &ComponentSpanningPath,
+    source_genes: &HashMap<&str, &str>,
+) -> Vec<String> {
+    candidate
+        .members
+        .iter()
+        .filter_map(|member| {
+            let name = member.trim_end_matches(['+', '-']);
+            source_genes.contains_key(name).then(|| name.to_string())
+        })
+        .collect()
+}
+
+fn unique_second_order_singleton_bridge(
+    extension: &[u8],
+    target: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> Option<(Vec<u8>, usize)> {
+    if extension.len() < k || target.len() < k {
+        return None;
+    }
+    let mut node = dna::encode_kmer(&extension[extension.len() - k..])?;
+    let target = dna::encode_kmer(&target[..k])?;
+    let mut visited = HashSet::<u64>::from([node]);
+    let mut bases = Vec::new();
+    let mut singleton_edges = 0_usize;
+    for _ in 0..CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_BRIDGE_EDGES {
+        let choices = canonical_terminal_graph_neighbors(
+            node,
+            false,
+            1,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        );
+        if choices.len() != 1 {
+            return None;
+        }
+        let (base, next, support) = choices[0];
+        if visited.contains(&next) {
+            return None;
+        }
+        bases.push(base);
+        node = next;
+        visited.insert(node);
+        singleton_edges += usize::from(support == 1);
+        if singleton_edges > CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_SINGLETON_EDGES {
+            return None;
+        }
+        if node == target {
+            return (bases.len() > k && singleton_edges > 0).then_some((bases, singleton_edges));
+        }
+    }
+    None
+}
+
+fn collect_component_spanning_proper_mate_second_order_singleton_rejoins(
+    retained_records: &[Record],
+    candidates: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> (Vec<ProperMateSecondOrderSingletonRejoin>, usize, usize) {
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let source_records = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source))
+        .collect::<HashMap<_, _>>();
+    let mut retained_containers = retained_records
+        .iter()
+        .filter_map(retained_cross_group_candidate_index)
+        .collect::<Vec<_>>();
+    retained_containers.sort_unstable();
+    retained_containers.dedup();
+
+    let mut extension_candidates = 0_usize;
+    let mut eligible_pairs = 0_usize;
+    let mut rejoins = Vec::<ProperMateSecondOrderSingletonRejoin>::new();
+    for (extension_index, extension) in candidates.iter().enumerate() {
+        let extension_support = support.get(extension_index).copied().unwrap_or_default();
+        if extension_support.raw
+            < CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_RAW_SUPPORT
+        {
+            continue;
+        }
+        let Some(extension_gene) = candidate_genes
+            .get(extension_index)
+            .and_then(Option::as_deref)
+        else {
+            continue;
+        };
+        if component_spanning_foreign_source_count(extension, extension_gene, &source_genes) > 0 {
+            continue;
+        }
+        let extension_sources = component_spanning_native_source_names(extension, &source_genes);
+        if extension_sources.len()
+            != CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_EXTENSION_SOURCE_RECORDS
+        {
+            continue;
+        }
+        let Some(source) = source_records.get(extension_sources[0].as_str()).copied() else {
+            continue;
+        };
+        extension_candidates += 1;
+
+        for &container_index in &retained_containers {
+            let Some(container) = candidates.get(container_index) else {
+                continue;
+            };
+            if extension.component != container.component {
+                continue;
+            }
+            let Some(container_gene) = candidate_genes
+                .get(container_index)
+                .and_then(Option::as_deref)
+            else {
+                continue;
+            };
+            if extension_gene != container_gene {
+                continue;
+            }
+            let container_support = support.get(container_index).copied().unwrap_or_default();
+            if container_support.raw
+                < CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_RAW_SUPPORT
+                || container_support.raw
+                    < extension_support.raw.saturating_mul(
+                        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_SUPPORT_RATIO,
+                    )
+            {
+                continue;
+            }
+            if component_spanning_foreign_source_count(container, container_gene, &source_genes)
+                != CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_CONTAINER_FOREIGN_SOURCE_RECORDS
+            {
+                continue;
+            }
+            let container_sources =
+                component_spanning_native_source_names(container, &source_genes);
+            if container_sources.len()
+                != CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_CONTAINER_SOURCE_RECORDS
+                || !container_sources.contains(&extension_sources[0])
+            {
+                continue;
+            }
+            eligible_pairs += 1;
+
+            let source_orientations = [source.seq.clone(), dna::revcomp(&source.seq)];
+            let extension_orientations = [extension.seq.clone(), dna::revcomp(&extension.seq)];
+            let container_orientations = [container.seq.clone(), dna::revcomp(&container.seq)];
+            for source_seq in &source_orientations {
+                for extension_seq in &extension_orientations {
+                    if source_seq.len() > extension_seq.len() {
+                        continue;
+                    }
+                    for source_start in 0..=extension_seq.len() - source_seq.len() {
+                        if extension_seq[source_start..source_start + source_seq.len()]
+                            != source_seq[..]
+                        {
+                            continue;
+                        }
+                        for container_seq in &container_orientations {
+                            if !container_seq.starts_with(source_seq) {
+                                continue;
+                            }
+                            let mut shared = source_seq.len();
+                            while shared < container_seq.len()
+                                && source_start + shared < extension_seq.len()
+                                && container_seq[shared] == extension_seq[source_start + shared]
+                            {
+                                shared += 1;
+                            }
+                            let extension_bases =
+                                extension_seq.len().saturating_sub(source_start + shared);
+                            if shared
+                                < CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_SHARED_TERMINAL_BASES
+                                || extension_bases
+                                    < CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_BASES
+                                || container_seq.len().saturating_sub(shared)
+                                    < CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_REMAINDER_BASES
+                            {
+                                continue;
+                            }
+                            let container_remainder = &container_seq[shared..];
+                            let Some((bridge, singleton_edges)) =
+                                unique_second_order_singleton_bridge(
+                                    extension_seq,
+                                    container_remainder,
+                                    solid_read_kmers,
+                                    singleton_read_kmers,
+                                    k,
+                                )
+                            else {
+                                continue;
+                            };
+                            let mut seq = Vec::with_capacity(
+                                extension_seq.len()
+                                    + bridge.len()
+                                    + container_remainder.len().saturating_sub(k),
+                            );
+                            seq.extend_from_slice(extension_seq);
+                            seq.extend_from_slice(&bridge);
+                            seq.extend_from_slice(&container_remainder[k..]);
+                            rejoins.push(ProperMateSecondOrderSingletonRejoin {
+                                extension_candidate: extension_index,
+                                container_candidate: container_index,
+                                extension_raw_support: extension_support.raw,
+                                container_raw_support: container_support.raw,
+                                seq,
+                                shared_terminal_bases: shared,
+                                extension_bases,
+                                bridge_edges: bridge.len(),
+                                singleton_edges,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rejoins.sort_by(|left, right| {
+        left.container_candidate
+            .cmp(&right.container_candidate)
+            .then_with(|| right.shared_terminal_bases.cmp(&left.shared_terminal_bases))
+            .then_with(|| right.extension_bases.cmp(&left.extension_bases))
+            .then_with(|| left.singleton_edges.cmp(&right.singleton_edges))
+            .then_with(|| left.bridge_edges.cmp(&right.bridge_edges))
+            .then_with(|| left.extension_candidate.cmp(&right.extension_candidate))
+            .then_with(|| left.seq.cmp(&right.seq))
+    });
+    let mut seen_containers = HashSet::<usize>::new();
+    let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    rejoins.retain(|rejoin| {
+        seen_containers.insert(rejoin.container_candidate)
+            && seen_sequences.insert(canonical_sequence(&rejoin.seq))
+    });
+    (rejoins, extension_candidates, eligible_pairs)
+}
+
+fn append_component_spanning_proper_mate_second_order_singleton_rejoins(
+    mut records: Vec<Record>,
+    rejoins: &[ProperMateSecondOrderSingletonRejoin],
+) -> (Vec<Record>, usize, usize) {
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for record in &records {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|next| *next = (*next).max(record.isoform + 1))
+            .or_insert(record.isoform + 1);
+    }
+    let mut appended = Vec::new();
+    let mut redundant_filtered = 0_usize;
+    for rejoin in rejoins {
+        let Some(parent) = records
+            .iter()
+            .filter(|record| {
+                retained_cross_group_candidate_index(record) == Some(rejoin.container_candidate)
+            })
+            .max_by(|left, right| {
+                left.seq
+                    .len()
+                    .cmp(&right.seq.len())
+                    .then_with(|| right.name.cmp(&left.name))
+            })
+            .cloned()
+        else {
+            continue;
+        };
+        let reverse = dna::revcomp(&rejoin.seq);
+        if records
+            .iter()
+            .any(|record| contains(&record.seq, &rejoin.seq) || contains(&record.seq, &reverse))
+            || !seen.insert(canonical_sequence(&rejoin.seq))
+        {
+            redundant_filtered += 1;
+            continue;
+        }
+        let isoform = *next_isoform.entry(parent.gene.clone()).or_insert(1);
+        *next_isoform
+            .get_mut(&parent.gene)
+            .expect("second-order rejoin gene inserted") += 1;
+        let name = format!("{}_i{isoform}", parent.gene);
+        appended.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_proper_mate_second_order_singleton_rejoin=1 \
+                 extension_candidate_index={} container_candidate_index={} \
+                 extension_raw_support={} container_raw_support={} \
+                 shared_terminal_bases={} extension_bases={} bridge_edges={} \
+                 singleton_edges={} original_record={}",
+                rejoin.extension_candidate,
+                rejoin.container_candidate,
+                rejoin.extension_raw_support,
+                rejoin.container_raw_support,
+                rejoin.shared_terminal_bases,
+                rejoin.extension_bases,
+                rejoin.bridge_edges,
+                rejoin.singleton_edges,
+                parent.name,
+            ),
+            seq: rejoin.seq.clone(),
+            gene: parent.gene,
+            component: parent.component,
+            isoform,
+        });
+    }
+    let added = appended.len();
+    records.extend(appended);
+    (records, added, redundant_filtered)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -11553,6 +11972,33 @@ fn write_summary(
             .to_string(),
         component_spanning
             .proper_mate_singleton_tip_records
+            .to_string(),
+        py_bool(args.component_spanning_proper_mate_second_order_singleton_rejoins).to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_RAW_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_RAW_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_SUPPORT_RATIO.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_EXTENSION_SOURCE_RECORDS.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_CONTAINER_SOURCE_RECORDS.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_CONTAINER_FOREIGN_SOURCE_RECORDS.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_SHARED_TERMINAL_BASES.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_BASES.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_REMAINDER_BASES.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_BRIDGE_EDGES.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_SINGLETON_EDGES.to_string(),
+        component_spanning
+            .proper_mate_second_order_extension_candidates
+            .to_string(),
+        component_spanning
+            .proper_mate_second_order_eligible_pairs
+            .to_string(),
+        component_spanning
+            .proper_mate_second_order_accepted_rejoins
+            .to_string(),
+        component_spanning
+            .proper_mate_second_order_records
+            .to_string(),
+        component_spanning
+            .proper_mate_second_order_redundant_filtered_records
             .to_string(),
         py_bool(args.component_spanning_proper_mate_singleton_tip_source1_short_ladders)
             .to_string(),
@@ -14927,6 +15373,180 @@ mod tests {
         assert_eq!(source1_short_added, 0);
         assert_eq!(source2_added, 0);
         assert_eq!(contained.len(), 2);
+    }
+
+    #[test]
+    fn second_order_singleton_rejoin_requires_a_unique_retained_cross_group_path() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let k = 25;
+        let source_seq = pseudo_bases(101, 120);
+        let mut extension = pseudo_bases(103, 60);
+        extension.extend_from_slice(&source_seq);
+        extension.extend_from_slice(&pseudo_bases(107, 60));
+        let target = pseudo_bases(109, k);
+        let mut container = source_seq.clone();
+        container.extend_from_slice(&target);
+        container.extend_from_slice(&pseudo_bases(113, 600));
+        let mut bridge = pseudo_bases(127, 10);
+        bridge.extend_from_slice(&target);
+
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut singletons = HashSet::<u64>::new();
+        let mut node = dna::encode_kmer(&extension[extension.len() - k..]).unwrap();
+        for (index, &base) in bridge.iter().enumerate() {
+            node = dna::successor(node, k, dna::enc_base(base).unwrap());
+            let canonical = canonical_kmer_code(node, k);
+            if index < 23 {
+                singletons.insert(canonical);
+            } else {
+                solid.insert(canonical, 8);
+            }
+        }
+        let (observed_bridge, singleton_edges) = unique_second_order_singleton_bridge(
+            &extension,
+            &container[source_seq.len()..],
+            &solid,
+            &singletons,
+            k,
+        )
+        .expect("unique bridge reaches the retained container remainder");
+        assert_eq!(observed_bridge, bridge);
+        assert_eq!(singleton_edges, 23);
+
+        let source = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: source_seq.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let foreign = Record {
+            name: "MinTx_c0_g2_i1".to_string(),
+            header: "MinTx_c0_g2_i1".to_string(),
+            seq: pseudo_bases(131, 140),
+            gene: "MinTx_c0_g2".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let candidates = [
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: extension.clone(),
+                members: vec![format!("{}+", source.name)],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: container.clone(),
+                members: vec![format!("{}+", source.name), format!("{}+", foreign.name)],
+            },
+        ];
+        let support = [
+            ProperMateSupport {
+                raw: 4,
+                unique: 0,
+                fractional: 1_000_000,
+            },
+            ProperMateSupport {
+                raw: 64,
+                unique: 0,
+                fractional: 32_000_000,
+            },
+        ];
+        let genes = [Some(source.gene.clone()), Some(source.gene.clone())];
+        let retained = Record {
+            name: "MinTx_c0_g9_i1".to_string(),
+            header: "MinTx_c0_g9_i1 component_spanning_cross_group_rescue=1 candidate_index=2"
+                .to_string(),
+            seq: container,
+            gene: "MinTx_c0_g9".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let sources = [source.clone(), foreign];
+        let (rejoins, extension_candidates, eligible_pairs) =
+            collect_component_spanning_proper_mate_second_order_singleton_rejoins(
+                &[retained.clone()],
+                &candidates,
+                &support,
+                &genes,
+                &sources,
+                &solid,
+                &singletons,
+                k,
+            );
+        assert_eq!(extension_candidates, 1);
+        assert_eq!(eligible_pairs, 1);
+        assert_eq!(rejoins.len(), 1);
+        assert_eq!(rejoins[0].extension_candidate, 0);
+        assert_eq!(rejoins[0].container_candidate, 1);
+        assert_eq!(rejoins[0].bridge_edges, bridge.len());
+        assert_eq!(rejoins[0].singleton_edges, 23);
+
+        let (records, added, redundant_filtered) =
+            append_component_spanning_proper_mate_second_order_singleton_rejoins(
+                vec![retained],
+                &rejoins,
+            );
+        assert_eq!(added, 1);
+        assert_eq!(redundant_filtered, 0);
+        assert_eq!(records.len(), 2);
+        assert!(records[1]
+            .header
+            .contains("component_spanning_proper_mate_second_order_singleton_rejoin=1"));
+        assert!(records[1]
+            .header
+            .contains("extension_candidate_index=0 container_candidate_index=1"));
+
+        let mut branched_singletons = singletons.clone();
+        let start = dna::encode_kmer(&extension[extension.len() - k..]).unwrap();
+        let desired = dna::enc_base(bridge[0]).unwrap();
+        for base in 0..4_u64 {
+            if base == desired {
+                continue;
+            }
+            let alternative = dna::successor(start, k, base);
+            let canonical = canonical_kmer_code(alternative, k);
+            if !branched_singletons.contains(&canonical) && !solid.contains_key(&canonical) {
+                branched_singletons.insert(canonical);
+                break;
+            }
+        }
+        assert!(unique_second_order_singleton_bridge(
+            &extension,
+            &candidates[1].seq[source_seq.len()..],
+            &solid,
+            &branched_singletons,
+            k,
+        )
+        .is_none());
+
+        let mut foreign_sources = sources;
+        foreign_sources[0].gene = "MinTx_c0_g8".to_string();
+        let (foreign_rejoins, extension_candidates, eligible_pairs) =
+            collect_component_spanning_proper_mate_second_order_singleton_rejoins(
+                &records[..1],
+                &candidates,
+                &support,
+                &genes,
+                &foreign_sources,
+                &solid,
+                &singletons,
+                k,
+            );
+        assert!(foreign_rejoins.is_empty());
+        assert_eq!(extension_candidates, 0);
+        assert_eq!(eligible_pairs, 0);
     }
 
     #[test]
