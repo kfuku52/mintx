@@ -258,9 +258,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_incumbent_read_overhang_min_kmer_count",
     "component_spanning_final_incumbent_read_overhang_max_added_bases",
     "component_spanning_final_incumbent_read_overhang_max_iterations",
+    "component_spanning_final_incumbent_short_mate_read_overhangs",
     "component_spanning_final_incumbent_read_overhang_min_record_bases",
     "component_spanning_final_incumbent_read_overhang_scan_passes",
     "component_spanning_final_incumbent_read_overhang_eligible_records",
+    "component_spanning_final_incumbent_read_overhang_short_eligible_records",
+    "component_spanning_final_incumbent_read_overhang_short_mate_activated_records",
     "component_spanning_final_incumbent_read_overhang_extended_records",
     "component_spanning_final_incumbent_read_overhang_prefix_bases",
     "component_spanning_final_incumbent_read_overhang_suffix_bases",
@@ -649,6 +652,9 @@ pub struct StitchArgs {
         default_value_t = CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS
     )]
     pub component_spanning_final_incumbent_read_overhang_max_iterations: usize,
+    /// Admit short native incumbents only after paired-mate source corroboration.
+    #[arg(long)]
+    pub component_spanning_final_incumbent_short_mate_read_overhangs: bool,
     /// Rescue short one-source singleton-tip variants corroborated by another source path.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
@@ -1152,8 +1158,33 @@ struct FinalReadOverhangTarget {
 
 #[derive(Debug, Default)]
 struct FinalReadOverhangCandidates {
-    prefix: BTreeMap<usize, HashMap<Vec<u8>, u32>>,
-    suffix: BTreeMap<usize, HashMap<Vec<u8>, u32>>,
+    prefix: BTreeMap<usize, HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+    suffix: BTreeMap<usize, HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalReadOverhangEvidence {
+    support: u32,
+    mate_source_support: u32,
+}
+
+struct FinalReadOverhangCollectionContext<'a> {
+    records: &'a [Record],
+    read_prefix_targets: &'a HashMap<u128, Vec<FinalReadOverhangTarget>>,
+    read_suffix_targets: &'a HashMap<u128, Vec<FinalReadOverhangTarget>>,
+    source_kmers: &'a [Option<HashSet<u64>>],
+    k: usize,
+}
+
+struct FinalReadOverhangExtensionResult {
+    records: Vec<Record>,
+    eligible_records: usize,
+    extended_records: usize,
+    prefix_bases: usize,
+    suffix_bases: usize,
+    scan_passes: usize,
+    short_eligible_records: usize,
+    short_mate_activated_records: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1218,6 +1249,8 @@ struct ComponentSpanningStats {
     final_incumbent_read_overhang_prefix_bases: usize,
     final_incumbent_read_overhang_suffix_bases: usize,
     final_incumbent_read_overhang_scan_passes: usize,
+    final_incumbent_read_overhang_short_eligible_records: usize,
+    final_incumbent_read_overhang_short_mate_activated_records: usize,
     proper_mate_singleton_tip_source1_short_candidate_variants: usize,
     proper_mate_singleton_tip_source1_short_accepted_variants: usize,
     proper_mate_singleton_tip_source1_short_records: usize,
@@ -1342,6 +1375,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_final_candidate_terminal_replacements: bool,
     component_spanning_final_incumbent_read_overhangs: bool,
     component_spanning_final_incumbent_read_overhang_max_iterations: usize,
+    component_spanning_final_incumbent_short_mate_read_overhangs: bool,
     component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
     component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
     component_spanning_final_incumbent_dominant_terminal_variants: bool,
@@ -1413,6 +1447,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_candidate_terminal_replacements,
         component_spanning_final_incumbent_read_overhangs,
         component_spanning_final_incumbent_read_overhang_max_iterations,
+        component_spanning_final_incumbent_short_mate_read_overhangs,
         component_spanning_proper_mate_singleton_tip_source1_short_ladders,
         component_spanning_proper_mate_singleton_tip_source2_ladders,
         component_spanning_final_incumbent_dominant_terminal_variants,
@@ -2353,24 +2388,37 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     if args.component_spanning_final_incumbent_read_overhangs
         && args.component_spanning_final_incumbent_read_overhang_max_iterations > 0
     {
-        let (extended, eligible, extended_records, prefix_bases, suffix_bases, scan_passes) =
-            extend_final_incumbent_read_overhangs(
-                final_records,
-                &args.left,
-                args.right.as_deref(),
-                args.revcomp_left,
-                args.revcomp_right,
-                read_anchor_stats.observed_read_length,
-                args.k,
-                &component_read_kmer_counts,
-                args.component_spanning_final_incumbent_read_overhang_max_iterations,
-            )?;
+        let FinalReadOverhangExtensionResult {
+            records: extended,
+            eligible_records,
+            extended_records,
+            prefix_bases,
+            suffix_bases,
+            scan_passes,
+            short_eligible_records,
+            short_mate_activated_records,
+        } = extend_final_incumbent_read_overhangs(
+            final_records,
+            &args.left,
+            args.right.as_deref(),
+            args.revcomp_left,
+            args.revcomp_right,
+            read_anchor_stats.observed_read_length,
+            args.k,
+            &component_read_kmer_counts,
+            args.component_spanning_final_incumbent_read_overhang_max_iterations,
+            args.component_spanning_final_incumbent_short_mate_read_overhangs,
+        )?;
         final_records = extended;
-        component_spanning_stats.final_incumbent_read_overhang_eligible_records = eligible;
+        component_spanning_stats.final_incumbent_read_overhang_eligible_records = eligible_records;
         component_spanning_stats.final_incumbent_read_overhang_extended_records = extended_records;
         component_spanning_stats.final_incumbent_read_overhang_prefix_bases = prefix_bases;
         component_spanning_stats.final_incumbent_read_overhang_suffix_bases = suffix_bases;
         component_spanning_stats.final_incumbent_read_overhang_scan_passes = scan_passes;
+        component_spanning_stats.final_incumbent_read_overhang_short_eligible_records =
+            short_eligible_records;
+        component_spanning_stats.final_incumbent_read_overhang_short_mate_activated_records =
+            short_mate_activated_records;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -10329,9 +10377,8 @@ fn build_final_read_overhang_targets(
 
 fn collect_final_read_overhangs_from_sequence(
     sequence: &[u8],
-    records: &[Record],
-    read_prefix_targets: &HashMap<u128, Vec<FinalReadOverhangTarget>>,
-    read_suffix_targets: &HashMap<u128, Vec<FinalReadOverhangTarget>>,
+    mate: Option<&[u8]>,
+    context: &FinalReadOverhangCollectionContext<'_>,
     candidates: &mut [FinalReadOverhangCandidates],
 ) {
     let anchor = CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES;
@@ -10349,52 +10396,93 @@ fn collect_final_read_overhangs_from_sequence(
     else {
         return;
     };
-    if let Some(targets) = read_prefix_targets.get(&prefix_key) {
+    if let Some(targets) = context.read_prefix_targets.get(&prefix_key) {
         for target in targets {
             if sequence.len() <= target.overlap {
                 continue;
             }
-            let record = &records[target.record_index].seq;
+            let record = &context.records[target.record_index].seq;
             if sequence[..target.overlap] != record[record.len() - target.overlap..] {
                 continue;
             }
             let extension = sequence[target.overlap..].to_vec();
-            candidates[target.record_index]
+            let mate_source_supported = mate.is_some_and(|mate| {
+                final_read_overhang_mate_shares_source_kmer(
+                    mate,
+                    context.source_kmers[target.record_index].as_ref(),
+                    context.k,
+                )
+            });
+            let evidence = candidates[target.record_index]
                 .suffix
                 .entry(target.overlap)
                 .or_default()
                 .entry(extension)
-                .and_modify(|count| *count = count.saturating_add(1))
-                .or_insert(1);
+                .or_default();
+            evidence.support = evidence.support.saturating_add(1);
+            if mate_source_supported {
+                evidence.mate_source_support = evidence.mate_source_support.saturating_add(1);
+            }
         }
     }
-    if let Some(targets) = read_suffix_targets.get(&suffix_key) {
+    if let Some(targets) = context.read_suffix_targets.get(&suffix_key) {
         for target in targets {
             if sequence.len() <= target.overlap {
                 continue;
             }
-            let record = &records[target.record_index].seq;
+            let record = &context.records[target.record_index].seq;
             if sequence[sequence.len() - target.overlap..] != record[..target.overlap] {
                 continue;
             }
             let extension = sequence[..sequence.len() - target.overlap].to_vec();
-            candidates[target.record_index]
+            let mate_source_supported = mate.is_some_and(|mate| {
+                final_read_overhang_mate_shares_source_kmer(
+                    mate,
+                    context.source_kmers[target.record_index].as_ref(),
+                    context.k,
+                )
+            });
+            let evidence = candidates[target.record_index]
                 .prefix
                 .entry(target.overlap)
                 .or_default()
                 .entry(extension)
-                .and_modify(|count| *count = count.saturating_add(1))
-                .or_insert(1);
+                .or_default();
+            evidence.support = evidence.support.saturating_add(1);
+            if mate_source_supported {
+                evidence.mate_source_support = evidence.mate_source_support.saturating_add(1);
+            }
         }
     }
+}
+
+fn final_read_overhang_mate_shares_source_kmer(
+    mate: &[u8],
+    source_kmers: Option<&HashSet<u64>>,
+    k: usize,
+) -> bool {
+    let Some(source_kmers) = source_kmers else {
+        return false;
+    };
+    mate.windows(k).any(|window| {
+        dna::encode_kmer(window)
+            .map(|encoded| canonical_kmer_code(encoded, k))
+            .is_some_and(|encoded| source_kmers.contains(&encoded))
+    })
+}
+
+fn final_read_overhang_source_kmers(sequence: &[u8], k: usize) -> HashSet<u64> {
+    sequence
+        .windows(k)
+        .filter_map(dna::encode_kmer)
+        .map(|encoded| canonical_kmer_code(encoded, k))
+        .collect()
 }
 
 fn collect_final_read_overhangs_from_path(
     path: &Path,
     reverse: bool,
-    records: &[Record],
-    read_prefix_targets: &HashMap<u128, Vec<FinalReadOverhangTarget>>,
-    read_suffix_targets: &HashMap<u128, Vec<FinalReadOverhangTarget>>,
+    context: &FinalReadOverhangCollectionContext<'_>,
     candidates: &mut [FinalReadOverhangCandidates],
 ) -> Result<()> {
     let mut reader = FastxReader::from_path(path)?;
@@ -10403,19 +10491,53 @@ fn collect_final_read_overhangs_from_path(
         sequence.make_ascii_uppercase();
         if reverse {
             let oriented = dna::revcomp(&sequence);
+            collect_final_read_overhangs_from_sequence(&oriented, None, context, candidates);
+        } else {
+            collect_final_read_overhangs_from_sequence(&sequence, None, context, candidates);
+        }
+    }
+    Ok(())
+}
+
+fn collect_final_read_overhangs_from_paired_paths(
+    left_path: &Path,
+    right_path: &Path,
+    revcomp_left: bool,
+    revcomp_right: bool,
+    context: &FinalReadOverhangCollectionContext<'_>,
+    candidates: &mut [FinalReadOverhangCandidates],
+) -> Result<()> {
+    let mut left_reader = FastxReader::from_path(left_path)?;
+    let mut right_reader = FastxReader::from_path(right_path)?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    loop {
+        let has_left = left_reader.next_sequence_into(&mut left)?;
+        let has_right = right_reader.next_sequence_into(&mut right)?;
+        if !has_left && !has_right {
+            break;
+        }
+        if has_left {
+            left.make_ascii_uppercase();
+        }
+        if has_right {
+            right.make_ascii_uppercase();
+        }
+        if has_left {
+            let oriented = revcomp_left.then(|| dna::revcomp(&left));
             collect_final_read_overhangs_from_sequence(
-                &oriented,
-                records,
-                read_prefix_targets,
-                read_suffix_targets,
+                oriented.as_deref().unwrap_or(&left),
+                has_right.then_some(right.as_slice()),
+                context,
                 candidates,
             );
-        } else {
+        }
+        if has_right {
+            let oriented = revcomp_right.then(|| dna::revcomp(&right));
             collect_final_read_overhangs_from_sequence(
-                &sequence,
-                records,
-                read_prefix_targets,
-                read_suffix_targets,
+                oriented.as_deref().unwrap_or(&right),
+                has_left.then_some(left.as_slice()),
+                context,
                 candidates,
             );
         }
@@ -10432,24 +10554,33 @@ fn final_read_overhang_extensions_compatible(left: &[u8], right: &[u8], prefix: 
 }
 
 fn choose_final_read_overhang_extension(
-    candidates: &HashMap<Vec<u8>, u32>,
+    candidates: &HashMap<Vec<u8>, FinalReadOverhangEvidence>,
     prefix: bool,
-) -> Vec<u8> {
+) -> (Vec<u8>, u32) {
     let mut unique = candidates.keys().collect::<Vec<_>>();
     unique.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
     unique.truncate(64);
-    let mut best = None::<(u32, usize, u32, Vec<u8>)>;
+    let mut best = None::<(u32, usize, u32, Vec<u8>, u32)>;
     for candidate in unique {
         let mut support = 0_u32;
         let mut conflicts = 0_u32;
-        for (other, &count) in candidates {
+        let mut mate_source_support = 0_u32;
+        for (other, evidence) in candidates {
             if final_read_overhang_extensions_compatible(candidate, other, prefix) {
-                support = support.saturating_add(count);
+                support = support.saturating_add(evidence.support);
+                mate_source_support =
+                    mate_source_support.saturating_add(evidence.mate_source_support);
             } else {
-                conflicts = conflicts.saturating_add(count);
+                conflicts = conflicts.saturating_add(evidence.support);
             }
         }
-        let proposal = (support, candidate.len(), conflicts, candidate.clone());
+        let proposal = (
+            support,
+            candidate.len(),
+            conflicts,
+            candidate.clone(),
+            mate_source_support,
+        );
         let replace = best.as_ref().is_none_or(|current| {
             proposal.0 > current.0
                 || (proposal.0 == current.0 && proposal.1 > current.1)
@@ -10463,15 +10594,15 @@ fn choose_final_read_overhang_extension(
             best = Some(proposal);
         }
     }
-    let Some((support, _, conflicts, extension)) = best else {
-        return Vec::new();
+    let Some((support, _, conflicts, extension, mate_source_support)) = best else {
+        return (Vec::new(), 0);
     };
     if support < CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_SUPPORT
         || (conflicts > 0 && support < conflicts.saturating_mul(2))
     {
-        Vec::new()
+        (Vec::new(), 0)
     } else {
-        extension
+        (extension, mate_source_support)
     }
 }
 
@@ -10540,6 +10671,7 @@ fn trim_final_read_overhang_extension(
     extension
 }
 
+#[allow(clippy::too_many_arguments)]
 fn extend_final_incumbent_read_overhangs(
     mut records: Vec<Record>,
     left: &Path,
@@ -10550,7 +10682,8 @@ fn extend_final_incumbent_read_overhangs(
     k: usize,
     solid_read_kmers: &HashMap<u64, u32>,
     max_iterations: usize,
-) -> Result<(Vec<Record>, usize, usize, usize, usize, usize)> {
+    short_mate_read_overhangs: bool,
+) -> Result<FinalReadOverhangExtensionResult> {
     let min_record_bases = observed_read_length
         .saturating_add(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES);
     let mut longest_by_gene = HashMap::<String, usize>::new();
@@ -10560,54 +10693,94 @@ fn extend_final_incumbent_read_overhangs(
             .and_modify(|length| *length = (*length).max(record.seq.len()))
             .or_insert(record.seq.len());
     }
+    let native_longest = records
+        .iter()
+        .map(|record| {
+            observed_read_length > 0
+                && longest_by_gene.get(record.gene.as_str()) == Some(&record.seq.len())
+                && record.header.contains("component_spanning_selected=1")
+                && record.header.contains("selection_source=incumbent")
+        })
+        .collect::<Vec<_>>();
+    let initially_short = records
+        .iter()
+        .enumerate()
+        .map(|(index, record)| {
+            native_longest[index]
+                && record.seq.len() < min_record_bases
+                && record.seq.len() >= CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES
+                && short_mate_read_overhangs
+                && right.is_some()
+        })
+        .collect::<Vec<_>>();
     let eligible = records
         .iter()
         .enumerate()
         .filter_map(|(index, record)| {
-            (observed_read_length > 0
-                && record.seq.len() >= min_record_bases
-                && longest_by_gene.get(record.gene.as_str()) == Some(&record.seq.len())
-                && record.header.contains("component_spanning_selected=1")
-                && record.header.contains("selection_source=incumbent"))
-            .then_some(index)
+            (native_longest[index]
+                && (record.seq.len() >= min_record_bases || initially_short[index]))
+                .then_some(index)
         })
         .collect::<Vec<_>>();
     if eligible.is_empty() {
-        return Ok((records, 0, 0, 0, 0, 0));
+        return Ok(FinalReadOverhangExtensionResult {
+            records,
+            eligible_records: 0,
+            extended_records: 0,
+            prefix_bases: 0,
+            suffix_bases: 0,
+            scan_passes: 0,
+            short_eligible_records: 0,
+            short_mate_activated_records: 0,
+        });
     }
 
     let mut prefix_bases = vec![0_usize; records.len()];
     let mut suffix_bases = vec![0_usize; records.len()];
     let mut iterations = vec![0_usize; records.len()];
+    let mut mate_validated = initially_short
+        .iter()
+        .map(|&short| !short)
+        .collect::<Vec<_>>();
+    let mut short_mate_activated = vec![false; records.len()];
     let mut scan_passes = 0_usize;
     for _ in 0..max_iterations {
         let (read_prefix_targets, read_suffix_targets) =
             build_final_read_overhang_targets(&records, &eligible);
+        let source_kmers = records
+            .iter()
+            .enumerate()
+            .map(|(index, record)| {
+                (initially_short[index] && !mate_validated[index])
+                    .then(|| final_read_overhang_source_kmers(&record.seq, k))
+            })
+            .collect::<Vec<_>>();
         let mut candidates = (0..records.len())
             .map(|_| FinalReadOverhangCandidates::default())
             .collect::<Vec<_>>();
-        collect_final_read_overhangs_from_path(
-            left,
-            revcomp_left,
-            &records,
-            &read_prefix_targets,
-            &read_suffix_targets,
-            &mut candidates,
-        )?;
+        let context = FinalReadOverhangCollectionContext {
+            records: &records,
+            read_prefix_targets: &read_prefix_targets,
+            read_suffix_targets: &read_suffix_targets,
+            source_kmers: &source_kmers,
+            k,
+        };
         if let Some(right) = right {
-            collect_final_read_overhangs_from_path(
+            collect_final_read_overhangs_from_paired_paths(
+                left,
                 right,
+                revcomp_left,
                 revcomp_right,
-                &records,
-                &read_prefix_targets,
-                &read_suffix_targets,
+                &context,
                 &mut candidates,
             )?;
+        } else {
+            collect_final_read_overhangs_from_path(left, revcomp_left, &context, &mut candidates)?;
         }
         scan_passes += 1;
         let mut changed = false;
         for index in eligible.iter().copied() {
-            let prefix = candidates[index]
+            let (prefix, prefix_mate_source_support) = candidates[index]
                 .prefix
                 .last_key_value()
                 .map(|(_, candidates)| choose_final_read_overhang_extension(candidates, true))
@@ -10624,7 +10797,7 @@ fn extend_final_incumbent_read_overhangs(
             {
                 prefix.clear();
             }
-            let suffix = candidates[index]
+            let (suffix, suffix_mate_source_support) = candidates[index]
                 .suffix
                 .last_key_value()
                 .map(|(_, candidates)| choose_final_read_overhang_extension(candidates, false))
@@ -10641,6 +10814,13 @@ fn extend_final_incumbent_read_overhangs(
             {
                 suffix.clear();
             }
+            let requires_mate_validation = !mate_validated[index];
+            if requires_mate_validation && prefix_mate_source_support == 0 {
+                prefix.clear();
+            }
+            if requires_mate_validation && suffix_mate_source_support == 0 {
+                suffix.clear();
+            }
             if prefix.is_empty() && suffix.is_empty() {
                 continue;
             }
@@ -10653,6 +10833,10 @@ fn extend_final_incumbent_read_overhangs(
             prefix_bases[index] += prefix.len();
             suffix_bases[index] += suffix.len();
             iterations[index] += 1;
+            if requires_mate_validation {
+                mate_validated[index] = true;
+                short_mate_activated[index] = true;
+            }
             changed = true;
         }
         if !changed {
@@ -10678,15 +10862,25 @@ fn extend_final_incumbent_read_overhangs(
             suffix_bases[index],
             record.name,
         ));
+        if short_mate_activated[index] {
+            record
+                .header
+                .push_str(" read_overhang_short_mate_activated=1");
+        }
     }
-    Ok((
+    Ok(FinalReadOverhangExtensionResult {
         records,
-        eligible.len(),
-        iterations.iter().filter(|&&count| count > 0).count(),
-        prefix_bases.iter().sum(),
-        suffix_bases.iter().sum(),
+        eligible_records: eligible.len(),
+        extended_records: iterations.iter().filter(|&&count| count > 0).count(),
+        prefix_bases: prefix_bases.iter().sum(),
+        suffix_bases: suffix_bases.iter().sum(),
         scan_passes,
-    ))
+        short_eligible_records: initially_short.iter().filter(|&&short| short).count(),
+        short_mate_activated_records: short_mate_activated
+            .iter()
+            .filter(|&&activated| activated)
+            .count(),
+    })
 }
 
 fn select_proper_mate_singleton_tip_ladders(
@@ -12783,6 +12977,7 @@ fn write_summary(
         CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES.to_string(),
         args.component_spanning_final_incumbent_read_overhang_max_iterations
             .to_string(),
+        py_bool(args.component_spanning_final_incumbent_short_mate_read_overhangs).to_string(),
         read_anchor_stats
             .observed_read_length
             .saturating_add(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES)
@@ -12792,6 +12987,12 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_incumbent_read_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_incumbent_read_overhang_short_eligible_records
+            .to_string(),
+        component_spanning
+            .final_incumbent_read_overhang_short_mate_activated_records
             .to_string(),
         component_spanning
             .final_incumbent_read_overhang_extended_records
@@ -16544,25 +16745,36 @@ mod tests {
             }
         }
         let original = vec![incumbent, sibling, synthetic, short];
-        let (records, eligible, extended, prefix_bases, suffix_bases, scan_passes) =
-            extend_final_incumbent_read_overhangs(
-                original.clone(),
-                &path,
-                None,
-                false,
-                false,
-                150,
-                k,
-                &solid,
-                CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
-            )
-            .expect("extend final incumbent");
+        let FinalReadOverhangExtensionResult {
+            records,
+            eligible_records,
+            extended_records,
+            prefix_bases,
+            suffix_bases,
+            scan_passes,
+            short_eligible_records,
+            short_mate_activated_records,
+        } = extend_final_incumbent_read_overhangs(
+            original.clone(),
+            &path,
+            None,
+            false,
+            false,
+            150,
+            k,
+            &solid,
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+        )
+        .expect("extend final incumbent");
         std::fs::remove_file(path).expect("remove terminal-overhang reads");
-        assert_eq!(eligible, 1);
-        assert_eq!(extended, 1);
+        assert_eq!(eligible_records, 1);
+        assert_eq!(extended_records, 1);
         assert_eq!(prefix_bases, 20);
         assert_eq!(suffix_bases, 10);
         assert_eq!(scan_passes, 3);
+        assert_eq!(short_eligible_records, 0);
+        assert_eq!(short_mate_activated_records, 0);
         assert_eq!(records.len(), original.len());
         assert_eq!(&records[0].seq[..10], vec![b'T'; 10]);
         assert_eq!(&records[0].seq[10..20], vec![b'C'; 10]);
@@ -16579,13 +16791,141 @@ mod tests {
 
     #[test]
     fn final_read_overhang_rejects_an_evenly_conflicting_branch() {
-        let candidates = HashMap::from([(b"AAA".to_vec(), 1), (b"CCC".to_vec(), 1)]);
-        assert!(choose_final_read_overhang_extension(&candidates, false).is_empty());
-        let corroborated = HashMap::from([(b"AAA".to_vec(), 2), (b"AA".to_vec(), 1)]);
+        let candidates = HashMap::from([
+            (
+                b"AAA".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 0,
+                },
+            ),
+            (
+                b"CCC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 0,
+                },
+            ),
+        ]);
+        assert!(choose_final_read_overhang_extension(&candidates, false)
+            .0
+            .is_empty());
+        let corroborated = HashMap::from([
+            (
+                b"AAA".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 2,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"AA".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 0,
+                },
+            ),
+        ]);
         assert_eq!(
             choose_final_read_overhang_extension(&corroborated, false),
-            b"AAA"
+            (b"AAA".to_vec(), 1)
         );
+    }
+
+    #[test]
+    fn short_final_incumbent_requires_mate_source_kmer_before_extension() {
+        let short_record = |gene: &str, base: u8| Record {
+            name: format!("{gene}_i1"),
+            header: format!("{gene}_i1 component_spanning_selected=1 selection_source=incumbent"),
+            seq: vec![base; 80],
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let safe = short_record("MinTx_c0_g1", b'A');
+        let unsupported = short_record("MinTx_c0_g2", b'G');
+        let mut safe_overhang = vec![b'A'; 70];
+        safe_overhang.extend_from_slice(&[b'C'; 10]);
+        let mut unsupported_overhang = vec![b'G'; 70];
+        unsupported_overhang.extend_from_slice(&[b'T'; 10]);
+        let source_mate = vec![b'A'; 40];
+        let unrelated_mate = vec![b'A'; 40];
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock follows Unix epoch")
+            .as_nanos();
+        let left = std::env::temp_dir().join(format!(
+            "mintx-short-mate-overhang-left-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        let right = std::env::temp_dir().join(format!(
+            "mintx-short-mate-overhang-right-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        std::fs::write(
+            &left,
+            format!(
+                ">safe\n{}\n>unsupported\n{}\n",
+                String::from_utf8_lossy(&safe_overhang),
+                String::from_utf8_lossy(&unsupported_overhang),
+            ),
+        )
+        .expect("write short-overhang reads");
+        std::fs::write(
+            &right,
+            format!(
+                ">safe_mate\n{}\n>unsupported_mate\n{}\n",
+                String::from_utf8_lossy(&source_mate),
+                String::from_utf8_lossy(&unrelated_mate),
+            ),
+        )
+        .expect("write short-overhang mates");
+        let k = 9;
+        let mut solid = HashMap::<u64, u32>::new();
+        for read in [&safe_overhang, &unsupported_overhang] {
+            for window in read.windows(k) {
+                let encoded = dna::encode_kmer(window).expect("test read is DNA");
+                solid.insert(canonical_kmer_code(encoded, k), 2);
+            }
+        }
+        let original = vec![safe, unsupported];
+        let FinalReadOverhangExtensionResult {
+            records,
+            eligible_records,
+            extended_records,
+            prefix_bases,
+            suffix_bases,
+            scan_passes,
+            short_eligible_records,
+            short_mate_activated_records,
+        } = extend_final_incumbent_read_overhangs(
+            original.clone(),
+            &left,
+            Some(&right),
+            false,
+            false,
+            100,
+            k,
+            &solid,
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            true,
+        )
+        .expect("extend mate-corroborated short incumbent");
+        std::fs::remove_file(left).expect("remove short-overhang reads");
+        std::fs::remove_file(right).expect("remove short-overhang mates");
+        assert_eq!(eligible_records, 2);
+        assert_eq!(extended_records, 1);
+        assert_eq!(prefix_bases, 0);
+        assert_eq!(suffix_bases, 10);
+        assert_eq!(scan_passes, 2);
+        assert_eq!(short_eligible_records, 2);
+        assert_eq!(short_mate_activated_records, 1);
+        assert_eq!(records[0].seq.len(), 90);
+        assert_eq!(&records[0].seq[80..], &[b'C'; 10]);
+        assert!(records[0]
+            .header
+            .contains("read_overhang_short_mate_activated=1"));
+        assert_eq!(records[1].seq, original[1].seq);
     }
 
     #[test]
