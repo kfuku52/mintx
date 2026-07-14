@@ -25,6 +25,11 @@ const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_EXTENSION_BASES: usize = 50;
 const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MIN_CONTAINER_REMAINDER_BASES: usize = 500;
 const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_BRIDGE_EDGES: usize = 80;
 const CONTINUOUS_FULL_PROPER_MATE_SECOND_ORDER_MAX_SINGLETON_EDGES: usize = 31;
+const CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_RAW_SUPPORT: u32 = 16;
+const CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_ANCHOR_BASES: usize = 800;
+const CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_ADDED_BASES: usize = 50;
+const CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MAX_ADDED_BASES: usize = 200;
+const CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MAX_SECONDARY_OVERHANG_BASES: usize = 16;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -229,6 +234,17 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_second_order_accepted_rejoins",
     "component_spanning_proper_mate_second_order_records",
     "component_spanning_proper_mate_second_order_redundant_filtered_records",
+    "component_spanning_final_candidate_terminal_replacements",
+    "component_spanning_final_candidate_terminal_min_raw_support",
+    "component_spanning_final_candidate_terminal_min_anchor_bases",
+    "component_spanning_final_candidate_terminal_min_added_bases",
+    "component_spanning_final_candidate_terminal_max_added_bases",
+    "component_spanning_final_candidate_terminal_max_secondary_overhang_bases",
+    "component_spanning_final_candidate_terminal_eligible_candidates",
+    "component_spanning_final_candidate_terminal_replaced_records",
+    "component_spanning_final_candidate_terminal_redundant_filtered_records",
+    "component_spanning_final_candidate_terminal_prefix_bases",
+    "component_spanning_final_candidate_terminal_suffix_bases",
     "component_spanning_proper_mate_singleton_tip_source1_short_ladders",
     "component_spanning_proper_mate_singleton_tip_source1_short_min_fractional_support",
     "component_spanning_proper_mate_singleton_tip_source1_short_max_fractional_support_exclusive",
@@ -598,6 +614,9 @@ pub struct StitchArgs {
     /// Rejoin a retained cross-group candidate through a unique second-order singleton path.
     #[arg(long)]
     pub component_spanning_proper_mate_second_order_singleton_rejoins: bool,
+    /// Replace a longest final record with a short foreign-free terminal container.
+    #[arg(long)]
+    pub component_spanning_final_candidate_terminal_replacements: bool,
     /// Rescue short one-source singleton-tip variants corroborated by another source path.
     #[arg(long)]
     pub component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
@@ -1082,6 +1101,18 @@ struct ProperMateSecondOrderSingletonRejoin {
 }
 
 #[derive(Clone, Debug)]
+struct FinalCandidateTerminalReplacement {
+    candidate_index: usize,
+    record_index: usize,
+    raw_support: u32,
+    unique_support: u32,
+    fractional_support: u64,
+    seq: Vec<u8>,
+    prefix_bases: usize,
+    suffix_bases: usize,
+}
+
+#[derive(Clone, Debug)]
 struct CanonicalLongTerminalState {
     bases: Vec<u8>,
     node: u64,
@@ -1133,6 +1164,11 @@ struct ComponentSpanningStats {
     proper_mate_second_order_accepted_rejoins: usize,
     proper_mate_second_order_records: usize,
     proper_mate_second_order_redundant_filtered_records: usize,
+    final_candidate_terminal_eligible_candidates: usize,
+    final_candidate_terminal_replaced_records: usize,
+    final_candidate_terminal_redundant_filtered_records: usize,
+    final_candidate_terminal_prefix_bases: usize,
+    final_candidate_terminal_suffix_bases: usize,
     proper_mate_singleton_tip_source1_short_candidate_variants: usize,
     proper_mate_singleton_tip_source1_short_accepted_variants: usize,
     proper_mate_singleton_tip_source1_short_records: usize,
@@ -1254,6 +1290,7 @@ pub(crate) fn run_continuous_full(
     component_spanning_proper_mate_additive: bool,
     component_spanning_proper_mate_singleton_tip_variants: bool,
     component_spanning_proper_mate_second_order_singleton_rejoins: bool,
+    component_spanning_final_candidate_terminal_replacements: bool,
     component_spanning_proper_mate_singleton_tip_source1_short_ladders: bool,
     component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
     component_spanning_final_incumbent_dominant_terminal_variants: bool,
@@ -1318,6 +1355,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_additive,
         component_spanning_proper_mate_singleton_tip_variants,
         component_spanning_proper_mate_second_order_singleton_rejoins,
+        component_spanning_final_candidate_terminal_replacements,
         component_spanning_proper_mate_singleton_tip_source1_short_ladders,
         component_spanning_proper_mate_singleton_tip_source2_ladders,
         component_spanning_final_incumbent_dominant_terminal_variants,
@@ -2237,6 +2275,22 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.proper_mate_second_order_redundant_filtered_records =
             redundant_filtered;
     }
+    if args.component_spanning_final_candidate_terminal_replacements {
+        let (replaced, eligible, records_replaced, redundant, prefix_bases, suffix_bases) =
+            replace_final_candidate_terminal_containers(
+                final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &records,
+            );
+        final_records = replaced;
+        component_spanning_stats.final_candidate_terminal_eligible_candidates = eligible;
+        component_spanning_stats.final_candidate_terminal_replaced_records = records_replaced;
+        component_spanning_stats.final_candidate_terminal_redundant_filtered_records = redundant;
+        component_spanning_stats.final_candidate_terminal_prefix_bases = prefix_bases;
+        component_spanning_stats.final_candidate_terminal_suffix_bases = suffix_bases;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -2485,6 +2539,14 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
         bail!(
             "--component-spanning-proper-mate-second-order-singleton-rejoins requires \
              --component-spanning-proper-mate-singleton-tip-variants"
+        );
+    }
+    if args.component_spanning_final_candidate_terminal_replacements
+        && !args.component_spanning_proper_mate_selection
+    {
+        bail!(
+            "--component-spanning-final-candidate-terminal-replacements requires \
+             --component-spanning-proper-mate-selection"
         );
     }
     if args.component_spanning_final_incumbent_dominant_terminal_variants
@@ -9939,6 +10001,194 @@ fn append_component_spanning_proper_mate_second_order_singleton_rejoins(
     (records, added, redundant_filtered)
 }
 
+fn oriented_terminal_container(candidate: &[u8], record: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
+    if record.is_empty() || record.len() > candidate.len() {
+        return None;
+    }
+    let mut matches = Vec::<(usize, usize, Vec<u8>)>::new();
+    for oriented in [candidate.to_vec(), dna::revcomp(candidate)] {
+        for start in oriented
+            .windows(record.len())
+            .enumerate()
+            .filter_map(|(start, window)| (window == record).then_some(start))
+        {
+            let suffix = oriented.len() - start - record.len();
+            matches.push((start, suffix, oriented.clone()));
+        }
+    }
+    matches
+        .into_iter()
+        .min_by(|left, right| {
+            left.0
+                .min(left.1)
+                .cmp(&right.0.min(right.1))
+                .then_with(|| left.0.cmp(&right.0))
+                .then_with(|| left.2.cmp(&right.2))
+        })
+        .map(|(prefix, suffix, seq)| (seq, prefix, suffix))
+}
+
+fn final_candidate_terminal_replacement_order(
+    left: &FinalCandidateTerminalReplacement,
+    right: &FinalCandidateTerminalReplacement,
+) -> Ordering {
+    left.seq
+        .len()
+        .cmp(&right.seq.len())
+        .then_with(|| left.unique_support.cmp(&right.unique_support))
+        .then_with(|| left.fractional_support.cmp(&right.fractional_support))
+        .then_with(|| left.raw_support.cmp(&right.raw_support))
+        .then_with(|| right.candidate_index.cmp(&left.candidate_index))
+        .then_with(|| left.seq.cmp(&right.seq))
+}
+
+fn replace_final_candidate_terminal_containers(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+) -> (Vec<Record>, usize, usize, usize, usize, usize) {
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut records_by_gene = BTreeMap::<String, Vec<usize>>::new();
+    for (index, record) in records.iter().enumerate() {
+        records_by_gene
+            .entry(record.gene.clone())
+            .or_default()
+            .push(index);
+    }
+
+    let mut eligible_candidates = 0_usize;
+    let mut selected = BTreeMap::<String, FinalCandidateTerminalReplacement>::new();
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        let candidate_support = support.get(candidate_index).copied().unwrap_or_default();
+        if candidate_support.raw < CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_RAW_SUPPORT {
+            continue;
+        }
+        let Some(gene) = candidate_genes
+            .get(candidate_index)
+            .and_then(Option::as_deref)
+        else {
+            continue;
+        };
+        if component_spanning_foreign_source_count(candidate, gene, &source_genes) != 0 {
+            continue;
+        }
+        if !candidate.members.iter().any(|member| {
+            source_genes
+                .get(member.trim_end_matches(['+', '-']))
+                .is_some_and(|source_gene| *source_gene == gene)
+        }) {
+            continue;
+        }
+        let Some(gene_records) = records_by_gene.get(gene) else {
+            continue;
+        };
+        let longest = gene_records
+            .iter()
+            .map(|&index| records[index].seq.len())
+            .max()
+            .unwrap_or(0);
+        if longest < CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_ANCHOR_BASES {
+            continue;
+        }
+        let Some((record_index, seq, prefix_bases, suffix_bases)) = gene_records
+            .iter()
+            .filter(|&&index| {
+                records[index].seq.len() == longest
+                    && records[index].component == candidate.component
+            })
+            .filter_map(|&index| {
+                oriented_terminal_container(&candidate.seq, &records[index].seq)
+                    .map(|(seq, prefix, suffix)| (index, seq, prefix, suffix))
+            })
+            .max_by(|left, right| records[left.0].name.cmp(&records[right.0].name))
+        else {
+            continue;
+        };
+        let added_bases = seq.len().saturating_sub(longest);
+        if !(CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_ADDED_BASES
+            ..=CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MAX_ADDED_BASES)
+            .contains(&added_bases)
+            || prefix_bases.min(suffix_bases)
+                > CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MAX_SECONDARY_OVERHANG_BASES
+        {
+            continue;
+        }
+        eligible_candidates += 1;
+        let proposal = FinalCandidateTerminalReplacement {
+            candidate_index,
+            record_index,
+            raw_support: candidate_support.raw,
+            unique_support: candidate_support.unique,
+            fractional_support: candidate_support.fractional,
+            seq,
+            prefix_bases,
+            suffix_bases,
+        };
+        match selected.get_mut(gene) {
+            Some(current)
+                if final_candidate_terminal_replacement_order(&proposal, current)
+                    == Ordering::Greater =>
+            {
+                *current = proposal;
+            }
+            None => {
+                selected.insert(gene.to_string(), proposal);
+            }
+            _ => {}
+        }
+    }
+
+    let mut replacements = selected.into_values().collect::<Vec<_>>();
+    replacements.sort_by_key(|replacement| replacement.record_index);
+    let mut replaced = 0_usize;
+    let mut redundant_filtered = 0_usize;
+    let mut prefix_bases = 0_usize;
+    let mut suffix_bases = 0_usize;
+    for replacement in replacements {
+        let canonical = canonical_sequence(&replacement.seq);
+        if records.iter().enumerate().any(|(index, record)| {
+            index != replacement.record_index && canonical_sequence(&record.seq) == canonical
+        }) {
+            redundant_filtered += 1;
+            continue;
+        }
+        let record = &mut records[replacement.record_index];
+        record.header.push_str(&format!(
+            " component_spanning_final_candidate_terminal_replacement=1 \
+             terminal_replacement_candidate_index={} proper_mate_support={} \
+             proper_mate_unique_support={} proper_mate_fractional_support={} \
+             anchor_bases={} added_bases={} prefix_bases={} suffix_bases={} \
+             original_record={}",
+            replacement.candidate_index + 1,
+            replacement.raw_support,
+            replacement.unique_support,
+            replacement.fractional_support,
+            record.seq.len(),
+            replacement.seq.len() - record.seq.len(),
+            replacement.prefix_bases,
+            replacement.suffix_bases,
+            record.name,
+        ));
+        record.seq = replacement.seq;
+        replaced += 1;
+        prefix_bases += replacement.prefix_bases;
+        suffix_bases += replacement.suffix_bases;
+    }
+    (
+        records,
+        eligible_candidates,
+        replaced,
+        redundant_filtered,
+        prefix_bases,
+        suffix_bases,
+    )
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -11999,6 +12249,27 @@ fn write_summary(
             .to_string(),
         component_spanning
             .proper_mate_second_order_redundant_filtered_records
+            .to_string(),
+        py_bool(args.component_spanning_final_candidate_terminal_replacements).to_string(),
+        CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_RAW_SUPPORT.to_string(),
+        CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_ANCHOR_BASES.to_string(),
+        CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MIN_ADDED_BASES.to_string(),
+        CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MAX_ADDED_BASES.to_string(),
+        CONTINUOUS_FULL_FINAL_CANDIDATE_TERMINAL_MAX_SECONDARY_OVERHANG_BASES.to_string(),
+        component_spanning
+            .final_candidate_terminal_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_candidate_terminal_replaced_records
+            .to_string(),
+        component_spanning
+            .final_candidate_terminal_redundant_filtered_records
+            .to_string(),
+        component_spanning
+            .final_candidate_terminal_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_candidate_terminal_suffix_bases
             .to_string(),
         py_bool(args.component_spanning_proper_mate_singleton_tip_source1_short_ladders)
             .to_string(),
@@ -15547,6 +15818,128 @@ mod tests {
         assert!(foreign_rejoins.is_empty());
         assert_eq!(extension_candidates, 0);
         assert_eq!(eligible_pairs, 0);
+    }
+
+    #[test]
+    fn final_candidate_terminal_replacement_extends_one_longest_foreign_free_record() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let parent = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 retained=1".to_string(),
+            seq: pseudo_bases(211, 800),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let sibling = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2".to_string(),
+            seq: pseudo_bases(223, 600),
+            gene: parent.gene.clone(),
+            component: parent.component.clone(),
+            isoform: 2,
+        };
+        let foreign = Record {
+            name: "MinTx_c0_g2_i1".to_string(),
+            header: "MinTx_c0_g2_i1".to_string(),
+            seq: pseudo_bases(227, 500),
+            gene: "MinTx_c0_g2".to_string(),
+            component: parent.component.clone(),
+            isoform: 1,
+        };
+        let terminal_candidate = |seed: u64, prefix: usize, suffix: usize, member: &str| {
+            let mut seq = pseudo_bases(seed, prefix);
+            seq.extend_from_slice(&parent.seq);
+            seq.extend_from_slice(&pseudo_bases(seed + 1, suffix));
+            ComponentSpanningPath {
+                component: parent.component.clone(),
+                seq,
+                members: vec![format!("{member}+")],
+            }
+        };
+        let candidates = [
+            terminal_candidate(229, 95, 5, &parent.name),
+            terminal_candidate(233, 120, 5, &parent.name),
+            terminal_candidate(239, 150, 5, &foreign.name),
+            terminal_candidate(241, 30, 30, &parent.name),
+            {
+                let mut seq = pseudo_bases(251, 120);
+                seq.extend_from_slice(&sibling.seq);
+                ComponentSpanningPath {
+                    component: parent.component.clone(),
+                    seq,
+                    members: vec![format!("{}+", sibling.name)],
+                }
+            },
+            terminal_candidate(257, 180, 5, "MinTx_c0_read_unitig999"),
+        ];
+        let support = [
+            ProperMateSupport {
+                raw: 32,
+                unique: 2,
+                fractional: 20_000_000,
+            },
+            ProperMateSupport {
+                raw: 16,
+                unique: 0,
+                fractional: 5_000_000,
+            },
+            ProperMateSupport {
+                raw: 128,
+                unique: 32,
+                fractional: 100_000_000,
+            },
+            ProperMateSupport {
+                raw: 64,
+                unique: 4,
+                fractional: 40_000_000,
+            },
+            ProperMateSupport {
+                raw: 64,
+                unique: 4,
+                fractional: 40_000_000,
+            },
+            ProperMateSupport {
+                raw: 256,
+                unique: 64,
+                fractional: 200_000_000,
+            },
+        ];
+        let genes = vec![Some(parent.gene.clone()); candidates.len()];
+        let expected = candidates[1].seq.clone();
+        let (records, eligible, replaced, redundant, prefix_bases, suffix_bases) =
+            replace_final_candidate_terminal_containers(
+                vec![parent.clone(), sibling.clone()],
+                &candidates,
+                &support,
+                &genes,
+                &[parent.clone(), sibling.clone(), foreign],
+            );
+        assert_eq!(eligible, 2);
+        assert_eq!(replaced, 1);
+        assert_eq!(redundant, 0);
+        assert_eq!(prefix_bases, 120);
+        assert_eq!(suffix_bases, 5);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].seq, expected);
+        assert_eq!(records[1].seq, sibling.seq);
+        assert!(contains(&records[0].seq, &parent.seq));
+        assert!(records[0]
+            .header
+            .contains("component_spanning_final_candidate_terminal_replacement=1"));
+        assert!(records[0]
+            .header
+            .contains("terminal_replacement_candidate_index=2"));
     }
 
     #[test]
