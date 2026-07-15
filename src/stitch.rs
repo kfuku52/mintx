@@ -59,6 +59,9 @@ const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS: usize = 50;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ: usize = 8;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_SUPPORT: u32 = 2;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_MARGIN: u32 = 2;
+const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES: usize = 6;
+const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES: usize = 16;
+const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_SPARSE_FAMILY_MAX_RECORDS: usize = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -769,6 +772,15 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_mate_linked_orphan_unitig_added_records",
     "component_spanning_final_mate_linked_orphan_unitig_added_bases",
     "component_spanning_final_mate_linked_orphan_unitig_added_novel_kmers",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_min_bases",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_long_family_min_bases",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_sparse_family_max_records",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_candidate_records",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_unique_best_records",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_eligible_records",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_added_records",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_added_sequence_bases",
+    "component_spanning_final_mate_linked_orphan_subk_overlap_overlap_bases",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1744,6 +1756,12 @@ struct ComponentSpanningStats {
     final_mate_linked_orphan_unitig_added_records: usize,
     final_mate_linked_orphan_unitig_added_bases: usize,
     final_mate_linked_orphan_unitig_added_novel_kmers: usize,
+    final_mate_linked_orphan_subk_overlap_candidate_records: usize,
+    final_mate_linked_orphan_subk_overlap_unique_best_records: usize,
+    final_mate_linked_orphan_subk_overlap_eligible_records: usize,
+    final_mate_linked_orphan_subk_overlap_added_records: usize,
+    final_mate_linked_orphan_subk_overlap_added_sequence_bases: usize,
+    final_mate_linked_orphan_subk_overlap_overlap_bases: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -3676,6 +3694,12 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     )?;
+    let (merged, _) = append_final_mate_linked_orphan_subk_overlaps(
+        final_records,
+        args.k,
+        &mut component_spanning_stats,
+    );
+    final_records = merged;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -18397,6 +18421,148 @@ fn append_final_mate_linked_orphan_unitigs(
     Ok(records)
 }
 
+fn subk_suffix_prefix_overlap(left: &[u8], right: &[u8], k: usize) -> usize {
+    let limit = left.len().min(right.len()).min(k.saturating_sub(1));
+    if limit < FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES {
+        return 0;
+    }
+    for overlap in (FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES..=limit).rev() {
+        if left[left.len() - overlap..] == right[..overlap] {
+            return overlap;
+        }
+    }
+    0
+}
+
+fn append_final_mate_linked_orphan_subk_overlaps(
+    mut records: Vec<Record>,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> (Vec<Record>, BTreeSet<String>) {
+    let mut family_indices = BTreeMap::<String, Vec<usize>>::new();
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    for (index, record) in records.iter().enumerate() {
+        family_indices
+            .entry(record.gene.clone())
+            .or_default()
+            .push(index);
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|isoform| *isoform = (*isoform).max(record.isoform + 1))
+            .or_insert(record.isoform + 1);
+    }
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let orphan_indices = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_final_mate_linked_orphan_unitig=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    let mut proposals = Vec::<(String, Vec<u8>, usize, String, String)>::new();
+    for orphan_index in orphan_indices {
+        stats.final_mate_linked_orphan_subk_overlap_candidate_records += 1;
+        let orphan = &records[orphan_index];
+        let Some(family) = family_indices.get(&orphan.gene) else {
+            continue;
+        };
+        let orphan_reverse = dna::revcomp(&orphan.seq);
+        let mut best_overlap = 0_usize;
+        let mut winners = BTreeMap::<Vec<u8>, String>::new();
+        for &target_index in family {
+            if target_index == orphan_index {
+                continue;
+            }
+            let target = &records[target_index];
+            let target_reverse = dna::revcomp(&target.seq);
+            for oriented_orphan in [orphan.seq.as_slice(), orphan_reverse.as_slice()] {
+                for oriented_target in [target.seq.as_slice(), target_reverse.as_slice()] {
+                    for (left, right) in [
+                        (oriented_orphan, oriented_target),
+                        (oriented_target, oriented_orphan),
+                    ] {
+                        let overlap = subk_suffix_prefix_overlap(left, right, k);
+                        if overlap == 0 || overlap < best_overlap {
+                            continue;
+                        }
+                        if overlap > best_overlap {
+                            best_overlap = overlap;
+                            winners.clear();
+                        }
+                        let mut sequence = Vec::with_capacity(left.len() + right.len() - overlap);
+                        sequence.extend_from_slice(left);
+                        sequence.extend_from_slice(&right[overlap..]);
+                        let canonical = canonical_sequence(&sequence);
+                        winners
+                            .entry(canonical)
+                            .and_modify(|name| {
+                                if target.name < *name {
+                                    name.clone_from(&target.name);
+                                }
+                            })
+                            .or_insert_with(|| target.name.clone());
+                    }
+                }
+            }
+        }
+        if winners.len() != 1 {
+            continue;
+        }
+        stats.final_mate_linked_orphan_subk_overlap_unique_best_records += 1;
+        if family.len() > FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_SPARSE_FAMILY_MAX_RECORDS
+            && best_overlap < FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES
+        {
+            continue;
+        }
+        let (sequence, target) = winners
+            .into_iter()
+            .next()
+            .expect("unique sub-k overlap winner exists");
+        if !seen.insert(sequence.clone()) {
+            continue;
+        }
+        stats.final_mate_linked_orphan_subk_overlap_eligible_records += 1;
+        proposals.push((
+            orphan.gene.clone(),
+            sequence,
+            best_overlap,
+            orphan.name.clone(),
+            target,
+        ));
+    }
+
+    let mut added_names = BTreeSet::new();
+    for (gene, sequence, overlap, orphan, target) in proposals {
+        let isoform = next_isoform.entry(gene.clone()).or_insert(1);
+        let name = format!("{gene}_i{isoform}");
+        *isoform += 1;
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_mate_linked_orphan_subk_overlap=1 \
+                 mate_linked_orphan_subk_overlap_bases={overlap} \
+                 mate_linked_orphan_subk_overlap_orphan={orphan} \
+                 mate_linked_orphan_subk_overlap_target={target}",
+            ),
+            seq: sequence.clone(),
+            gene: gene.clone(),
+            component: parse_component(&gene),
+            isoform: *isoform - 1,
+        });
+        added_names.insert(name);
+        stats.final_mate_linked_orphan_subk_overlap_added_records += 1;
+        stats.final_mate_linked_orphan_subk_overlap_added_sequence_bases += sequence.len();
+        stats.final_mate_linked_orphan_subk_overlap_overlap_bases += overlap;
+    }
+    (records, added_names)
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -20587,6 +20753,27 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_mate_linked_orphan_unitig_added_novel_kmers
+            .to_string(),
+        FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_SPARSE_FAMILY_MAX_RECORDS.to_string(),
+        component_spanning
+            .final_mate_linked_orphan_subk_overlap_candidate_records
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_subk_overlap_unique_best_records
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_subk_overlap_eligible_records
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_subk_overlap_added_records
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_subk_overlap_added_sequence_bases
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_subk_overlap_overlap_bases
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -27583,6 +27770,88 @@ mod tests {
         let mut observed = Vec::new();
         scan_rolling_canonical_kmers(sequence, k, |marker| observed.push(marker));
         assert_eq!(observed, expected);
+    }
+
+    #[test]
+    fn mate_linked_orphan_subk_overlap_requires_sparse_family_or_long_overlap() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        fn record(gene: &str, isoform: usize, sequence: Vec<u8>, orphan: bool) -> Record {
+            let name = format!("{gene}_i{isoform}");
+            Record {
+                name: name.clone(),
+                header: if orphan {
+                    format!("{name} component_spanning_final_mate_linked_orphan_unitig=1")
+                } else {
+                    name
+                },
+                seq: sequence,
+                gene: gene.to_string(),
+                component: "MinTx_c0".to_string(),
+                isoform,
+            }
+        }
+
+        let full = pseudo_bases(911, 400);
+        let sparse = vec![
+            record("MinTx_c0_g1", 1, full[100..300].to_vec(), false),
+            record("MinTx_c0_g1", 2, full[294..350].to_vec(), true),
+        ];
+        let mut sparse_stats = ComponentSpanningStats::default();
+        let (sparse, names) =
+            append_final_mate_linked_orphan_subk_overlaps(sparse, 25, &mut sparse_stats);
+        assert_eq!(sparse.len(), 3);
+        assert_eq!(names, BTreeSet::from(["MinTx_c0_g1_i3".to_string()]));
+        assert_eq!(sparse[2].seq, canonical_sequence(&full[100..350]));
+        assert!(sparse[2]
+            .header
+            .contains("mate_linked_orphan_subk_overlap_bases=6"));
+        assert_eq!(
+            sparse_stats.final_mate_linked_orphan_subk_overlap_added_records,
+            1
+        );
+
+        let dense_short = vec![
+            record("MinTx_c0_g1", 1, full[100..300].to_vec(), false),
+            record("MinTx_c0_g1", 2, full[294..350].to_vec(), true),
+            record("MinTx_c0_g1", 3, pseudo_bases(919, 120), false),
+        ];
+        let mut dense_short_stats = ComponentSpanningStats::default();
+        let (dense_short, names) =
+            append_final_mate_linked_orphan_subk_overlaps(dense_short, 25, &mut dense_short_stats);
+        assert_eq!(dense_short.len(), 3);
+        assert!(names.is_empty());
+        assert_eq!(
+            dense_short_stats.final_mate_linked_orphan_subk_overlap_unique_best_records,
+            1
+        );
+        assert_eq!(
+            dense_short_stats.final_mate_linked_orphan_subk_overlap_eligible_records,
+            0
+        );
+
+        let dense_long = vec![
+            record("MinTx_c0_g1", 1, full[100..300].to_vec(), false),
+            record("MinTx_c0_g1", 2, full[282..350].to_vec(), true),
+            record("MinTx_c0_g1", 3, pseudo_bases(919, 120), false),
+        ];
+        let mut dense_long_stats = ComponentSpanningStats::default();
+        let (dense_long, names) =
+            append_final_mate_linked_orphan_subk_overlaps(dense_long, 25, &mut dense_long_stats);
+        assert_eq!(dense_long.len(), 4);
+        assert_eq!(names, BTreeSet::from(["MinTx_c0_g1_i4".to_string()]));
+        assert_eq!(dense_long[3].seq, canonical_sequence(&full[100..350]));
+        assert!(dense_long[3]
+            .header
+            .contains("mate_linked_orphan_subk_overlap_bases=18"));
     }
 
     #[test]
