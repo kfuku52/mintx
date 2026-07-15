@@ -282,6 +282,22 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_selection_missing_gene_family_raw_leader_records",
     "component_spanning_selection_missing_gene_family_central_leader_records",
     "component_spanning_selection_missing_gene_family_selected_records",
+    "component_spanning_selection_undercovered_gene_family_min_kmer_count",
+    "component_spanning_selection_undercovered_gene_family_min_family_raw_support",
+    "component_spanning_selection_undercovered_gene_family_min_selected_raw_support",
+    "component_spanning_selection_undercovered_gene_family_max_fractional_support_exclusive",
+    "component_spanning_selection_undercovered_gene_family_min_candidates",
+    "component_spanning_selection_undercovered_gene_family_max_foreign_sources",
+    "component_spanning_selection_undercovered_gene_family_native_source_records",
+    "component_spanning_selection_undercovered_gene_family_min_novel_kmers",
+    "component_spanning_selection_undercovered_gene_family_general_min_novel_kmers",
+    "component_spanning_selection_undercovered_gene_family_moderate_max_bridge_records",
+    "component_spanning_selection_undercovered_gene_family_moderate_min_read_unitig_records",
+    "component_spanning_selection_undercovered_gene_family_structural_groups",
+    "component_spanning_selection_undercovered_gene_family_eligible_groups",
+    "component_spanning_selection_undercovered_gene_family_eligible_candidates",
+    "component_spanning_selection_undercovered_gene_family_novel_leader_records",
+    "component_spanning_selection_undercovered_gene_family_selected_records",
     "component_spanning_cross_group_rescue",
     "component_spanning_cross_group_rescue_min_explained_percent",
     "component_spanning_cross_group_rescue_max_low_count_kmers",
@@ -1553,6 +1569,11 @@ struct ComponentSpanningStats {
     selection_missing_gene_family_raw_leader_records: usize,
     selection_missing_gene_family_central_leader_records: usize,
     selection_missing_gene_family_selected_records: usize,
+    selection_undercovered_gene_family_structural_groups: usize,
+    selection_undercovered_gene_family_eligible_groups: usize,
+    selection_undercovered_gene_family_eligible_candidates: usize,
+    selection_undercovered_gene_family_novel_leader_records: usize,
+    selection_undercovered_gene_family_selected_records: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -1745,6 +1766,17 @@ const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_CANDIDATES: usize = 4
 const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MAX_FOREIGN_SOURCES: usize = 0;
 const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_RAW_LEADER_MIN_CENTRAL_SUPPORT_PERCENT: u64 =
     110;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_KMER_COUNT: u32 = 2;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_FAMILY_RAW_SUPPORT: u32 = 90;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_SELECTED_RAW_SUPPORT: u32 = 100;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_CANDIDATES: usize = 4;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MAX_FOREIGN_SOURCES: usize = 0;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_NATIVE_SOURCE_RECORDS: usize = 1;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS: usize = 500;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS: usize = 1_000;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MAX_BRIDGE_RECORDS: usize = 1;
+const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS:
+    usize = 2;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT: usize = 90;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS: usize = 25;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS: usize = 4;
@@ -2772,6 +2804,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             add_cross_group_continuous_rescues(
                 final_records,
                 &component_spanning_candidates,
+                None,
                 &component_read_kmer_counts,
                 args.k,
                 read_anchor_stats
@@ -3196,6 +3229,41 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             foreign_family_leader_stats.added_records;
         component_spanning_stats.final_foreign_family_leader_added_bases =
             foreign_family_leader_stats.added_bases;
+    }
+    if component_spanning_selection_applied {
+        let previously_added =
+            component_spanning_stats.selection_undercovered_gene_family_selected_records;
+        let (completed, undercovered_genes) = append_final_undercovered_gene_family_candidates(
+            final_records,
+            &component_spanning_candidates,
+            &records,
+            &component_read_kmer_counts,
+            &component_spanning_proper_mate_support,
+            &component_spanning_candidate_genes,
+            args.k,
+            &mut component_spanning_stats,
+        );
+        final_records = completed;
+        if component_spanning_stats.selection_undercovered_gene_family_selected_records
+            > previously_added
+            && !args.no_component_spanning_cross_group_rescue
+        {
+            let (rescued, candidates, explained_records, added_bases) =
+                add_cross_group_continuous_rescues(
+                    final_records,
+                    &component_spanning_candidates,
+                    Some((&component_spanning_candidate_genes, &undercovered_genes)),
+                    &component_read_kmer_counts,
+                    args.k,
+                    read_anchor_stats
+                        .observed_read_length
+                        .saturating_mul(COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS),
+                );
+            final_records = rescued;
+            component_spanning_stats.cross_group_rescue_candidates += candidates;
+            component_spanning_stats.cross_group_rescue_explained_records += explained_records;
+            component_spanning_stats.cross_group_rescue_added_bases += added_bases;
+        }
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -6383,6 +6451,23 @@ fn component_spanning_foreign_source_count(
                 .copied()
         })
         .filter(|source_gene| *source_gene != gene)
+        .count()
+}
+
+fn component_spanning_native_source_count(
+    candidate: &ComponentSpanningPath,
+    gene: &str,
+    source_genes: &HashMap<&str, &str>,
+) -> usize {
+    candidate
+        .members
+        .iter()
+        .filter_map(|member| {
+            source_genes
+                .get(member.trim_end_matches(['+', '-']))
+                .copied()
+        })
+        .filter(|source_gene| *source_gene == gene)
         .count()
 }
 
@@ -16105,6 +16190,7 @@ fn add_read_thread_long_terminal_variants(
 fn add_cross_group_continuous_rescues(
     records: Vec<Record>,
     candidates: &[ComponentSpanningPath],
+    candidate_gene_filter: Option<(&[Option<String>], &BTreeSet<String>)>,
     read_kmers: &HashMap<u64, u32>,
     k: usize,
     min_candidate_bases: usize,
@@ -16132,6 +16218,17 @@ fn add_cross_group_continuous_rescues(
 
     let mut proposals = Vec::<CrossGroupRescueProposal>::new();
     for (candidate_index, candidate) in candidates.iter().enumerate() {
+        if let Some((candidate_genes, allowed_genes)) = candidate_gene_filter {
+            let Some(gene) = candidate_genes
+                .get(candidate_index)
+                .and_then(Option::as_ref)
+            else {
+                continue;
+            };
+            if !allowed_genes.contains(gene) {
+                continue;
+            }
+        }
         if candidate.seq.len() < k || candidate.seq.len() < min_candidate_bases {
             continue;
         }
@@ -16432,6 +16529,194 @@ fn select_component_spanning_output(
     selected
 }
 
+fn append_final_undercovered_gene_family_candidates(
+    mut final_records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    sources: &[Record],
+    read_kmers: &HashMap<u64, u32>,
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> (Vec<Record>, BTreeSet<String>) {
+    let mut selected_genes = BTreeSet::new();
+    if proper_mate_support.len() != candidates.len() || candidate_genes.len() != candidates.len() {
+        return (final_records, selected_genes);
+    }
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut represented_kmers = BTreeMap::<String, HashSet<u64>>::new();
+    for record in &final_records {
+        represented_kmers
+            .entry(record.gene.clone())
+            .or_default()
+            .extend(canonical_kmer_set(&record.seq, k));
+    }
+    let mut structural_groups = BTreeSet::<String>::new();
+    let mut families = BTreeMap::<String, Vec<(usize, HashSet<u64>)>>::new();
+
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        if !represented_kmers.contains_key(gene) {
+            continue;
+        }
+        structural_groups.insert(gene.to_string());
+        let support = proper_mate_support[index];
+        if support.raw
+            < COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_FAMILY_RAW_SUPPORT
+            || support.fractional >= CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT
+            || minimum_read_kmer_count(&candidate.seq, k, read_kmers)
+                < COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_KMER_COUNT
+            || component_spanning_foreign_source_count(candidate, gene, &source_genes)
+                > COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MAX_FOREIGN_SOURCES
+            || component_spanning_native_source_count(candidate, gene, &source_genes) == 0
+        {
+            continue;
+        }
+        let kmers = canonical_kmer_set(&candidate.seq, k);
+        families
+            .entry(gene.to_string())
+            .or_default()
+            .push((index, kmers));
+    }
+    stats.selection_undercovered_gene_family_structural_groups = structural_groups.len();
+
+    for (gene, family) in families {
+        if family.len() < COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_CANDIDATES {
+            continue;
+        }
+        let covered = represented_kmers
+            .get(&gene)
+            .expect("represented undercovered gene has a k-mer set");
+        let Some(selected) = family
+            .iter()
+            .filter(|candidate| {
+                proper_mate_support[candidate.0].raw
+                    >= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_SELECTED_RAW_SUPPORT
+                    && component_spanning_native_source_count(
+                        &candidates[candidate.0],
+                        &gene,
+                        &source_genes,
+                    ) == COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_NATIVE_SOURCE_RECORDS
+            })
+            .max_by(|left, right| {
+                let left_novel = left
+                    .1
+                    .iter()
+                    .filter(|marker| !covered.contains(marker))
+                    .count();
+                let right_novel = right
+                    .1
+                    .iter()
+                    .filter(|marker| !covered.contains(marker))
+                    .count();
+                left_novel
+                    .cmp(&right_novel)
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .raw
+                            .cmp(&proper_mate_support[right.0].raw)
+                    })
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .fractional
+                            .cmp(&proper_mate_support[right.0].fractional)
+                    })
+                    .then_with(|| {
+                        candidates[left.0]
+                            .seq
+                            .len()
+                            .cmp(&candidates[right.0].seq.len())
+                    })
+                    .then_with(|| left.0.cmp(&right.0))
+            })
+        else {
+            continue;
+        };
+        let support = proper_mate_support[selected.0];
+        let novel_kmers = selected
+            .1
+            .iter()
+            .filter(|marker| !covered.contains(marker))
+            .count();
+        if novel_kmers < COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS {
+            continue;
+        }
+        let candidate = &candidates[selected.0];
+        if !undercovered_gene_family_topology_is_safe(candidate, novel_kmers) {
+            continue;
+        }
+        stats.selection_undercovered_gene_family_eligible_groups += 1;
+        stats.selection_undercovered_gene_family_eligible_candidates += family.len();
+        stats.selection_undercovered_gene_family_novel_leader_records += 1;
+        let reverse = dna::revcomp(&candidate.seq);
+        if final_records
+            .iter()
+            .any(|record| record.seq == candidate.seq || record.seq == reverse)
+        {
+            continue;
+        }
+        let original = format!("{}_candidate{}", candidate.component, selected.0 + 1);
+        let isoform = final_records
+            .iter()
+            .filter(|record| record.gene == gene)
+            .map(|record| record.isoform)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let name = format!("{gene}_i{isoform}");
+        final_records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_undercovered_gene_family_candidate=1 \
+                 original_record={original} undercovered_gene_family_candidates={} \
+                 undercovered_gene_family_representative=novel \
+                 undercovered_gene_family_novel_kmers={} \
+                 proper_mate_support={} proper_mate_fractional_support={}",
+                family.len(),
+                novel_kmers,
+                support.raw,
+                support.fractional,
+            ),
+            seq: candidate.seq.clone(),
+            gene: gene.clone(),
+            component: candidate.component.clone(),
+            isoform,
+        });
+        selected_genes.insert(gene);
+        stats.selection_undercovered_gene_family_selected_records += 1;
+    }
+    (final_records, selected_genes)
+}
+
+fn undercovered_gene_family_topology_is_safe(
+    candidate: &ComponentSpanningPath,
+    novel_kmers: usize,
+) -> bool {
+    if novel_kmers >= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS
+    {
+        return true;
+    }
+    let bridge_records = candidate
+        .members
+        .iter()
+        .filter(|member| member.contains("_bridge"))
+        .count();
+    let read_unitig_records = candidate
+        .members
+        .iter()
+        .filter(|member| member.contains("_read_unitig"))
+        .count();
+    bridge_records
+        <= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MAX_BRIDGE_RECORDS
+        && read_unitig_records
+            >= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -16484,80 +16769,18 @@ fn append_missing_gene_family_candidates(
         }
         stats.selection_missing_gene_family_eligible_groups += 1;
         stats.selection_missing_gene_family_eligible_candidates += family.len();
-        let mut frequencies = HashMap::<u64, usize>::new();
-        for (_, kmers) in &family {
-            for &marker in kmers {
-                *frequencies.entry(marker).or_insert(0) += 1;
-            }
-        }
-        let central = family
-            .iter()
-            .max_by(|left, right| {
-                let left_sum = left
-                    .1
-                    .iter()
-                    .map(|marker| frequencies.get(marker).copied().unwrap_or(0) as u128)
-                    .sum::<u128>();
-                let right_sum = right
-                    .1
-                    .iter()
-                    .map(|marker| frequencies.get(marker).copied().unwrap_or(0) as u128)
-                    .sum::<u128>();
-                left_sum
-                    .saturating_mul(right.1.len() as u128)
-                    .cmp(&right_sum.saturating_mul(left.1.len() as u128))
-                    .then_with(|| {
-                        proper_mate_support[left.0]
-                            .raw
-                            .cmp(&proper_mate_support[right.0].raw)
-                    })
-                    .then_with(|| {
-                        proper_mate_support[left.0]
-                            .fractional
-                            .cmp(&proper_mate_support[right.0].fractional)
-                    })
-                    .then_with(|| {
-                        candidates[left.0]
-                            .seq
-                            .len()
-                            .cmp(&candidates[right.0].seq.len())
-                    })
-                    .then_with(|| left.0.cmp(&right.0))
-            })
-            .expect("eligible missing-gene family has candidates");
-        let raw_leader = family
-            .iter()
-            .max_by(|left, right| {
-                proper_mate_support[left.0]
-                    .raw
-                    .cmp(&proper_mate_support[right.0].raw)
-                    .then_with(|| {
-                        proper_mate_support[left.0]
-                            .fractional
-                            .cmp(&proper_mate_support[right.0].fractional)
-                    })
-                    .then_with(|| {
-                        candidates[left.0]
-                            .seq
-                            .len()
-                            .cmp(&candidates[right.0].seq.len())
-                    })
-                    .then_with(|| left.0.cmp(&right.0))
-            })
-            .expect("eligible missing-gene family has candidates");
-        let raw_support = proper_mate_support[raw_leader.0].raw as u64;
-        let central_support = proper_mate_support[central.0].raw as u64;
-        let use_raw_leader = raw_support.saturating_mul(100)
-            >= central_support.saturating_mul(
-                COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_RAW_LEADER_MIN_CENTRAL_SUPPORT_PERCENT,
-            );
-        let selected = if use_raw_leader {
+        let (selected, use_raw_leader) = component_spanning_family_representative(
+            &family,
+            candidates,
+            proper_mate_support,
+            COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_RAW_SUPPORT,
+            COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_RAW_LEADER_MIN_CENTRAL_SUPPORT_PERCENT,
+        );
+        if use_raw_leader {
             stats.selection_missing_gene_family_raw_leader_records += 1;
-            raw_leader
         } else {
             stats.selection_missing_gene_family_central_leader_records += 1;
-            central
-        };
+        }
         let candidate = &candidates[selected.0];
         let support = proper_mate_support[selected.0];
         let original = format!("{}_candidate{}", candidate.component, selected.0 + 1);
@@ -16586,6 +16809,87 @@ fn append_missing_gene_family_candidates(
                 incumbent: false,
             });
         stats.selection_missing_gene_family_selected_records += 1;
+    }
+}
+
+fn component_spanning_family_representative<'a>(
+    family: &'a [(usize, HashSet<u64>)],
+    candidates: &[ComponentSpanningPath],
+    proper_mate_support: &[ProperMateSupport],
+    minimum_selected_raw_support: u32,
+    raw_leader_min_central_support_percent: u64,
+) -> (&'a (usize, HashSet<u64>), bool) {
+    let mut frequencies = HashMap::<u64, usize>::new();
+    for (_, kmers) in family {
+        for &marker in kmers {
+            *frequencies.entry(marker).or_insert(0) += 1;
+        }
+    }
+    let central = family
+        .iter()
+        .max_by(|left, right| {
+            let left_sum = left
+                .1
+                .iter()
+                .map(|marker| frequencies.get(marker).copied().unwrap_or(0) as u128)
+                .sum::<u128>();
+            let right_sum = right
+                .1
+                .iter()
+                .map(|marker| frequencies.get(marker).copied().unwrap_or(0) as u128)
+                .sum::<u128>();
+            left_sum
+                .saturating_mul(right.1.len() as u128)
+                .cmp(&right_sum.saturating_mul(left.1.len() as u128))
+                .then_with(|| {
+                    proper_mate_support[left.0]
+                        .raw
+                        .cmp(&proper_mate_support[right.0].raw)
+                })
+                .then_with(|| {
+                    proper_mate_support[left.0]
+                        .fractional
+                        .cmp(&proper_mate_support[right.0].fractional)
+                })
+                .then_with(|| {
+                    candidates[left.0]
+                        .seq
+                        .len()
+                        .cmp(&candidates[right.0].seq.len())
+                })
+                .then_with(|| left.0.cmp(&right.0))
+        })
+        .expect("eligible component-spanning family has candidates");
+    let raw_leader = family
+        .iter()
+        .max_by(|left, right| {
+            proper_mate_support[left.0]
+                .raw
+                .cmp(&proper_mate_support[right.0].raw)
+                .then_with(|| {
+                    proper_mate_support[left.0]
+                        .fractional
+                        .cmp(&proper_mate_support[right.0].fractional)
+                })
+                .then_with(|| {
+                    candidates[left.0]
+                        .seq
+                        .len()
+                        .cmp(&candidates[right.0].seq.len())
+                })
+                .then_with(|| left.0.cmp(&right.0))
+        })
+        .expect("eligible component-spanning family has candidates");
+    let raw_support = proper_mate_support[raw_leader.0].raw as u64;
+    let central_support = proper_mate_support[central.0].raw as u64;
+    let use_raw_leader = (central_support < minimum_selected_raw_support as u64
+        && raw_support >= minimum_selected_raw_support as u64)
+        || raw_support.saturating_mul(100)
+            >= central_support.saturating_mul(raw_leader_min_central_support_percent);
+    if use_raw_leader {
+        (raw_leader, true)
+    } else {
+        (central, false)
     }
 }
 
@@ -17569,6 +17873,34 @@ fn write_summary(
             .to_string(),
         component_spanning
             .selection_missing_gene_family_selected_records
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_KMER_COUNT.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_FAMILY_RAW_SUPPORT.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_SELECTED_RAW_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_CANDIDATES.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MAX_FOREIGN_SOURCES.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_NATIVE_SOURCE_RECORDS.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS.to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MAX_BRIDGE_RECORDS
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS
+            .to_string(),
+        component_spanning
+            .selection_undercovered_gene_family_structural_groups
+            .to_string(),
+        component_spanning
+            .selection_undercovered_gene_family_eligible_groups
+            .to_string(),
+        component_spanning
+            .selection_undercovered_gene_family_eligible_candidates
+            .to_string(),
+        component_spanning
+            .selection_undercovered_gene_family_novel_leader_records
+            .to_string(),
+        component_spanning
+            .selection_undercovered_gene_family_selected_records
             .to_string(),
         py_bool(!args.no_component_spanning_cross_group_rescue).to_string(),
         COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT.to_string(),
@@ -24820,6 +25152,63 @@ mod tests {
     }
 
     #[test]
+    fn undercovered_gene_family_requires_simple_topology_for_moderate_novelty() {
+        let simple = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: Vec::new(),
+            members: vec![
+                "native+".to_string(),
+                "MinTx_c0_bridge1+".to_string(),
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ],
+        };
+        assert!(undercovered_gene_family_topology_is_safe(
+            &simple,
+            COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS,
+        ));
+
+        let mut bridge_heavy = simple.clone();
+        bridge_heavy.members.push("MinTx_c0_bridge2+".to_string());
+        assert!(!undercovered_gene_family_topology_is_safe(
+            &bridge_heavy,
+            COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS,
+        ));
+        assert!(undercovered_gene_family_topology_is_safe(
+            &bridge_heavy,
+            COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS,
+        ));
+    }
+
+    #[test]
+    fn native_source_count_excludes_virtual_members_and_foreign_genes() {
+        let candidate = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: Vec::new(),
+            members: vec![
+                "native_a+".to_string(),
+                "native_b-".to_string(),
+                "foreign+".to_string(),
+                "MinTx_c0_bridge1+".to_string(),
+                "MinTx_c0_read_unitig1-".to_string(),
+            ],
+        };
+        let source_genes = HashMap::from([
+            ("native_a", "gene1"),
+            ("native_b", "gene1"),
+            ("foreign", "gene2"),
+        ]);
+        assert_eq!(
+            component_spanning_native_source_count(&candidate, "gene1", &source_genes),
+            2
+        );
+        assert_eq!(
+            component_spanning_native_source_count(&candidate, "gene2", &source_genes),
+            1
+        );
+    }
+
+    #[test]
     fn cross_group_rescue_adds_read_supported_continuous_container() {
         let records = vec![
             Record {
@@ -24851,7 +25240,14 @@ mod tests {
         }
 
         let (rescued, candidate_count, explained_records, added_bases) =
-            add_cross_group_continuous_rescues(records.clone(), &candidates, &read_kmers, 3, 0);
+            add_cross_group_continuous_rescues(
+                records.clone(),
+                &candidates,
+                None,
+                &read_kmers,
+                3,
+                0,
+            );
         assert_eq!(rescued.len(), 3);
         assert_eq!(candidate_count, 1);
         assert_eq!(explained_records, 2);
@@ -24861,8 +25257,21 @@ mod tests {
             .header
             .contains("component_spanning_cross_group_rescue=1"));
 
+        let candidate_genes = [Some("MinTx_c0_g1".to_string())];
+        let excluded_genes = BTreeSet::from(["MinTx_c0_g2".to_string()]);
+        let (filtered, candidate_count, _, _) = add_cross_group_continuous_rescues(
+            records.clone(),
+            &candidates,
+            Some((&candidate_genes, &excluded_genes)),
+            &read_kmers,
+            3,
+            0,
+        );
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(candidate_count, 0);
+
         let (blocked, candidate_count, _, _) =
-            add_cross_group_continuous_rescues(records, &candidates, &read_kmers, 3, 10);
+            add_cross_group_continuous_rescues(records, &candidates, None, &read_kmers, 3, 10);
         assert_eq!(blocked.len(), 2);
         assert_eq!(candidate_count, 0);
     }
