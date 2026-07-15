@@ -270,6 +270,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_selection_groups",
     "component_spanning_selection_selected_incumbents",
     "component_spanning_selection_selected_candidates",
+    "component_spanning_selection_missing_gene_family_min_kmer_count",
+    "component_spanning_selection_missing_gene_family_min_raw_support",
+    "component_spanning_selection_missing_gene_family_max_fractional_support_exclusive",
+    "component_spanning_selection_missing_gene_family_min_candidates",
+    "component_spanning_selection_missing_gene_family_max_foreign_sources",
+    "component_spanning_selection_missing_gene_family_raw_leader_min_central_support_percent",
+    "component_spanning_selection_missing_gene_family_structural_groups",
+    "component_spanning_selection_missing_gene_family_eligible_groups",
+    "component_spanning_selection_missing_gene_family_eligible_candidates",
+    "component_spanning_selection_missing_gene_family_raw_leader_records",
+    "component_spanning_selection_missing_gene_family_central_leader_records",
+    "component_spanning_selection_missing_gene_family_selected_records",
     "component_spanning_cross_group_rescue",
     "component_spanning_cross_group_rescue_min_explained_percent",
     "component_spanning_cross_group_rescue_max_low_count_kmers",
@@ -1535,6 +1547,12 @@ struct ComponentSpanningStats {
     selection_groups: usize,
     selection_selected_incumbents: usize,
     selection_selected_candidates: usize,
+    selection_missing_gene_family_structural_groups: usize,
+    selection_missing_gene_family_eligible_groups: usize,
+    selection_missing_gene_family_eligible_candidates: usize,
+    selection_missing_gene_family_raw_leader_records: usize,
+    selection_missing_gene_family_central_leader_records: usize,
+    selection_missing_gene_family_selected_records: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -1721,6 +1739,12 @@ const COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH: usize = 140;
 const COMPONENT_SPANNING_SELECTION_CANDIDATE_MIN_KMER_COUNT: u32 = 5;
 const COMPONENT_SPANNING_SELECTION_INCUMBENT_MAX_LOW_COUNT_KMERS: usize = 2;
 const COMPONENT_SPANNING_SELECTION_MAX_PATHS_PER_GROUP: usize = 3;
+const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_KMER_COUNT: u32 = 2;
+const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_RAW_SUPPORT: u32 = 100;
+const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_CANDIDATES: usize = 4;
+const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MAX_FOREIGN_SOURCES: usize = 0;
+const COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_RAW_LEADER_MIN_CENTRAL_SUPPORT_PERCENT: u64 =
+    110;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT: usize = 90;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS: usize = 25;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS: usize = 4;
@@ -2519,6 +2543,8 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &component_spanning_candidates,
             &records,
             &component_read_kmer_counts,
+            &component_spanning_proper_mate_support,
+            &component_spanning_candidate_genes,
             args.k,
             &mut component_spanning_stats,
         )
@@ -16281,6 +16307,8 @@ fn select_component_spanning_output(
     candidates: &[ComponentSpanningPath],
     sources: &[Record],
     read_kmers: &HashMap<u64, u32>,
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
     k: usize,
     stats: &mut ComponentSpanningStats,
 ) -> Vec<Record> {
@@ -16346,6 +16374,17 @@ fn select_component_spanning_output(
             });
     }
 
+    append_missing_gene_family_candidates(
+        &mut grouped,
+        candidates,
+        sources,
+        read_kmers,
+        proper_mate_support,
+        candidate_genes,
+        k,
+        stats,
+    );
+
     stats.selection_groups = grouped.len();
     let mut selected = Vec::<Record>::new();
     for (gene, mut available) in grouped {
@@ -16371,6 +16410,12 @@ fn select_component_spanning_output(
                 "{name} component_spanning_selected=1 selection_source={} original_record={original}",
                 if candidate.incumbent {
                     "incumbent"
+                } else if candidate
+                    .record
+                    .header
+                    .contains("component_spanning_missing_gene_family_candidate=1")
+                {
+                    "missing_gene_family"
                 } else {
                     "low_count_candidate"
                 }
@@ -16385,6 +16430,163 @@ fn select_component_spanning_output(
         }
     }
     selected
+}
+
+fn append_missing_gene_family_candidates(
+    grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
+    candidates: &[ComponentSpanningPath],
+    sources: &[Record],
+    read_kmers: &HashMap<u64, u32>,
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) {
+    if proper_mate_support.len() != candidates.len() || candidate_genes.len() != candidates.len() {
+        return;
+    }
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut structural_groups = BTreeSet::<String>::new();
+    let mut families = BTreeMap::<String, Vec<(usize, HashSet<u64>)>>::new();
+
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        if grouped.contains_key(gene) {
+            continue;
+        }
+        structural_groups.insert(gene.to_string());
+        let support = proper_mate_support[index];
+        if support.raw < COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_RAW_SUPPORT
+            || support.fractional >= CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT
+            || minimum_read_kmer_count(&candidate.seq, k, read_kmers)
+                < COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_KMER_COUNT
+            || component_spanning_foreign_source_count(candidate, gene, &source_genes)
+                > COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MAX_FOREIGN_SOURCES
+            || component_spanning_native_source_path(candidate, &source_genes).is_none()
+        {
+            continue;
+        }
+        families
+            .entry(gene.to_string())
+            .or_default()
+            .push((index, canonical_kmer_set(&candidate.seq, k)));
+    }
+    stats.selection_missing_gene_family_structural_groups = structural_groups.len();
+
+    for (gene, family) in families {
+        if family.len() < COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_CANDIDATES {
+            continue;
+        }
+        stats.selection_missing_gene_family_eligible_groups += 1;
+        stats.selection_missing_gene_family_eligible_candidates += family.len();
+        let mut frequencies = HashMap::<u64, usize>::new();
+        for (_, kmers) in &family {
+            for &marker in kmers {
+                *frequencies.entry(marker).or_insert(0) += 1;
+            }
+        }
+        let central = family
+            .iter()
+            .max_by(|left, right| {
+                let left_sum = left
+                    .1
+                    .iter()
+                    .map(|marker| frequencies.get(marker).copied().unwrap_or(0) as u128)
+                    .sum::<u128>();
+                let right_sum = right
+                    .1
+                    .iter()
+                    .map(|marker| frequencies.get(marker).copied().unwrap_or(0) as u128)
+                    .sum::<u128>();
+                left_sum
+                    .saturating_mul(right.1.len() as u128)
+                    .cmp(&right_sum.saturating_mul(left.1.len() as u128))
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .raw
+                            .cmp(&proper_mate_support[right.0].raw)
+                    })
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .fractional
+                            .cmp(&proper_mate_support[right.0].fractional)
+                    })
+                    .then_with(|| {
+                        candidates[left.0]
+                            .seq
+                            .len()
+                            .cmp(&candidates[right.0].seq.len())
+                    })
+                    .then_with(|| left.0.cmp(&right.0))
+            })
+            .expect("eligible missing-gene family has candidates");
+        let raw_leader = family
+            .iter()
+            .max_by(|left, right| {
+                proper_mate_support[left.0]
+                    .raw
+                    .cmp(&proper_mate_support[right.0].raw)
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .fractional
+                            .cmp(&proper_mate_support[right.0].fractional)
+                    })
+                    .then_with(|| {
+                        candidates[left.0]
+                            .seq
+                            .len()
+                            .cmp(&candidates[right.0].seq.len())
+                    })
+                    .then_with(|| left.0.cmp(&right.0))
+            })
+            .expect("eligible missing-gene family has candidates");
+        let raw_support = proper_mate_support[raw_leader.0].raw as u64;
+        let central_support = proper_mate_support[central.0].raw as u64;
+        let use_raw_leader = raw_support.saturating_mul(100)
+            >= central_support.saturating_mul(
+                COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_RAW_LEADER_MIN_CENTRAL_SUPPORT_PERCENT,
+            );
+        let selected = if use_raw_leader {
+            stats.selection_missing_gene_family_raw_leader_records += 1;
+            raw_leader
+        } else {
+            stats.selection_missing_gene_family_central_leader_records += 1;
+            central
+        };
+        let candidate = &candidates[selected.0];
+        let support = proper_mate_support[selected.0];
+        let original = format!("{}_candidate{}", candidate.component, selected.0 + 1);
+        grouped
+            .entry(gene.clone())
+            .or_default()
+            .push(ComponentSelectionCandidate {
+                record: Record {
+                    name: original.clone(),
+                    header: format!(
+                        "{original} component_spanning_missing_gene_family_candidate=1 \
+                         missing_gene_family_candidates={} \
+                         missing_gene_family_representative={} \
+                         proper_mate_support={} proper_mate_fractional_support={}",
+                        family.len(),
+                        if use_raw_leader { "raw" } else { "central" },
+                        support.raw,
+                        support.fractional,
+                    ),
+                    seq: candidate.seq.clone(),
+                    gene,
+                    component: candidate.component.clone(),
+                    isoform: 0,
+                },
+                kmers: selected.1.clone(),
+                incumbent: false,
+            });
+        stats.selection_missing_gene_family_selected_records += 1;
+    }
 }
 
 fn component_selection_order(
@@ -17343,6 +17545,31 @@ fn write_summary(
         component_spanning.selection_groups.to_string(),
         component_spanning.selection_selected_incumbents.to_string(),
         component_spanning.selection_selected_candidates.to_string(),
+        COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_KMER_COUNT.to_string(),
+        COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_RAW_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT.to_string(),
+        COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MIN_CANDIDATES.to_string(),
+        COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_MAX_FOREIGN_SOURCES.to_string(),
+        COMPONENT_SPANNING_SELECTION_MISSING_GENE_FAMILY_RAW_LEADER_MIN_CENTRAL_SUPPORT_PERCENT
+            .to_string(),
+        component_spanning
+            .selection_missing_gene_family_structural_groups
+            .to_string(),
+        component_spanning
+            .selection_missing_gene_family_eligible_groups
+            .to_string(),
+        component_spanning
+            .selection_missing_gene_family_eligible_candidates
+            .to_string(),
+        component_spanning
+            .selection_missing_gene_family_raw_leader_records
+            .to_string(),
+        component_spanning
+            .selection_missing_gene_family_central_leader_records
+            .to_string(),
+        component_spanning
+            .selection_missing_gene_family_selected_records
+            .to_string(),
         py_bool(!args.no_component_spanning_cross_group_rescue).to_string(),
         COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT.to_string(),
         COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS.to_string(),
@@ -24437,6 +24664,8 @@ mod tests {
             &candidates,
             &sources,
             &read_kmers,
+            &[ProperMateSupport::default()],
+            &[Some("MinTx_c0_g1".to_string())],
             3,
             &mut stats,
         );
@@ -24445,6 +24674,149 @@ mod tests {
         assert_eq!(stats.selection_selected_incumbents, 2);
         assert_eq!(stats.selection_selected_candidates, 1);
         assert!(selected.iter().all(|record| record.gene == "MinTx_c0_g1"));
+    }
+
+    #[test]
+    fn component_selector_recovers_a_missing_gene_family_central_record() {
+        let source = Record {
+            name: "MinTx_c0_g2_i1".to_string(),
+            header: "MinTx_c0_g2_i1".to_string(),
+            seq: b"AAACCC".to_vec(),
+            gene: "MinTx_c0_g2".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let sequences = [
+            b"AAACCCAAAGGG".as_slice(),
+            b"AAACCCAAATTT",
+            b"AAACCCAAACCC",
+            b"AAACCCGGGTTT",
+        ];
+        let candidates = sequences
+            .iter()
+            .map(|sequence| ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: sequence.to_vec(),
+                members: vec![source.name.clone()],
+            })
+            .collect::<Vec<_>>();
+        let mut read_kmers = HashMap::new();
+        for sequence in sequences {
+            for window in sequence.windows(3) {
+                let code = dna::encode_kmer(window).unwrap();
+                read_kmers.insert(canonical_kmer_code(code, 3), 2);
+            }
+        }
+        let support = [100, 105, 104, 110].map(|raw| ProperMateSupport {
+            raw,
+            unique: 0,
+            fractional: raw as u64 * 100_000,
+        });
+        let genes: [Option<String>; 4] = std::array::from_fn(|_| Some("MinTx_c0_g2".to_string()));
+        let mut stats = ComponentSpanningStats::default();
+        let selected = select_component_spanning_output(
+            Vec::new(),
+            &candidates,
+            std::slice::from_ref(&source),
+            &read_kmers,
+            &support,
+            &genes,
+            3,
+            &mut stats,
+        );
+
+        assert_eq!(selected.len(), 1);
+        assert_ne!(selected[0].seq, sequences[3]);
+        assert!(selected[0]
+            .header
+            .contains("selection_source=missing_gene_family"));
+        assert_eq!(stats.selection_missing_gene_family_structural_groups, 1);
+        assert_eq!(stats.selection_missing_gene_family_eligible_groups, 1);
+        assert_eq!(stats.selection_missing_gene_family_eligible_candidates, 4);
+        assert_eq!(
+            stats.selection_missing_gene_family_central_leader_records,
+            1
+        );
+        assert_eq!(stats.selection_missing_gene_family_selected_records, 1);
+
+        let additive_threshold_support = support.map(|mut item| {
+            item.fractional = CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT;
+            item
+        });
+        let mut blocked_stats = ComponentSpanningStats::default();
+        let blocked = select_component_spanning_output(
+            Vec::new(),
+            &candidates,
+            std::slice::from_ref(&source),
+            &read_kmers,
+            &additive_threshold_support,
+            &genes,
+            3,
+            &mut blocked_stats,
+        );
+        assert!(blocked.is_empty());
+        assert_eq!(
+            blocked_stats.selection_missing_gene_family_eligible_groups,
+            0
+        );
+    }
+
+    #[test]
+    fn component_selector_uses_a_decisively_stronger_missing_gene_raw_leader() {
+        let source = Record {
+            name: "MinTx_c0_g2_i1".to_string(),
+            header: "MinTx_c0_g2_i1".to_string(),
+            seq: b"AAACCC".to_vec(),
+            gene: "MinTx_c0_g2".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let sequences = [
+            b"AAACCCAAAGGG".as_slice(),
+            b"AAACCCAAATTT",
+            b"AAACCCAAACCC",
+            b"AAACCCGGGTTT",
+        ];
+        let candidates = sequences
+            .iter()
+            .map(|sequence| ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: sequence.to_vec(),
+                members: vec![source.name.clone()],
+            })
+            .collect::<Vec<_>>();
+        let mut read_kmers = HashMap::new();
+        for sequence in sequences {
+            for window in sequence.windows(3) {
+                let code = dna::encode_kmer(window).unwrap();
+                read_kmers.insert(canonical_kmer_code(code, 3), 2);
+            }
+        }
+        let support = [100, 105, 104, 200].map(|raw| ProperMateSupport {
+            raw,
+            unique: 0,
+            fractional: raw as u64 * 50_000,
+        });
+        let genes: [Option<String>; 4] = std::array::from_fn(|_| Some("MinTx_c0_g2".to_string()));
+        let mut stats = ComponentSpanningStats::default();
+        let selected = select_component_spanning_output(
+            Vec::new(),
+            &candidates,
+            &[source],
+            &read_kmers,
+            &support,
+            &genes,
+            3,
+            &mut stats,
+        );
+
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].seq, sequences[3]);
+        assert_eq!(stats.selection_missing_gene_family_raw_leader_records, 1);
+        assert_eq!(
+            stats.selection_missing_gene_family_central_leader_records,
+            0
+        );
     }
 
     #[test]
