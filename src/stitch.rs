@@ -55,6 +55,10 @@ const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_NOVEL_KMERS: usize = 50;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS: usize = 3;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT: usize = 80;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT: u32 = 0;
+const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS: usize = 50;
+const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ: usize = 8;
+const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_SUPPORT: u32 = 2;
+const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_MARGIN: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -259,6 +263,7 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_read_unitigs_enabled",
     "component_spanning_read_unitig_min_len",
     "component_spanning_read_unitigs",
+    "component_spanning_orphan_read_unitigs",
     "component_spanning_singleton_terminal_walk",
     "component_spanning_singleton_terminal_max_edges",
     "component_spanning_singleton_terminal_max_bases",
@@ -754,6 +759,16 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_assigned_unitig_terminal_union_solid_tail_redundant_filtered_records",
     "component_spanning_final_assigned_unitig_terminal_union_solid_tail_prefix_bases",
     "component_spanning_final_assigned_unitig_terminal_union_solid_tail_suffix_bases",
+    "component_spanning_final_mate_linked_orphan_unitig_min_novel_kmers",
+    "component_spanning_final_mate_linked_orphan_unitig_min_markers_per_read",
+    "component_spanning_final_mate_linked_orphan_unitig_min_pair_support",
+    "component_spanning_final_mate_linked_orphan_unitig_min_pair_margin",
+    "component_spanning_final_mate_linked_orphan_unitig_structural_candidates",
+    "component_spanning_final_mate_linked_orphan_unitig_linked_candidates",
+    "component_spanning_final_mate_linked_orphan_unitig_eligible_genes",
+    "component_spanning_final_mate_linked_orphan_unitig_added_records",
+    "component_spanning_final_mate_linked_orphan_unitig_added_bases",
+    "component_spanning_final_mate_linked_orphan_unitig_added_novel_kmers",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1388,6 +1403,12 @@ struct VirtualSpanningRecord {
     seq: Vec<u8>,
 }
 
+#[derive(Default)]
+struct ComponentReadUnitigs {
+    assigned: Vec<VirtualSpanningRecord>,
+    orphaned: Vec<Vec<u8>>,
+}
+
 #[derive(Clone, Debug)]
 struct SpanningPathValue {
     score: (usize, usize),
@@ -1640,6 +1661,7 @@ struct ComponentSpanningStats {
     endpoint_pairs: usize,
     bridge_records: usize,
     read_unitigs: usize,
+    orphan_read_unitigs: usize,
     singleton_terminal_extended_candidates: usize,
     singleton_terminal_prefix_bases: usize,
     singleton_terminal_suffix_bases: usize,
@@ -1716,6 +1738,12 @@ struct ComponentSpanningStats {
     final_assigned_unitig_terminal_union_solid_tail_redundant_filtered_records: usize,
     final_assigned_unitig_terminal_union_solid_tail_prefix_bases: usize,
     final_assigned_unitig_terminal_union_solid_tail_suffix_bases: usize,
+    final_mate_linked_orphan_unitig_structural_candidates: usize,
+    final_mate_linked_orphan_unitig_linked_candidates: usize,
+    final_mate_linked_orphan_unitig_eligible_genes: usize,
+    final_mate_linked_orphan_unitig_added_records: usize,
+    final_mate_linked_orphan_unitig_added_bases: usize,
+    final_mate_linked_orphan_unitig_added_novel_kmers: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -2225,33 +2253,35 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         );
     }
     let mut component_spanning_singleton_kmers = HashSet::<u64>::new();
-    let (component_spanning_candidates, mut component_spanning_stats) =
-        if component_spanning_generation_enabled {
-            let distinct_read_kmers = component_read_kmer_counts.len();
-            if args.component_spanning_singleton_terminal_walk
-                && args.component_spanning_proper_mate_selection
-            {
-                component_spanning_singleton_kmers.extend(
-                    component_read_kmer_counts
-                        .iter()
-                        .filter_map(|(&kmer, &count)| (count == 1).then_some(kmer)),
-                );
-            }
-            component_read_kmer_counts
-                .retain(|_, count| *count >= args.component_spanning_min_count);
-            let solid_read_kmers = component_read_kmer_counts.len();
-            let (candidates, mut stats) = generate_component_spanning_candidates(
-                &records,
-                &component_read_kmer_counts,
-                &component_read_unitig_kmer_counts,
-                &args,
+    let (
+        component_spanning_candidates,
+        component_spanning_orphan_read_unitigs,
+        mut component_spanning_stats,
+    ) = if component_spanning_generation_enabled {
+        let distinct_read_kmers = component_read_kmer_counts.len();
+        if args.component_spanning_singleton_terminal_walk
+            && args.component_spanning_proper_mate_selection
+        {
+            component_spanning_singleton_kmers.extend(
+                component_read_kmer_counts
+                    .iter()
+                    .filter_map(|(&kmer, &count)| (count == 1).then_some(kmer)),
             );
-            stats.distinct_read_kmers = distinct_read_kmers;
-            stats.solid_read_kmers = solid_read_kmers;
-            (candidates, stats)
-        } else {
-            (Vec::new(), ComponentSpanningStats::default())
-        };
+        }
+        component_read_kmer_counts.retain(|_, count| *count >= args.component_spanning_min_count);
+        let solid_read_kmers = component_read_kmer_counts.len();
+        let (candidates, orphan_read_unitigs, mut stats) = generate_component_spanning_candidates(
+            &records,
+            &component_read_kmer_counts,
+            &component_read_unitig_kmer_counts,
+            &args,
+        );
+        stats.distinct_read_kmers = distinct_read_kmers;
+        stats.solid_read_kmers = solid_read_kmers;
+        (candidates, orphan_read_unitigs, stats)
+    } else {
+        (Vec::new(), Vec::new(), ComponentSpanningStats::default())
+    };
     component_spanning_stats.selection_requested = component_spanning_selection_requested;
     component_spanning_stats.selection_applied = component_spanning_selection_applied;
     let component_spanning_candidate_genes = if args.component_spanning_proper_mate_selection {
@@ -3638,6 +3668,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         solid_tail_stats.prefix_bases;
     component_spanning_stats.final_assigned_unitig_terminal_union_solid_tail_suffix_bases =
         solid_tail_stats.suffix_bases;
+    final_records = append_final_mate_linked_orphan_unitigs(
+        final_records,
+        &component_spanning_orphan_read_unitigs,
+        &args.left,
+        args.right.as_deref(),
+        args.k,
+        &mut component_spanning_stats,
+    )?;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -5285,7 +5323,11 @@ fn generate_component_spanning_candidates(
     read_kmers: &HashMap<u64, u32>,
     read_unitig_kmers: &HashMap<u64, u32>,
     args: &StitchArgs,
-) -> (Vec<ComponentSpanningPath>, ComponentSpanningStats) {
+) -> (
+    Vec<ComponentSpanningPath>,
+    Vec<Vec<u8>>,
+    ComponentSpanningStats,
+) {
     let oriented = spanning_source_orientations(records, args.k);
     let targets = spanning_target_index(&oriented, args.k);
     let mut found = HashMap::<(usize, usize), Vec<LowCountBridgeCandidate>>::new();
@@ -5392,7 +5434,7 @@ fn generate_component_spanning_candidates(
     let read_unitigs = if args.component_spanning_read_unitigs {
         component_read_unitigs(records, read_unitig_kmers, args)
     } else {
-        Vec::new()
+        ComponentReadUnitigs::default()
     };
 
     let mut virtual_records: Vec<VirtualSpanningRecord> = records
@@ -5413,7 +5455,7 @@ fn generate_component_spanning_candidates(
         });
         debug_assert_eq!(left.component, right.component);
     }
-    virtual_records.extend(read_unitigs.iter().cloned());
+    virtual_records.extend(read_unitigs.assigned.iter().cloned());
     let (mut paths, completed_paths, productive_starts, path_cap_rebalanced) =
         collect_component_spanning_paths(
             &virtual_records,
@@ -5435,7 +5477,8 @@ fn generate_component_spanning_candidates(
     let stats = ComponentSpanningStats {
         endpoint_pairs,
         bridge_records: bridges.len(),
-        read_unitigs: read_unitigs.len(),
+        read_unitigs: read_unitigs.assigned.len(),
+        orphan_read_unitigs: read_unitigs.orphaned.len(),
         singleton_terminal_extended_candidates: extended_candidates,
         singleton_terminal_prefix_bases: prefix_bases,
         singleton_terminal_suffix_bases: suffix_bases,
@@ -5445,7 +5488,7 @@ fn generate_component_spanning_candidates(
         candidate_paths: paths.len(),
         ..ComponentSpanningStats::default()
     };
-    (paths, stats)
+    (paths, read_unitigs.orphaned, stats)
 }
 
 fn extend_component_spanning_candidate_terminals(
@@ -6353,7 +6396,7 @@ fn component_read_unitigs(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
     args: &StitchArgs,
-) -> Vec<VirtualSpanningRecord> {
+) -> ComponentReadUnitigs {
     let mut component_postings = HashMap::<u64, Vec<&str>>::new();
     for record in records {
         for marker in unique_kmers(&record.seq, args.k, false) {
@@ -6368,15 +6411,14 @@ fn component_read_unitigs(
         components.dedup();
     }
 
-    assembler::build_unitig_sequences_from_kmer_counts(
+    let sequences = assembler::build_unitig_sequences_from_kmer_counts(
         read_kmers,
         args.k,
         args.component_spanning_min_count,
         args.component_spanning_read_unitig_min_len,
-    )
-    .into_iter()
-    .enumerate()
-    .filter_map(|(index, seq)| {
+    );
+    let mut result = ComponentReadUnitigs::default();
+    for (index, seq) in sequences.into_iter().enumerate() {
         let mut votes = BTreeMap::<&str, usize>::new();
         for marker in unique_kmers(&seq, args.k, false) {
             if let Some(components) = component_postings.get(&marker) {
@@ -6391,15 +6433,18 @@ fn component_read_unitigs(
                 left_votes
                     .cmp(right_votes)
                     .then_with(|| left_name.cmp(right_name))
-            })?
-            .0;
-        Some(VirtualSpanningRecord {
-            name: format!("{component}_read_unitig{}", index + 1),
-            component: component.to_string(),
-            seq,
-        })
-    })
-    .collect()
+            })
+            .map(|(component, _)| component);
+        match component {
+            Some(component) => result.assigned.push(VirtualSpanningRecord {
+                name: format!("{component}_read_unitig{}", index + 1),
+                component: component.to_string(),
+                seq,
+            }),
+            None => result.orphaned.push(seq),
+        }
+    }
+    result
 }
 
 fn spanning_source_orientations(records: &[Record], k: usize) -> Vec<SpanningOrientedRecord> {
@@ -18056,6 +18101,302 @@ fn extend_final_assigned_unitig_terminal_union_solid_tails(
     (records, stats)
 }
 
+struct FinalMateLinkedOrphanUnitigProposal {
+    orphan_index: usize,
+    seq: Vec<u8>,
+    kmers: HashSet<u64>,
+    novel_kmers: usize,
+}
+
+fn insert_unique_marker_owner(owners: &mut HashMap<u64, Option<usize>>, marker: u64, owner: usize) {
+    owners
+        .entry(marker)
+        .and_modify(|prior| {
+            if *prior != Some(owner) {
+                *prior = None;
+            }
+        })
+        .or_insert(Some(owner));
+}
+
+fn scan_rolling_canonical_kmers<F>(sequence: &[u8], k: usize, mut visit: F)
+where
+    F: FnMut(u64),
+{
+    if k == 0 || sequence.len() < k {
+        return;
+    }
+    let mask = dna::kmer_mask(k);
+    let reverse_shift = 2 * (k - 1);
+    let mut forward = 0_u64;
+    let mut reverse = 0_u64;
+    let mut valid_bases = 0_usize;
+    for &base in sequence {
+        let Some(bits) = dna::enc_base(base) else {
+            forward = 0;
+            reverse = 0;
+            valid_bases = 0;
+            continue;
+        };
+        forward = ((forward << 2) & mask) | bits;
+        reverse = (reverse >> 2) | ((bits ^ 3) << reverse_shift);
+        valid_bases = valid_bases.saturating_add(1).min(k);
+        if valid_bases == k {
+            visit(forward.min(reverse));
+        }
+    }
+}
+
+fn collect_owned_marker_hits(
+    sequence: &[u8],
+    k: usize,
+    owners: &HashMap<u64, usize>,
+    min_markers: usize,
+    counts: &mut HashMap<usize, usize>,
+    hits: &mut Vec<usize>,
+) {
+    counts.clear();
+    hits.clear();
+    if sequence.len() < k {
+        return;
+    }
+    scan_rolling_canonical_kmers(sequence, k, |marker| {
+        if let Some(&owner) = owners.get(&marker) {
+            *counts.entry(owner).or_default() += 1;
+        }
+    });
+    hits.extend(
+        counts
+            .iter()
+            .filter_map(|(&owner, &count)| (count >= min_markers).then_some(owner)),
+    );
+    hits.sort_unstable();
+}
+
+fn append_final_mate_linked_orphan_unitigs(
+    mut records: Vec<Record>,
+    orphan_unitigs: &[Vec<u8>],
+    left_path: &Path,
+    right_path: Option<&Path>,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Result<Vec<Record>> {
+    let Some(right_path) = right_path else {
+        return Ok(records);
+    };
+    if orphan_unitigs.is_empty() || records.is_empty() || k == 0 {
+        return Ok(records);
+    }
+
+    let covered_kmers = records
+        .iter()
+        .flat_map(|record| canonical_kmers_sorted(&record.seq, k))
+        .collect::<HashSet<_>>();
+    let mut proposals = Vec::<FinalMateLinkedOrphanUnitigProposal>::new();
+    for (orphan_index, sequence) in orphan_unitigs.iter().enumerate() {
+        let kmers = canonical_kmer_set(sequence, k);
+        let novel_kmers = kmers.difference(&covered_kmers).count();
+        if novel_kmers < FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS {
+            continue;
+        }
+        proposals.push(FinalMateLinkedOrphanUnitigProposal {
+            orphan_index,
+            seq: sequence.clone(),
+            kmers,
+            novel_kmers,
+        });
+    }
+    stats.final_mate_linked_orphan_unitig_structural_candidates = proposals.len();
+    if proposals.is_empty() {
+        return Ok(records);
+    }
+
+    let mut orphan_marker_owners = HashMap::<u64, Option<usize>>::new();
+    for (proposal_index, proposal) in proposals.iter().enumerate() {
+        for &marker in &proposal.kmers {
+            insert_unique_marker_owner(&mut orphan_marker_owners, marker, proposal_index);
+        }
+    }
+    let orphan_marker_owners = orphan_marker_owners
+        .into_iter()
+        .filter_map(|(marker, owner)| owner.map(|owner| (marker, owner)))
+        .collect::<HashMap<_, _>>();
+
+    let mut gene_names = records
+        .iter()
+        .map(|record| record.gene.clone())
+        .collect::<Vec<_>>();
+    gene_names.sort();
+    gene_names.dedup();
+    let gene_ids = gene_names
+        .iter()
+        .enumerate()
+        .map(|(index, gene)| (gene.as_str(), index))
+        .collect::<HashMap<_, _>>();
+    let mut gene_marker_owners = HashMap::<u64, Option<usize>>::new();
+    for record in &records {
+        let gene = gene_ids[record.gene.as_str()];
+        for marker in canonical_kmer_set(&record.seq, k) {
+            insert_unique_marker_owner(&mut gene_marker_owners, marker, gene);
+        }
+    }
+    let gene_marker_owners = gene_marker_owners
+        .into_iter()
+        .filter_map(|(marker, owner)| owner.map(|owner| (marker, owner)))
+        .collect::<HashMap<_, _>>();
+    if orphan_marker_owners.is_empty() || gene_marker_owners.is_empty() {
+        return Ok(records);
+    }
+
+    let mut support = vec![HashMap::<usize, u32>::new(); proposals.len()];
+    let mut left_reader = FastxReader::from_path(left_path)?;
+    let mut right_reader = FastxReader::from_path(right_path)?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut left_orphan_counts = HashMap::new();
+    let mut right_orphan_counts = HashMap::new();
+    let mut left_gene_counts = HashMap::new();
+    let mut right_gene_counts = HashMap::new();
+    let mut left_orphans = Vec::new();
+    let mut right_orphans = Vec::new();
+    let mut left_genes = Vec::new();
+    let mut right_genes = Vec::new();
+    let mut pair_links = HashSet::<(usize, usize)>::new();
+    loop {
+        if !left_reader.next_sequence_into(&mut left)?
+            || !right_reader.next_sequence_into(&mut right)?
+        {
+            break;
+        }
+        collect_owned_marker_hits(
+            &left,
+            k,
+            &orphan_marker_owners,
+            FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ,
+            &mut left_orphan_counts,
+            &mut left_orphans,
+        );
+        collect_owned_marker_hits(
+            &right,
+            k,
+            &orphan_marker_owners,
+            FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ,
+            &mut right_orphan_counts,
+            &mut right_orphans,
+        );
+        collect_owned_marker_hits(
+            &left,
+            k,
+            &gene_marker_owners,
+            FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ,
+            &mut left_gene_counts,
+            &mut left_genes,
+        );
+        collect_owned_marker_hits(
+            &right,
+            k,
+            &gene_marker_owners,
+            FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ,
+            &mut right_gene_counts,
+            &mut right_genes,
+        );
+        pair_links.clear();
+        pair_links.extend(
+            left_orphans
+                .iter()
+                .flat_map(|&orphan| right_genes.iter().map(move |&gene| (orphan, gene))),
+        );
+        pair_links.extend(
+            right_orphans
+                .iter()
+                .flat_map(|&orphan| left_genes.iter().map(move |&gene| (orphan, gene))),
+        );
+        for &(orphan, gene) in &pair_links {
+            let count = support[orphan].entry(gene).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
+    let mut families = BTreeMap::<String, Vec<(usize, u32, u32)>>::new();
+    for (proposal_index, scores) in support.iter().enumerate() {
+        let mut ranked = scores
+            .iter()
+            .map(|(&gene, &count)| (gene, count))
+            .collect::<Vec<_>>();
+        ranked.sort_by(|left, right| {
+            right
+                .1
+                .cmp(&left.1)
+                .then_with(|| gene_names[left.0].cmp(&gene_names[right.0]))
+        });
+        let Some(&(gene, best_support)) = ranked.first() else {
+            continue;
+        };
+        let second_support = ranked.get(1).map_or(0, |(_, count)| *count);
+        if best_support < FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_SUPPORT
+            || best_support.saturating_sub(second_support)
+                < FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_MARGIN
+        {
+            continue;
+        }
+        stats.final_mate_linked_orphan_unitig_linked_candidates += 1;
+        families.entry(gene_names[gene].clone()).or_default().push((
+            proposal_index,
+            best_support,
+            second_support,
+        ));
+    }
+    stats.final_mate_linked_orphan_unitig_eligible_genes = families.len();
+
+    for (gene, family) in families {
+        let (proposal_index, best_support, second_support) = family
+            .into_iter()
+            .max_by(|left, right| {
+                let left_proposal = &proposals[left.0];
+                let right_proposal = &proposals[right.0];
+                left_proposal
+                    .novel_kmers
+                    .cmp(&right_proposal.novel_kmers)
+                    .then_with(|| left.1.cmp(&right.1))
+                    .then_with(|| left_proposal.seq.len().cmp(&right_proposal.seq.len()))
+                    .then_with(|| right_proposal.orphan_index.cmp(&left_proposal.orphan_index))
+            })
+            .expect("mate-linked orphan family has a proposal");
+        let proposal = &proposals[proposal_index];
+        let isoform = records
+            .iter()
+            .filter(|record| record.gene == gene)
+            .map(|record| record.isoform)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let name = format!("{gene}_i{isoform}");
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_mate_linked_orphan_unitig=1 \
+                 mate_linked_orphan_unitig_index={} mate_linked_orphan_unitig_novel_kmers={} \
+                 mate_linked_orphan_unitig_pair_support={} \
+                 mate_linked_orphan_unitig_second_pair_support={} \
+                 mate_linked_orphan_unitig_pair_margin={}",
+                proposal.orphan_index + 1,
+                proposal.novel_kmers,
+                best_support,
+                second_support,
+                best_support.saturating_sub(second_support),
+            ),
+            seq: proposal.seq.clone(),
+            gene: gene.clone(),
+            component: parse_component(&gene),
+            isoform,
+        });
+        stats.final_mate_linked_orphan_unitig_added_records += 1;
+        stats.final_mate_linked_orphan_unitig_added_bases += proposal.seq.len();
+        stats.final_mate_linked_orphan_unitig_added_novel_kmers += proposal.novel_kmers;
+    }
+    Ok(records)
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -19146,6 +19487,7 @@ fn write_summary(
         py_bool(args.component_spanning_read_unitigs).to_string(),
         args.component_spanning_read_unitig_min_len.to_string(),
         component_spanning.read_unitigs.to_string(),
+        component_spanning.orphan_read_unitigs.to_string(),
         py_bool(args.component_spanning_singleton_terminal_walk).to_string(),
         args.component_spanning_singleton_terminal_max_edges
             .to_string(),
@@ -20223,6 +20565,28 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_assigned_unitig_terminal_union_solid_tail_suffix_bases
+            .to_string(),
+        FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_SUPPORT.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_MARGIN.to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_linked_candidates
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_eligible_genes
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_added_records
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_added_bases
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_added_novel_kmers
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -21812,7 +22176,7 @@ mod tests {
             &[0, 1, 2, 3, 4],
             &units,
             FinalFragmentPatternProtectionMode::AdaptiveSourcePath,
-            5,
+            7,
             4,
             1,
             25,
@@ -27203,6 +27567,136 @@ mod tests {
         assert_eq!(stats.final_unassigned_unitig_gene_added_records, 1);
         assert_eq!(stats.final_unassigned_unitig_gene_added_bases, 540);
         assert!(stats.final_unassigned_unitig_gene_added_novel_kmers >= 8);
+    }
+
+    #[test]
+    fn rolling_canonical_kmers_match_direct_windows() {
+        let sequence = b"acgTTACGNACGTuacgt";
+        let k = 5;
+        let expected = sequence
+            .windows(k)
+            .filter_map(|window| {
+                let forward = dna::encode_kmer(window)?;
+                Some(canonical_kmer_code(forward, k))
+            })
+            .collect::<Vec<_>>();
+        let mut observed = Vec::new();
+        scan_rolling_canonical_kmers(sequence, k, |marker| observed.push(marker));
+        assert_eq!(observed, expected);
+    }
+
+    #[test]
+    fn mate_linked_orphan_unitig_requires_support_and_gene_margin() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        fn record(gene: &str, sequence: Vec<u8>) -> Record {
+            let name = format!("{gene}_i1");
+            Record {
+                name: name.clone(),
+                header: name,
+                seq: sequence,
+                gene: gene.to_string(),
+                component: "MinTx_c0".to_string(),
+                isoform: 1,
+            }
+        }
+        fn fastq(reads: &[&[u8]]) -> Vec<u8> {
+            let mut out = Vec::new();
+            for (index, read) in reads.iter().enumerate() {
+                writeln!(out, "@read{index}").unwrap();
+                writeln!(out, "{}", std::str::from_utf8(read).unwrap()).unwrap();
+                writeln!(out, "+").unwrap();
+                writeln!(out, "{}", "I".repeat(read.len())).unwrap();
+            }
+            out
+        }
+
+        let gene1 = pseudo_bases(811, 160);
+        let gene2 = pseudo_bases(821, 160);
+        let selected_orphan = pseudo_bases(823, 100);
+        let weak_orphan = pseudo_bases(827, 100);
+        let k = 11;
+        let covered = canonical_kmer_set(&gene1, k)
+            .into_iter()
+            .chain(canonical_kmer_set(&gene2, k))
+            .collect::<HashSet<_>>();
+        assert!(
+            canonical_kmer_set(&selected_orphan, k)
+                .difference(&covered)
+                .count()
+                >= FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS
+        );
+        assert!(
+            canonical_kmer_set(&weak_orphan, k)
+                .difference(&covered)
+                .count()
+                >= FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS
+        );
+        let left_reads = [
+            &selected_orphan[..40],
+            &selected_orphan[..40],
+            &selected_orphan[..40],
+            &selected_orphan[..40],
+            &weak_orphan[..40],
+        ];
+        let right_reads = [
+            &gene1[..40],
+            &gene1[..40],
+            &gene1[..40],
+            &gene2[..40],
+            &gene2[..40],
+        ];
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let left_path = std::env::temp_dir().join(format!("mintx-orphan-left-{nonce}.fq"));
+        let right_path = std::env::temp_dir().join(format!("mintx-orphan-right-{nonce}.fq"));
+        std::fs::write(&left_path, fastq(&left_reads)).unwrap();
+        std::fs::write(&right_path, fastq(&right_reads)).unwrap();
+
+        let mut stats = ComponentSpanningStats::default();
+        let records = append_final_mate_linked_orphan_unitigs(
+            vec![record("MinTx_c0_g1", gene1), record("MinTx_c0_g2", gene2)],
+            &[selected_orphan.clone(), weak_orphan],
+            &left_path,
+            Some(&right_path),
+            k,
+            &mut stats,
+        )
+        .unwrap();
+        std::fs::remove_file(left_path).unwrap();
+        std::fs::remove_file(right_path).unwrap();
+
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[2].name, "MinTx_c0_g1_i2");
+        assert_eq!(records[2].seq, selected_orphan);
+        assert!(records[2]
+            .header
+            .contains("component_spanning_final_mate_linked_orphan_unitig=1"));
+        assert!(records[2]
+            .header
+            .contains("mate_linked_orphan_unitig_pair_support=3"));
+        assert!(records[2]
+            .header
+            .contains("mate_linked_orphan_unitig_pair_margin=2"));
+        assert_eq!(
+            stats.final_mate_linked_orphan_unitig_structural_candidates,
+            2
+        );
+        assert_eq!(stats.final_mate_linked_orphan_unitig_linked_candidates, 1);
+        assert_eq!(stats.final_mate_linked_orphan_unitig_eligible_genes, 1);
+        assert_eq!(stats.final_mate_linked_orphan_unitig_added_records, 1);
+        assert_eq!(stats.final_mate_linked_orphan_unitig_added_bases, 100);
+        assert!(stats.final_mate_linked_orphan_unitig_added_novel_kmers >= 50);
     }
 
     #[test]
