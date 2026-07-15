@@ -39,6 +39,13 @@ const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES: usize = 100
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS: usize = 4;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES: usize = 300;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS: usize = 4;
+const FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_RAW_SUPPORT: u32 = 16;
+const FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS: usize = 4;
+const FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MAX_ADDED_READ_LENGTHS: usize = 4;
+const FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT: usize = 50;
+const FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MAX_ITERATIONS: usize = 16;
+const FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_FRACTIONAL_SUPPORT: u64 = 1_000_000;
+const FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_RECORD_READ_LENGTHS: usize = 8;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -684,6 +691,19 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_unitig_only_isoform_added_records",
     "component_spanning_final_unitig_only_isoform_added_bases",
     "component_spanning_final_unitig_only_isoform_added_novel_kmers",
+    "component_spanning_final_unitig_only_isoform_terminal_union_structural_candidates",
+    "component_spanning_final_unitig_only_isoform_terminal_union_eligible_candidates",
+    "component_spanning_final_unitig_only_isoform_terminal_union_eligible_records",
+    "component_spanning_final_unitig_only_isoform_terminal_union_replaced_records",
+    "component_spanning_final_unitig_only_isoform_terminal_union_pure_unitig_donors",
+    "component_spanning_final_unitig_only_isoform_terminal_union_same_gene_native_donors",
+    "component_spanning_final_unitig_only_isoform_terminal_union_prefix_bases",
+    "component_spanning_final_unitig_only_isoform_terminal_union_suffix_bases",
+    "component_spanning_final_unitig_only_isoform_read_overhang_eligible_records",
+    "component_spanning_final_unitig_only_isoform_read_overhang_extended_records",
+    "component_spanning_final_unitig_only_isoform_read_overhang_scan_passes",
+    "component_spanning_final_unitig_only_isoform_read_overhang_prefix_bases",
+    "component_spanning_final_unitig_only_isoform_read_overhang_suffix_bases",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1493,6 +1513,13 @@ struct FinalReadOverhangExtensionResult {
     long_chain_extra_suffix_bases: usize,
 }
 
+#[derive(Clone, Copy)]
+enum FinalReadOverhangScope<'a> {
+    Incumbent,
+    UndercoveredGeneFamily(&'a BTreeSet<String>),
+    UnitigOnlyIsoform(&'a BTreeSet<String>),
+}
+
 struct FinalLongPrefixPhasedOverhangResult {
     records: Vec<Record>,
     eligible_records: usize,
@@ -1597,6 +1624,19 @@ struct ComponentSpanningStats {
     final_unitig_only_isoform_added_records: usize,
     final_unitig_only_isoform_added_bases: usize,
     final_unitig_only_isoform_added_novel_kmers: usize,
+    final_unitig_only_isoform_terminal_union_structural_candidates: usize,
+    final_unitig_only_isoform_terminal_union_eligible_candidates: usize,
+    final_unitig_only_isoform_terminal_union_eligible_records: usize,
+    final_unitig_only_isoform_terminal_union_replaced_records: usize,
+    final_unitig_only_isoform_terminal_union_pure_unitig_donors: usize,
+    final_unitig_only_isoform_terminal_union_same_gene_native_donors: usize,
+    final_unitig_only_isoform_terminal_union_prefix_bases: usize,
+    final_unitig_only_isoform_terminal_union_suffix_bases: usize,
+    final_unitig_only_isoform_read_overhang_eligible_records: usize,
+    final_unitig_only_isoform_read_overhang_extended_records: usize,
+    final_unitig_only_isoform_read_overhang_scan_passes: usize,
+    final_unitig_only_isoform_read_overhang_prefix_bases: usize,
+    final_unitig_only_isoform_read_overhang_suffix_bases: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -2911,7 +2951,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             long_chain_extra_suffix_bases,
         } = extend_final_incumbent_read_overhangs(
             final_records,
-            None,
+            FinalReadOverhangScope::Incumbent,
             &args.left,
             args.right.as_deref(),
             args.revcomp_left,
@@ -3318,7 +3358,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                 long_chain_extra_suffix_bases,
             } = extend_final_incumbent_read_overhangs(
                 final_records,
-                Some(&undercovered_genes),
+                FinalReadOverhangScope::UndercoveredGeneFamily(&undercovered_genes),
                 &args.left,
                 args.right.as_deref(),
                 args.revcomp_left,
@@ -3361,7 +3401,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                 long_chain_extra_suffix_bases;
         }
     }
-    final_records = append_final_unitig_only_isoform_recoveries(
+    let (recovered, mut unitig_only_isoform_names) = append_final_unitig_only_isoform_recoveries(
         final_records,
         &component_spanning_candidates,
         &component_spanning_proper_mate_support,
@@ -3369,6 +3409,61 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     );
+    final_records = recovered;
+    final_records = replace_final_unitig_only_isoform_terminal_unions(
+        final_records,
+        &component_spanning_candidates,
+        &component_spanning_proper_mate_support,
+        &component_spanning_candidate_genes,
+        &records,
+        read_anchor_stats.observed_read_length,
+        &mut component_spanning_stats,
+    );
+    let minimum_unitig_only_read_overhang_bases = read_anchor_stats
+        .observed_read_length
+        .saturating_mul(FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_RECORD_READ_LENGTHS);
+    unitig_only_isoform_names.retain(|name| {
+        final_records.iter().any(|record| {
+            record.name == *name && record.seq.len() >= minimum_unitig_only_read_overhang_bases
+        })
+    });
+    if !unitig_only_isoform_names.is_empty()
+        && args.component_spanning_final_incumbent_read_overhangs
+        && args.component_spanning_final_incumbent_read_overhang_max_iterations > 0
+    {
+        let FinalReadOverhangExtensionResult {
+            records: extended,
+            eligible_records,
+            extended_records,
+            prefix_bases,
+            suffix_bases,
+            scan_passes,
+            ..
+        } = extend_final_incumbent_read_overhangs(
+            final_records,
+            FinalReadOverhangScope::UnitigOnlyIsoform(&unitig_only_isoform_names),
+            &args.left,
+            args.right.as_deref(),
+            args.revcomp_left,
+            args.revcomp_right,
+            read_anchor_stats.observed_read_length,
+            args.k,
+            &component_read_kmer_counts,
+            FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MAX_ITERATIONS,
+            args.component_spanning_final_incumbent_short_mate_read_overhangs,
+            args.component_spanning_final_incumbent_long_read_overhangs,
+        )?;
+        final_records = extended;
+        component_spanning_stats.final_unitig_only_isoform_read_overhang_eligible_records =
+            eligible_records;
+        component_spanning_stats.final_unitig_only_isoform_read_overhang_extended_records =
+            extended_records;
+        component_spanning_stats.final_unitig_only_isoform_read_overhang_scan_passes = scan_passes;
+        component_spanning_stats.final_unitig_only_isoform_read_overhang_prefix_bases =
+            prefix_bases;
+        component_spanning_stats.final_unitig_only_isoform_read_overhang_suffix_bases =
+            suffix_bases;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -12390,7 +12485,7 @@ fn trim_final_read_overhang_extension(
 #[allow(clippy::too_many_arguments)]
 fn extend_final_incumbent_read_overhangs(
     mut records: Vec<Record>,
-    eligible_undercovered_genes: Option<&BTreeSet<String>>,
+    scope: FinalReadOverhangScope<'_>,
     left: &Path,
     right: Option<&Path>,
     revcomp_left: bool,
@@ -12402,7 +12497,6 @@ fn extend_final_incumbent_read_overhangs(
     short_mate_read_overhangs: bool,
     long_read_overhangs: bool,
 ) -> Result<FinalReadOverhangExtensionResult> {
-    let undercovered_gene_family_scope = eligible_undercovered_genes.is_some();
     let min_record_bases = observed_read_length
         .saturating_add(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES);
     let mut longest_by_gene = HashMap::<String, usize>::new();
@@ -12415,21 +12509,32 @@ fn extend_final_incumbent_read_overhangs(
     let native_longest = records
         .iter()
         .map(|record| {
-            let longest = observed_read_length > 0
-                && longest_by_gene.get(record.gene.as_str()) == Some(&record.seq.len());
-            let eligible_source = if let Some(genes) = eligible_undercovered_genes {
-                genes.contains(&record.gene)
-                    && (record
-                        .header
-                        .contains("component_spanning_final_undercovered_gene_family_candidate=1")
-                        || record
+            let longest = || {
+                observed_read_length > 0
+                    && longest_by_gene.get(record.gene.as_str()) == Some(&record.seq.len())
+            };
+            match scope {
+                FinalReadOverhangScope::Incumbent => {
+                    longest()
+                        && record.header.contains("component_spanning_selected=1")
+                        && record.header.contains("selection_source=incumbent")
+                }
+                FinalReadOverhangScope::UndercoveredGeneFamily(genes) => {
+                    longest()
+                        && genes.contains(&record.gene)
+                        && (record.header.contains(
+                            "component_spanning_final_undercovered_gene_family_candidate=1",
+                        ) || record
                             .header
                             .contains("component_spanning_cross_group_rescue=1"))
-            } else {
-                record.header.contains("component_spanning_selected=1")
-                    && record.header.contains("selection_source=incumbent")
-            };
-            longest && eligible_source
+                }
+                FinalReadOverhangScope::UnitigOnlyIsoform(names) => {
+                    names.contains(&record.name)
+                        && record
+                            .header
+                            .contains("component_spanning_final_unitig_only_isoform_recovery=1")
+                }
+            }
         })
         .collect::<Vec<_>>();
     let initially_short = records
@@ -12602,10 +12707,16 @@ fn extend_final_incumbent_read_overhangs(
         .filter(|&index| iterations[index] > 0)
     {
         let record = &mut records[index];
-        let scope_marker = if undercovered_gene_family_scope {
-            "component_spanning_final_undercovered_gene_family_read_overhang=1"
-        } else {
-            "component_spanning_final_incumbent_read_overhang=1"
+        let scope_marker = match scope {
+            FinalReadOverhangScope::Incumbent => {
+                "component_spanning_final_incumbent_read_overhang=1"
+            }
+            FinalReadOverhangScope::UndercoveredGeneFamily(_) => {
+                "component_spanning_final_undercovered_gene_family_read_overhang=1"
+            }
+            FinalReadOverhangScope::UnitigOnlyIsoform(_) => {
+                "component_spanning_final_unitig_only_isoform_read_overhang=1"
+            }
         };
         record.header.push_str(&format!(
             " {scope_marker} \
@@ -16839,6 +16950,177 @@ fn undercovered_gene_family_topology_is_safe(
             >= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS
 }
 
+struct FinalUnitigOnlyIsoformTerminalUnionProposal {
+    target_index: usize,
+    candidate_index: usize,
+    seq: Vec<u8>,
+    overlap: usize,
+    added_bases: usize,
+    prefix: bool,
+    pure_unitig_donor: bool,
+    same_gene_native_donor: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn replace_final_unitig_only_isoform_terminal_unions(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    observed_read_length: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if proper_mate_support.len() != candidates.len() || candidate_genes.len() != candidates.len() {
+        return records;
+    }
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let minimum_overlap = observed_read_length
+        .saturating_mul(FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS)
+        .max(1);
+    let maximum_added = observed_read_length
+        .saturating_mul(FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MAX_ADDED_READ_LENGTHS)
+        .max(1);
+    let mut proposals = BTreeMap::<usize, Vec<FinalUnitigOnlyIsoformTerminalUnionProposal>>::new();
+
+    for (target_index, target) in records.iter().enumerate() {
+        if !target
+            .header
+            .contains("component_spanning_final_unitig_only_isoform_recovery=1")
+        {
+            continue;
+        }
+        for (candidate_index, candidate) in candidates.iter().enumerate() {
+            if candidate_genes[candidate_index].as_deref() != Some(target.gene.as_str())
+                || candidate.members.is_empty()
+                || candidate
+                    .members
+                    .iter()
+                    .any(|member| member.contains("_bridge"))
+                || proper_mate_support[candidate_index].raw
+                    < FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_RAW_SUPPORT
+            {
+                continue;
+            }
+            let pure_unitig_donor = candidate
+                .members
+                .iter()
+                .all(|member| member.contains("_read_unitig"));
+            let native_sources =
+                component_spanning_native_source_count(candidate, &target.gene, &source_genes);
+            let foreign_sources =
+                component_spanning_foreign_source_count(candidate, &target.gene, &source_genes);
+            let same_gene_native_donor = native_sources > 0 && foreign_sources == 0;
+            if !pure_unitig_donor && !same_gene_native_donor {
+                continue;
+            }
+            stats.final_unitig_only_isoform_terminal_union_structural_candidates += 1;
+
+            let reverse = dna::revcomp(&candidate.seq);
+            for oriented in [&candidate.seq, &reverse] {
+                for prefix in [true, false] {
+                    let overlap = if prefix {
+                        suffix_prefix_overlap(oriented, &target.seq, minimum_overlap)
+                    } else {
+                        suffix_prefix_overlap(&target.seq, oriented, minimum_overlap)
+                    };
+                    if overlap == 0
+                        || overlap.saturating_mul(100)
+                            < target.seq.len().saturating_mul(
+                                FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT,
+                            )
+                    {
+                        continue;
+                    }
+                    let added_bases = oriented.len().saturating_sub(overlap);
+                    if added_bases == 0 || added_bases > maximum_added {
+                        continue;
+                    }
+                    let mut seq = Vec::with_capacity(target.seq.len() + added_bases);
+                    if prefix {
+                        seq.extend_from_slice(oriented);
+                        seq.extend_from_slice(&target.seq[overlap..]);
+                    } else {
+                        seq.extend_from_slice(&target.seq);
+                        seq.extend_from_slice(&oriented[overlap..]);
+                    }
+                    stats.final_unitig_only_isoform_terminal_union_eligible_candidates += 1;
+                    proposals.entry(target_index).or_default().push(
+                        FinalUnitigOnlyIsoformTerminalUnionProposal {
+                            target_index,
+                            candidate_index,
+                            seq,
+                            overlap,
+                            added_bases,
+                            prefix,
+                            pure_unitig_donor,
+                            same_gene_native_donor,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    stats.final_unitig_only_isoform_terminal_union_eligible_records += proposals.len();
+
+    for (target_index, family) in proposals {
+        let proposal = family
+            .into_iter()
+            .max_by(|left, right| {
+                left.added_bases
+                    .cmp(&right.added_bases)
+                    .then_with(|| left.overlap.cmp(&right.overlap))
+                    .then_with(|| {
+                        proper_mate_support[left.candidate_index]
+                            .raw
+                            .cmp(&proper_mate_support[right.candidate_index].raw)
+                    })
+                    .then_with(|| left.seq.len().cmp(&right.seq.len()))
+                    .then_with(|| right.candidate_index.cmp(&left.candidate_index))
+            })
+            .expect("eligible unitig-only terminal union family has a proposal");
+        debug_assert_eq!(proposal.target_index, target_index);
+        let canonical = canonical_sequence(&proposal.seq);
+        if records.iter().enumerate().any(|(index, record)| {
+            index != target_index && canonical_sequence(&record.seq) == canonical
+        }) {
+            continue;
+        }
+        let support = proper_mate_support[proposal.candidate_index];
+        let record = &mut records[target_index];
+        record.header.push_str(&format!(
+            " component_spanning_final_unitig_only_isoform_terminal_union=1 \
+             terminal_union_candidate_index={} terminal_union_side={} \
+             terminal_union_overlap_bases={} terminal_union_added_bases={} \
+             terminal_union_pure_unitig_donor={} \
+             terminal_union_same_gene_native_donor={} \
+             terminal_union_proper_mate_support={}",
+            proposal.candidate_index,
+            if proposal.prefix { "prefix" } else { "suffix" },
+            proposal.overlap,
+            proposal.added_bases,
+            usize::from(proposal.pure_unitig_donor),
+            usize::from(proposal.same_gene_native_donor),
+            support.raw,
+        ));
+        record.seq = proposal.seq;
+        stats.final_unitig_only_isoform_terminal_union_replaced_records += 1;
+        stats.final_unitig_only_isoform_terminal_union_pure_unitig_donors +=
+            usize::from(proposal.pure_unitig_donor);
+        stats.final_unitig_only_isoform_terminal_union_same_gene_native_donors +=
+            usize::from(proposal.same_gene_native_donor);
+        if proposal.prefix {
+            stats.final_unitig_only_isoform_terminal_union_prefix_bases += proposal.added_bases;
+        } else {
+            stats.final_unitig_only_isoform_terminal_union_suffix_bases += proposal.added_bases;
+        }
+    }
+    records
+}
+
 fn append_final_unitig_only_isoform_recoveries(
     mut final_records: Vec<Record>,
     candidates: &[ComponentSpanningPath],
@@ -16846,9 +17128,9 @@ fn append_final_unitig_only_isoform_recoveries(
     candidate_genes: &[Option<String>],
     k: usize,
     stats: &mut ComponentSpanningStats,
-) -> Vec<Record> {
+) -> (Vec<Record>, BTreeSet<String>) {
     if proper_mate_support.len() != candidates.len() || candidate_genes.len() != candidates.len() {
-        return final_records;
+        return (final_records, BTreeSet::new());
     }
     let represented_genes = final_records
         .iter()
@@ -16891,6 +17173,7 @@ fn append_final_unitig_only_isoform_recoveries(
         .iter()
         .map(|record| canonical_sequence(&record.seq))
         .collect::<HashSet<_>>();
+    let mut added_names = BTreeSet::new();
     for (gene, family) in families {
         let &(candidate_index, novel_kmers) = family
             .iter()
@@ -16950,11 +17233,14 @@ fn append_final_unitig_only_isoform_recoveries(
             component: candidate.component.clone(),
             isoform,
         });
+        if support.fractional >= FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_FRACTIONAL_SUPPORT {
+            added_names.insert(name);
+        }
         stats.final_unitig_only_isoform_added_records += 1;
         stats.final_unitig_only_isoform_added_bases += candidate.seq.len();
         stats.final_unitig_only_isoform_added_novel_kmers += novel_kmers;
     }
-    final_records
+    (final_records, added_names)
 }
 
 fn append_missing_gene_family_candidates(
@@ -18981,6 +19267,45 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_unitig_only_isoform_added_novel_kmers
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_eligible_records
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_replaced_records
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_pure_unitig_donors
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_same_gene_native_donors
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_terminal_union_suffix_bases
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_read_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_read_overhang_extended_records
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_read_overhang_scan_passes
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_read_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_read_overhang_suffix_bases
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -22402,7 +22727,7 @@ mod tests {
             ..
         } = extend_final_incumbent_read_overhangs(
             original.clone(),
-            None,
+            FinalReadOverhangScope::Incumbent,
             &path,
             None,
             false,
@@ -22500,7 +22825,7 @@ mod tests {
 
         let result = extend_final_incumbent_read_overhangs(
             original.clone(),
-            Some(&eligible_genes),
+            FinalReadOverhangScope::UndercoveredGeneFamily(&eligible_genes),
             &path,
             None,
             false,
@@ -22529,6 +22854,81 @@ mod tests {
         for index in 1..original.len() {
             assert_eq!(result.records[index].seq, original[index].seq);
         }
+    }
+
+    #[test]
+    fn final_unitig_only_isoform_read_overhang_is_name_scoped() {
+        let mut state = 0x6c8e_9cf5_u32;
+        let full = (0..220)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let target = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2 component_spanning_final_unitig_only_isoform_recovery=1"
+                .to_string(),
+            seq: full[..200].to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let sibling = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 selection_source=incumbent"
+                .to_string(),
+            seq: vec![b'A'; 210],
+            gene: target.gene.clone(),
+            component: target.component.clone(),
+            isoform: 1,
+        };
+        let read = full[100..].to_vec();
+        let path = std::env::temp_dir().join(format!(
+            "mintx-unitig-only-read-overhang-{}-{}.fa",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            format!(">read\n{}\n", String::from_utf8_lossy(&read)),
+        )
+        .expect("write unitig-only overhang read");
+        let k = 9;
+        let mut solid = HashMap::<u64, u32>::new();
+        for window in read.windows(k) {
+            let encoded = dna::encode_kmer(window).expect("test read is DNA");
+            solid.insert(canonical_kmer_code(encoded, k), 2);
+        }
+        let names = BTreeSet::from([target.name.clone()]);
+        let result = extend_final_incumbent_read_overhangs(
+            vec![target, sibling.clone()],
+            FinalReadOverhangScope::UnitigOnlyIsoform(&names),
+            &path,
+            None,
+            false,
+            false,
+            120,
+            k,
+            &solid,
+            FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            false,
+        )
+        .expect("extend named unitig-only isoform");
+        std::fs::remove_file(path).expect("remove unitig-only overhang read");
+
+        assert_eq!(result.eligible_records, 1);
+        assert_eq!(result.extended_records, 1);
+        assert_eq!(result.suffix_bases, 20);
+        assert_eq!(result.records[0].seq, full);
+        assert_eq!(result.records[1].seq, sibling.seq);
+        assert!(result.records[0]
+            .header
+            .contains("component_spanning_final_unitig_only_isoform_read_overhang=1"));
     }
 
     #[test]
@@ -22572,7 +22972,7 @@ mod tests {
 
         let result = extend_final_incumbent_read_overhangs(
             vec![record],
-            None,
+            FinalReadOverhangScope::Incumbent,
             &path,
             None,
             false,
@@ -22640,7 +23040,7 @@ mod tests {
 
         let conservative = extend_final_incumbent_read_overhangs(
             vec![record.clone()],
-            None,
+            FinalReadOverhangScope::Incumbent,
             &path,
             None,
             false,
@@ -22655,7 +23055,7 @@ mod tests {
         .expect("apply conservative long-incumbent cap");
         let extended = extend_final_incumbent_read_overhangs(
             vec![record],
-            None,
+            FinalReadOverhangScope::Incumbent,
             &path,
             None,
             false,
@@ -24705,7 +25105,7 @@ mod tests {
             ..
         } = extend_final_incumbent_read_overhangs(
             original.clone(),
-            None,
+            FinalReadOverhangScope::Incumbent,
             &left,
             Some(&right),
             false,
@@ -25571,6 +25971,151 @@ mod tests {
     }
 
     #[test]
+    fn unitig_only_isoform_terminal_union_uses_only_bridge_free_corroborators() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let full_suffix = pseudo_bases(211, 90);
+        let full_prefix = pseudo_bases(223, 90);
+        let target_suffix = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2 component_spanning_final_unitig_only_isoform_recovery=1"
+                .to_string(),
+            seq: full_suffix[..60].to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let target_prefix = Record {
+            name: "MinTx_c0_g2_i2".to_string(),
+            header: "MinTx_c0_g2_i2 component_spanning_final_unitig_only_isoform_recovery=1"
+                .to_string(),
+            seq: full_prefix[30..].to_vec(),
+            gene: "MinTx_c0_g2".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let source = Record {
+            name: "MinTx_c0_g2_i1".to_string(),
+            header: "MinTx_c0_g2_i1".to_string(),
+            seq: full_prefix.clone(),
+            gene: "MinTx_c0_g2".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: full_suffix[20..].to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig1+".to_string(),
+                    "MinTx_c0_read_unitig2+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: full_prefix[..70].to_vec(),
+                members: vec![
+                    "MinTx_c0_g2_i1+".to_string(),
+                    "MinTx_c0_read_unitig3+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: full_suffix[10..].to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig4+".to_string(),
+                    "MinTx_c0_bridge1+".to_string(),
+                ],
+            },
+        ];
+        let support = vec![
+            ProperMateSupport {
+                raw: 20,
+                unique: 0,
+                fractional: 1,
+            },
+            ProperMateSupport {
+                raw: 21,
+                unique: 0,
+                fractional: 1,
+            },
+            ProperMateSupport {
+                raw: 100,
+                unique: 100,
+                fractional: 100,
+            },
+        ];
+        let genes = vec![
+            Some("MinTx_c0_g1".to_string()),
+            Some("MinTx_c0_g2".to_string()),
+            Some("MinTx_c0_g1".to_string()),
+        ];
+        let mut stats = ComponentSpanningStats::default();
+        let records = replace_final_unitig_only_isoform_terminal_unions(
+            vec![target_suffix, target_prefix],
+            &candidates,
+            &support,
+            &genes,
+            &[source],
+            10,
+            &mut stats,
+        );
+
+        assert_eq!(records[0].seq, full_suffix);
+        assert_eq!(records[1].seq, full_prefix);
+        assert!(records[0]
+            .header
+            .contains("component_spanning_final_unitig_only_isoform_terminal_union=1"));
+        assert!(records[0]
+            .header
+            .contains("terminal_union_pure_unitig_donor=1"));
+        assert!(records[1]
+            .header
+            .contains("terminal_union_same_gene_native_donor=1"));
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_structural_candidates,
+            2
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_eligible_candidates,
+            2
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_eligible_records,
+            2
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_replaced_records,
+            2
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_pure_unitig_donors,
+            1
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_same_gene_native_donors,
+            1
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_prefix_bases,
+            30
+        );
+        assert_eq!(
+            stats.final_unitig_only_isoform_terminal_union_suffix_bases,
+            30
+        );
+    }
+
+    #[test]
     fn unitig_only_isoform_recovery_keeps_one_novel_leader_per_represented_gene() {
         let incumbent = Record {
             name: "MinTx_c0_g1_i1".to_string(),
@@ -25615,7 +26160,7 @@ mod tests {
             ProperMateSupport {
                 raw: 10,
                 unique: 0,
-                fractional: 1,
+                fractional: FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_FRACTIONAL_SUPPORT,
             },
             ProperMateSupport {
                 raw: 100,
@@ -25636,8 +26181,8 @@ mod tests {
             .count();
         let mut stats = ComponentSpanningStats::default();
 
-        let records = append_final_unitig_only_isoform_recoveries(
-            vec![incumbent],
+        let (records, added_names) = append_final_unitig_only_isoform_recoveries(
+            vec![incumbent.clone()],
             &candidates,
             &support,
             &genes,
@@ -25646,6 +26191,7 @@ mod tests {
         );
 
         assert_eq!(records.len(), 2);
+        assert_eq!(added_names, BTreeSet::from(["MinTx_c0_g1_i2".to_string()]));
         assert_eq!(records[1].name, "MinTx_c0_g1_i2");
         assert_eq!(records[1].seq, candidates[0].seq);
         assert!(records[1]
@@ -25660,6 +26206,20 @@ mod tests {
             stats.final_unitig_only_isoform_added_novel_kmers,
             expected_novel
         );
+
+        let mut low_support = support.clone();
+        low_support[0].fractional =
+            FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_FRACTIONAL_SUPPORT - 1;
+        let (low_support_records, low_support_names) = append_final_unitig_only_isoform_recoveries(
+            vec![incumbent],
+            &candidates,
+            &low_support,
+            &genes,
+            3,
+            &mut ComponentSpanningStats::default(),
+        );
+        assert_eq!(low_support_records.len(), 2);
+        assert!(low_support_names.is_empty());
     }
 
     #[test]
