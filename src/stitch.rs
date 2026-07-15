@@ -86,6 +86,16 @@ const FINAL_BRIDGE_RECTANGLE_COMPLETION_MAX_FINAL_GENE_RECORDS: usize = 12;
 const FINAL_BRIDGE_RECTANGLE_COMPLETION_MAX_INCUMBENT_LENGTH_PERCENT: u64 = 50;
 const FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_RAW_SUPPORT: u32 = 50;
 const FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_EDGE_PAIR_SUPPORT: u64 = 10;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_MIN_RAW_SUPPORT: u32 = 150;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_RAW_PERCENT: u64 = 90;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_FRACTIONAL_PERCENT: u64 = 85;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_EDGE_RAW_PERCENT: u64 = 4;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MAX_SOURCE_TARGET_JACCARD_PERMILLE: usize = 50;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_FINAL_GENE_RECORDS: usize = 2;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_FAMILY_SUPPORT_PERCENT: u64 = 90;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_EDGE_PAIR_SUPPORT: u64 = 10;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_KMER_JACCARD_PERMILLE: usize = 975;
+const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MAX_INCUMBENT_LENGTH_PERCENT: u64 = 50;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -468,6 +478,24 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_missing_gene_rectangle_completion_corroborated_candidates",
     "component_spanning_final_missing_gene_rectangle_completion_added_records",
     "component_spanning_final_missing_gene_rectangle_completion_added_bases",
+    "component_spanning_final_foreign_split_rectangle_min_raw_support",
+    "component_spanning_final_foreign_split_rectangle_all_missing_min_raw_percent",
+    "component_spanning_final_foreign_split_rectangle_all_missing_min_fractional_percent",
+    "component_spanning_final_foreign_split_rectangle_all_missing_min_edge_raw_percent",
+    "component_spanning_final_foreign_split_rectangle_all_missing_max_source_target_jaccard_permille",
+    "component_spanning_final_foreign_split_rectangle_all_missing_final_gene_records",
+    "component_spanning_final_foreign_split_rectangle_single_min_family_support_percent",
+    "component_spanning_final_foreign_split_rectangle_single_min_edge_pair_support",
+    "component_spanning_final_foreign_split_rectangle_single_min_kmer_jaccard_permille",
+    "component_spanning_final_foreign_split_rectangle_single_max_incumbent_length_percent",
+    "component_spanning_final_foreign_split_rectangle_structural_families",
+    "component_spanning_final_foreign_split_rectangle_complete_rectangles",
+    "component_spanning_final_foreign_split_rectangle_retained_source_families",
+    "component_spanning_final_foreign_split_rectangle_all_missing_families",
+    "component_spanning_final_foreign_split_rectangle_single_missing_candidates",
+    "component_spanning_final_foreign_split_rectangle_corroborated_candidates",
+    "component_spanning_final_foreign_split_rectangle_added_records",
+    "component_spanning_final_foreign_split_rectangle_added_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1595,6 +1623,14 @@ struct ComponentSpanningStats {
     final_missing_gene_rectangle_completion_corroborated_candidates: usize,
     final_missing_gene_rectangle_completion_added_records: usize,
     final_missing_gene_rectangle_completion_added_bases: usize,
+    final_foreign_split_rectangle_structural_families: usize,
+    final_foreign_split_rectangle_complete_rectangles: usize,
+    final_foreign_split_rectangle_retained_source_families: usize,
+    final_foreign_split_rectangle_all_missing_families: usize,
+    final_foreign_split_rectangle_single_missing_candidates: usize,
+    final_foreign_split_rectangle_corroborated_candidates: usize,
+    final_foreign_split_rectangle_added_records: usize,
+    final_foreign_split_rectangle_added_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -3052,6 +3088,34 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             missing_gene_rectangle_stats.added_records;
         component_spanning_stats.final_missing_gene_rectangle_completion_added_bases =
             missing_gene_rectangle_stats.added_bases;
+
+        let (completed, foreign_split_rectangle_stats) =
+            append_final_foreign_split_rectangle_completions(
+                final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_proper_mate_equivalence_classes,
+                &component_spanning_candidate_genes,
+                &records,
+                args.k,
+            );
+        final_records = completed;
+        component_spanning_stats.final_foreign_split_rectangle_structural_families =
+            foreign_split_rectangle_stats.structural_families;
+        component_spanning_stats.final_foreign_split_rectangle_complete_rectangles =
+            foreign_split_rectangle_stats.complete_rectangles;
+        component_spanning_stats.final_foreign_split_rectangle_retained_source_families =
+            foreign_split_rectangle_stats.retained_source_families;
+        component_spanning_stats.final_foreign_split_rectangle_all_missing_families =
+            foreign_split_rectangle_stats.all_missing_families;
+        component_spanning_stats.final_foreign_split_rectangle_single_missing_candidates =
+            foreign_split_rectangle_stats.single_missing_candidates;
+        component_spanning_stats.final_foreign_split_rectangle_corroborated_candidates =
+            foreign_split_rectangle_stats.corroborated_candidates;
+        component_spanning_stats.final_foreign_split_rectangle_added_records =
+            foreign_split_rectangle_stats.added_records;
+        component_spanning_stats.final_foreign_split_rectangle_added_bases =
+            foreign_split_rectangle_stats.added_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -14198,6 +14262,401 @@ fn append_final_missing_gene_rectangle_completions(
     (records, stats)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FinalForeignSplitRectangleMode {
+    AllMissing,
+    SingleMissing,
+}
+
+impl FinalForeignSplitRectangleMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::AllMissing => "all-missing",
+            Self::SingleMissing => "single-missing",
+        }
+    }
+}
+
+#[derive(Debug)]
+struct FinalForeignSplitRectangleProposal {
+    candidate_index: usize,
+    family_candidate_indices: Vec<usize>,
+    seq: Vec<u8>,
+    gene: String,
+    component: String,
+    source_member: String,
+    source_gene: String,
+    members: String,
+    support: ProperMateSupport,
+    first_edge_pair_support: u64,
+    second_edge_pair_support: u64,
+    mode: FinalForeignSplitRectangleMode,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalForeignSplitRectangleStats {
+    structural_families: usize,
+    complete_rectangles: usize,
+    retained_source_families: usize,
+    all_missing_families: usize,
+    single_missing_candidates: usize,
+    corroborated_candidates: usize,
+    added_records: usize,
+    added_bases: usize,
+}
+
+fn final_foreign_split_rectangle_adjacent_indices(
+    candidate: &ComponentSpanningPath,
+    cells: &BTreeMap<(&str, &str), usize>,
+) -> Option<(usize, usize)> {
+    let first_bridge = candidate.members.get(2)?.as_str();
+    let second_bridge = candidate.members.get(3)?.as_str();
+    let first_adjacent = cells.iter().find_map(|(&(first, second), &index)| {
+        (first != first_bridge && second == second_bridge).then_some(index)
+    })?;
+    let second_adjacent = cells.iter().find_map(|(&(first, second), &index)| {
+        (first == first_bridge && second != second_bridge).then_some(index)
+    })?;
+    Some((first_adjacent, second_adjacent))
+}
+
+fn append_final_foreign_split_rectangle_completions(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+    equivalence_classes: &[ProperMateEquivalenceClass],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    k: usize,
+) -> (Vec<Record>, FinalForeignSplitRectangleStats) {
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let source_indices = sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (source.name.as_str(), index))
+        .collect::<HashMap<_, _>>();
+    let mut frames = BTreeMap::<(&str, &str, &str, &str), Vec<usize>>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        if candidate.members.len() != 5
+            || !candidate.members[0].contains("_read_unitig")
+            || !candidate.members[4].contains("_read_unitig")
+            || !candidate.members[2].contains("_bridge")
+            || !candidate.members[3].contains("_bridge")
+        {
+            continue;
+        }
+        let source_name = candidate.members[1].trim_end_matches(['+', '-']);
+        let Some(source_gene) = source_genes.get(source_name).copied() else {
+            continue;
+        };
+        if source_gene == gene {
+            continue;
+        }
+        frames
+            .entry((
+                gene,
+                candidate.members[0].as_str(),
+                candidate.members[1].as_str(),
+                candidate.members[4].as_str(),
+            ))
+            .or_default()
+            .push(index);
+    }
+
+    let mut stats = FinalForeignSplitRectangleStats::default();
+    let mut proposals = Vec::<FinalForeignSplitRectangleProposal>::new();
+    for ((gene, _, source_member, _), family) in frames {
+        if family.len() != 4 {
+            continue;
+        }
+        stats.structural_families += 1;
+        let Some(cells) = final_bridge_rectangle_cells(&family, candidates) else {
+            continue;
+        };
+        stats.complete_rectangles += 1;
+        let source_name = source_member.trim_end_matches(['+', '-']);
+        let Some(&source_index) = source_indices.get(source_name) else {
+            continue;
+        };
+        let source_gene = sources[source_index].gene.as_str();
+        let final_gene_indices = records
+            .iter()
+            .enumerate()
+            .filter_map(|(index, record)| (record.gene == gene).then_some(index))
+            .collect::<Vec<_>>();
+        let final_source_gene_indices = records
+            .iter()
+            .enumerate()
+            .filter_map(|(index, record)| (record.gene == source_gene).then_some(index))
+            .collect::<Vec<_>>();
+        if final_gene_indices.is_empty()
+            || final_source_gene_indices.is_empty()
+            || !final_bridge_rectangle_candidate_is_present(
+                &sources[source_index].seq,
+                &final_source_gene_indices,
+                &records,
+            )
+        {
+            continue;
+        }
+        stats.retained_source_families += 1;
+        let mut family_indices = family.clone();
+        family_indices.sort_unstable();
+        let missing = family
+            .iter()
+            .copied()
+            .filter(|&index| {
+                !final_candidate_matches_existing_sequence(&candidates[index].seq, &records)
+            })
+            .collect::<Vec<_>>();
+        let family_max_raw = family
+            .iter()
+            .map(|&index| supports.get(index).copied().unwrap_or_default().raw)
+            .max()
+            .unwrap_or_default();
+        let family_min_raw = family
+            .iter()
+            .map(|&index| supports.get(index).copied().unwrap_or_default().raw)
+            .min()
+            .unwrap_or_default();
+        let family_max_fractional = family
+            .iter()
+            .map(|&index| supports.get(index).copied().unwrap_or_default().fractional)
+            .max()
+            .unwrap_or_default();
+        let family_min_fractional = family
+            .iter()
+            .map(|&index| supports.get(index).copied().unwrap_or_default().fractional)
+            .min()
+            .unwrap_or_default();
+
+        if missing.len() == 4
+            && final_gene_indices.len()
+                == FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_FINAL_GENE_RECORDS
+            && family_min_raw >= FINAL_FOREIGN_SPLIT_RECTANGLE_MIN_RAW_SUPPORT
+            && u128::from(family_min_raw) * 100
+                >= u128::from(family_max_raw)
+                    * u128::from(FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_RAW_PERCENT)
+            && u128::from(family_min_fractional) * 100
+                >= u128::from(family_max_fractional)
+                    * u128::from(FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_FRACTIONAL_PERCENT)
+        {
+            let source_target_jaccard = final_candidate_max_kmer_jaccard(
+                &sources[source_index].seq,
+                &final_gene_indices,
+                &records,
+                k,
+            );
+            let low_source_target_jaccard = source_target_jaccard.is_some_and(
+                |(intersection, union)| {
+                    intersection.saturating_mul(1_000)
+                        <= union.saturating_mul(
+                            FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MAX_SOURCE_TARGET_JACCARD_PERMILLE,
+                        )
+                },
+            );
+            if low_source_target_jaccard {
+                let mut family_proposals = Vec::new();
+                for &candidate_index in &family {
+                    let Some((first_adjacent, second_adjacent)) =
+                        final_foreign_split_rectangle_adjacent_indices(
+                            &candidates[candidate_index],
+                            &cells,
+                        )
+                    else {
+                        family_proposals.clear();
+                        break;
+                    };
+                    let first_edge_pair_support = final_bridge_rectangle_edge_pair_support(
+                        candidate_index,
+                        first_adjacent,
+                        &family,
+                        equivalence_classes,
+                    );
+                    let second_edge_pair_support = final_bridge_rectangle_edge_pair_support(
+                        candidate_index,
+                        second_adjacent,
+                        &family,
+                        equivalence_classes,
+                    );
+                    let support = supports.get(candidate_index).copied().unwrap_or_default();
+                    if u128::from(first_edge_pair_support) * 100
+                        < u128::from(support.raw)
+                            * u128::from(
+                                FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_EDGE_RAW_PERCENT,
+                            )
+                        || u128::from(second_edge_pair_support) * 100
+                            < u128::from(support.raw)
+                                * u128::from(
+                                    FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_EDGE_RAW_PERCENT,
+                                )
+                    {
+                        family_proposals.clear();
+                        break;
+                    }
+                    let candidate = &candidates[candidate_index];
+                    family_proposals.push(FinalForeignSplitRectangleProposal {
+                        candidate_index,
+                        family_candidate_indices: family_indices.clone(),
+                        seq: candidate.seq.clone(),
+                        gene: gene.to_string(),
+                        component: candidate.component.clone(),
+                        source_member: source_member.to_string(),
+                        source_gene: source_gene.to_string(),
+                        members: candidate.members.join(","),
+                        support,
+                        first_edge_pair_support,
+                        second_edge_pair_support,
+                        mode: FinalForeignSplitRectangleMode::AllMissing,
+                    });
+                }
+                if family_proposals.len() == 4 {
+                    stats.all_missing_families += 1;
+                    proposals.extend(family_proposals);
+                }
+            }
+            continue;
+        }
+
+        if missing.len() != 1 {
+            continue;
+        }
+        stats.single_missing_candidates += 1;
+        let candidate_index = missing[0];
+        let candidate = &candidates[candidate_index];
+        let support = supports.get(candidate_index).copied().unwrap_or_default();
+        if support.raw < FINAL_FOREIGN_SPLIT_RECTANGLE_MIN_RAW_SUPPORT
+            || u128::from(support.raw) * 100
+                < u128::from(family_max_raw)
+                    * u128::from(FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_FAMILY_SUPPORT_PERCENT)
+            || u128::from(support.fractional) * 100
+                < u128::from(family_max_fractional)
+                    * u128::from(FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_FAMILY_SUPPORT_PERCENT)
+        {
+            continue;
+        }
+        let contained =
+            final_candidate_contained_record_indices(&candidate.seq, &final_gene_indices, &records);
+        if contained.len() != 1
+            || (records[contained[0]].seq.len() as u128) * 100
+                > (candidate.seq.len() as u128)
+                    * u128::from(FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MAX_INCUMBENT_LENGTH_PERCENT)
+        {
+            continue;
+        }
+        let Some((kmer_intersection, kmer_union)) =
+            final_candidate_max_kmer_jaccard(&candidate.seq, &final_gene_indices, &records, k)
+        else {
+            continue;
+        };
+        if kmer_intersection.saturating_mul(1_000)
+            < kmer_union
+                .saturating_mul(FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_KMER_JACCARD_PERMILLE)
+        {
+            continue;
+        }
+        let Some((first_adjacent, second_adjacent)) =
+            final_foreign_split_rectangle_adjacent_indices(candidate, &cells)
+        else {
+            continue;
+        };
+        let first_edge_pair_support = final_bridge_rectangle_edge_pair_support(
+            candidate_index,
+            first_adjacent,
+            &family,
+            equivalence_classes,
+        );
+        let second_edge_pair_support = final_bridge_rectangle_edge_pair_support(
+            candidate_index,
+            second_adjacent,
+            &family,
+            equivalence_classes,
+        );
+        if first_edge_pair_support < FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_EDGE_PAIR_SUPPORT
+            || second_edge_pair_support < FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_EDGE_PAIR_SUPPORT
+        {
+            continue;
+        }
+        proposals.push(FinalForeignSplitRectangleProposal {
+            candidate_index,
+            family_candidate_indices: family_indices,
+            seq: candidate.seq.clone(),
+            gene: gene.to_string(),
+            component: candidate.component.clone(),
+            source_member: source_member.to_string(),
+            source_gene: source_gene.to_string(),
+            members: candidate.members.join(","),
+            support,
+            first_edge_pair_support,
+            second_edge_pair_support,
+            mode: FinalForeignSplitRectangleMode::SingleMissing,
+        });
+    }
+
+    proposals.sort_by(|left, right| {
+        left.gene
+            .cmp(&right.gene)
+            .then_with(|| left.candidate_index.cmp(&right.candidate_index))
+    });
+    proposals.dedup_by(|left, right| left.candidate_index == right.candidate_index);
+    stats.corroborated_candidates = proposals.len();
+    let mut next_isoforms = BTreeMap::<String, usize>::new();
+    for record in &records {
+        let next = next_isoforms.entry(record.gene.clone()).or_insert(1);
+        *next = (*next).max(record.isoform.saturating_add(1));
+    }
+    for proposal in proposals {
+        let isoform = *next_isoforms.entry(proposal.gene.clone()).or_insert(1);
+        *next_isoforms
+            .get_mut(&proposal.gene)
+            .expect("foreign split rectangle counter inserted") += 1;
+        let name = format!("{}_i{isoform}", proposal.gene);
+        stats.added_records += 1;
+        stats.added_bases += proposal.seq.len();
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_foreign_split_rectangle_completion=1 \
+                 foreign_split_rectangle_mode={} \
+                 foreign_split_rectangle_candidate_index={} \
+                 foreign_split_rectangle_family_candidate_indices={} \
+                 foreign_split_rectangle_source_path={} \
+                 foreign_split_rectangle_source_gene={} \
+                 foreign_split_rectangle_path_records={} \
+                 foreign_split_rectangle_proper_mate_support={} \
+                 foreign_split_rectangle_proper_mate_fractional_support={} \
+                 foreign_split_rectangle_edge_pair_supports={},{}",
+                proposal.mode.name(),
+                proposal.candidate_index,
+                proposal
+                    .family_candidate_indices
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
+                proposal.source_member,
+                proposal.source_gene,
+                proposal.members,
+                proposal.support.raw,
+                proposal.support.fractional,
+                proposal.first_edge_pair_support,
+                proposal.second_edge_pair_support,
+            ),
+            seq: proposal.seq,
+            gene: proposal.gene,
+            component: proposal.component,
+            isoform,
+        });
+    }
+    (records, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -16874,6 +17333,40 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_missing_gene_rectangle_completion_added_bases
+            .to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_MIN_RAW_SUPPORT.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_RAW_PERCENT.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_FRACTIONAL_PERCENT.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MIN_EDGE_RAW_PERCENT.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_MAX_SOURCE_TARGET_JACCARD_PERMILLE.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_ALL_MISSING_FINAL_GENE_RECORDS.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_FAMILY_SUPPORT_PERCENT.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_EDGE_PAIR_SUPPORT.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_KMER_JACCARD_PERMILLE.to_string(),
+        FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MAX_INCUMBENT_LENGTH_PERCENT.to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_structural_families
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_complete_rectangles
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_retained_source_families
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_all_missing_families
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_single_missing_candidates
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_corroborated_candidates
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_added_records
+            .to_string(),
+        component_spanning
+            .final_foreign_split_rectangle_added_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -21739,6 +22232,279 @@ mod tests {
         assert_eq!(stats.corroborated_candidates, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(rejected.len(), 1);
+    }
+
+    #[test]
+    fn final_foreign_split_rectangle_completion_restores_balanced_all_missing_family() {
+        let record = |name: &str, gene: &str, seq: Vec<u8>, isoform: usize| Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq,
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform,
+        };
+        let source = record("MinTx_c0_g2_i1", "MinTx_c0_g2", vec![b'A'; 500], 1);
+        let final_records = vec![
+            source.clone(),
+            record("MinTx_c0_g1_i1", "MinTx_c0_g1", vec![b'C'; 800], 1),
+            record("MinTx_c0_g1_i2", "MinTx_c0_g1", vec![b'G'; 800], 2),
+        ];
+        let mut state = 0x2917_5bcd_u32;
+        let base = (0..3_000)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let mut sequences = vec![base.clone(); 4];
+        for (index, sequence) in sequences.iter_mut().enumerate() {
+            sequence[100 + index] = if sequence[100 + index] == b'A' {
+                b'C'
+            } else {
+                b'A'
+            };
+        }
+        let path = |seq: Vec<u8>, first_bridge: &str, second_bridge: &str| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq,
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g2_i1+".to_string(),
+                first_bridge.to_string(),
+                second_bridge.to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ],
+        };
+        let candidates = vec![
+            path(
+                sequences[0].clone(),
+                "MinTx_c0_bridge1+",
+                "MinTx_c0_bridge3+",
+            ),
+            path(
+                sequences[1].clone(),
+                "MinTx_c0_bridge2+",
+                "MinTx_c0_bridge3+",
+            ),
+            path(
+                sequences[2].clone(),
+                "MinTx_c0_bridge1+",
+                "MinTx_c0_bridge4+",
+            ),
+            path(
+                sequences[3].clone(),
+                "MinTx_c0_bridge2+",
+                "MinTx_c0_bridge4+",
+            ),
+        ];
+        let supports = vec![
+            ProperMateSupport {
+                raw: 150,
+                unique: 0,
+                fractional: 14_000_000,
+            },
+            ProperMateSupport {
+                raw: 160,
+                unique: 0,
+                fractional: 16_000_000,
+            },
+            ProperMateSupport {
+                raw: 155,
+                unique: 0,
+                fractional: 15_000_000,
+            },
+            ProperMateSupport {
+                raw: 158,
+                unique: 0,
+                fractional: 15_500_000,
+            },
+        ];
+        let candidate_genes = vec![Some("MinTx_c0_g1".to_string()); 4];
+        let classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1],
+                count: 7,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 2],
+                count: 7,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![1, 3],
+                count: 7,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![2, 3],
+                count: 7,
+            },
+        ];
+
+        let (completed, stats) = append_final_foreign_split_rectangle_completions(
+            final_records.clone(),
+            &candidates,
+            &supports,
+            &classes,
+            &candidate_genes,
+            std::slice::from_ref(&source),
+            25,
+        );
+        assert_eq!(stats.complete_rectangles, 1);
+        assert_eq!(stats.retained_source_families, 1);
+        assert_eq!(stats.all_missing_families, 1);
+        assert_eq!(stats.corroborated_candidates, 4);
+        assert_eq!(stats.added_records, 4);
+        assert_eq!(completed.len(), 7);
+        assert_eq!(completed[3].name, "MinTx_c0_g1_i3");
+        assert_eq!(completed[6].name, "MinTx_c0_g1_i6");
+        assert!(completed[3]
+            .header
+            .contains("foreign_split_rectangle_mode=all-missing"));
+
+        let mut weak_classes = classes;
+        weak_classes[0].count = 5;
+        let (rejected, stats) = append_final_foreign_split_rectangle_completions(
+            final_records,
+            &candidates,
+            &supports,
+            &weak_classes,
+            &candidate_genes,
+            &[source],
+            25,
+        );
+        assert_eq!(stats.all_missing_families, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(rejected.len(), 3);
+    }
+
+    #[test]
+    fn final_foreign_split_rectangle_single_missing_rejects_two_incumbents() {
+        let record = |name: &str, gene: &str, seq: Vec<u8>, isoform: usize| Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq,
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform,
+        };
+        let source = record("MinTx_c0_g2_i1", "MinTx_c0_g2", vec![b'A'; 500], 1);
+        let mut state = 0xc417_209d_u32;
+        let target = (0..3_200)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let mut first_adjacent = target.clone();
+        let mut second_adjacent = target.clone();
+        let mut opposite = target.clone();
+        for (sequence, position) in [
+            (&mut first_adjacent, 100),
+            (&mut second_adjacent, 200),
+            (&mut opposite, 300),
+        ] {
+            sequence[position] = if sequence[position] == b'A' {
+                b'C'
+            } else {
+                b'A'
+            };
+        }
+        let incumbent = target[800..2_000].to_vec();
+        let final_records = vec![
+            source.clone(),
+            record("MinTx_c0_g1_i1", "MinTx_c0_g1", incumbent, 1),
+            record("MinTx_c0_g1_i2", "MinTx_c0_g1", first_adjacent.clone(), 2),
+            record("MinTx_c0_g1_i3", "MinTx_c0_g1", second_adjacent.clone(), 3),
+            record("MinTx_c0_g1_i4", "MinTx_c0_g1", opposite.clone(), 4),
+        ];
+        let path = |seq: Vec<u8>, first_bridge: &str, second_bridge: &str| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq,
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g2_i1+".to_string(),
+                first_bridge.to_string(),
+                second_bridge.to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ],
+        };
+        let candidates = vec![
+            path(target.clone(), "MinTx_c0_bridge1+", "MinTx_c0_bridge3+"),
+            path(first_adjacent, "MinTx_c0_bridge2+", "MinTx_c0_bridge3+"),
+            path(second_adjacent, "MinTx_c0_bridge1+", "MinTx_c0_bridge4+"),
+            path(opposite, "MinTx_c0_bridge2+", "MinTx_c0_bridge4+"),
+        ];
+        let supports = vec![
+            ProperMateSupport {
+                raw: 150,
+                unique: 0,
+                fractional: 15_000_000,
+            },
+            ProperMateSupport {
+                raw: 160,
+                unique: 0,
+                fractional: 16_000_000,
+            },
+            ProperMateSupport {
+                raw: 155,
+                unique: 0,
+                fractional: 15_500_000,
+            },
+            ProperMateSupport {
+                raw: 158,
+                unique: 0,
+                fractional: 15_800_000,
+            },
+        ];
+        let candidate_genes = vec![Some("MinTx_c0_g1".to_string()); 4];
+        let classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1],
+                count: 10,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 2],
+                count: 11,
+            },
+        ];
+
+        let (completed, stats) = append_final_foreign_split_rectangle_completions(
+            final_records.clone(),
+            &candidates,
+            &supports,
+            &classes,
+            &candidate_genes,
+            std::slice::from_ref(&source),
+            25,
+        );
+        assert_eq!(stats.single_missing_candidates, 1);
+        assert_eq!(stats.corroborated_candidates, 1);
+        assert_eq!(stats.added_records, 1);
+        assert_eq!(completed.len(), 6);
+        assert_eq!(completed[5].name, "MinTx_c0_g1_i5");
+        assert!(completed[5]
+            .header
+            .contains("foreign_split_rectangle_mode=single-missing"));
+
+        let mut two_incumbents = final_records;
+        two_incumbents.push(record(
+            "MinTx_c0_g1_i5",
+            "MinTx_c0_g1",
+            target[200..1_300].to_vec(),
+            5,
+        ));
+        let (rejected, stats) = append_final_foreign_split_rectangle_completions(
+            two_incumbents,
+            &candidates,
+            &supports,
+            &classes,
+            &candidate_genes,
+            &[source],
+            25,
+        );
+        assert_eq!(stats.corroborated_candidates, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(rejected.len(), 6);
     }
 
     #[test]
