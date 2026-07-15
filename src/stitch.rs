@@ -733,6 +733,14 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_assigned_unitig_terminal_union_read_overhang_scan_passes",
     "component_spanning_final_assigned_unitig_terminal_union_read_overhang_prefix_bases",
     "component_spanning_final_assigned_unitig_terminal_union_read_overhang_suffix_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_min_kmer_count",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_max_added_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_eligible_records",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_candidates",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_extended_records",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_redundant_filtered_records",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_prefix_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_solid_tail_suffix_bases",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1686,6 +1694,12 @@ struct ComponentSpanningStats {
     final_assigned_unitig_terminal_union_read_overhang_scan_passes: usize,
     final_assigned_unitig_terminal_union_read_overhang_prefix_bases: usize,
     final_assigned_unitig_terminal_union_read_overhang_suffix_bases: usize,
+    final_assigned_unitig_terminal_union_solid_tail_eligible_records: usize,
+    final_assigned_unitig_terminal_union_solid_tail_candidates: usize,
+    final_assigned_unitig_terminal_union_solid_tail_extended_records: usize,
+    final_assigned_unitig_terminal_union_solid_tail_redundant_filtered_records: usize,
+    final_assigned_unitig_terminal_union_solid_tail_prefix_bases: usize,
+    final_assigned_unitig_terminal_union_solid_tail_suffix_bases: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -3564,6 +3578,26 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.final_assigned_unitig_terminal_union_read_overhang_suffix_bases =
             suffix_bases;
     }
+    let (extended, solid_tail_stats) = extend_final_assigned_unitig_terminal_union_solid_tails(
+        final_records,
+        &assigned_unitig_terminal_union_names,
+        &component_read_kmer_counts,
+        args.k,
+    );
+    final_records = extended;
+    component_spanning_stats.final_assigned_unitig_terminal_union_solid_tail_eligible_records =
+        solid_tail_stats.eligible_records;
+    component_spanning_stats.final_assigned_unitig_terminal_union_solid_tail_candidates =
+        solid_tail_stats.candidates;
+    component_spanning_stats.final_assigned_unitig_terminal_union_solid_tail_extended_records =
+        solid_tail_stats.extended_records;
+    component_spanning_stats
+        .final_assigned_unitig_terminal_union_solid_tail_redundant_filtered_records =
+        solid_tail_stats.redundant_filtered_records;
+    component_spanning_stats.final_assigned_unitig_terminal_union_solid_tail_prefix_bases =
+        solid_tail_stats.prefix_bases;
+    component_spanning_stats.final_assigned_unitig_terminal_union_solid_tail_suffix_bases =
+        solid_tail_stats.suffix_bases;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -17738,6 +17772,84 @@ fn append_final_unassigned_unitig_gene_recoveries(
     (final_records, terminal_union_names)
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FinalAssignedUnitigTerminalUnionSolidTailStats {
+    eligible_records: usize,
+    candidates: usize,
+    extended_records: usize,
+    redundant_filtered_records: usize,
+    prefix_bases: usize,
+    suffix_bases: usize,
+}
+
+fn extend_final_assigned_unitig_terminal_union_solid_tails(
+    mut records: Vec<Record>,
+    names: &BTreeSet<String>,
+    solid_read_kmers: &HashMap<u64, u32>,
+    k: usize,
+) -> (Vec<Record>, FinalAssignedUnitigTerminalUnionSolidTailStats) {
+    let mut stats = FinalAssignedUnitigTerminalUnionSolidTailStats::default();
+    if names.is_empty() || k <= 1 {
+        return (records, stats);
+    }
+
+    let mut candidates = Vec::<(usize, Vec<u8>, usize, bool)>::new();
+    for (record_index, record) in records.iter().enumerate() {
+        if !names.contains(&record.name)
+            || !record
+                .header
+                .contains("component_spanning_final_assigned_unitig_terminal_union=1")
+        {
+            continue;
+        }
+        stats.eligible_records += 1;
+        let Some((sequence, added_bases)) =
+            canonical_dominant_terminal_completion_bounded(&record.seq, solid_read_kmers, k, 1, k)
+        else {
+            continue;
+        };
+        let prefix = sequence.ends_with(&record.seq);
+        candidates.push((record_index, sequence, added_bases, prefix));
+    }
+    stats.candidates = candidates.len();
+
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for (record_index, sequence, added_bases, prefix) in candidates {
+        let reverse = dna::revcomp(&sequence);
+        if records.iter().enumerate().any(|(index, existing)| {
+            index != record_index
+                && (contains(&existing.seq, &sequence) || contains(&existing.seq, &reverse))
+        }) || !seen.insert(canonical_sequence(&sequence))
+        {
+            stats.redundant_filtered_records += 1;
+            continue;
+        }
+        let record = &mut records[record_index];
+        record.header.push_str(&format!(
+            " component_spanning_final_assigned_unitig_terminal_union_solid_tail=1 \
+             assigned_unitig_terminal_union_solid_tail_side={} \
+             assigned_unitig_terminal_union_solid_tail_added_bases={} \
+             assigned_unitig_terminal_union_solid_tail_min_kmer_count=2 \
+             assigned_unitig_terminal_union_solid_tail_max_added_bases={} original_record={}",
+            if prefix { "prefix" } else { "suffix" },
+            added_bases,
+            k.saturating_sub(1),
+            record.name,
+        ));
+        record.seq = sequence;
+        stats.extended_records += 1;
+        if prefix {
+            stats.prefix_bases += added_bases;
+        } else {
+            stats.suffix_bases += added_bases;
+        }
+    }
+    (records, stats)
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -19859,6 +19971,26 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_assigned_unitig_terminal_union_read_overhang_suffix_bases
+            .to_string(),
+        "2".to_string(),
+        args.k.saturating_sub(1).to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_solid_tail_eligible_records
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_solid_tail_candidates
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_solid_tail_extended_records
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_solid_tail_redundant_filtered_records
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_solid_tail_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_solid_tail_suffix_bases
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -23544,6 +23676,56 @@ mod tests {
         assert!(result.records[0]
             .header
             .contains("read_overhang_min_kmer_count=0"));
+    }
+
+    #[test]
+    fn assigned_unitig_union_solid_tail_extends_to_a_dominant_dead_end() {
+        let k = 25;
+        let mut state = 0x93a5_2d71_u32;
+        let target_sequence = (0..200)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let extension = b"GATTACA";
+        let mut solid = HashMap::<u64, u32>::new();
+        let mut node = dna::encode_kmer(&target_sequence[target_sequence.len() - k..])
+            .expect("encode terminal k-mer");
+        for &base in extension {
+            node = dna::successor(node, k, dna::enc_base(base).expect("encode extension base"));
+            solid.insert(canonical_kmer_code(node, k), 8);
+        }
+        let target = Record {
+            name: "MinTx_c0_g1_i3".to_string(),
+            header: "MinTx_c0_g1_i3 component_spanning_final_assigned_unitig_terminal_union=1"
+                .to_string(),
+            seq: target_sequence.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 3,
+        };
+        let names = BTreeSet::from([target.name.clone()]);
+
+        let (records, stats) = extend_final_assigned_unitig_terminal_union_solid_tails(
+            vec![target],
+            &names,
+            &solid,
+            k,
+        );
+
+        let mut expected = target_sequence;
+        expected.extend_from_slice(extension);
+        assert_eq!(records[0].seq, expected);
+        assert_eq!(stats.eligible_records, 1);
+        assert_eq!(stats.candidates, 1);
+        assert_eq!(stats.extended_records, 1);
+        assert_eq!(stats.redundant_filtered_records, 0);
+        assert_eq!(stats.prefix_bases, 0);
+        assert_eq!(stats.suffix_bases, extension.len());
+        assert!(records[0]
+            .header
+            .contains("component_spanning_final_assigned_unitig_terminal_union_solid_tail=1"));
     }
 
     #[test]
