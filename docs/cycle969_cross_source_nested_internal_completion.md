@@ -161,7 +161,7 @@ better single-record coverage and k-mer metrics, and one fewer chimera, with no
 record, gene-group, uncontained, precise-profile, holdout, speed, or RAM
 regression.
 
-Fourteen residual new-full candidate rows remain. The next cycle should not
+Twelve residual new-full candidate rows remain. The next cycle should not
 relax this gate or admit foreign-source paths. It should add read-pair phasing
 for the remaining long same-source internal containers, then require a
 cross-candidate competition margin before any further in-place replacement.
