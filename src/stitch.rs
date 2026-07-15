@@ -678,6 +678,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_supported_candidates",
     "component_spanning_proper_mate_groups",
     "component_spanning_proper_mate_selected_candidates",
+    "component_spanning_final_unitig_only_isoform_structural_candidates",
+    "component_spanning_final_unitig_only_isoform_eligible_candidates",
+    "component_spanning_final_unitig_only_isoform_eligible_genes",
+    "component_spanning_final_unitig_only_isoform_added_records",
+    "component_spanning_final_unitig_only_isoform_added_bases",
+    "component_spanning_final_unitig_only_isoform_added_novel_kmers",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1585,6 +1591,12 @@ struct ComponentSpanningStats {
     selection_undercovered_gene_family_eligible_candidates: usize,
     selection_undercovered_gene_family_novel_leader_records: usize,
     selection_undercovered_gene_family_selected_records: usize,
+    final_unitig_only_isoform_structural_candidates: usize,
+    final_unitig_only_isoform_eligible_candidates: usize,
+    final_unitig_only_isoform_eligible_genes: usize,
+    final_unitig_only_isoform_added_records: usize,
+    final_unitig_only_isoform_added_bases: usize,
+    final_unitig_only_isoform_added_novel_kmers: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -3349,6 +3361,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                 long_chain_extra_suffix_bases;
         }
     }
+    final_records = append_final_unitig_only_isoform_recoveries(
+        final_records,
+        &component_spanning_candidates,
+        &component_spanning_proper_mate_support,
+        &component_spanning_candidate_genes,
+        args.k,
+        &mut component_spanning_stats,
+    );
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -16819,6 +16839,124 @@ fn undercovered_gene_family_topology_is_safe(
             >= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS
 }
 
+fn append_final_unitig_only_isoform_recoveries(
+    mut final_records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if proper_mate_support.len() != candidates.len() || candidate_genes.len() != candidates.len() {
+        return final_records;
+    }
+    let represented_genes = final_records
+        .iter()
+        .map(|record| record.gene.as_str())
+        .collect::<BTreeSet<_>>();
+    let covered_kmers = final_records
+        .iter()
+        .flat_map(|record| canonical_kmer_set(&record.seq, k))
+        .collect::<HashSet<_>>();
+    let mut families = BTreeMap::<String, Vec<(usize, usize)>>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        if !represented_genes.contains(gene)
+            || candidate.members.is_empty()
+            || !candidate
+                .members
+                .iter()
+                .all(|member| member.contains("_read_unitig"))
+        {
+            continue;
+        }
+        stats.final_unitig_only_isoform_structural_candidates += 1;
+        let novel_kmers = canonical_kmer_set(&candidate.seq, k)
+            .difference(&covered_kmers)
+            .count();
+        if novel_kmers == 0 {
+            continue;
+        }
+        stats.final_unitig_only_isoform_eligible_candidates += 1;
+        families
+            .entry(gene.to_string())
+            .or_default()
+            .push((index, novel_kmers));
+    }
+    stats.final_unitig_only_isoform_eligible_genes += families.len();
+
+    let mut seen_sequences = final_records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for (gene, family) in families {
+        let &(candidate_index, novel_kmers) = family
+            .iter()
+            .max_by(|left, right| {
+                left.1
+                    .cmp(&right.1)
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .unique
+                            .cmp(&proper_mate_support[right.0].unique)
+                    })
+                    .then_with(|| {
+                        proper_mate_support[left.0]
+                            .raw
+                            .cmp(&proper_mate_support[right.0].raw)
+                    })
+                    .then_with(|| {
+                        candidates[left.0]
+                            .seq
+                            .len()
+                            .cmp(&candidates[right.0].seq.len())
+                    })
+                    .then_with(|| right.0.cmp(&left.0))
+            })
+            .expect("eligible unitig-only isoform family has a leader");
+        let candidate = &candidates[candidate_index];
+        if !seen_sequences.insert(canonical_sequence(&candidate.seq)) {
+            continue;
+        }
+        let isoform = final_records
+            .iter()
+            .filter(|record| record.gene == gene)
+            .map(|record| record.isoform)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let name = format!("{gene}_i{isoform}");
+        let support = proper_mate_support[candidate_index];
+        final_records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_unitig_only_isoform_recovery=1 \
+                 unitig_only_isoform_candidate_index={} \
+                 unitig_only_isoform_path_records={} \
+                 unitig_only_isoform_novel_kmers={} \
+                 proper_mate_support={} proper_mate_unique_support={} \
+                 proper_mate_fractional_support={}",
+                candidate_index,
+                candidate.members.len(),
+                novel_kmers,
+                support.raw,
+                support.unique,
+                support.fractional,
+            ),
+            seq: candidate.seq.clone(),
+            gene,
+            component: candidate.component.clone(),
+            isoform,
+        });
+        stats.final_unitig_only_isoform_added_records += 1;
+        stats.final_unitig_only_isoform_added_bases += candidate.seq.len();
+        stats.final_unitig_only_isoform_added_novel_kmers += novel_kmers;
+    }
+    final_records
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -18825,6 +18963,24 @@ fn write_summary(
         component_spanning.proper_mate_groups.to_string(),
         component_spanning
             .proper_mate_selected_candidates
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_eligible_genes
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_added_records
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_added_bases
+            .to_string(),
+        component_spanning
+            .final_unitig_only_isoform_added_novel_kmers
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -25412,6 +25568,98 @@ mod tests {
             &bridge_heavy,
             COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS,
         ));
+    }
+
+    #[test]
+    fn unitig_only_isoform_recovery_keeps_one_novel_leader_per_represented_gene() {
+        let incumbent = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: b"AAAACCCC".to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"GGGGAAAACCCC".to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig1+".to_string(),
+                    "MinTx_c0_read_unitig2+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"TAAAACCCC".to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig3+".to_string(),
+                    "MinTx_c0_read_unitig4+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"CCCCAAAACCCC".to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig5+".to_string(),
+                    "MinTx_c0_bridge1+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"TTTTGGGG".to_vec(),
+                members: vec!["MinTx_c0_read_unitig6+".to_string()],
+            },
+        ];
+        let support = vec![
+            ProperMateSupport {
+                raw: 10,
+                unique: 0,
+                fractional: 1,
+            },
+            ProperMateSupport {
+                raw: 100,
+                unique: 10,
+                fractional: 2,
+            },
+            ProperMateSupport::default(),
+            ProperMateSupport::default(),
+        ];
+        let genes = vec![
+            Some("MinTx_c0_g1".to_string()),
+            Some("MinTx_c0_g1".to_string()),
+            Some("MinTx_c0_g1".to_string()),
+            Some("MinTx_c0_g2".to_string()),
+        ];
+        let expected_novel = canonical_kmer_set(&candidates[0].seq, 3)
+            .difference(&canonical_kmer_set(&incumbent.seq, 3))
+            .count();
+        let mut stats = ComponentSpanningStats::default();
+
+        let records = append_final_unitig_only_isoform_recoveries(
+            vec![incumbent],
+            &candidates,
+            &support,
+            &genes,
+            3,
+            &mut stats,
+        );
+
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[1].name, "MinTx_c0_g1_i2");
+        assert_eq!(records[1].seq, candidates[0].seq);
+        assert!(records[1]
+            .header
+            .contains("component_spanning_final_unitig_only_isoform_recovery=1"));
+        assert_eq!(stats.final_unitig_only_isoform_structural_candidates, 2);
+        assert_eq!(stats.final_unitig_only_isoform_eligible_candidates, 2);
+        assert_eq!(stats.final_unitig_only_isoform_eligible_genes, 1);
+        assert_eq!(stats.final_unitig_only_isoform_added_records, 1);
+        assert_eq!(stats.final_unitig_only_isoform_added_bases, 12);
+        assert_eq!(
+            stats.final_unitig_only_isoform_added_novel_kmers,
+            expected_novel
+        );
     }
 
     #[test]
