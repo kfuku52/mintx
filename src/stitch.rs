@@ -54,6 +54,7 @@ const FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_RUN_READ_LENGTHS: usize = 3;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_NOVEL_KMERS: usize = 50;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS: usize = 3;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT: usize = 80;
+const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT: u32 = 0;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -726,6 +727,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_assigned_unitig_terminal_union_added_bases",
     "component_spanning_final_assigned_unitig_terminal_union_prefix_bases",
     "component_spanning_final_assigned_unitig_terminal_union_suffix_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_read_overhang_eligible_records",
+    "component_spanning_final_assigned_unitig_terminal_union_read_overhang_min_kmer_count",
+    "component_spanning_final_assigned_unitig_terminal_union_read_overhang_extended_records",
+    "component_spanning_final_assigned_unitig_terminal_union_read_overhang_scan_passes",
+    "component_spanning_final_assigned_unitig_terminal_union_read_overhang_prefix_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_read_overhang_suffix_bases",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1540,6 +1547,7 @@ enum FinalReadOverhangScope<'a> {
     Incumbent,
     UndercoveredGeneFamily(&'a BTreeSet<String>),
     UnitigOnlyIsoform(&'a BTreeSet<String>),
+    AssignedUnitigTerminalUnion(&'a BTreeSet<String>),
 }
 
 struct FinalLongPrefixPhasedOverhangResult {
@@ -1673,6 +1681,11 @@ struct ComponentSpanningStats {
     final_assigned_unitig_terminal_union_added_bases: usize,
     final_assigned_unitig_terminal_union_prefix_bases: usize,
     final_assigned_unitig_terminal_union_suffix_bases: usize,
+    final_assigned_unitig_terminal_union_read_overhang_eligible_records: usize,
+    final_assigned_unitig_terminal_union_read_overhang_extended_records: usize,
+    final_assigned_unitig_terminal_union_read_overhang_scan_passes: usize,
+    final_assigned_unitig_terminal_union_read_overhang_prefix_bases: usize,
+    final_assigned_unitig_terminal_union_read_overhang_suffix_bases: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -3500,15 +3513,57 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.final_unitig_only_isoform_read_overhang_suffix_bases =
             suffix_bases;
     }
-    final_records = append_final_unassigned_unitig_gene_recoveries(
-        final_records,
-        &component_spanning_candidates,
-        &component_spanning_proper_mate_support,
-        &component_spanning_candidate_genes,
-        read_anchor_stats.observed_read_length,
-        args.k,
-        &mut component_spanning_stats,
-    );
+    let (recovered, assigned_unitig_terminal_union_names) =
+        append_final_unassigned_unitig_gene_recoveries(
+            final_records,
+            &component_spanning_candidates,
+            &component_spanning_proper_mate_support,
+            &component_spanning_candidate_genes,
+            read_anchor_stats.observed_read_length,
+            args.k,
+            &mut component_spanning_stats,
+        );
+    final_records = recovered;
+    if !assigned_unitig_terminal_union_names.is_empty()
+        && args.component_spanning_final_incumbent_read_overhangs
+        && args.component_spanning_final_incumbent_read_overhang_max_iterations > 0
+    {
+        let FinalReadOverhangExtensionResult {
+            records: extended,
+            eligible_records,
+            extended_records,
+            prefix_bases,
+            suffix_bases,
+            scan_passes,
+            ..
+        } = extend_final_incumbent_read_overhangs(
+            final_records,
+            FinalReadOverhangScope::AssignedUnitigTerminalUnion(
+                &assigned_unitig_terminal_union_names,
+            ),
+            &args.left,
+            args.right.as_deref(),
+            args.revcomp_left,
+            args.revcomp_right,
+            read_anchor_stats.observed_read_length,
+            args.k,
+            &component_read_kmer_counts,
+            FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MAX_ITERATIONS,
+            args.component_spanning_final_incumbent_short_mate_read_overhangs,
+            args.component_spanning_final_incumbent_long_read_overhangs,
+        )?;
+        final_records = extended;
+        component_spanning_stats
+            .final_assigned_unitig_terminal_union_read_overhang_eligible_records = eligible_records;
+        component_spanning_stats
+            .final_assigned_unitig_terminal_union_read_overhang_extended_records = extended_records;
+        component_spanning_stats.final_assigned_unitig_terminal_union_read_overhang_scan_passes =
+            scan_passes;
+        component_spanning_stats.final_assigned_unitig_terminal_union_read_overhang_prefix_bases =
+            prefix_bases;
+        component_spanning_stats.final_assigned_unitig_terminal_union_read_overhang_suffix_bases =
+            suffix_bases;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -12468,6 +12523,7 @@ fn final_read_overhang_kmers_supported(
     introduced_end: usize,
     k: usize,
     solid_read_kmers: &HashMap<u64, u32>,
+    min_kmer_count: u32,
 ) -> bool {
     if sequence.len() < k {
         return false;
@@ -12481,7 +12537,7 @@ fn final_read_overhang_kmers_supported(
                 .get(&canonical_kmer_code(encoded, k))
                 .copied()
                 .unwrap_or(0)
-                >= CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT
+                >= min_kmer_count
         })
     })
 }
@@ -12492,6 +12548,7 @@ fn trim_final_read_overhang_extension(
     prefix: bool,
     k: usize,
     solid_read_kmers: &HashMap<u64, u32>,
+    min_kmer_count: u32,
 ) -> Vec<u8> {
     while !extension.is_empty() {
         if prefix {
@@ -12504,6 +12561,7 @@ fn trim_final_read_overhang_extension(
                 extension.len(),
                 k,
                 solid_read_kmers,
+                min_kmer_count,
             ) {
                 return extension;
             }
@@ -12518,6 +12576,7 @@ fn trim_final_read_overhang_extension(
                 combined.len(),
                 k,
                 solid_read_kmers,
+                min_kmer_count,
             ) {
                 return extension;
             }
@@ -12579,6 +12638,12 @@ fn extend_final_incumbent_read_overhangs(
                             .header
                             .contains("component_spanning_final_unitig_only_isoform_recovery=1")
                 }
+                FinalReadOverhangScope::AssignedUnitigTerminalUnion(names) => {
+                    names.contains(&record.name)
+                        && record
+                            .header
+                            .contains("component_spanning_final_assigned_unitig_terminal_union=1")
+                }
             }
         })
         .collect::<Vec<_>>();
@@ -12639,6 +12704,12 @@ fn extend_final_incumbent_read_overhangs(
         .map(|&short| !short)
         .collect::<Vec<_>>();
     let mut short_mate_activated = vec![false; records.len()];
+    let min_kmer_count = match scope {
+        FinalReadOverhangScope::AssignedUnitigTerminalUnion(_) => {
+            FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT
+        }
+        _ => CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT,
+    };
     let mut scan_passes = 0_usize;
     for _ in 0..max_iterations {
         let reverse_records = records
@@ -12697,6 +12768,7 @@ fn extend_final_incumbent_read_overhangs(
                 true,
                 k,
                 solid_read_kmers,
+                min_kmer_count,
             );
             if prefix_bases[index].saturating_add(prefix.len()) > max_added_bases {
                 prefix.clear();
@@ -12712,6 +12784,7 @@ fn extend_final_incumbent_read_overhangs(
                 false,
                 k,
                 solid_read_kmers,
+                min_kmer_count,
             );
             if suffix_bases[index].saturating_add(suffix.len()) > max_added_bases {
                 suffix.clear();
@@ -12762,6 +12835,9 @@ fn extend_final_incumbent_read_overhangs(
             FinalReadOverhangScope::UnitigOnlyIsoform(_) => {
                 "component_spanning_final_unitig_only_isoform_read_overhang=1"
             }
+            FinalReadOverhangScope::AssignedUnitigTerminalUnion(_) => {
+                "component_spanning_final_assigned_unitig_terminal_union_read_overhang=1"
+            }
         };
         record.header.push_str(&format!(
             " {scope_marker} \
@@ -12775,6 +12851,15 @@ fn extend_final_incumbent_read_overhangs(
             suffix_bases[index],
             record.name,
         ));
+        if matches!(
+            scope,
+            FinalReadOverhangScope::AssignedUnitigTerminalUnion(_)
+        ) {
+            record.header.push_str(&format!(
+                " read_overhang_min_kmer_count={}",
+                FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT,
+            ));
+        }
         if short_mate_activated[index] {
             record
                 .header
@@ -17406,13 +17491,13 @@ fn append_final_unassigned_unitig_gene_recoveries(
     observed_read_length: usize,
     k: usize,
     stats: &mut ComponentSpanningStats,
-) -> Vec<Record> {
+) -> (Vec<Record>, BTreeSet<String>) {
     if proper_mate_support.len() != candidates.len()
         || candidate_genes.len() != candidates.len()
         || observed_read_length == 0
         || k == 0
     {
-        return final_records;
+        return (final_records, BTreeSet::new());
     }
 
     let mut gene_kmers = BTreeMap::<String, HashSet<u64>>::new();
@@ -17527,6 +17612,7 @@ fn append_final_unassigned_unitig_gene_recoveries(
         .iter()
         .map(|record| canonical_sequence(&record.seq))
         .collect::<HashSet<_>>();
+    let mut terminal_union_names = BTreeSet::new();
     for family in families.into_values() {
         let proposal = family
             .into_iter()
@@ -17640,6 +17726,7 @@ fn append_final_unassigned_unitig_gene_recoveries(
             component: candidate.component.clone(),
             isoform: union_isoform,
         });
+        terminal_union_names.insert(union_name);
         stats.final_assigned_unitig_terminal_union_added_records += 1;
         stats.final_assigned_unitig_terminal_union_added_bases += terminal_union.seq.len();
         if terminal_union.prefix {
@@ -17648,7 +17735,7 @@ fn append_final_unassigned_unitig_gene_recoveries(
             stats.final_assigned_unitig_terminal_union_suffix_bases += terminal_union.added_bases;
         }
     }
-    final_records
+    (final_records, terminal_union_names)
 }
 
 fn append_missing_gene_family_candidates(
@@ -19756,6 +19843,22 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_assigned_unitig_terminal_union_suffix_bases
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_read_overhang_eligible_records
+            .to_string(),
+        FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT.to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_read_overhang_extended_records
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_read_overhang_scan_passes
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_read_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_read_overhang_suffix_bases
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -23382,6 +23485,68 @@ mod tests {
     }
 
     #[test]
+    fn assigned_unitig_union_read_overhang_accepts_an_exact_singleton_carrier() {
+        let mut state = 0x14d2_6f83_u32;
+        let full = (0..220)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let target = Record {
+            name: "MinTx_c0_g1_i3".to_string(),
+            header: "MinTx_c0_g1_i3 component_spanning_final_assigned_unitig_terminal_union=1"
+                .to_string(),
+            seq: full[..200].to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 3,
+        };
+        let read = full[100..].to_vec();
+        let path = std::env::temp_dir().join(format!(
+            "mintx-assigned-unitig-union-read-overhang-{}-{}.fa",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            format!(">read\n{}\n", String::from_utf8_lossy(&read)),
+        )
+        .expect("write assigned-unitig-union overhang read");
+        let names = BTreeSet::from([target.name.clone()]);
+        let result = extend_final_incumbent_read_overhangs(
+            vec![target],
+            FinalReadOverhangScope::AssignedUnitigTerminalUnion(&names),
+            &path,
+            None,
+            false,
+            false,
+            120,
+            9,
+            &HashMap::new(),
+            FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            false,
+        )
+        .expect("extend assigned-unitig union from singleton carrier");
+        std::fs::remove_file(path).expect("remove assigned-unitig-union overhang read");
+
+        assert_eq!(result.eligible_records, 1);
+        assert_eq!(result.extended_records, 1);
+        assert_eq!(result.suffix_bases, 20);
+        assert_eq!(result.records[0].seq, full);
+        assert!(result.records[0]
+            .header
+            .contains("component_spanning_final_assigned_unitig_terminal_union_read_overhang=1"));
+        assert!(result.records[0]
+            .header
+            .contains("read_overhang_min_kmer_count=0"));
+    }
+
+    #[test]
     fn final_incumbent_read_overhang_extends_a_reverse_oriented_record() {
         let mut state = 0x7a31_5d09_u32;
         let full = (0..210)
@@ -26474,7 +26639,7 @@ mod tests {
             fractional: 0,
         });
         let mut stats = ComponentSpanningStats::default();
-        let records = append_final_unassigned_unitig_gene_recoveries(
+        let (records, terminal_union_names) = append_final_unassigned_unitig_gene_recoveries(
             vec![
                 record("MinTx_c0_g1", gene1),
                 record("MinTx_c0_g2", gene2),
@@ -26490,6 +26655,7 @@ mod tests {
         );
 
         assert_eq!(records.len(), 5);
+        assert!(terminal_union_names.is_empty());
         assert_eq!(records[4].name, "MinTx_c0_g1_i2");
         assert_eq!(records[4].seq, eligible);
         assert!(records[4]
@@ -26544,7 +26710,7 @@ mod tests {
             ],
         };
         let mut stats = ComponentSpanningStats::default();
-        let records = append_final_unassigned_unitig_gene_recoveries(
+        let (records, terminal_union_names) = append_final_unassigned_unitig_gene_recoveries(
             vec![incumbent],
             &[candidate],
             &[ProperMateSupport {
@@ -26559,6 +26725,10 @@ mod tests {
         );
 
         assert_eq!(records.len(), 3);
+        assert_eq!(
+            terminal_union_names,
+            BTreeSet::from(["MinTx_c0_g1_i3".to_string()])
+        );
         assert_eq!(records[1].name, "MinTx_c0_g1_i2");
         assert_eq!(records[1].seq, candidate_sequence);
         assert_eq!(records[2].name, "MinTx_c0_g1_i3");
