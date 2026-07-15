@@ -96,6 +96,10 @@ const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_FAMILY_SUPPORT_PERCENT: u64 = 90;
 const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_EDGE_PAIR_SUPPORT: u64 = 10;
 const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MIN_KMER_JACCARD_PERMILLE: usize = 975;
 const FINAL_FOREIGN_SPLIT_RECTANGLE_SINGLE_MAX_INCUMBENT_LENGTH_PERCENT: u64 = 50;
+const FINAL_FOREIGN_FAMILY_LEADER_MIN_RAW_SUPPORT: u32 = 100;
+const FINAL_FOREIGN_FAMILY_LEADER_MIN_ADDED_BASES: usize = 1_000;
+const FINAL_FOREIGN_FAMILY_LEADER_MAX_INCUMBENT_LENGTH_PERCENT: u64 = 50;
+const FINAL_FOREIGN_FAMILY_LEADER_MAX_BRIDGE_RECORDS: usize = 2;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -496,6 +500,17 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_foreign_split_rectangle_corroborated_candidates",
     "component_spanning_final_foreign_split_rectangle_added_records",
     "component_spanning_final_foreign_split_rectangle_added_bases",
+    "component_spanning_final_foreign_family_leader_min_raw_support",
+    "component_spanning_final_foreign_family_leader_min_added_bases",
+    "component_spanning_final_foreign_family_leader_max_incumbent_length_percent",
+    "component_spanning_final_foreign_family_leader_max_bridge_records",
+    "component_spanning_final_foreign_family_leader_structural_candidates",
+    "component_spanning_final_foreign_family_leader_families",
+    "component_spanning_final_foreign_family_leader_unique_pareto_leaders",
+    "component_spanning_final_foreign_family_leader_retained_source_leaders",
+    "component_spanning_final_foreign_family_leader_corroborated_candidates",
+    "component_spanning_final_foreign_family_leader_added_records",
+    "component_spanning_final_foreign_family_leader_added_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1631,6 +1646,13 @@ struct ComponentSpanningStats {
     final_foreign_split_rectangle_corroborated_candidates: usize,
     final_foreign_split_rectangle_added_records: usize,
     final_foreign_split_rectangle_added_bases: usize,
+    final_foreign_family_leader_structural_candidates: usize,
+    final_foreign_family_leader_families: usize,
+    final_foreign_family_leader_unique_pareto_leaders: usize,
+    final_foreign_family_leader_retained_source_leaders: usize,
+    final_foreign_family_leader_corroborated_candidates: usize,
+    final_foreign_family_leader_added_records: usize,
+    final_foreign_family_leader_added_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -3116,6 +3138,30 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             foreign_split_rectangle_stats.added_records;
         component_spanning_stats.final_foreign_split_rectangle_added_bases =
             foreign_split_rectangle_stats.added_bases;
+
+        let (completed, foreign_family_leader_stats) =
+            append_final_foreign_family_leader_completions(
+                final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &records,
+            );
+        final_records = completed;
+        component_spanning_stats.final_foreign_family_leader_structural_candidates =
+            foreign_family_leader_stats.structural_candidates;
+        component_spanning_stats.final_foreign_family_leader_families =
+            foreign_family_leader_stats.families;
+        component_spanning_stats.final_foreign_family_leader_unique_pareto_leaders =
+            foreign_family_leader_stats.unique_pareto_leaders;
+        component_spanning_stats.final_foreign_family_leader_retained_source_leaders =
+            foreign_family_leader_stats.retained_source_leaders;
+        component_spanning_stats.final_foreign_family_leader_corroborated_candidates =
+            foreign_family_leader_stats.corroborated_candidates;
+        component_spanning_stats.final_foreign_family_leader_added_records =
+            foreign_family_leader_stats.added_records;
+        component_spanning_stats.final_foreign_family_leader_added_bases =
+            foreign_family_leader_stats.added_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -14657,6 +14703,253 @@ fn append_final_foreign_split_rectangle_completions(
     (records, stats)
 }
 
+#[derive(Debug)]
+struct FinalForeignFamilyLeaderStructuralCandidate {
+    candidate_index: usize,
+    contained_index: usize,
+    foreign_source_indices: Vec<usize>,
+    support: ProperMateSupport,
+    added_bases: usize,
+    covering_target_record: bool,
+    bridge_records: usize,
+}
+
+#[derive(Debug)]
+struct FinalForeignFamilyLeaderProposal {
+    candidate_index: usize,
+    seq: Vec<u8>,
+    gene: String,
+    component: String,
+    incumbent: String,
+    foreign_source: String,
+    foreign_gene: String,
+    members: String,
+    support: ProperMateSupport,
+    added_bases: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalForeignFamilyLeaderStats {
+    structural_candidates: usize,
+    families: usize,
+    unique_pareto_leaders: usize,
+    retained_source_leaders: usize,
+    corroborated_candidates: usize,
+    added_records: usize,
+    added_bases: usize,
+}
+
+fn append_final_foreign_family_leader_completions(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+) -> (Vec<Record>, FinalForeignFamilyLeaderStats) {
+    let source_indices = sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (source.name.as_str(), index))
+        .collect::<HashMap<_, _>>();
+    let mut final_indices_by_gene = HashMap::<&str, Vec<usize>>::new();
+    for (index, record) in records.iter().enumerate() {
+        final_indices_by_gene
+            .entry(record.gene.as_str())
+            .or_default()
+            .push(index);
+    }
+
+    let mut families =
+        BTreeMap::<(String, String), Vec<FinalForeignFamilyLeaderStructuralCandidate>>::new();
+    let mut stats = FinalForeignFamilyLeaderStats::default();
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes
+            .get(candidate_index)
+            .and_then(Option::as_deref)
+        else {
+            continue;
+        };
+        if final_candidate_matches_existing_sequence(&candidate.seq, &records) {
+            continue;
+        }
+        let Some(final_gene_indices) = final_indices_by_gene.get(gene) else {
+            continue;
+        };
+        let foreign_source_indices = candidate
+            .members
+            .iter()
+            .filter_map(|member| {
+                source_indices
+                    .get(member.trim_end_matches(['+', '-']))
+                    .copied()
+            })
+            .filter(|&source_index| sources[source_index].gene != gene)
+            .collect::<Vec<_>>();
+        let foreign_genes = foreign_source_indices
+            .iter()
+            .map(|&source_index| sources[source_index].gene.as_str())
+            .collect::<BTreeSet<_>>();
+        if foreign_genes.len() != 1 {
+            continue;
+        }
+        let contained =
+            final_candidate_contained_record_indices(&candidate.seq, final_gene_indices, &records);
+        if contained.len() != 1 {
+            continue;
+        }
+        let reverse = dna::revcomp(&candidate.seq);
+        let covering_target_record = final_gene_indices.iter().any(|&index| {
+            contains(&records[index].seq, &candidate.seq) || contains(&records[index].seq, &reverse)
+        });
+        let support = supports.get(candidate_index).copied().unwrap_or_default();
+        let added_bases = candidate
+            .seq
+            .len()
+            .saturating_sub(records[contained[0]].seq.len());
+        let bridge_records = candidate
+            .members
+            .iter()
+            .filter(|member| member.contains("_bridge"))
+            .count();
+        stats.structural_candidates += 1;
+        families
+            .entry((
+                gene.to_string(),
+                (*foreign_genes.first().expect("one foreign gene")).to_string(),
+            ))
+            .or_default()
+            .push(FinalForeignFamilyLeaderStructuralCandidate {
+                candidate_index,
+                contained_index: contained[0],
+                foreign_source_indices,
+                support,
+                added_bases,
+                covering_target_record,
+                bridge_records,
+            });
+    }
+
+    stats.families = families.len();
+    let mut proposals = Vec::<FinalForeignFamilyLeaderProposal>::new();
+    for ((gene, foreign_gene), family) in families {
+        let max_raw = family
+            .iter()
+            .map(|candidate| candidate.support.raw)
+            .max()
+            .unwrap_or_default();
+        let max_fractional = family
+            .iter()
+            .map(|candidate| candidate.support.fractional)
+            .max()
+            .unwrap_or_default();
+        let max_bases = family
+            .iter()
+            .map(|candidate| candidates[candidate.candidate_index].seq.len())
+            .max()
+            .unwrap_or_default();
+        let leaders = family
+            .iter()
+            .filter(|candidate| {
+                let path = &candidates[candidate.candidate_index];
+                candidate.support.raw == max_raw
+                    && candidate.support.fractional == max_fractional
+                    && path.seq.len() == max_bases
+            })
+            .collect::<Vec<_>>();
+        if leaders.len() != 1 {
+            continue;
+        }
+        stats.unique_pareto_leaders += 1;
+        let leader = leaders[0];
+        let candidate = &candidates[leader.candidate_index];
+        let incumbent = &records[leader.contained_index];
+        if leader.support.raw < FINAL_FOREIGN_FAMILY_LEADER_MIN_RAW_SUPPORT
+            || leader.added_bases < FINAL_FOREIGN_FAMILY_LEADER_MIN_ADDED_BASES
+            || (incumbent.seq.len() as u128) * 100
+                > (candidate.seq.len() as u128)
+                    * u128::from(FINAL_FOREIGN_FAMILY_LEADER_MAX_INCUMBENT_LENGTH_PERCENT)
+            || leader.covering_target_record
+            || leader.foreign_source_indices.len() != 1
+            || leader.bridge_records > FINAL_FOREIGN_FAMILY_LEADER_MAX_BRIDGE_RECORDS
+        {
+            continue;
+        }
+        let foreign_source_index = leader.foreign_source_indices[0];
+        let Some(final_foreign_indices) = final_indices_by_gene.get(foreign_gene.as_str()) else {
+            continue;
+        };
+        if !final_bridge_rectangle_candidate_is_present(
+            &sources[foreign_source_index].seq,
+            final_foreign_indices,
+            &records,
+        ) {
+            continue;
+        }
+        stats.retained_source_leaders += 1;
+        proposals.push(FinalForeignFamilyLeaderProposal {
+            candidate_index: leader.candidate_index,
+            seq: candidate.seq.clone(),
+            gene,
+            component: candidate.component.clone(),
+            incumbent: incumbent.name.clone(),
+            foreign_source: sources[foreign_source_index].name.clone(),
+            foreign_gene,
+            members: candidate.members.join(","),
+            support: leader.support,
+            added_bases: leader.added_bases,
+        });
+    }
+
+    proposals.sort_by(|left, right| {
+        left.gene
+            .cmp(&right.gene)
+            .then_with(|| left.candidate_index.cmp(&right.candidate_index))
+    });
+    stats.corroborated_candidates = proposals.len();
+    drop(final_indices_by_gene);
+    let mut next_isoforms = BTreeMap::<String, usize>::new();
+    for record in &records {
+        let next = next_isoforms.entry(record.gene.clone()).or_insert(1);
+        *next = (*next).max(record.isoform.saturating_add(1));
+    }
+    for proposal in proposals {
+        let isoform = *next_isoforms.entry(proposal.gene.clone()).or_insert(1);
+        *next_isoforms
+            .get_mut(&proposal.gene)
+            .expect("foreign family leader counter inserted") += 1;
+        let name = format!("{}_i{isoform}", proposal.gene);
+        stats.added_records += 1;
+        stats.added_bases += proposal.seq.len();
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_foreign_family_leader_completion=1 \
+                 foreign_family_leader_candidate_index={} \
+                 foreign_family_leader_incumbent_record={} \
+                 foreign_family_leader_source_record={} \
+                 foreign_family_leader_source_gene={} \
+                 foreign_family_leader_path_records={} \
+                 foreign_family_leader_proper_mate_support={} \
+                 foreign_family_leader_proper_mate_fractional_support={} \
+                 foreign_family_leader_added_bases={}",
+                proposal.candidate_index,
+                proposal.incumbent,
+                proposal.foreign_source,
+                proposal.foreign_gene,
+                proposal.members,
+                proposal.support.raw,
+                proposal.support.fractional,
+                proposal.added_bases,
+            ),
+            seq: proposal.seq,
+            gene: proposal.gene,
+            component: proposal.component,
+            isoform,
+        });
+    }
+    (records, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -17367,6 +17660,31 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_foreign_split_rectangle_added_bases
+            .to_string(),
+        FINAL_FOREIGN_FAMILY_LEADER_MIN_RAW_SUPPORT.to_string(),
+        FINAL_FOREIGN_FAMILY_LEADER_MIN_ADDED_BASES.to_string(),
+        FINAL_FOREIGN_FAMILY_LEADER_MAX_INCUMBENT_LENGTH_PERCENT.to_string(),
+        FINAL_FOREIGN_FAMILY_LEADER_MAX_BRIDGE_RECORDS.to_string(),
+        component_spanning
+            .final_foreign_family_leader_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_foreign_family_leader_families
+            .to_string(),
+        component_spanning
+            .final_foreign_family_leader_unique_pareto_leaders
+            .to_string(),
+        component_spanning
+            .final_foreign_family_leader_retained_source_leaders
+            .to_string(),
+        component_spanning
+            .final_foreign_family_leader_corroborated_candidates
+            .to_string(),
+        component_spanning
+            .final_foreign_family_leader_added_records
+            .to_string(),
+        component_spanning
+            .final_foreign_family_leader_added_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -22505,6 +22823,124 @@ mod tests {
         assert_eq!(stats.corroborated_candidates, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(rejected.len(), 6);
+    }
+
+    #[test]
+    fn final_foreign_family_leader_completion_appends_unique_pareto_winner() {
+        let record = |name: &str, gene: &str, seq: Vec<u8>, isoform: usize| Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq,
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform,
+        };
+        let target = record("MinTx_c0_g1_i1", "MinTx_c0_g1", vec![b'C'; 200], 1);
+        let foreign = record("MinTx_c0_g2_i1", "MinTx_c0_g2", vec![b'A'; 300], 1);
+        let final_records = vec![target.clone(), foreign.clone()];
+        let mut leader_seq = vec![b'C'; 200];
+        leader_seq.extend_from_slice(&[b'T'; 1_000]);
+        leader_seq.extend_from_slice(&[b'A'; 300]);
+        let mut dominated_seq = vec![b'C'; 200];
+        dominated_seq.extend_from_slice(&[b'T'; 900]);
+        dominated_seq.extend_from_slice(&[b'A'; 300]);
+        let path = |seq: Vec<u8>| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq,
+            members: vec![
+                "MinTx_c0_g1_i1+".to_string(),
+                "MinTx_c0_bridge1+".to_string(),
+                "MinTx_c0_g2_i1+".to_string(),
+                "MinTx_c0_read_unitig1+".to_string(),
+            ],
+        };
+        let candidates = vec![path(leader_seq.clone()), path(dominated_seq)];
+        let supports = vec![
+            ProperMateSupport {
+                raw: 127,
+                unique: 0,
+                fractional: 19_000_000,
+            },
+            ProperMateSupport {
+                raw: 126,
+                unique: 0,
+                fractional: 18_000_000,
+            },
+        ];
+        let candidate_genes = vec![Some("MinTx_c0_g1".to_string()); 2];
+
+        let (completed, stats) = append_final_foreign_family_leader_completions(
+            final_records,
+            &candidates,
+            &supports,
+            &candidate_genes,
+            &[target, foreign],
+        );
+        assert_eq!(stats.structural_candidates, 2);
+        assert_eq!(stats.families, 1);
+        assert_eq!(stats.unique_pareto_leaders, 1);
+        assert_eq!(stats.retained_source_leaders, 1);
+        assert_eq!(stats.corroborated_candidates, 1);
+        assert_eq!(stats.added_records, 1);
+        assert_eq!(completed.len(), 3);
+        assert_eq!(completed[2].name, "MinTx_c0_g1_i2");
+        assert_eq!(completed[2].seq, leader_seq);
+        assert!(completed[2]
+            .header
+            .contains("component_spanning_final_foreign_family_leader_completion=1"));
+    }
+
+    #[test]
+    fn final_foreign_family_leader_completion_rejects_tied_maxima() {
+        let record = |name: &str, gene: &str, seq: Vec<u8>, isoform: usize| Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq,
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform,
+        };
+        let target = record("MinTx_c0_g1_i1", "MinTx_c0_g1", vec![b'C'; 200], 1);
+        let foreign = record("MinTx_c0_g2_i1", "MinTx_c0_g2", vec![b'A'; 300], 1);
+        let final_records = vec![target.clone(), foreign.clone()];
+        let mut first = vec![b'C'; 200];
+        first.extend_from_slice(&[b'T'; 1_000]);
+        first.extend_from_slice(&[b'A'; 300]);
+        let mut second = first.clone();
+        second[700] = b'G';
+        let path = |seq: Vec<u8>| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq,
+            members: vec![
+                "MinTx_c0_g1_i1+".to_string(),
+                "MinTx_c0_bridge1+".to_string(),
+                "MinTx_c0_g2_i1+".to_string(),
+                "MinTx_c0_read_unitig1+".to_string(),
+            ],
+        };
+        let candidates = vec![path(first), path(second)];
+        let supports = vec![
+            ProperMateSupport {
+                raw: 127,
+                unique: 0,
+                fractional: 19_000_000,
+            };
+            2
+        ];
+        let candidate_genes = vec![Some("MinTx_c0_g1".to_string()); 2];
+
+        let (completed, stats) = append_final_foreign_family_leader_completions(
+            final_records,
+            &candidates,
+            &supports,
+            &candidate_genes,
+            &[target, foreign],
+        );
+        assert_eq!(stats.structural_candidates, 2);
+        assert_eq!(stats.families, 1);
+        assert_eq!(stats.unique_pareto_leaders, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(completed.len(), 2);
     }
 
     #[test]
