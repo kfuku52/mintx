@@ -1381,6 +1381,7 @@ struct FinalCandidateTerminalReplacement {
 struct FinalReadOverhangTarget {
     record_index: usize,
     overlap: usize,
+    reverse: bool,
 }
 
 #[derive(Debug, Default)]
@@ -1406,6 +1407,7 @@ struct FinalReadOverhangChoice {
 
 struct FinalReadOverhangCollectionContext<'a> {
     records: &'a [Record],
+    reverse_records: &'a [Vec<u8>],
     read_prefix_targets: &'a HashMap<u128, Vec<FinalReadOverhangTarget>>,
     read_suffix_targets: &'a HashMap<u128, Vec<FinalReadOverhangTarget>>,
     source_kmers: &'a [Option<HashSet<u64>>],
@@ -1419,10 +1421,16 @@ struct FinalLongPrefixPhasedOverhangCollectionContext<'a> {
     k: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct FinalLongPrefixPhasedOverhangTarget {
+    record_index: usize,
+    reverse: bool,
+}
+
 #[derive(Debug, Default)]
 struct FinalLongPrefixPhasedOverhangTargets {
-    prefix: Vec<usize>,
-    suffix: Vec<usize>,
+    prefix: Vec<FinalLongPrefixPhasedOverhangTarget>,
+    suffix: Vec<FinalLongPrefixPhasedOverhangTarget>,
 }
 
 struct FinalReadOverhangExtensionResult {
@@ -11154,6 +11162,7 @@ fn encode_final_read_overhang_anchor(sequence: &[u8]) -> Option<u128> {
 
 fn build_final_read_overhang_targets(
     records: &[Record],
+    reverse_records: &[Vec<u8>],
     eligible: &[usize],
 ) -> (
     HashMap<u128, Vec<FinalReadOverhangTarget>>,
@@ -11163,31 +11172,42 @@ fn build_final_read_overhang_targets(
     let mut read_prefix_targets = HashMap::<u128, Vec<FinalReadOverhangTarget>>::new();
     let mut read_suffix_targets = HashMap::<u128, Vec<FinalReadOverhangTarget>>::new();
     for &record_index in eligible {
-        let sequence = &records[record_index].seq;
-        let max_overlap = sequence
-            .len()
-            .min(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_OVERLAP_BASES);
-        for overlap in anchor..=max_overlap {
-            if let Some(key) =
-                encode_final_read_overhang_anchor(&sequence[overlap - anchor..overlap])
-            {
-                read_suffix_targets
-                    .entry(key)
-                    .or_default()
-                    .push(FinalReadOverhangTarget {
-                        record_index,
-                        overlap,
-                    });
+        for (sequence, reverse) in [
+            (records[record_index].seq.as_slice(), false),
+            (reverse_records[record_index].as_slice(), true),
+        ] {
+            if reverse && sequence == records[record_index].seq {
+                continue;
             }
-            let start = sequence.len() - overlap;
-            if let Some(key) = encode_final_read_overhang_anchor(&sequence[start..start + anchor]) {
-                read_prefix_targets
-                    .entry(key)
-                    .or_default()
-                    .push(FinalReadOverhangTarget {
-                        record_index,
-                        overlap,
-                    });
+            let max_overlap = sequence
+                .len()
+                .min(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_OVERLAP_BASES);
+            for overlap in anchor..=max_overlap {
+                if let Some(key) =
+                    encode_final_read_overhang_anchor(&sequence[overlap - anchor..overlap])
+                {
+                    read_suffix_targets
+                        .entry(key)
+                        .or_default()
+                        .push(FinalReadOverhangTarget {
+                            record_index,
+                            overlap,
+                            reverse,
+                        });
+                }
+                let start = sequence.len() - overlap;
+                if let Some(key) =
+                    encode_final_read_overhang_anchor(&sequence[start..start + anchor])
+                {
+                    read_prefix_targets
+                        .entry(key)
+                        .or_default()
+                        .push(FinalReadOverhangTarget {
+                            record_index,
+                            overlap,
+                            reverse,
+                        });
+                }
             }
         }
     }
@@ -11220,11 +11240,18 @@ fn collect_final_read_overhangs_from_sequence(
             if sequence.len() <= target.overlap {
                 continue;
             }
-            let record = &context.records[target.record_index].seq;
+            let record = if target.reverse {
+                &context.reverse_records[target.record_index]
+            } else {
+                &context.records[target.record_index].seq
+            };
             if sequence[..target.overlap] != record[record.len() - target.overlap..] {
                 continue;
             }
-            let extension = sequence[target.overlap..].to_vec();
+            let mut extension = sequence[target.overlap..].to_vec();
+            if target.reverse {
+                extension = dna::revcomp(&extension);
+            }
             let mate_source_supported = mate.is_some_and(|mate| {
                 final_read_overhang_mate_shares_source_kmer(
                     mate,
@@ -11232,8 +11259,12 @@ fn collect_final_read_overhangs_from_sequence(
                     context.k,
                 )
             });
-            let evidence = candidates[target.record_index]
-                .suffix
+            let side = if target.reverse {
+                &mut candidates[target.record_index].prefix
+            } else {
+                &mut candidates[target.record_index].suffix
+            };
+            let evidence = side
                 .entry(target.overlap)
                 .or_default()
                 .entry(extension)
@@ -11249,11 +11280,18 @@ fn collect_final_read_overhangs_from_sequence(
             if sequence.len() <= target.overlap {
                 continue;
             }
-            let record = &context.records[target.record_index].seq;
+            let record = if target.reverse {
+                &context.reverse_records[target.record_index]
+            } else {
+                &context.records[target.record_index].seq
+            };
             if sequence[sequence.len() - target.overlap..] != record[..target.overlap] {
                 continue;
             }
-            let extension = sequence[..sequence.len() - target.overlap].to_vec();
+            let mut extension = sequence[..sequence.len() - target.overlap].to_vec();
+            if target.reverse {
+                extension = dna::revcomp(&extension);
+            }
             let mate_source_supported = mate.is_some_and(|mate| {
                 final_read_overhang_mate_shares_source_kmer(
                     mate,
@@ -11261,8 +11299,12 @@ fn collect_final_read_overhangs_from_sequence(
                     context.k,
                 )
             });
-            let evidence = candidates[target.record_index]
-                .prefix
+            let side = if target.reverse {
+                &mut candidates[target.record_index].suffix
+            } else {
+                &mut candidates[target.record_index].prefix
+            };
+            let evidence = side
                 .entry(target.overlap)
                 .or_default()
                 .entry(extension)
@@ -11375,11 +11417,26 @@ fn build_final_long_prefix_phased_overhang_targets(
         if sequence.len() < anchor {
             continue;
         }
-        if let Some(key) = encode_final_read_overhang_anchor(&sequence[..anchor]) {
-            targets.entry(key).or_default().prefix.push(record_index);
-        }
-        if let Some(key) = encode_final_read_overhang_anchor(&sequence[sequence.len() - anchor..]) {
-            targets.entry(key).or_default().suffix.push(record_index);
+        let reverse_sequence = dna::revcomp(sequence);
+        for (oriented, reverse) in [
+            (sequence.as_slice(), false),
+            (reverse_sequence.as_slice(), true),
+        ] {
+            if reverse && oriented == sequence {
+                continue;
+            }
+            let target = FinalLongPrefixPhasedOverhangTarget {
+                record_index,
+                reverse,
+            };
+            if let Some(key) = encode_final_read_overhang_anchor(&oriented[..anchor]) {
+                targets.entry(key).or_default().prefix.push(target);
+            }
+            if let Some(key) =
+                encode_final_read_overhang_anchor(&oriented[oriented.len() - anchor..])
+            {
+                targets.entry(key).or_default().suffix.push(target);
+            }
         }
     }
     targets
@@ -11455,7 +11512,8 @@ fn collect_final_long_prefix_phased_overhangs_from_sequence(
         let extension_start =
             offset.saturating_sub(FINAL_LONG_PREFIX_PHASED_OVERHANG_MAX_ADDED_BASES);
         let extension = sequence[extension_start..offset].to_vec();
-        for &record_index in &context.targets[&key].prefix {
+        for target in context.targets[&key].prefix.iter().copied() {
+            let record_index = target.record_index;
             let mate_source_supported = mate.is_some_and(|mate| {
                 final_long_prefix_phased_overhang_mate_shares_source_kmer(
                     mate,
@@ -11463,11 +11521,20 @@ fn collect_final_long_prefix_phased_overhangs_from_sequence(
                     context,
                 )
             });
-            let evidence = candidates[record_index]
-                .prefix
+            let oriented_extension = if target.reverse {
+                dna::revcomp(&extension)
+            } else {
+                extension.clone()
+            };
+            let side = if target.reverse {
+                &mut candidates[record_index].suffix
+            } else {
+                &mut candidates[record_index].prefix
+            };
+            let evidence = side
                 .entry(anchor)
                 .or_default()
-                .entry(extension.clone())
+                .entry(oriented_extension)
                 .or_default();
             evidence.support = evidence.support.saturating_add(1);
             if mate_source_supported {
@@ -11484,7 +11551,8 @@ fn collect_final_long_prefix_phased_overhangs_from_sequence(
             .len()
             .min(extension_start + FINAL_LONG_PREFIX_PHASED_OVERHANG_MAX_ADDED_BASES);
         let extension = sequence[extension_start..extension_end].to_vec();
-        for &record_index in &context.targets[&key].suffix {
+        for target in context.targets[&key].suffix.iter().copied() {
+            let record_index = target.record_index;
             let mate_source_supported = mate.is_some_and(|mate| {
                 final_long_prefix_phased_overhang_mate_shares_source_kmer(
                     mate,
@@ -11492,11 +11560,20 @@ fn collect_final_long_prefix_phased_overhangs_from_sequence(
                     context,
                 )
             });
-            let evidence = candidates[record_index]
-                .suffix
+            let oriented_extension = if target.reverse {
+                dna::revcomp(&extension)
+            } else {
+                extension.clone()
+            };
+            let side = if target.reverse {
+                &mut candidates[record_index].prefix
+            } else {
+                &mut candidates[record_index].suffix
+            };
+            let evidence = side
                 .entry(anchor)
                 .or_default()
-                .entry(extension.clone())
+                .entry(oriented_extension)
                 .or_default();
             evidence.support = evidence.support.saturating_add(1);
             if mate_source_supported {
@@ -11764,13 +11841,21 @@ fn choose_final_supported_phased_overhangs(
     min_compatible_support: u32,
     min_mate_support: u32,
     max_total_added_bases: usize,
+    min_distal_support: u32,
 ) -> Option<(
     Option<FinalReadOverhangChoice>,
     Option<FinalReadOverhangChoice>,
 )> {
     let choose = |candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
                   prefix: bool| {
-        let choice = best_final_long_prefix_phased_overhang_extension(candidates?, prefix)?;
+        let candidates = candidates?;
+        let choice = best_final_long_prefix_phased_overhang_extension(candidates, prefix)?;
+        let choice = corroborate_final_read_overhang_distal_tail(
+            candidates,
+            choice,
+            prefix,
+            min_distal_support,
+        )?;
         let conflict_supported =
             choice.conflicts == 0 || choice.support >= choice.conflicts.saturating_mul(2);
         (choice.raw_support >= min_raw_support
@@ -11790,6 +11875,57 @@ fn choose_final_supported_phased_overhangs(
     }
 }
 
+fn corroborate_final_read_overhang_distal_tail(
+    candidates: &HashMap<Vec<u8>, FinalReadOverhangEvidence>,
+    choice: FinalReadOverhangChoice,
+    prefix: bool,
+    min_distal_support: u32,
+) -> Option<FinalReadOverhangChoice> {
+    if min_distal_support <= 1 || choice.raw_support >= min_distal_support {
+        return Some(choice);
+    }
+    let mut compatible = candidates
+        .iter()
+        .filter(|(extension, _)| {
+            final_read_overhang_extensions_compatible(&choice.extension, extension, prefix)
+        })
+        .collect::<Vec<_>>();
+    compatible.sort_by(|left, right| {
+        right
+            .0
+            .len()
+            .cmp(&left.0.len())
+            .then_with(|| left.0.cmp(right.0))
+    });
+    let mut distal_support = 0_u32;
+    for (extension, evidence) in compatible {
+        distal_support = distal_support.saturating_add(evidence.support);
+        if distal_support < min_distal_support {
+            continue;
+        }
+        let mut support = 0_u32;
+        let mut conflicts = 0_u32;
+        let mut mate_source_support = 0_u32;
+        for (other, other_evidence) in candidates {
+            if final_read_overhang_extensions_compatible(extension, other, prefix) {
+                support = support.saturating_add(other_evidence.support);
+                mate_source_support =
+                    mate_source_support.saturating_add(other_evidence.mate_source_support);
+            } else {
+                conflicts = conflicts.saturating_add(other_evidence.support);
+            }
+        }
+        return Some(FinalReadOverhangChoice {
+            extension: extension.clone(),
+            raw_support: evidence.support,
+            support,
+            conflicts,
+            mate_source_support,
+        });
+    }
+    None
+}
+
 fn choose_final_selected_strong_phased_overhangs(
     prefix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
     suffix_candidates: Option<&HashMap<Vec<u8>, FinalReadOverhangEvidence>>,
@@ -11804,6 +11940,7 @@ fn choose_final_selected_strong_phased_overhangs(
         FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT,
         FINAL_SELECTED_STRONG_PHASED_OVERHANG_MIN_MATE_SUPPORT,
         FINAL_SELECTED_STRONG_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES,
+        1,
     )
 }
 
@@ -11821,6 +11958,7 @@ fn choose_final_transformed_nested_phased_overhangs(
         FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT,
         FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT,
         FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES,
+        1,
     )
 }
 
@@ -11838,6 +11976,7 @@ fn choose_final_proper_mate_unique_phased_overhangs(
         FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT,
         FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MIN_MATE_SUPPORT,
         FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES,
+        2,
     )
 }
 
@@ -12124,8 +12263,12 @@ fn extend_final_incumbent_read_overhangs(
     let mut short_mate_activated = vec![false; records.len()];
     let mut scan_passes = 0_usize;
     for _ in 0..max_iterations {
+        let reverse_records = records
+            .iter()
+            .map(|record| dna::revcomp(&record.seq))
+            .collect::<Vec<_>>();
         let (read_prefix_targets, read_suffix_targets) =
-            build_final_read_overhang_targets(&records, &eligible);
+            build_final_read_overhang_targets(&records, &reverse_records, &eligible);
         let source_kmers = records
             .iter()
             .enumerate()
@@ -12139,6 +12282,7 @@ fn extend_final_incumbent_read_overhangs(
             .collect::<Vec<_>>();
         let context = FinalReadOverhangCollectionContext {
             records: &records,
+            reverse_records: &reverse_records,
             read_prefix_targets: &read_prefix_targets,
             read_suffix_targets: &read_suffix_targets,
             source_kmers: &source_kmers,
@@ -21443,6 +21587,67 @@ mod tests {
     }
 
     #[test]
+    fn final_incumbent_read_overhang_extends_a_reverse_oriented_record() {
+        let mut state = 0x7a31_5d09_u32;
+        let full = (0..210)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let record = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_selected=1 selection_source=incumbent"
+                .to_string(),
+            seq: dna::revcomp(&full[10..]),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let read = full[..150].to_vec();
+        let path = std::env::temp_dir().join(format!(
+            "mintx-reverse-final-read-overhang-{}-{}.fa",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            format!(">read\n{}\n", String::from_utf8_lossy(&read)),
+        )
+        .expect("write reverse terminal-overhang read");
+        let k = 9;
+        let mut solid = HashMap::<u64, u32>::new();
+        for window in read.windows(k) {
+            let encoded = dna::encode_kmer(window).expect("test read is DNA");
+            solid.insert(canonical_kmer_code(encoded, k), 2);
+        }
+
+        let result = extend_final_incumbent_read_overhangs(
+            vec![record],
+            &path,
+            None,
+            false,
+            false,
+            150,
+            k,
+            &solid,
+            1,
+            false,
+            false,
+        )
+        .expect("extend reverse final incumbent");
+        std::fs::remove_file(path).expect("remove reverse terminal-overhang read");
+
+        assert_eq!(result.extended_records, 1);
+        assert_eq!(result.prefix_bases, 0);
+        assert_eq!(result.suffix_bases, 10);
+        assert_eq!(result.records[0].seq, dna::revcomp(&full));
+    }
+
+    #[test]
     fn long_final_incumbent_can_chain_past_the_conservative_added_base_cap() {
         let mut state = 0x5a17_91d3_u32;
         let full = (0..720)
@@ -21573,6 +21778,43 @@ mod tests {
             choose_final_read_overhang_extension(&corroborated, false),
             (b"AAA".to_vec(), 1)
         );
+    }
+
+    #[test]
+    fn final_read_overhang_trims_a_single_read_distal_tail() {
+        let candidates = HashMap::from([
+            (
+                b"AACCGG".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"AACC".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 1,
+                },
+            ),
+            (
+                b"AA".to_vec(),
+                FinalReadOverhangEvidence {
+                    support: 1,
+                    mate_source_support: 0,
+                },
+            ),
+        ]);
+        let longest = best_final_long_prefix_phased_overhang_extension(&candidates, false)
+            .expect("choose longest compatible extension");
+        assert_eq!(longest.extension, b"AACCGG");
+        let corroborated =
+            corroborate_final_read_overhang_distal_tail(&candidates, longest, false, 2)
+                .expect("trim to two-read distal support");
+        assert_eq!(corroborated.extension, b"AACC");
+        assert_eq!(corroborated.raw_support, 1);
+        assert_eq!(corroborated.support, 3);
+        assert_eq!(corroborated.mate_source_support, 2);
     }
 
     #[test]
@@ -23224,8 +23466,11 @@ mod tests {
         assert_eq!(result.proper_mate_unique_replaced_records, 1);
         assert_eq!(result.proper_mate_unique_redundant_filtered_records, 0);
         assert_eq!(result.proper_mate_unique_prefix_bases, 0);
-        assert_eq!(result.proper_mate_unique_suffix_bases, suffix.len());
-        assert_eq!(result.records[0].seq, [source.as_slice(), &suffix].concat());
+        assert_eq!(result.proper_mate_unique_suffix_bases, suffix.len() - 1);
+        assert_eq!(
+            result.records[0].seq,
+            [source.as_slice(), &suffix[..suffix.len() - 1]].concat()
+        );
         assert!(result.records[0]
             .header
             .contains("component_spanning_final_proper_mate_unique_phased_overhang=1"));
