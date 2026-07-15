@@ -314,6 +314,19 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_selection_undercovered_gene_family_eligible_candidates",
     "component_spanning_selection_undercovered_gene_family_novel_leader_records",
     "component_spanning_selection_undercovered_gene_family_selected_records",
+    "component_spanning_selection_nested_undercovered_gene_family_min_kmer_count",
+    "component_spanning_selection_nested_undercovered_gene_family_min_raw_support",
+    "component_spanning_selection_nested_undercovered_gene_family_max_fractional_support_exclusive",
+    "component_spanning_selection_nested_undercovered_gene_family_max_foreign_sources",
+    "component_spanning_selection_nested_undercovered_gene_family_native_source_records",
+    "component_spanning_selection_nested_undercovered_gene_family_min_novel_kmers",
+    "component_spanning_selection_nested_undercovered_gene_family_max_novel_kmers",
+    "component_spanning_selection_nested_undercovered_gene_family_max_bridge_records",
+    "component_spanning_selection_nested_undercovered_gene_family_min_read_unitig_records",
+    "component_spanning_selection_nested_undercovered_gene_family_min_corroborators",
+    "component_spanning_selection_nested_undercovered_gene_family_structural_groups",
+    "component_spanning_selection_nested_undercovered_gene_family_eligible_candidates",
+    "component_spanning_selection_nested_undercovered_gene_family_selected_records",
     "component_spanning_cross_group_rescue",
     "component_spanning_cross_group_rescue_min_explained_percent",
     "component_spanning_cross_group_rescue_max_low_count_kmers",
@@ -1656,6 +1669,9 @@ struct ComponentSpanningStats {
     selection_undercovered_gene_family_eligible_candidates: usize,
     selection_undercovered_gene_family_novel_leader_records: usize,
     selection_undercovered_gene_family_selected_records: usize,
+    selection_nested_undercovered_gene_family_structural_groups: usize,
+    selection_nested_undercovered_gene_family_eligible_candidates: usize,
+    selection_nested_undercovered_gene_family_selected_records: usize,
     final_unitig_only_isoform_structural_candidates: usize,
     final_unitig_only_isoform_eligible_candidates: usize,
     final_unitig_only_isoform_eligible_genes: usize,
@@ -1914,6 +1930,16 @@ const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KM
 const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MAX_BRIDGE_RECORDS: usize = 1;
 const COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS:
     usize = 2;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_KMER_COUNT: u32 = 2;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_RAW_SUPPORT: u32 = 10;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_FOREIGN_SOURCES: usize = 0;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_NATIVE_SOURCE_RECORDS: usize = 1;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS: usize = 300;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_NOVEL_KMERS: usize = 600;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_BRIDGE_RECORDS: usize = 3;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_READ_UNITIG_RECORDS: usize =
+    2;
+const COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_CORROBORATORS: usize = 1;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT: usize = 90;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MAX_LOW_COUNT_KMERS: usize = 25;
 const COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_READ_LENGTHS: usize = 4;
@@ -3369,9 +3395,10 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             foreign_family_leader_stats.added_bases;
     }
     if component_spanning_selection_applied {
-        let previously_added =
-            component_spanning_stats.selection_undercovered_gene_family_selected_records;
-        let (completed, undercovered_genes) = append_final_undercovered_gene_family_candidates(
+        let previously_added = component_spanning_stats
+            .selection_undercovered_gene_family_selected_records
+            + component_spanning_stats.selection_nested_undercovered_gene_family_selected_records;
+        let (completed, mut undercovered_genes) = append_final_undercovered_gene_family_candidates(
             final_records,
             &component_spanning_candidates,
             &records,
@@ -3382,10 +3409,23 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             &mut component_spanning_stats,
         );
         final_records = completed;
-        if component_spanning_stats.selection_undercovered_gene_family_selected_records
-            > previously_added
-            && !args.no_component_spanning_cross_group_rescue
-        {
+        let (completed, nested_undercovered_genes) =
+            append_final_nested_undercovered_gene_family_candidates(
+                final_records,
+                &component_spanning_candidates,
+                &records,
+                &component_read_kmer_counts,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &undercovered_genes,
+                args.k,
+                &mut component_spanning_stats,
+            );
+        final_records = completed;
+        undercovered_genes.extend(nested_undercovered_genes);
+        let added = component_spanning_stats.selection_undercovered_gene_family_selected_records
+            + component_spanning_stats.selection_nested_undercovered_gene_family_selected_records;
+        if added > previously_added && !args.no_component_spanning_cross_group_rescue {
             let (rescued, candidates, explained_records, added_bases) =
                 add_cross_group_continuous_rescues(
                     final_records,
@@ -17114,6 +17154,172 @@ fn undercovered_gene_family_topology_is_safe(
             >= COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_MODERATE_MIN_READ_UNITIG_RECORDS
 }
 
+#[allow(clippy::too_many_arguments)]
+fn append_final_nested_undercovered_gene_family_candidates(
+    mut final_records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    sources: &[Record],
+    read_kmers: &HashMap<u64, u32>,
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    excluded_genes: &BTreeSet<String>,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> (Vec<Record>, BTreeSet<String>) {
+    let mut selected_genes = BTreeSet::new();
+    if proper_mate_support.len() != candidates.len() || candidate_genes.len() != candidates.len() {
+        return (final_records, selected_genes);
+    }
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut represented_kmers = BTreeMap::<String, HashSet<u64>>::new();
+    for record in &final_records {
+        represented_kmers
+            .entry(record.gene.clone())
+            .or_default()
+            .extend(canonical_kmer_set(&record.seq, k));
+    }
+    let mut structural_groups = BTreeSet::<String>::new();
+    let mut families = BTreeMap::<String, Vec<(usize, HashSet<u64>)>>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        if excluded_genes.contains(gene) || !represented_kmers.contains_key(gene) {
+            continue;
+        }
+        let support = proper_mate_support[index];
+        if support.raw
+            < COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_RAW_SUPPORT
+            || support.fractional >= CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT
+            || minimum_read_kmer_count(&candidate.seq, k, read_kmers)
+                < COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_KMER_COUNT
+            || component_spanning_foreign_source_count(candidate, gene, &source_genes)
+                > COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_FOREIGN_SOURCES
+            || component_spanning_native_source_count(candidate, gene, &source_genes)
+                != COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_NATIVE_SOURCE_RECORDS
+        {
+            continue;
+        }
+        structural_groups.insert(gene.to_string());
+        families
+            .entry(gene.to_string())
+            .or_default()
+            .push((index, canonical_kmer_set(&candidate.seq, k)));
+    }
+    stats.selection_nested_undercovered_gene_family_structural_groups = structural_groups.len();
+
+    let mut seen_sequences = final_records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for (gene, family) in families {
+        let covered = represented_kmers
+            .get(&gene)
+            .expect("represented nested undercovered gene has a k-mer set");
+        let mut eligible = Vec::<(usize, &HashSet<u64>, usize, usize)>::new();
+        for (candidate_index, kmers) in &family {
+            let candidate = &candidates[*candidate_index];
+            let novel_kmers = kmers
+                .iter()
+                .filter(|marker| !covered.contains(marker))
+                .count();
+            let bridge_records = candidate
+                .members
+                .iter()
+                .filter(|member| member.contains("_bridge"))
+                .count();
+            let read_unitig_records = candidate
+                .members
+                .iter()
+                .filter(|member| member.contains("_read_unitig"))
+                .count();
+            if !(COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS
+                ..=COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_NOVEL_KMERS)
+                .contains(&novel_kmers)
+                || bridge_records
+                    > COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_BRIDGE_RECORDS
+                || read_unitig_records
+                    < COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_READ_UNITIG_RECORDS
+            {
+                continue;
+            }
+            let corroborators = family
+                .iter()
+                .filter(|(other_index, _)| other_index != candidate_index)
+                .filter(|(other_index, _)| {
+                    let other = &candidates[*other_index].seq;
+                    contains(&candidate.seq, other)
+                        || contains(&candidate.seq, &dna::revcomp(other))
+                })
+                .count();
+            if corroborators
+                < COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_CORROBORATORS
+            {
+                continue;
+            }
+            eligible.push((*candidate_index, kmers, novel_kmers, corroborators));
+        }
+        stats.selection_nested_undercovered_gene_family_eligible_candidates += eligible.len();
+        let Some(selected) = eligible.into_iter().max_by(|left, right| {
+            left.2
+                .cmp(&right.2)
+                .then_with(|| {
+                    proper_mate_support[left.0]
+                        .raw
+                        .cmp(&proper_mate_support[right.0].raw)
+                })
+                .then_with(|| {
+                    proper_mate_support[left.0]
+                        .fractional
+                        .cmp(&proper_mate_support[right.0].fractional)
+                })
+                .then_with(|| {
+                    candidates[left.0]
+                        .seq
+                        .len()
+                        .cmp(&candidates[right.0].seq.len())
+                })
+                .then_with(|| right.0.cmp(&left.0))
+        }) else {
+            continue;
+        };
+        let candidate = &candidates[selected.0];
+        if !seen_sequences.insert(canonical_sequence(&candidate.seq)) {
+            continue;
+        }
+        let isoform = final_records
+            .iter()
+            .filter(|record| record.gene == gene)
+            .map(|record| record.isoform)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let name = format!("{gene}_i{isoform}");
+        let support = proper_mate_support[selected.0];
+        final_records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_nested_undercovered_gene_family_candidate=1 \
+                 nested_undercovered_candidate_index={} \
+                 nested_undercovered_novel_kmers={} \
+                 nested_undercovered_corroborators={} proper_mate_support={} \
+                 proper_mate_fractional_support={}",
+                selected.0, selected.2, selected.3, support.raw, support.fractional,
+            ),
+            seq: candidate.seq.clone(),
+            gene: gene.clone(),
+            component: candidate.component.clone(),
+            isoform,
+        });
+        selected_genes.insert(gene);
+        stats.selection_nested_undercovered_gene_family_selected_records += 1;
+    }
+    (final_records, selected_genes)
+}
+
 struct FinalUnitigOnlyIsoformTerminalUnionProposal {
     target_index: usize,
     candidate_index: usize,
@@ -19034,6 +19240,32 @@ fn write_summary(
             .to_string(),
         component_spanning
             .selection_undercovered_gene_family_selected_records
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_KMER_COUNT.to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_RAW_SUPPORT.to_string(),
+        CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT.to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_FOREIGN_SOURCES
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_NATIVE_SOURCE_RECORDS
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_NOVEL_KMERS
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_NOVEL_KMERS
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MAX_BRIDGE_RECORDS
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_READ_UNITIG_RECORDS
+            .to_string(),
+        COMPONENT_SPANNING_SELECTION_NESTED_UNDERCOVERED_GENE_FAMILY_MIN_CORROBORATORS
+            .to_string(),
+        component_spanning
+            .selection_nested_undercovered_gene_family_structural_groups
+            .to_string(),
+        component_spanning
+            .selection_nested_undercovered_gene_family_eligible_candidates
+            .to_string(),
+        component_spanning
+            .selection_nested_undercovered_gene_family_selected_records
             .to_string(),
         py_bool(!args.no_component_spanning_cross_group_rescue).to_string(),
         COMPONENT_SPANNING_CROSS_GROUP_RESCUE_MIN_EXPLAINED_PERCENT.to_string(),
@@ -26765,6 +26997,127 @@ mod tests {
             &bridge_heavy,
             COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS,
         ));
+    }
+
+    #[test]
+    fn nested_undercovered_gene_family_uses_an_exact_contained_corroborator() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let gene = "MinTx_c0_g2";
+        let source = Record {
+            name: format!("{gene}_i1"),
+            header: format!("{gene}_i1"),
+            seq: pseudo_bases(701, 200),
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let target = pseudo_bases(709, 550);
+        let nested = target[..450].to_vec();
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: target.clone(),
+                members: vec![
+                    format!("{gene}_i1+"),
+                    "MinTx_c0_bridge1+".to_string(),
+                    "MinTx_c0_bridge2+".to_string(),
+                    "MinTx_c0_bridge3+".to_string(),
+                    "MinTx_c0_read_unitig1+".to_string(),
+                    "MinTx_c0_read_unitig2+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: nested,
+                members: vec![
+                    format!("{gene}_i1+"),
+                    "MinTx_c0_bridge1+".to_string(),
+                    "MinTx_c0_bridge2+".to_string(),
+                    "MinTx_c0_bridge3+".to_string(),
+                    "MinTx_c0_read_unitig1+".to_string(),
+                ],
+            },
+        ];
+        let mut read_kmers = HashMap::new();
+        count_canonical_kmers(&target, 25, &mut read_kmers);
+        for count in read_kmers.values_mut() {
+            *count = 2;
+        }
+        let support = [14, 11].map(|raw| ProperMateSupport {
+            raw,
+            unique: 0,
+            fractional: raw as u64 * 250_000,
+        });
+        let genes = [Some(gene.to_string()), Some(gene.to_string())];
+        let mut stats = ComponentSpanningStats::default();
+        let (selected, selected_genes) = append_final_nested_undercovered_gene_family_candidates(
+            vec![source.clone()],
+            &candidates,
+            std::slice::from_ref(&source),
+            &read_kmers,
+            &support,
+            &genes,
+            &BTreeSet::new(),
+            25,
+            &mut stats,
+        );
+
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[1].seq, target);
+        assert!(selected[1]
+            .header
+            .contains("component_spanning_final_nested_undercovered_gene_family_candidate=1"));
+        assert_eq!(selected_genes, BTreeSet::from([gene.to_string()]));
+        assert_eq!(
+            stats.selection_nested_undercovered_gene_family_structural_groups,
+            1
+        );
+        assert_eq!(
+            stats.selection_nested_undercovered_gene_family_eligible_candidates,
+            1
+        );
+        assert_eq!(
+            stats.selection_nested_undercovered_gene_family_selected_records,
+            1
+        );
+
+        let mosaic = pseudo_bases(719, 700);
+        let mut overwide_candidates = candidates.clone();
+        overwide_candidates[0].seq = mosaic.clone();
+        overwide_candidates[1].seq = mosaic[..650].to_vec();
+        let mut overwide_read_kmers = HashMap::new();
+        count_canonical_kmers(&mosaic, 25, &mut overwide_read_kmers);
+        for count in overwide_read_kmers.values_mut() {
+            *count = 2;
+        }
+        let mut blocked_stats = ComponentSpanningStats::default();
+        let (blocked, blocked_genes) = append_final_nested_undercovered_gene_family_candidates(
+            vec![source.clone()],
+            &overwide_candidates,
+            std::slice::from_ref(&source),
+            &overwide_read_kmers,
+            &support,
+            &genes,
+            &BTreeSet::new(),
+            25,
+            &mut blocked_stats,
+        );
+        assert_eq!(blocked.len(), 1);
+        assert!(blocked_genes.is_empty());
+        assert_eq!(
+            blocked_stats.selection_nested_undercovered_gene_family_selected_records,
+            0
+        );
     }
 
     #[test]
