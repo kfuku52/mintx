@@ -70,6 +70,13 @@ const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_RAW_SUPPORT: u32 = 40;
 const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_ADDED_BASES: usize = 25;
 const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE: usize = 985;
 const FINAL_CROSS_ISOFORM_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS: usize = 2;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_RAW_SUPPORT: u32 = 40;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_ADDED_BASES: usize = 26;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_ADDED_READ_LENGTHS: usize = 5;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE: usize = 900;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_NESTED_DELTA_BASES: usize = 31;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_CORROBORATOR_SUPPORT_PERCENT: u64 = 100;
+const FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS: usize = 2;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -420,6 +427,17 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_cross_isoform_internal_completion_eligible_candidates",
     "component_spanning_final_cross_isoform_internal_completion_added_records",
     "component_spanning_final_cross_isoform_internal_completion_added_bases",
+    "component_spanning_final_cross_source_nested_internal_completion_min_raw_support",
+    "component_spanning_final_cross_source_nested_internal_completion_min_added_bases",
+    "component_spanning_final_cross_source_nested_internal_completion_max_added_read_lengths",
+    "component_spanning_final_cross_source_nested_internal_completion_min_kmer_jaccard_permille",
+    "component_spanning_final_cross_source_nested_internal_completion_max_nested_delta_bases",
+    "component_spanning_final_cross_source_nested_internal_completion_min_corroborator_support_percent",
+    "component_spanning_final_cross_source_nested_internal_completion_max_final_gene_records",
+    "component_spanning_final_cross_source_nested_internal_completion_structural_candidates",
+    "component_spanning_final_cross_source_nested_internal_completion_corroborated_candidates",
+    "component_spanning_final_cross_source_nested_internal_completion_replaced_records",
+    "component_spanning_final_cross_source_nested_internal_completion_added_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1531,6 +1549,10 @@ struct ComponentSpanningStats {
     final_cross_isoform_internal_completion_eligible_candidates: usize,
     final_cross_isoform_internal_completion_added_records: usize,
     final_cross_isoform_internal_completion_added_bases: usize,
+    final_cross_source_nested_internal_completion_structural_candidates: usize,
+    final_cross_source_nested_internal_completion_corroborated_candidates: usize,
+    final_cross_source_nested_internal_completion_replaced_records: usize,
+    final_cross_source_nested_internal_completion_added_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -2920,6 +2942,28 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             internal_completion_stats.added_records;
         component_spanning_stats.final_cross_isoform_internal_completion_added_bases =
             internal_completion_stats.added_bases;
+
+        let (completed, nested_completion_stats) =
+            replace_final_cross_source_nested_internal_completions(
+                final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_candidate_genes,
+                &records,
+                read_anchor_stats.observed_read_length,
+                args.k,
+            );
+        final_records = completed;
+        component_spanning_stats
+            .final_cross_source_nested_internal_completion_structural_candidates =
+            nested_completion_stats.structural_candidates;
+        component_spanning_stats
+            .final_cross_source_nested_internal_completion_corroborated_candidates =
+            nested_completion_stats.corroborated_candidates;
+        component_spanning_stats.final_cross_source_nested_internal_completion_replaced_records =
+            nested_completion_stats.replaced_records;
+        component_spanning_stats.final_cross_source_nested_internal_completion_added_bases =
+            nested_completion_stats.added_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -12762,16 +12806,8 @@ fn final_cross_isoform_internal_completion_family(
 ) -> Option<(FinalCrossIsoformInternalCompletionFamily, String)> {
     let first = candidate.members.first()?;
     let last = candidate.members.last()?;
-    let native = candidate
-        .members
-        .iter()
-        .filter(|member| source_genes.contains_key(member.trim_end_matches(['+', '-'])))
-        .collect::<Vec<_>>();
-    if native.len() != 1 {
-        return None;
-    }
-    let source_member = native[0].clone();
-    let source = source_member.trim_end_matches(['+', '-']).to_string();
+    let (source, source_member) =
+        final_cross_isoform_internal_completion_native_source(candidate, source_genes)?;
     let mut terminals = [
         first.trim_end_matches(['+', '-']).to_string(),
         last.trim_end_matches(['+', '-']).to_string(),
@@ -12780,12 +12816,26 @@ fn final_cross_isoform_internal_completion_family(
     Some((
         FinalCrossIsoformInternalCompletionFamily {
             gene: gene.to_string(),
-            source,
+            source: source.to_string(),
             first_terminal: terminals[0].clone(),
             second_terminal: terminals[1].clone(),
         },
-        source_member,
+        source_member.to_string(),
     ))
+}
+
+fn final_cross_isoform_internal_completion_native_source<'a>(
+    candidate: &'a ComponentSpanningPath,
+    source_genes: &HashMap<&str, &str>,
+) -> Option<(&'a str, &'a str)> {
+    let mut native = candidate.members.iter().filter_map(|member| {
+        let source = member.trim_end_matches(['+', '-']);
+        source_genes
+            .contains_key(source)
+            .then_some((source, member.as_str()))
+    });
+    let source = native.next()?;
+    native.next().is_none().then_some(source)
 }
 
 fn final_cross_isoform_internal_completion_is_structural(
@@ -12991,6 +13041,382 @@ fn append_final_cross_isoform_internal_completions(
             component: proposal.component,
             isoform,
         });
+    }
+    (records, stats)
+}
+
+#[derive(Clone, Debug)]
+struct FinalCrossSourceNestedInternalCompletionProposal {
+    candidate_index: usize,
+    corroborator_indices: Vec<usize>,
+    corroborator_sources: Vec<String>,
+    incumbent: usize,
+    seq: Vec<u8>,
+    source_member: String,
+    members: String,
+    support: ProperMateSupport,
+    added_bases: usize,
+    kmer_intersection: usize,
+    kmer_union: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalCrossSourceNestedInternalCompletionStats {
+    structural_candidates: usize,
+    corroborated_candidates: usize,
+    replaced_records: usize,
+    added_bases: usize,
+}
+
+fn final_candidate_contained_record_indices(
+    candidate: &[u8],
+    final_indices: &[usize],
+    records: &[Record],
+) -> Vec<usize> {
+    let mut reverse = None;
+    final_indices
+        .iter()
+        .copied()
+        .filter(|&index| {
+            contains(candidate, &records[index].seq)
+                || contains(
+                    reverse.get_or_insert_with(|| dna::revcomp(candidate)),
+                    &records[index].seq,
+                )
+        })
+        .collect()
+}
+
+fn final_candidate_matches_existing_sequence(candidate: &[u8], records: &[Record]) -> bool {
+    let mut reverse = None;
+    records.iter().any(|record| {
+        candidate.len() == record.seq.len()
+            && (candidate == record.seq.as_slice()
+                || reverse
+                    .get_or_insert_with(|| dna::revcomp(candidate))
+                    .as_slice()
+                    == record.seq.as_slice())
+    })
+}
+
+fn final_candidate_max_kmer_jaccard(
+    candidate: &[u8],
+    final_indices: &[usize],
+    records: &[Record],
+    k: usize,
+) -> Option<(usize, usize)> {
+    let candidate_kmers = canonical_kmer_set(candidate, k);
+    if candidate_kmers.is_empty() {
+        return None;
+    }
+    final_indices
+        .iter()
+        .filter_map(|&index| {
+            let final_kmers = canonical_kmer_set(&records[index].seq, k);
+            let intersection = candidate_kmers.intersection(&final_kmers).count();
+            let union = candidate_kmers.len() + final_kmers.len() - intersection;
+            (union > 0).then_some((intersection, union))
+        })
+        .max_by(|left, right| {
+            ((left.0 as u128) * (right.1 as u128)).cmp(&((right.0 as u128) * (left.1 as u128)))
+        })
+}
+
+fn final_cross_source_nested_internal_completion_is_better(
+    candidate: &FinalCrossSourceNestedInternalCompletionProposal,
+    incumbent: &FinalCrossSourceNestedInternalCompletionProposal,
+) -> bool {
+    candidate
+        .corroborator_indices
+        .len()
+        .cmp(&incumbent.corroborator_indices.len())
+        .then_with(|| candidate.support.raw.cmp(&incumbent.support.raw))
+        .then_with(|| {
+            candidate
+                .support
+                .fractional
+                .cmp(&incumbent.support.fractional)
+        })
+        .then_with(|| candidate.seq.len().cmp(&incumbent.seq.len()))
+        .then_with(|| incumbent.seq.cmp(&candidate.seq))
+        .then_with(|| incumbent.candidate_index.cmp(&candidate.candidate_index))
+        == Ordering::Greater
+}
+
+fn replace_final_cross_source_nested_internal_completions(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    observed_read_length: usize,
+    k: usize,
+) -> (Vec<Record>, FinalCrossSourceNestedInternalCompletionStats) {
+    let mut target_indices = candidates
+        .iter()
+        .enumerate()
+        .filter(|(index, candidate)| {
+            candidate_genes.get(*index).is_some_and(Option::is_some)
+                && final_cross_isoform_internal_completion_is_structural(candidate)
+                && supports.get(*index).copied().unwrap_or_default().raw
+                    >= FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_RAW_SUPPORT
+        })
+        .map(|(index, _candidate)| index)
+        .collect::<Vec<_>>();
+    if target_indices.is_empty() {
+        return (
+            records,
+            FinalCrossSourceNestedInternalCompletionStats::default(),
+        );
+    }
+
+    target_indices.retain(|&index| {
+        let gene = candidate_genes[index]
+            .as_deref()
+            .expect("nested completion target has an assigned gene");
+        records
+            .iter()
+            .filter(|record| record.gene == gene)
+            .take(FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS + 1)
+            .count()
+            == FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS
+    });
+    if target_indices.is_empty() {
+        return (
+            records,
+            FinalCrossSourceNestedInternalCompletionStats::default(),
+        );
+    }
+
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    target_indices.retain(|&index| {
+        let gene = candidate_genes[index]
+            .as_deref()
+            .expect("nested completion target has an assigned gene");
+        final_cross_isoform_internal_completion_native_source(&candidates[index], &source_genes)
+            .is_some_and(|(source, _source_member)| source_genes.get(source).copied() == Some(gene))
+    });
+    if target_indices.is_empty() {
+        return (
+            records,
+            FinalCrossSourceNestedInternalCompletionStats::default(),
+        );
+    }
+
+    let target_genes = target_indices
+        .iter()
+        .map(|&index| {
+            candidate_genes[index]
+                .as_deref()
+                .expect("nested completion target has an assigned gene")
+        })
+        .collect::<HashSet<_>>();
+    let mut final_by_gene = HashMap::<&str, Vec<usize>>::new();
+    for (index, record) in records.iter().enumerate() {
+        if target_genes.contains(record.gene.as_str()) {
+            final_by_gene
+                .entry(record.gene.as_str())
+                .or_default()
+                .push(index);
+        }
+    }
+    let mut candidates_by_gene = HashMap::<&str, Vec<usize>>::new();
+    for (index, gene) in candidate_genes.iter().enumerate() {
+        if let Some(gene) = gene.as_deref() {
+            if target_genes.contains(gene) {
+                candidates_by_gene.entry(gene).or_default().push(index);
+            }
+        }
+    }
+    let max_added_bases = observed_read_length
+        .saturating_mul(FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_ADDED_READ_LENGTHS);
+    let mut proposals = BTreeMap::<String, FinalCrossSourceNestedInternalCompletionProposal>::new();
+    let mut stats = FinalCrossSourceNestedInternalCompletionStats::default();
+
+    for candidate_index in target_indices {
+        let candidate = &candidates[candidate_index];
+        let Some(gene) = candidate_genes
+            .get(candidate_index)
+            .and_then(Option::as_deref)
+        else {
+            continue;
+        };
+        let Some(final_indices) = final_by_gene.get(gene) else {
+            continue;
+        };
+        if final_indices.len()
+            != FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS
+            || !final_cross_isoform_internal_completion_is_structural(candidate)
+        {
+            continue;
+        }
+        let Some((source, source_member)) =
+            final_cross_isoform_internal_completion_native_source(candidate, &source_genes)
+        else {
+            continue;
+        };
+        if source_genes.get(source).copied() != Some(gene) {
+            continue;
+        }
+        let support = supports.get(candidate_index).copied().unwrap_or_default();
+        if support.raw < FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_RAW_SUPPORT {
+            continue;
+        }
+        if final_candidate_matches_existing_sequence(&candidate.seq, &records) {
+            continue;
+        }
+        let contained =
+            final_candidate_contained_record_indices(&candidate.seq, final_indices, &records);
+        if contained.len() != 1 || records[contained[0]].name == source {
+            continue;
+        }
+        let added_bases = candidate
+            .seq
+            .len()
+            .saturating_sub(records[contained[0]].seq.len());
+        if !(FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_ADDED_BASES..=max_added_bases)
+            .contains(&added_bases)
+        {
+            continue;
+        }
+        let Some((kmer_intersection, kmer_union)) =
+            final_candidate_max_kmer_jaccard(&candidate.seq, final_indices, &records, k)
+        else {
+            continue;
+        };
+        if kmer_intersection.saturating_mul(1_000)
+            < kmer_union.saturating_mul(
+                FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE,
+            )
+        {
+            continue;
+        }
+        stats.structural_candidates += 1;
+
+        let mut corroborator_indices = Vec::new();
+        let mut corroborator_sources = Vec::new();
+        for &other_index in candidates_by_gene
+            .get(gene)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            if other_index == candidate_index {
+                continue;
+            }
+            let other = &candidates[other_index];
+            let Some((other_source, other_source_member)) =
+                final_cross_isoform_internal_completion_native_source(other, &source_genes)
+            else {
+                continue;
+            };
+            if other_source == source || source_genes.get(other_source).copied() != Some(gene) {
+                continue;
+            }
+            let other_support = supports.get(other_index).copied().unwrap_or_default();
+            if u128::from(other_support.raw) * 100
+                < u128::from(support.raw)
+                    * u128::from(
+                        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_CORROBORATOR_SUPPORT_PERCENT,
+                    )
+                || u128::from(other_support.fractional) * 100
+                    < u128::from(support.fractional)
+                        * u128::from(
+                            FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_CORROBORATOR_SUPPORT_PERCENT,
+                        )
+            {
+                continue;
+            }
+            let Some(delta) = candidate.seq.len().checked_sub(other.seq.len()) else {
+                continue;
+            };
+            if !(1..=FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_NESTED_DELTA_BASES)
+                .contains(&delta)
+            {
+                continue;
+            }
+            let other_contained =
+                final_candidate_contained_record_indices(&other.seq, final_indices, &records);
+            if other_contained.as_slice() != contained.as_slice()
+                || records[other_contained[0]].name == other_source
+            {
+                continue;
+            }
+            let other_reverse = dna::revcomp(&other.seq);
+            if !contains(&candidate.seq, &other.seq) && !contains(&candidate.seq, &other_reverse) {
+                continue;
+            }
+            corroborator_indices.push(other_index);
+            corroborator_sources.push(other_source_member.to_string());
+        }
+        if corroborator_indices.is_empty() {
+            continue;
+        }
+        stats.corroborated_candidates += 1;
+        let proposal = FinalCrossSourceNestedInternalCompletionProposal {
+            candidate_index,
+            corroborator_indices,
+            corroborator_sources,
+            incumbent: contained[0],
+            seq: candidate.seq.clone(),
+            source_member: source_member.to_string(),
+            members: candidate.members.join(","),
+            support,
+            added_bases,
+            kmer_intersection,
+            kmer_union,
+        };
+        match proposals.get_mut(gene) {
+            Some(incumbent)
+                if final_cross_source_nested_internal_completion_is_better(
+                    &proposal, incumbent,
+                ) =>
+            {
+                *incumbent = proposal;
+            }
+            None => {
+                proposals.insert(gene.to_string(), proposal);
+            }
+            _ => {}
+        }
+    }
+
+    drop(final_by_gene);
+    for proposal in proposals.into_values() {
+        let incumbent = &mut records[proposal.incumbent];
+        let oriented = if contains(&proposal.seq, &incumbent.seq) {
+            proposal.seq
+        } else {
+            dna::revcomp(&proposal.seq)
+        };
+        incumbent.seq = oriented;
+        incumbent.header.push_str(&format!(
+            " component_spanning_final_cross_source_nested_internal_completion=1 \
+             nested_completion_candidate_index={} nested_completion_corroborator_indices={} \
+             nested_completion_target_source_path={} nested_completion_corroborator_source_paths={} \
+             nested_completion_path_records={} nested_completion_proper_mate_support={} \
+             nested_completion_proper_mate_fractional_support={} nested_completion_added_bases={} \
+             nested_completion_kmer_intersection={} nested_completion_kmer_union={}",
+            proposal.candidate_index,
+            proposal
+                .corroborator_indices
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+            proposal.source_member,
+            proposal.corroborator_sources.join(","),
+            proposal.members,
+            proposal.support.raw,
+            proposal.support.fractional,
+            proposal.added_bases,
+            proposal.kmer_intersection,
+            proposal.kmer_union,
+        ));
+        stats.replaced_records += 1;
+        stats.added_bases += proposal.added_bases;
     }
     (records, stats)
 }
@@ -15607,6 +16033,25 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_cross_isoform_internal_completion_added_bases
+            .to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_RAW_SUPPORT.to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_ADDED_BASES.to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_ADDED_READ_LENGTHS.to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_KMER_JACCARD_PERMILLE.to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_NESTED_DELTA_BASES.to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MIN_CORROBORATOR_SUPPORT_PERCENT.to_string(),
+        FINAL_CROSS_SOURCE_NESTED_INTERNAL_COMPLETION_MAX_FINAL_GENE_RECORDS.to_string(),
+        component_spanning
+            .final_cross_source_nested_internal_completion_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_cross_source_nested_internal_completion_corroborated_candidates
+            .to_string(),
+        component_spanning
+            .final_cross_source_nested_internal_completion_replaced_records
+            .to_string(),
+        component_spanning
+            .final_cross_source_nested_internal_completion_added_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -20083,6 +20528,122 @@ mod tests {
         assert_eq!(stats.eligible_candidates, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn final_cross_source_nested_internal_completion_requires_independent_support() {
+        let mut state = 0x41c7_9e2d_u32;
+        let target_seq = (0..2_700)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let incumbent_seq = target_seq[300..2_350].to_vec();
+        let mut source_seq = target_seq[100..2_600].to_vec();
+        source_seq[1_000] = if source_seq[1_000] == b'A' {
+            b'C'
+        } else {
+            b'A'
+        };
+        let source = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: source_seq,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let incumbent = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2".to_string(),
+            seq: incumbent_seq.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let target_source = Record {
+            name: "MinTx_c0_g1_i4".to_string(),
+            header: "MinTx_c0_g1_i4".to_string(),
+            seq: target_seq.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 4,
+        };
+        let target = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: target_seq.clone(),
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g1_i4+".to_string(),
+                "MinTx_c0_bridge1-".to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ],
+        };
+        let corroborator = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: target_seq[15..].to_vec(),
+            members: vec![
+                "MinTx_c0_read_unitig3+".to_string(),
+                "MinTx_c0_g1_i1+".to_string(),
+                "MinTx_c0_bridge2-".to_string(),
+                "MinTx_c0_bridge3+".to_string(),
+                "MinTx_c0_read_unitig4+".to_string(),
+            ],
+        };
+        let final_records = vec![source.clone(), incumbent.clone()];
+        let sources = vec![source, incumbent.clone(), target_source];
+        let candidate_genes = vec![
+            Some("MinTx_c0_g1".to_string()),
+            Some("MinTx_c0_g1".to_string()),
+        ];
+        let strong_support = ProperMateSupport {
+            raw: 100,
+            unique: 0,
+            fractional: 20_000_000,
+        };
+        let candidates = vec![target, corroborator];
+
+        let (completed, stats) = replace_final_cross_source_nested_internal_completions(
+            final_records.clone(),
+            &candidates,
+            &[strong_support, strong_support],
+            &candidate_genes,
+            &sources,
+            150,
+            25,
+        );
+        assert_eq!(stats.structural_candidates, 1);
+        assert_eq!(stats.corroborated_candidates, 1);
+        assert_eq!(stats.replaced_records, 1);
+        assert_eq!(stats.added_bases, 650);
+        assert_eq!(completed.len(), 2);
+        assert_eq!(completed[1].name, "MinTx_c0_g1_i2");
+        assert_eq!(completed[1].seq, target_seq);
+        assert!(completed[1]
+            .header
+            .contains("component_spanning_final_cross_source_nested_internal_completion=1"));
+
+        let (rejected, stats) = replace_final_cross_source_nested_internal_completions(
+            final_records,
+            &candidates,
+            &[
+                strong_support,
+                ProperMateSupport {
+                    raw: 99,
+                    unique: 0,
+                    fractional: 19_999_999,
+                },
+            ],
+            &candidate_genes,
+            &sources,
+            150,
+            25,
+        );
+        assert_eq!(stats.structural_candidates, 1);
+        assert_eq!(stats.corroborated_candidates, 0);
+        assert_eq!(stats.replaced_records, 0);
+        assert_eq!(rejected[1].seq, incumbent_seq);
     }
 
     #[test]
