@@ -84,6 +84,8 @@ const FINAL_BRIDGE_RECTANGLE_COMPLETION_MIN_KMER_JACCARD_PERMILLE: usize = 980;
 const FINAL_BRIDGE_RECTANGLE_COMPLETION_MIN_FINAL_GENE_RECORDS: usize = 4;
 const FINAL_BRIDGE_RECTANGLE_COMPLETION_MAX_FINAL_GENE_RECORDS: usize = 12;
 const FINAL_BRIDGE_RECTANGLE_COMPLETION_MAX_INCUMBENT_LENGTH_PERCENT: u64 = 50;
+const FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_RAW_SUPPORT: u32 = 50;
+const FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_EDGE_PAIR_SUPPORT: u64 = 10;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -458,6 +460,14 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_bridge_rectangle_completion_corroborated_candidates",
     "component_spanning_final_bridge_rectangle_completion_added_records",
     "component_spanning_final_bridge_rectangle_completion_added_bases",
+    "component_spanning_final_missing_gene_rectangle_completion_min_raw_support",
+    "component_spanning_final_missing_gene_rectangle_completion_min_edge_pair_support",
+    "component_spanning_final_missing_gene_rectangle_completion_structural_groups",
+    "component_spanning_final_missing_gene_rectangle_completion_complete_rectangles",
+    "component_spanning_final_missing_gene_rectangle_completion_one_source_candidates",
+    "component_spanning_final_missing_gene_rectangle_completion_corroborated_candidates",
+    "component_spanning_final_missing_gene_rectangle_completion_added_records",
+    "component_spanning_final_missing_gene_rectangle_completion_added_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1579,6 +1589,12 @@ struct ComponentSpanningStats {
     final_bridge_rectangle_completion_corroborated_candidates: usize,
     final_bridge_rectangle_completion_added_records: usize,
     final_bridge_rectangle_completion_added_bases: usize,
+    final_missing_gene_rectangle_completion_structural_groups: usize,
+    final_missing_gene_rectangle_completion_complete_rectangles: usize,
+    final_missing_gene_rectangle_completion_one_source_candidates: usize,
+    final_missing_gene_rectangle_completion_corroborated_candidates: usize,
+    final_missing_gene_rectangle_completion_added_records: usize,
+    final_missing_gene_rectangle_completion_added_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -3013,6 +3029,29 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             rectangle_completion_stats.added_records;
         component_spanning_stats.final_bridge_rectangle_completion_added_bases =
             rectangle_completion_stats.added_bases;
+
+        let (completed, missing_gene_rectangle_stats) =
+            append_final_missing_gene_rectangle_completions(
+                final_records,
+                &component_spanning_candidates,
+                &component_spanning_proper_mate_support,
+                &component_spanning_proper_mate_equivalence_classes,
+                &component_spanning_candidate_genes,
+                &records,
+            );
+        final_records = completed;
+        component_spanning_stats.final_missing_gene_rectangle_completion_structural_groups =
+            missing_gene_rectangle_stats.structural_groups;
+        component_spanning_stats.final_missing_gene_rectangle_completion_complete_rectangles =
+            missing_gene_rectangle_stats.complete_rectangles;
+        component_spanning_stats.final_missing_gene_rectangle_completion_one_source_candidates =
+            missing_gene_rectangle_stats.one_source_candidates;
+        component_spanning_stats.final_missing_gene_rectangle_completion_corroborated_candidates =
+            missing_gene_rectangle_stats.corroborated_candidates;
+        component_spanning_stats.final_missing_gene_rectangle_completion_added_records =
+            missing_gene_rectangle_stats.added_records;
+        component_spanning_stats.final_missing_gene_rectangle_completion_added_bases =
+            missing_gene_rectangle_stats.added_bases;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -13859,6 +13898,306 @@ fn append_final_bridge_rectangle_completions(
     (records, stats)
 }
 
+#[derive(Debug)]
+struct FinalMissingGeneRectangleCompletionProposal {
+    candidate_index: usize,
+    family_candidate_indices: Vec<usize>,
+    seq: Vec<u8>,
+    gene: String,
+    component: String,
+    source_member: String,
+    members: String,
+    support: ProperMateSupport,
+    first_edge_pair_support: u64,
+    second_edge_pair_support: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalMissingGeneRectangleCompletionStats {
+    structural_groups: usize,
+    complete_rectangles: usize,
+    one_source_candidates: usize,
+    corroborated_candidates: usize,
+    added_records: usize,
+    added_bases: usize,
+}
+
+fn final_missing_gene_rectangle_replacement<'a>(
+    target: &[String],
+    other: &'a [String],
+) -> Option<(usize, usize, &'a [String])> {
+    let prefix = target
+        .iter()
+        .zip(other)
+        .take_while(|(left, right)| left == right)
+        .count();
+    if prefix == 0 {
+        return None;
+    }
+    let max_suffix = (target.len() - prefix).min(other.len() - prefix);
+    let suffix = target
+        .iter()
+        .rev()
+        .zip(other.iter().rev())
+        .take(max_suffix)
+        .take_while(|(left, right)| left == right)
+        .count();
+    if suffix == 0 {
+        return None;
+    }
+    let target_end = target.len() - suffix;
+    let other_end = other.len() - suffix;
+    if prefix >= target_end || prefix >= other_end || other_end - prefix <= target_end - prefix {
+        return None;
+    }
+    Some((prefix, target_end, &other[prefix..other_end]))
+}
+
+fn final_missing_gene_rectangle_completion_is_better(
+    candidate: &FinalMissingGeneRectangleCompletionProposal,
+    incumbent: &FinalMissingGeneRectangleCompletionProposal,
+) -> bool {
+    let candidate_min_edge = candidate
+        .first_edge_pair_support
+        .min(candidate.second_edge_pair_support);
+    let incumbent_min_edge = incumbent
+        .first_edge_pair_support
+        .min(incumbent.second_edge_pair_support);
+    candidate_min_edge
+        .cmp(&incumbent_min_edge)
+        .then_with(|| {
+            (candidate.first_edge_pair_support + candidate.second_edge_pair_support)
+                .cmp(&(incumbent.first_edge_pair_support + incumbent.second_edge_pair_support))
+        })
+        .then_with(|| candidate.support.raw.cmp(&incumbent.support.raw))
+        .then_with(|| {
+            candidate
+                .support
+                .fractional
+                .cmp(&incumbent.support.fractional)
+        })
+        .then_with(|| candidate.seq.len().cmp(&incumbent.seq.len()))
+        .then_with(|| incumbent.seq.cmp(&candidate.seq))
+        .then_with(|| incumbent.candidate_index.cmp(&candidate.candidate_index))
+        == Ordering::Greater
+}
+
+fn append_final_missing_gene_rectangle_completions(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+    equivalence_classes: &[ProperMateEquivalenceClass],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+) -> (Vec<Record>, FinalMissingGeneRectangleCompletionStats) {
+    let final_genes = records
+        .iter()
+        .map(|record| record.gene.as_str())
+        .collect::<HashSet<_>>();
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut groups = BTreeMap::<(&str, &str, &str), Vec<usize>>::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_deref) else {
+            continue;
+        };
+        let Some(first) = candidate.members.first() else {
+            continue;
+        };
+        let Some(last) = candidate.members.last() else {
+            continue;
+        };
+        if final_genes.contains(gene)
+            || candidate.members.len() < 4
+            || !first.contains("_read_unitig")
+            || !last.contains("_read_unitig")
+            || component_spanning_foreign_source_count(candidate, gene, &source_genes) != 0
+        {
+            continue;
+        }
+        groups
+            .entry((gene, first.as_str(), last.as_str()))
+            .or_default()
+            .push(index);
+    }
+
+    let mut stats = FinalMissingGeneRectangleCompletionStats::default();
+    let mut seen_rectangles = BTreeSet::<Vec<usize>>::new();
+    let mut one_source_candidates = BTreeSet::<usize>::new();
+    let mut corroborated_candidates = BTreeSet::<usize>::new();
+    let mut proposals = BTreeMap::<String, FinalMissingGeneRectangleCompletionProposal>::new();
+    for ((gene, _, _), group) in groups {
+        if group.len() < 4 {
+            continue;
+        }
+        stats.structural_groups += 1;
+        let mut paths = HashMap::<Vec<&str>, Vec<usize>>::new();
+        for &index in &group {
+            paths
+                .entry(
+                    candidates[index]
+                        .members
+                        .iter()
+                        .map(String::as_str)
+                        .collect(),
+                )
+                .or_default()
+                .push(index);
+        }
+        for &target_index in &group {
+            let target = &candidates[target_index];
+            let mut neighbors = Vec::new();
+            for &other_index in &group {
+                if target_index == other_index {
+                    continue;
+                }
+                if let Some((start, end, alternate)) = final_missing_gene_rectangle_replacement(
+                    &target.members,
+                    &candidates[other_index].members,
+                ) {
+                    neighbors.push((other_index, start, end, alternate));
+                }
+            }
+            for first_position in 0..neighbors.len() {
+                for second_position in first_position + 1..neighbors.len() {
+                    let first = neighbors[first_position];
+                    let second = neighbors[second_position];
+                    let (left, right) = if first.1 <= second.1 {
+                        (first, second)
+                    } else {
+                        (second, first)
+                    };
+                    if left.2 > right.1 {
+                        continue;
+                    }
+                    let mut opposite_path = Vec::new();
+                    opposite_path.extend(target.members[..left.1].iter().map(String::as_str));
+                    opposite_path.extend(left.3.iter().map(String::as_str));
+                    opposite_path
+                        .extend(target.members[left.2..right.1].iter().map(String::as_str));
+                    opposite_path.extend(right.3.iter().map(String::as_str));
+                    opposite_path.extend(target.members[right.2..].iter().map(String::as_str));
+                    let Some(opposite_indices) = paths.get(&opposite_path) else {
+                        continue;
+                    };
+                    if opposite_indices.len() != 1 {
+                        continue;
+                    }
+                    let mut family = vec![target_index, left.0, right.0, opposite_indices[0]];
+                    family.sort_unstable();
+                    family.dedup();
+                    if family.len() != 4 || !seen_rectangles.insert(family.clone()) {
+                        continue;
+                    }
+                    stats.complete_rectangles += 1;
+
+                    let support = supports.get(target_index).copied().unwrap_or_default();
+                    let Some((source, source_member)) =
+                        final_cross_isoform_internal_completion_native_source(
+                            target,
+                            &source_genes,
+                        )
+                    else {
+                        continue;
+                    };
+                    if source_genes.get(source).copied() != Some(gene)
+                        || support.raw < FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_RAW_SUPPORT
+                        || final_candidate_matches_existing_sequence(&target.seq, &records)
+                    {
+                        continue;
+                    }
+                    one_source_candidates.insert(target_index);
+                    let first_edge_pair_support = final_bridge_rectangle_edge_pair_support(
+                        target_index,
+                        left.0,
+                        &family,
+                        equivalence_classes,
+                    );
+                    let second_edge_pair_support = final_bridge_rectangle_edge_pair_support(
+                        target_index,
+                        right.0,
+                        &family,
+                        equivalence_classes,
+                    );
+                    if first_edge_pair_support
+                        < FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_EDGE_PAIR_SUPPORT
+                        || second_edge_pair_support
+                            < FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_EDGE_PAIR_SUPPORT
+                    {
+                        continue;
+                    }
+                    corroborated_candidates.insert(target_index);
+                    let proposal = FinalMissingGeneRectangleCompletionProposal {
+                        candidate_index: target_index,
+                        family_candidate_indices: family,
+                        seq: target.seq.clone(),
+                        gene: gene.to_string(),
+                        component: target.component.clone(),
+                        source_member: source_member.to_string(),
+                        members: target.members.join(","),
+                        support,
+                        first_edge_pair_support,
+                        second_edge_pair_support,
+                    };
+                    match proposals.get_mut(gene) {
+                        Some(incumbent)
+                            if final_missing_gene_rectangle_completion_is_better(
+                                &proposal, incumbent,
+                            ) =>
+                        {
+                            *incumbent = proposal;
+                        }
+                        None => {
+                            proposals.insert(gene.to_string(), proposal);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    stats.one_source_candidates = one_source_candidates.len();
+    stats.corroborated_candidates = corroborated_candidates.len();
+    for proposal in proposals.into_values() {
+        let name = format!("{}_i1", proposal.gene);
+        stats.added_records += 1;
+        stats.added_bases += proposal.seq.len();
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_missing_gene_rectangle_completion=1 \
+                 missing_gene_rectangle_candidate_index={} \
+                 missing_gene_rectangle_family_candidate_indices={} \
+                 missing_gene_rectangle_source_path={} \
+                 missing_gene_rectangle_path_records={} \
+                 missing_gene_rectangle_proper_mate_support={} \
+                 missing_gene_rectangle_proper_mate_fractional_support={} \
+                 missing_gene_rectangle_edge_pair_supports={},{}",
+                proposal.candidate_index,
+                proposal
+                    .family_candidate_indices
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
+                proposal.source_member,
+                proposal.members,
+                proposal.support.raw,
+                proposal.support.fractional,
+                proposal.first_edge_pair_support,
+                proposal.second_edge_pair_support,
+            ),
+            seq: proposal.seq,
+            gene: proposal.gene,
+            component: proposal.component,
+            isoform: 1,
+        });
+    }
+    (records, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -16515,6 +16854,26 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_bridge_rectangle_completion_added_bases
+            .to_string(),
+        FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_RAW_SUPPORT.to_string(),
+        FINAL_MISSING_GENE_RECTANGLE_COMPLETION_MIN_EDGE_PAIR_SUPPORT.to_string(),
+        component_spanning
+            .final_missing_gene_rectangle_completion_structural_groups
+            .to_string(),
+        component_spanning
+            .final_missing_gene_rectangle_completion_complete_rectangles
+            .to_string(),
+        component_spanning
+            .final_missing_gene_rectangle_completion_one_source_candidates
+            .to_string(),
+        component_spanning
+            .final_missing_gene_rectangle_completion_corroborated_candidates
+            .to_string(),
+        component_spanning
+            .final_missing_gene_rectangle_completion_added_records
+            .to_string(),
+        component_spanning
+            .final_missing_gene_rectangle_completion_added_bases
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -21251,6 +21610,135 @@ mod tests {
         assert_eq!(stats.corroborated_candidates, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(rejected.len(), 4);
+    }
+
+    #[test]
+    fn final_missing_gene_rectangle_completion_requires_both_short_cell_edges() {
+        let record = |name: &str, gene: &str, seq: &[u8]| Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq: seq.to_vec(),
+            gene: gene.to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let final_records = vec![record("MinTx_c0_g2_i1", "MinTx_c0_g2", b"TTTT")];
+        let source = record("MinTx_c0_g1_i1", "MinTx_c0_g1", b"AAAA");
+        let path = |seq: &[u8], members: &[&str]| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: seq.to_vec(),
+            members: members.iter().map(|member| member.to_string()).collect(),
+        };
+        let target_members = [
+            "MinTx_c0_read_unitig1+",
+            "MinTx_c0_bridge1+",
+            "MinTx_c0_read_unitig2+",
+            "MinTx_c0_g1_i1+",
+            "MinTx_c0_bridge2+",
+            "MinTx_c0_read_unitig3+",
+        ];
+        let candidates = vec![
+            path(b"CCCCCCCC", &target_members),
+            path(
+                b"CCCCCCCCA",
+                &[
+                    "MinTx_c0_read_unitig1+",
+                    "MinTx_c0_bridge3+",
+                    "MinTx_c0_bridge4+",
+                    "MinTx_c0_read_unitig2+",
+                    "MinTx_c0_g1_i1+",
+                    "MinTx_c0_bridge2+",
+                    "MinTx_c0_read_unitig3+",
+                ],
+            ),
+            path(
+                b"CCCCCCCCG",
+                &[
+                    "MinTx_c0_read_unitig1+",
+                    "MinTx_c0_bridge1+",
+                    "MinTx_c0_read_unitig2+",
+                    "MinTx_c0_g1_i1+",
+                    "MinTx_c0_bridge5+",
+                    "MinTx_c0_bridge6+",
+                    "MinTx_c0_read_unitig3+",
+                ],
+            ),
+            path(
+                b"CCCCCCCCT",
+                &[
+                    "MinTx_c0_read_unitig1+",
+                    "MinTx_c0_bridge3+",
+                    "MinTx_c0_bridge4+",
+                    "MinTx_c0_read_unitig2+",
+                    "MinTx_c0_g1_i1+",
+                    "MinTx_c0_bridge5+",
+                    "MinTx_c0_bridge6+",
+                    "MinTx_c0_read_unitig3+",
+                ],
+            ),
+        ];
+        let supports = vec![
+            ProperMateSupport {
+                raw: 50,
+                unique: 0,
+                fractional: 5_000_000,
+            };
+            4
+        ];
+        let candidate_genes = vec![Some("MinTx_c0_g1".to_string()); 4];
+        let classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1],
+                count: 10,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 2],
+                count: 11,
+            },
+        ];
+
+        let (completed, stats) = append_final_missing_gene_rectangle_completions(
+            final_records.clone(),
+            &candidates,
+            &supports,
+            &classes,
+            &candidate_genes,
+            std::slice::from_ref(&source),
+        );
+        assert_eq!(stats.structural_groups, 1);
+        assert_eq!(stats.complete_rectangles, 1);
+        assert_eq!(stats.one_source_candidates, 1);
+        assert_eq!(stats.corroborated_candidates, 1);
+        assert_eq!(stats.added_records, 1);
+        assert_eq!(stats.added_bases, 8);
+        assert_eq!(completed.len(), 2);
+        assert_eq!(completed[1].name, "MinTx_c0_g1_i1");
+        assert_eq!(completed[1].seq, b"CCCCCCCC");
+        assert!(completed[1]
+            .header
+            .contains("component_spanning_final_missing_gene_rectangle_completion=1"));
+
+        let weak_classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1],
+                count: 9,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 2],
+                count: 11,
+            },
+        ];
+        let (rejected, stats) = append_final_missing_gene_rectangle_completions(
+            final_records,
+            &candidates,
+            &supports,
+            &weak_classes,
+            &candidate_genes,
+            &[source],
+        );
+        assert_eq!(stats.corroborated_candidates, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(rejected.len(), 1);
     }
 
     #[test]
