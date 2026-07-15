@@ -12421,6 +12421,128 @@ fn collect_final_long_prefix_phased_overhangs_from_paired_paths(
     Ok(())
 }
 
+fn collect_final_one_base_phased_overhang_preflight_from_sequence(
+    sequence: &[u8],
+    mate: Option<&[u8]>,
+    context: &FinalLongPrefixPhasedOverhangCollectionContext<'_>,
+    eligible: &mut BTreeSet<usize>,
+) {
+    let anchor = CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES;
+    if sequence.len() <= anchor
+        || sequence
+            .iter()
+            .any(|base| !matches!(base.to_ascii_uppercase(), b'A' | b'C' | b'G' | b'T'))
+    {
+        return;
+    }
+    let Some(mate) = mate else {
+        return;
+    };
+
+    let prefix_key = encode_final_read_overhang_anchor(&sequence[1..=anchor]);
+    let preceding_key = encode_final_read_overhang_anchor(&sequence[..anchor]);
+    if prefix_key != preceding_key {
+        if let Some(targets) = prefix_key.and_then(|key| context.targets.get(&key)) {
+            for target in &targets.prefix {
+                if final_long_prefix_phased_overhang_mate_shares_source_kmer(
+                    mate,
+                    target.record_index,
+                    context,
+                ) {
+                    eligible.insert(target.record_index);
+                }
+            }
+        }
+    }
+
+    let suffix_start = sequence.len() - anchor - 1;
+    let suffix_key =
+        encode_final_read_overhang_anchor(&sequence[suffix_start..suffix_start + anchor]);
+    let following_key = encode_final_read_overhang_anchor(&sequence[suffix_start + 1..]);
+    if suffix_key != following_key {
+        if let Some(targets) = suffix_key.and_then(|key| context.targets.get(&key)) {
+            for target in &targets.suffix {
+                if final_long_prefix_phased_overhang_mate_shares_source_kmer(
+                    mate,
+                    target.record_index,
+                    context,
+                ) {
+                    eligible.insert(target.record_index);
+                }
+            }
+        }
+    }
+}
+
+fn collect_final_one_base_phased_overhang_preflight_from_paired_paths(
+    left_path: &Path,
+    right_path: &Path,
+    context: &FinalLongPrefixPhasedOverhangCollectionContext<'_>,
+    eligible: &mut BTreeSet<usize>,
+) -> Result<()> {
+    let mut left_reader = FastxReader::from_path(left_path)?;
+    let mut right_reader = FastxReader::from_path(right_path)?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    loop {
+        let has_left = left_reader.next_sequence_into(&mut left)?;
+        let has_right = right_reader.next_sequence_into(&mut right)?;
+        if !has_left && !has_right {
+            break;
+        }
+        if has_left {
+            left.make_ascii_uppercase();
+        }
+        if has_right {
+            right.make_ascii_uppercase();
+        }
+        if has_left {
+            collect_final_one_base_phased_overhang_preflight_from_sequence(
+                &left,
+                has_right.then_some(right.as_slice()),
+                context,
+                eligible,
+            );
+        }
+        if has_right {
+            collect_final_one_base_phased_overhang_preflight_from_sequence(
+                &right,
+                has_left.then_some(left.as_slice()),
+                context,
+                eligible,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn collect_final_one_base_phased_overhang_preflight(
+    records: &[Record],
+    eligible: &[usize],
+    left: &Path,
+    right: &Path,
+    k: usize,
+) -> Result<Vec<usize>> {
+    let targets = build_final_long_prefix_phased_overhang_targets(records, eligible);
+    let source_kmers = (0..records.len())
+        .map(|_| OnceCell::<HashSet<u64>>::new())
+        .collect::<Vec<_>>();
+    let context = FinalLongPrefixPhasedOverhangCollectionContext {
+        targets: &targets,
+        records,
+        source_kmers: &source_kmers,
+        k,
+    };
+    let mut preflight_eligible = BTreeSet::new();
+    collect_final_one_base_phased_overhang_preflight_from_paired_paths(
+        left,
+        right,
+        &context,
+        &mut preflight_eligible,
+    )?;
+    Ok(preflight_eligible.into_iter().collect())
+}
+
 fn collect_final_long_prefix_phased_overhang_candidates(
     records: &[Record],
     eligible: &[usize],
@@ -14074,8 +14196,27 @@ fn extend_final_proper_mate_unique_second_overhangs(
             suffix_bases: 0,
         });
     }
+    let preflight_eligible =
+        collect_final_one_base_phased_overhang_preflight(&records, &eligible, left, right, k)?;
+    if preflight_eligible.is_empty() {
+        return Ok(FinalProperMateUniqueSecondOverhangResult {
+            records,
+            eligible_records: eligible.len(),
+            candidate_records: 0,
+            replaced_records: 0,
+            redundant_filtered_records: 0,
+            prefix_bases: 0,
+            suffix_bases: 0,
+        });
+    }
     let candidates = collect_final_long_prefix_phased_overhang_candidates(
-        &records, &eligible, left, right, false, false, k,
+        &records,
+        &preflight_eligible,
+        left,
+        right,
+        false,
+        false,
+        k,
     )?;
     let proposals = eligible
         .iter()
@@ -28121,6 +28262,47 @@ mod tests {
         assert!(result.records[0]
             .header
             .contains("component_spanning_final_proper_mate_unique_second_overhang=1"));
+    }
+
+    #[test]
+    fn final_proper_mate_unique_second_overhang_preflight_rejects_zero_offset_repeat() {
+        let source = vec![b'A'; 200];
+        let record = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_proper_mate_selected=1 \
+                     component_spanning_final_proper_mate_unique_phased_overhang=1"
+                .to_string(),
+            seq: source.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock follows Unix epoch")
+            .as_nanos();
+        let left = std::env::temp_dir().join(format!(
+            "mintx-proper-mate-unique-second-repeat-left-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        let right = std::env::temp_dir().join(format!(
+            "mintx-proper-mate-unique-second-repeat-right-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        std::fs::write(&left, format!(">mate\n{}\n", "A".repeat(60))).expect("write repeated mate");
+        std::fs::write(&right, format!(">repeat\n{}\n", "A".repeat(51)))
+            .expect("write repeated terminal read");
+
+        let result =
+            extend_final_proper_mate_unique_second_overhangs(vec![record], &left, Some(&right), 9)
+                .expect("reject a zero-offset repeated anchor");
+        std::fs::remove_file(left).expect("remove repeated mate");
+        std::fs::remove_file(right).expect("remove repeated terminal read");
+
+        assert_eq!(result.eligible_records, 1);
+        assert_eq!(result.candidate_records, 0);
+        assert_eq!(result.replaced_records, 0);
+        assert_eq!(result.records[0].seq, source);
     }
 
     #[test]
