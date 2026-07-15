@@ -62,6 +62,11 @@ const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_MARGIN: u32 = 2;
 const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES: usize = 6;
 const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES: usize = 16;
 const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_SPARSE_FAMILY_MAX_RECORDS: usize = 2;
+const FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES: usize = 16;
+const FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MAX_CONNECTOR_BASES: usize = 100;
+const FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_SUPPORT: u32 = 2;
+const FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_TARGET_COVER_PERCENT: usize = 95;
+const FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_TARGET_COVERERS: usize = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -781,6 +786,20 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_mate_linked_orphan_subk_overlap_added_records",
     "component_spanning_final_mate_linked_orphan_subk_overlap_added_sequence_bases",
     "component_spanning_final_mate_linked_orphan_subk_overlap_overlap_bases",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_anchor_bases",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_max_connector_bases",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_min_support",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_target_cover_percent",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_min_target_coverers",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_candidate_orphans",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_structural_target_pairs",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_corroborated_target_pairs",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_observed_sequences",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_supported_sequences",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_unique_best_orphans",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_added_records",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_added_sequence_bases",
+    "component_spanning_final_mate_linked_orphan_direct_read_bridge_connector_bases",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1762,6 +1781,15 @@ struct ComponentSpanningStats {
     final_mate_linked_orphan_subk_overlap_added_records: usize,
     final_mate_linked_orphan_subk_overlap_added_sequence_bases: usize,
     final_mate_linked_orphan_subk_overlap_overlap_bases: usize,
+    final_mate_linked_orphan_direct_read_bridge_candidate_orphans: usize,
+    final_mate_linked_orphan_direct_read_bridge_structural_target_pairs: usize,
+    final_mate_linked_orphan_direct_read_bridge_corroborated_target_pairs: usize,
+    final_mate_linked_orphan_direct_read_bridge_observed_sequences: usize,
+    final_mate_linked_orphan_direct_read_bridge_supported_sequences: usize,
+    final_mate_linked_orphan_direct_read_bridge_unique_best_orphans: usize,
+    final_mate_linked_orphan_direct_read_bridge_added_records: usize,
+    final_mate_linked_orphan_direct_read_bridge_added_sequence_bases: usize,
+    final_mate_linked_orphan_direct_read_bridge_connector_bases: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -3700,6 +3728,13 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &mut component_spanning_stats,
     );
     final_records = merged;
+    final_records = append_final_mate_linked_orphan_direct_read_bridges(
+        final_records,
+        &args.left,
+        args.right.as_deref(),
+        args.k,
+        &mut component_spanning_stats,
+    )?;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -18563,6 +18598,379 @@ fn append_final_mate_linked_orphan_subk_overlaps(
     (records, added_names)
 }
 
+#[derive(Clone, Debug)]
+struct FinalMateLinkedOrphanDirectReadBridgeOrientation {
+    orphan_index: usize,
+    target_index: usize,
+    left: Vec<u8>,
+    right: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct FinalMateLinkedOrphanDirectReadBridgeKey {
+    orphan_index: usize,
+    target_index: usize,
+    connector_bases: usize,
+    sequence: Vec<u8>,
+}
+
+fn has_final_mate_linked_orphan_subk_overlap(left: &[u8], right: &[u8], k: usize) -> bool {
+    let left_reverse = dna::revcomp(left);
+    let right_reverse = dna::revcomp(right);
+    for left in [left, left_reverse.as_slice()] {
+        for right in [right, right_reverse.as_slice()] {
+            if subk_suffix_prefix_overlap(left, right, k) > 0
+                || subk_suffix_prefix_overlap(right, left, k) > 0
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn final_mate_linked_orphan_direct_read_bridge_target_is_corroborated(
+    target_index: usize,
+    target_indices: &[usize],
+    records: &[Record],
+    k: usize,
+) -> bool {
+    if target_indices.len() == 1 {
+        return true;
+    }
+    let target_kmers = canonical_kmer_set(&records[target_index].seq, k);
+    if target_kmers.is_empty() {
+        return false;
+    }
+    target_indices
+        .iter()
+        .filter(|&&other_index| other_index != target_index)
+        .filter(|&&other_index| {
+            let other_kmers = canonical_kmer_set(&records[other_index].seq, k);
+            target_kmers
+                .intersection(&other_kmers)
+                .count()
+                .saturating_mul(100)
+                >= target_kmers.len().saturating_mul(
+                    FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_TARGET_COVER_PERCENT,
+                )
+        })
+        .take(FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_TARGET_COVERERS)
+        .count()
+        >= FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_TARGET_COVERERS
+}
+
+fn collect_final_mate_linked_orphan_direct_read_bridge_hits(
+    read: &[u8],
+    orientations: &[FinalMateLinkedOrphanDirectReadBridgeOrientation],
+    suffix_index: &HashMap<u64, Vec<usize>>,
+    prefix_index: &HashMap<u64, Vec<usize>>,
+    pair_hits: &mut HashSet<FinalMateLinkedOrphanDirectReadBridgeKey>,
+) {
+    let anchor = FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES;
+    if read.len() < anchor {
+        return;
+    }
+    let mask = dna::kmer_mask(anchor);
+    let mut forward = 0_u64;
+    let mut valid_bases = 0_usize;
+    let mut suffix_hits = Vec::<(usize, usize)>::new();
+    let mut prefix_hits = Vec::<(usize, usize)>::new();
+    for (base_index, &base) in read.iter().enumerate() {
+        let Some(bits) = dna::enc_base(base) else {
+            forward = 0;
+            valid_bases = 0;
+            continue;
+        };
+        forward = ((forward << 2) & mask) | bits;
+        valid_bases = valid_bases.saturating_add(1).min(anchor);
+        if valid_bases != anchor {
+            continue;
+        }
+        let offset = base_index + 1 - anchor;
+        if let Some(indices) = suffix_index.get(&forward) {
+            suffix_hits.extend(indices.iter().map(|&index| (index, offset)));
+        }
+        if let Some(indices) = prefix_index.get(&forward) {
+            prefix_hits.extend(indices.iter().map(|&index| (index, offset)));
+        }
+    }
+    for &(left_index, left_offset) in &suffix_hits {
+        let connector_start = left_offset + anchor;
+        for &(right_index, right_offset) in &prefix_hits {
+            if left_index != right_index
+                || right_offset < connector_start
+                || right_offset - connector_start
+                    > FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MAX_CONNECTOR_BASES
+            {
+                continue;
+            }
+            let orientation = &orientations[left_index];
+            let connector = &read[connector_start..right_offset];
+            let mut sequence = Vec::with_capacity(
+                orientation.left.len() + connector.len() + orientation.right.len(),
+            );
+            sequence.extend_from_slice(&orientation.left);
+            sequence.extend_from_slice(connector);
+            sequence.extend_from_slice(&orientation.right);
+            pair_hits.insert(FinalMateLinkedOrphanDirectReadBridgeKey {
+                orphan_index: orientation.orphan_index,
+                target_index: orientation.target_index,
+                connector_bases: connector.len(),
+                sequence: canonical_sequence(&sequence),
+            });
+        }
+    }
+}
+
+fn append_final_mate_linked_orphan_direct_read_bridges(
+    mut records: Vec<Record>,
+    left_path: &Path,
+    right_path: Option<&Path>,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Result<Vec<Record>> {
+    let Some(right_path) = right_path else {
+        return Ok(records);
+    };
+    let mut families = BTreeMap::<String, Vec<usize>>::new();
+    let mut orphan_indices = Vec::new();
+    for (record_index, record) in records.iter().enumerate() {
+        if record
+            .header
+            .contains("component_spanning_final_mate_linked_orphan_unitig=1")
+        {
+            orphan_indices.push(record_index);
+        }
+        if !record
+            .header
+            .contains("component_spanning_final_mate_linked_orphan_subk_overlap=1")
+        {
+            families
+                .entry(record.gene.clone())
+                .or_default()
+                .push(record_index);
+        }
+    }
+    stats.final_mate_linked_orphan_direct_read_bridge_candidate_orphans = orphan_indices.len();
+    if orphan_indices.is_empty() {
+        return Ok(records);
+    }
+
+    let mut orientations = Vec::<FinalMateLinkedOrphanDirectReadBridgeOrientation>::new();
+    let mut suffix_index = HashMap::<u64, Vec<usize>>::new();
+    let mut prefix_index = HashMap::<u64, Vec<usize>>::new();
+    for &orphan_index in &orphan_indices {
+        let orphan = &records[orphan_index];
+        let Some(family) = families.get(&orphan.gene) else {
+            continue;
+        };
+        let orphan_reverse = dna::revcomp(&orphan.seq);
+        let target_indices = family
+            .iter()
+            .copied()
+            .filter(|&target_index| target_index != orphan_index)
+            .filter(|&target_index| {
+                let target = &records[target_index];
+                let target_reverse = dna::revcomp(&target.seq);
+                !contains(&target.seq, &orphan.seq)
+                    && !contains(&target.seq, &orphan_reverse)
+                    && !contains(&orphan.seq, &target.seq)
+                    && !contains(&orphan.seq, &target_reverse)
+                    && !has_final_mate_linked_orphan_subk_overlap(&orphan.seq, &target.seq, k)
+            })
+            .collect::<Vec<_>>();
+        stats.final_mate_linked_orphan_direct_read_bridge_structural_target_pairs +=
+            target_indices.len();
+        for &target_index in &target_indices {
+            if !final_mate_linked_orphan_direct_read_bridge_target_is_corroborated(
+                target_index,
+                &target_indices,
+                &records,
+                k,
+            ) {
+                continue;
+            }
+            stats.final_mate_linked_orphan_direct_read_bridge_corroborated_target_pairs += 1;
+            let target = &records[target_index];
+            let target_reverse = dna::revcomp(&target.seq);
+            let mut seen_orientations = BTreeSet::<(Vec<u8>, Vec<u8>)>::new();
+            for (left_source, left_reverse, right_source, right_reverse) in [
+                (&orphan.seq, &orphan_reverse, &target.seq, &target_reverse),
+                (&target.seq, &target_reverse, &orphan.seq, &orphan_reverse),
+            ] {
+                for left in [left_source.as_slice(), left_reverse.as_slice()] {
+                    for right in [right_source.as_slice(), right_reverse.as_slice()] {
+                        if left.len() < FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES
+                            || right.len()
+                                < FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES
+                            || !seen_orientations.insert((left.to_vec(), right.to_vec()))
+                        {
+                            continue;
+                        }
+                        let orientation_index = orientations.len();
+                        let Some(suffix) = dna::encode_kmer(
+                            &left[left.len()
+                                - FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES..],
+                        ) else {
+                            continue;
+                        };
+                        let Some(prefix) = dna::encode_kmer(
+                            &right[..FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES],
+                        ) else {
+                            continue;
+                        };
+                        orientations.push(FinalMateLinkedOrphanDirectReadBridgeOrientation {
+                            orphan_index,
+                            target_index,
+                            left: left.to_vec(),
+                            right: right.to_vec(),
+                        });
+                        suffix_index
+                            .entry(suffix)
+                            .or_default()
+                            .push(orientation_index);
+                        prefix_index
+                            .entry(prefix)
+                            .or_default()
+                            .push(orientation_index);
+                    }
+                }
+            }
+        }
+    }
+    if orientations.is_empty() {
+        return Ok(records);
+    }
+
+    let mut support = HashMap::<FinalMateLinkedOrphanDirectReadBridgeKey, u32>::new();
+    let mut pair_hits = HashSet::new();
+    let mut left_reader = FastxReader::from_path(left_path)?;
+    let mut right_reader = FastxReader::from_path(right_path)?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    loop {
+        if !left_reader.next_sequence_into(&mut left)?
+            || !right_reader.next_sequence_into(&mut right)?
+        {
+            break;
+        }
+        pair_hits.clear();
+        collect_final_mate_linked_orphan_direct_read_bridge_hits(
+            &left,
+            &orientations,
+            &suffix_index,
+            &prefix_index,
+            &mut pair_hits,
+        );
+        collect_final_mate_linked_orphan_direct_read_bridge_hits(
+            &right,
+            &orientations,
+            &suffix_index,
+            &prefix_index,
+            &mut pair_hits,
+        );
+        for key in pair_hits.drain() {
+            let count = support.entry(key).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    stats.final_mate_linked_orphan_direct_read_bridge_observed_sequences = support.len();
+    stats.final_mate_linked_orphan_direct_read_bridge_supported_sequences = support
+        .values()
+        .filter(|&&count| count >= FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_SUPPORT)
+        .count();
+
+    let mut by_orphan = BTreeMap::<usize, BTreeMap<Vec<u8>, (u32, usize, usize)>>::new();
+    for (key, count) in support {
+        if count < FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_SUPPORT {
+            continue;
+        }
+        by_orphan
+            .entry(key.orphan_index)
+            .or_default()
+            .entry(key.sequence)
+            .and_modify(|current| {
+                if count > current.0
+                    || (count == current.0
+                        && records[key.target_index].name < records[current.1].name)
+                {
+                    *current = (count, key.target_index, key.connector_bases);
+                }
+            })
+            .or_insert((count, key.target_index, key.connector_bases));
+    }
+    let mut additions = Vec::<(usize, Vec<u8>, u32, usize, usize)>::new();
+    for (orphan_index, candidates) in by_orphan {
+        let mut ranked = candidates.into_iter().collect::<Vec<_>>();
+        ranked.sort_by(|left, right| {
+            right
+                .1
+                 .0
+                .cmp(&left.1 .0)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        let Some((sequence, (best_support, target_index, connector_bases))) = ranked.first() else {
+            continue;
+        };
+        if ranked
+            .get(1)
+            .is_some_and(|(_, (second_support, _, _))| second_support >= best_support)
+        {
+            continue;
+        }
+        stats.final_mate_linked_orphan_direct_read_bridge_unique_best_orphans += 1;
+        additions.push((
+            orphan_index,
+            sequence.clone(),
+            *best_support,
+            *target_index,
+            *connector_bases,
+        ));
+    }
+
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    for record in &records {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|isoform| *isoform = (*isoform).max(record.isoform + 1))
+            .or_insert(record.isoform + 1);
+    }
+    for (orphan_index, sequence, support, target_index, connector_bases) in additions {
+        if !seen.insert(sequence.clone()) {
+            continue;
+        }
+        let orphan = &records[orphan_index];
+        let target = &records[target_index];
+        let isoform = next_isoform.entry(orphan.gene.clone()).or_insert(1);
+        let name = format!("{}_i{isoform}", orphan.gene);
+        *isoform += 1;
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_mate_linked_orphan_direct_read_bridge=1 \
+                 mate_linked_orphan_direct_read_bridge_orphan={} \
+                 mate_linked_orphan_direct_read_bridge_target={} \
+                 mate_linked_orphan_direct_read_bridge_support={support} \
+                 mate_linked_orphan_direct_read_bridge_connector_bases={connector_bases}",
+                orphan.name, target.name,
+            ),
+            seq: sequence.clone(),
+            gene: orphan.gene.clone(),
+            component: orphan.component.clone(),
+            isoform: *isoform - 1,
+        });
+        stats.final_mate_linked_orphan_direct_read_bridge_added_records += 1;
+        stats.final_mate_linked_orphan_direct_read_bridge_added_sequence_bases += sequence.len();
+        stats.final_mate_linked_orphan_direct_read_bridge_connector_bases += connector_bases;
+    }
+    Ok(records)
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -20774,6 +21182,38 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_mate_linked_orphan_subk_overlap_overlap_bases
+            .to_string(),
+        FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MAX_CONNECTOR_BASES.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_SUPPORT.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_TARGET_COVER_PERCENT.to_string(),
+        FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_MIN_TARGET_COVERERS.to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_candidate_orphans
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_structural_target_pairs
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_corroborated_target_pairs
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_observed_sequences
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_supported_sequences
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_unique_best_orphans
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_added_records
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_added_sequence_bases
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_direct_read_bridge_connector_bases
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -27852,6 +28292,90 @@ mod tests {
         assert!(dense_long[3]
             .header
             .contains("mate_linked_orphan_subk_overlap_bases=18"));
+    }
+
+    #[test]
+    fn mate_linked_orphan_direct_read_bridge_target_requires_sparse_or_corroborated_family() {
+        fn record(isoform: usize, sequence: Vec<u8>) -> Record {
+            let name = format!("MinTx_c0_g1_i{isoform}");
+            Record {
+                name: name.clone(),
+                header: name,
+                seq: sequence,
+                gene: "MinTx_c0_g1".to_string(),
+                component: "MinTx_c0".to_string(),
+                isoform,
+            }
+        }
+
+        let target =
+            b"ACGTTGCAGATCCGATGCTAGCTACGATCGTACGTAGCTAGCATCGATGCTAGCTAGCATCGATGCTAGCATCGATGCTA";
+        let records = vec![
+            record(1, target.to_vec()),
+            record(2, target.to_vec()),
+            record(3, target.to_vec()),
+        ];
+        assert!(
+            final_mate_linked_orphan_direct_read_bridge_target_is_corroborated(
+                0,
+                &[0],
+                &records,
+                25,
+            )
+        );
+        assert!(
+            !final_mate_linked_orphan_direct_read_bridge_target_is_corroborated(
+                0,
+                &[0, 1],
+                &records,
+                25,
+            )
+        );
+        assert!(
+            final_mate_linked_orphan_direct_read_bridge_target_is_corroborated(
+                0,
+                &[0, 1, 2],
+                &records,
+                25,
+            )
+        );
+    }
+
+    #[test]
+    fn mate_linked_orphan_direct_read_bridge_materializes_read_connector() {
+        let left = b"GCTAGCATCGATGCTAGCTACGATCGTAGCTAGCATCGATGCTAGCTAGCATCGATGCTAGCATCGATGCTA";
+        let right = b"TGCATGCTAGCATCGTACGATCGTAGCATGCTAGCATCGATGCTAGCTACGATCGTAGCTAGCATCGATGCA";
+        let connector = b"GATTACA";
+        let orientation = FinalMateLinkedOrphanDirectReadBridgeOrientation {
+            orphan_index: 4,
+            target_index: 9,
+            left: left.to_vec(),
+            right: right.to_vec(),
+        };
+        let anchor = FINAL_MATE_LINKED_ORPHAN_DIRECT_READ_BRIDGE_ANCHOR_BASES;
+        let suffix = dna::encode_kmer(&left[left.len() - anchor..]).unwrap();
+        let prefix = dna::encode_kmer(&right[..anchor]).unwrap();
+        let suffix_index = HashMap::from([(suffix, vec![0])]);
+        let prefix_index = HashMap::from([(prefix, vec![0])]);
+        let mut read = left[left.len() - anchor..].to_vec();
+        read.extend_from_slice(connector);
+        read.extend_from_slice(&right[..anchor]);
+        let mut hits = HashSet::new();
+        collect_final_mate_linked_orphan_direct_read_bridge_hits(
+            &read,
+            &[orientation],
+            &suffix_index,
+            &prefix_index,
+            &mut hits,
+        );
+        let hit = hits.into_iter().next().expect("one direct bridge hit");
+        let mut expected = left.to_vec();
+        expected.extend_from_slice(connector);
+        expected.extend_from_slice(right);
+        assert_eq!(hit.orphan_index, 4);
+        assert_eq!(hit.target_index, 9);
+        assert_eq!(hit.connector_bases, connector.len());
+        assert_eq!(hit.sequence, canonical_sequence(&expected));
     }
 
     #[test]
