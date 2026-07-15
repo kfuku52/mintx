@@ -90,6 +90,11 @@ const FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MIN_RAW_SUPPORT: u32 = 1;
 const FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT: u32 = 3;
 const FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
 const FINAL_PROPER_MATE_UNIQUE_PHASED_OVERHANG_MAX_TOTAL_ADDED_BASES: usize = 100;
+const FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_FAMILY_RECORDS: usize = 2;
+const FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_RAW_SUPPORT: u32 = 1;
+const FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
+const FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_ADDED_BASES: usize = 80;
+const FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MAX_ADDED_BASES: usize = 100;
 const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_RAW_SUPPORT: u32 = 1;
 const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT: u32 = 3;
 const FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -503,6 +508,18 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_proper_mate_unique_phased_overhang_redundant_filtered_records",
     "component_spanning_final_proper_mate_unique_phased_overhang_prefix_bases",
     "component_spanning_final_proper_mate_unique_phased_overhang_suffix_bases",
+    "component_spanning_final_proper_mate_family_phased_overhang_min_family_records",
+    "component_spanning_final_proper_mate_family_phased_overhang_min_raw_support",
+    "component_spanning_final_proper_mate_family_phased_overhang_min_mate_support",
+    "component_spanning_final_proper_mate_family_phased_overhang_min_added_bases",
+    "component_spanning_final_proper_mate_family_phased_overhang_max_added_bases",
+    "component_spanning_final_proper_mate_family_phased_overhang_eligible_records",
+    "component_spanning_final_proper_mate_family_phased_overhang_candidate_families",
+    "component_spanning_final_proper_mate_family_phased_overhang_candidate_records",
+    "component_spanning_final_proper_mate_family_phased_overhang_replaced_records",
+    "component_spanning_final_proper_mate_family_phased_overhang_redundant_filtered_records",
+    "component_spanning_final_proper_mate_family_phased_overhang_prefix_bases",
+    "component_spanning_final_proper_mate_family_phased_overhang_suffix_bases",
     "component_spanning_final_transformed_nested_phased_overhang_min_raw_support",
     "component_spanning_final_transformed_nested_phased_overhang_min_compatible_support",
     "component_spanning_final_transformed_nested_phased_overhang_min_mate_support",
@@ -1587,7 +1604,7 @@ struct FinalReadOverhangEvidence {
     mate_source_support: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct FinalReadOverhangChoice {
     extension: Vec<u8>,
     raw_support: u32,
@@ -1695,11 +1712,23 @@ struct FinalSupportedPhasedOverhangApplyResult {
     suffix_bases: usize,
 }
 
-type FinalSupportedPhasedOverhangProposal = (
-    usize,
-    Option<FinalReadOverhangChoice>,
-    Option<FinalReadOverhangChoice>,
-);
+struct FinalProperMateFamilyPhasedOverhangResult {
+    records: Vec<Record>,
+    eligible_records: usize,
+    candidate_families: usize,
+    candidate_records: usize,
+    replaced_records: usize,
+    redundant_filtered_records: usize,
+    prefix_bases: usize,
+    suffix_bases: usize,
+}
+
+struct FinalSupportedPhasedOverhangProposal {
+    index: usize,
+    prefix: Option<FinalReadOverhangChoice>,
+    suffix: Option<FinalReadOverhangChoice>,
+    family_records: usize,
+}
 
 #[derive(Clone, Debug)]
 struct CanonicalLongTerminalState {
@@ -1916,6 +1945,13 @@ struct ComponentSpanningStats {
     final_proper_mate_unique_phased_overhang_redundant_filtered_records: usize,
     final_proper_mate_unique_phased_overhang_prefix_bases: usize,
     final_proper_mate_unique_phased_overhang_suffix_bases: usize,
+    final_proper_mate_family_phased_overhang_eligible_records: usize,
+    final_proper_mate_family_phased_overhang_candidate_families: usize,
+    final_proper_mate_family_phased_overhang_candidate_records: usize,
+    final_proper_mate_family_phased_overhang_replaced_records: usize,
+    final_proper_mate_family_phased_overhang_redundant_filtered_records: usize,
+    final_proper_mate_family_phased_overhang_prefix_bases: usize,
+    final_proper_mate_family_phased_overhang_suffix_bases: usize,
     final_transformed_nested_phased_overhang_eligible_records: usize,
     final_transformed_nested_phased_overhang_candidate_records: usize,
     final_transformed_nested_phased_overhang_replaced_records: usize,
@@ -3800,6 +3836,41 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     )?;
+    if args.component_spanning_final_incumbent_dominant_terminal_variants {
+        let FinalProperMateFamilyPhasedOverhangResult {
+            records: extended,
+            eligible_records,
+            candidate_families,
+            candidate_records,
+            replaced_records,
+            redundant_filtered_records,
+            prefix_bases,
+            suffix_bases,
+        } = extend_final_proper_mate_family_phased_overhangs(
+            final_records,
+            &args.left,
+            args.right.as_deref(),
+            args.revcomp_left,
+            args.revcomp_right,
+            args.k,
+        )?;
+        final_records = extended;
+        component_spanning_stats.final_proper_mate_family_phased_overhang_eligible_records =
+            eligible_records;
+        component_spanning_stats.final_proper_mate_family_phased_overhang_candidate_families =
+            candidate_families;
+        component_spanning_stats.final_proper_mate_family_phased_overhang_candidate_records =
+            candidate_records;
+        component_spanning_stats.final_proper_mate_family_phased_overhang_replaced_records =
+            replaced_records;
+        component_spanning_stats
+            .final_proper_mate_family_phased_overhang_redundant_filtered_records =
+            redundant_filtered_records;
+        component_spanning_stats.final_proper_mate_family_phased_overhang_prefix_bases =
+            prefix_bases;
+        component_spanning_stats.final_proper_mate_family_phased_overhang_suffix_bases =
+            suffix_bases;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -12649,10 +12720,103 @@ fn collect_final_proper_mate_unique_phased_overhang_proposals(
         if let Some((prefix, suffix)) =
             choose_final_proper_mate_unique_phased_overhangs(prefix_candidates, suffix_candidates)
         {
-            proposals.push((index, prefix, suffix));
+            proposals.push(FinalSupportedPhasedOverhangProposal {
+                index,
+                prefix,
+                suffix,
+                family_records: 0,
+            });
         }
     }
     proposals
+}
+
+fn collect_final_proper_mate_family_phased_overhang_proposals(
+    records: &[Record],
+    candidates: &[FinalReadOverhangCandidates],
+    eligible: &[usize],
+) -> (Vec<FinalSupportedPhasedOverhangProposal>, usize) {
+    type FamilyKey = (String, String, bool, Vec<u8>);
+    let mut groups = HashMap::<FamilyKey, Vec<(usize, FinalReadOverhangChoice)>>::new();
+    for index in eligible.iter().copied() {
+        let source_path = header_value(&records[index].header, "proper_mate_source_path")
+            .expect("family overhang eligibility requires a source path");
+        for (prefix, side_candidates) in [
+            (
+                true,
+                candidates[index]
+                    .prefix
+                    .get(&CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES),
+            ),
+            (
+                false,
+                candidates[index]
+                    .suffix
+                    .get(&CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES),
+            ),
+        ] {
+            let Some(choice) = side_candidates.and_then(|side_candidates| {
+                best_final_long_prefix_phased_overhang_extension(side_candidates, prefix)
+            }) else {
+                continue;
+            };
+            if !final_proper_mate_family_phased_overhang_choice_supported(&choice) {
+                continue;
+            }
+            groups
+                .entry((
+                    records[index].gene.clone(),
+                    source_path.to_string(),
+                    prefix,
+                    choice.extension.clone(),
+                ))
+                .or_default()
+                .push((index, choice));
+        }
+    }
+
+    let mut candidate_families = 0_usize;
+    let mut by_record = BTreeMap::<usize, Vec<(bool, FinalReadOverhangChoice, usize)>>::new();
+    for ((_, _, prefix, _), group) in groups {
+        if group.len() < FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_FAMILY_RECORDS {
+            continue;
+        }
+        candidate_families += 1;
+        let family_records = group.len();
+        for (index, choice) in group {
+            by_record
+                .entry(index)
+                .or_default()
+                .push((prefix, choice, family_records));
+        }
+    }
+
+    let proposals = by_record
+        .into_iter()
+        .filter_map(|(index, mut sides)| {
+            if sides.len() != 1 {
+                return None;
+            }
+            let (prefix, choice, family_records) = sides.pop().expect("one family side");
+            Some(FinalSupportedPhasedOverhangProposal {
+                index,
+                prefix: prefix.then_some(choice.clone()),
+                suffix: (!prefix).then_some(choice),
+                family_records,
+            })
+        })
+        .collect();
+    (proposals, candidate_families)
+}
+
+fn final_proper_mate_family_phased_overhang_choice_supported(
+    choice: &FinalReadOverhangChoice,
+) -> bool {
+    choice.raw_support >= FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_RAW_SUPPORT
+        && choice.mate_source_support >= FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_MATE_SUPPORT
+        && choice.conflicts == 0
+        && choice.extension.len() >= FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_ADDED_BASES
+        && choice.extension.len() <= FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MAX_ADDED_BASES
 }
 
 fn collect_final_transformed_nested_phased_overhang_proposals(
@@ -12670,7 +12834,12 @@ fn collect_final_transformed_nested_phased_overhang_proposals(
         if let Some((prefix, suffix)) =
             choose_final_transformed_nested_phased_overhangs(prefix_candidates, suffix_candidates)
         {
-            proposals.push((index, prefix, suffix));
+            proposals.push(FinalSupportedPhasedOverhangProposal {
+                index,
+                prefix,
+                suffix,
+                family_records: 0,
+            });
         }
     }
     proposals
@@ -12679,6 +12848,7 @@ fn collect_final_transformed_nested_phased_overhang_proposals(
 #[derive(Clone, Copy)]
 enum FinalSupportedPhasedOverhangKind {
     ProperMateUnique,
+    ProperMateFamily,
     TransformedNested { round: usize },
 }
 
@@ -12689,7 +12859,13 @@ fn apply_final_supported_phased_overhang_proposals(
     kind: FinalSupportedPhasedOverhangKind,
 ) -> FinalSupportedPhasedOverhangApplyResult {
     let mut result = FinalSupportedPhasedOverhangApplyResult::default();
-    for (index, prefix, suffix) in proposals {
+    for FinalSupportedPhasedOverhangProposal {
+        index,
+        prefix,
+        suffix,
+        family_records,
+    } in proposals
+    {
         let prefix_sequence = prefix
             .as_ref()
             .map_or(&[][..], |choice| choice.extension.as_slice());
@@ -12742,6 +12918,15 @@ fn apply_final_supported_phased_overhang_proposals(
                 evidence("proper_mate_unique"),
                 record.name,
             )),
+            FinalSupportedPhasedOverhangKind::ProperMateFamily => {
+                record.header.push_str(&format!(
+                    " component_spanning_final_proper_mate_family_phased_overhang=1 \
+                     proper_mate_family_overhang_family_records={} {} original_record={}",
+                    family_records,
+                    evidence("proper_mate_family"),
+                    record.name,
+                ));
+            }
             FinalSupportedPhasedOverhangKind::TransformedNested { round } => {
                 record.header.push_str(&format!(
                     " component_spanning_final_transformed_nested_phased_overhang=1 \
@@ -13622,6 +13807,97 @@ fn extend_final_long_prefix_phased_overhangs(
             .redundant_filtered_records,
         transformed_nested_second_round_prefix_bases: transformed_nested_second_round.prefix_bases,
         transformed_nested_second_round_suffix_bases: transformed_nested_second_round.suffix_bases,
+    })
+}
+
+fn extend_final_proper_mate_family_phased_overhangs(
+    mut records: Vec<Record>,
+    left: &Path,
+    right: Option<&Path>,
+    revcomp_left: bool,
+    revcomp_right: bool,
+    k: usize,
+) -> Result<FinalProperMateFamilyPhasedOverhangResult> {
+    let Some(right) = right else {
+        return Ok(FinalProperMateFamilyPhasedOverhangResult {
+            records,
+            eligible_records: 0,
+            candidate_families: 0,
+            candidate_records: 0,
+            replaced_records: 0,
+            redundant_filtered_records: 0,
+            prefix_bases: 0,
+            suffix_bases: 0,
+        });
+    };
+    let eligible = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            (record
+                .header
+                .contains("component_spanning_proper_mate_selected=1")
+                && header_value(&record.header, "proper_mate_unique_support") == Some("0")
+                && final_proper_mate_unique_phased_overhang_source_matches_gene(record)
+                && !record
+                    .header
+                    .contains("component_spanning_final_incumbent_long_prefix_replacement=1")
+                && !record.header.contains(
+                    "component_spanning_final_incumbent_short_opposite_tip_replacement=1",
+                )
+                && !record
+                    .header
+                    .contains("component_spanning_final_candidate_terminal_replacement=1"))
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if eligible.is_empty() {
+        return Ok(FinalProperMateFamilyPhasedOverhangResult {
+            records,
+            eligible_records: 0,
+            candidate_families: 0,
+            candidate_records: 0,
+            replaced_records: 0,
+            redundant_filtered_records: 0,
+            prefix_bases: 0,
+            suffix_bases: 0,
+        });
+    }
+    let candidates = collect_final_long_prefix_phased_overhang_candidates(
+        &records,
+        &eligible,
+        left,
+        right,
+        revcomp_left,
+        revcomp_right,
+        k,
+    )?;
+    let (proposals, candidate_families) =
+        collect_final_proper_mate_family_phased_overhang_proposals(
+            &records,
+            &candidates,
+            &eligible,
+        );
+    let candidate_records = proposals.len();
+    let mut seen = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let applied = apply_final_supported_phased_overhang_proposals(
+        &mut records,
+        proposals,
+        &mut seen,
+        FinalSupportedPhasedOverhangKind::ProperMateFamily,
+    );
+    Ok(FinalProperMateFamilyPhasedOverhangResult {
+        records,
+        eligible_records: eligible.len(),
+        candidate_families,
+        candidate_records,
+        replaced_records: applied.replaced_records,
+        redundant_filtered_records: applied.redundant_filtered_records,
+        prefix_bases: applied.prefix_bases,
+        suffix_bases: applied.suffix_bases,
     })
 }
 
@@ -20994,6 +21270,32 @@ fn write_summary(
         component_spanning
             .final_proper_mate_unique_phased_overhang_suffix_bases
             .to_string(),
+        FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_FAMILY_RECORDS.to_string(),
+        FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_RAW_SUPPORT.to_string(),
+        FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_MATE_SUPPORT.to_string(),
+        FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_ADDED_BASES.to_string(),
+        FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MAX_ADDED_BASES.to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_candidate_families
+            .to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_candidate_records
+            .to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_replaced_records
+            .to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_redundant_filtered_records
+            .to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_proper_mate_family_phased_overhang_suffix_bases
+            .to_string(),
         FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_RAW_SUPPORT.to_string(),
         FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_COMPATIBLE_SUPPORT.to_string(),
         FINAL_TRANSFORMED_NESTED_PHASED_OVERHANG_MIN_MATE_SUPPORT.to_string(),
@@ -27292,6 +27594,117 @@ mod tests {
         assert_eq!(result.proper_mate_unique_eligible_records, 0);
         assert_eq!(result.proper_mate_unique_candidate_records, 0);
         assert_eq!(result.proper_mate_unique_replaced_records, 0);
+    }
+
+    #[test]
+    fn final_proper_mate_family_phased_overhang_requires_isoform_consensus() {
+        let mut state = 0xa617_4f39_u32;
+        let source = (0..220)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let records = (1..=2)
+            .map(|isoform| {
+                let mut sequence = source.clone();
+                sequence[isoform * 20] = if sequence[isoform * 20] == b'A' {
+                    b'C'
+                } else {
+                    b'A'
+                };
+                Record {
+                    name: format!("MinTx_c0_g1_i{isoform}"),
+                    header: format!(
+                        "MinTx_c0_g1_i{isoform} component_spanning_proper_mate_selected=1 \
+                         proper_mate_unique_support=0 \
+                         proper_mate_source_path=MinTx_c0_g1_i3+"
+                    ),
+                    seq: sequence,
+                    gene: "MinTx_c0_g1".to_string(),
+                    component: "MinTx_c0".to_string(),
+                    isoform,
+                }
+            })
+            .collect::<Vec<_>>();
+        let suffix = (0..93).map(|index| b"TGCA"[index % 4]).collect::<Vec<_>>();
+        let read = [source[source.len() - 50..].as_ref(), suffix.as_slice()].concat();
+        let mate = &source[90..150];
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock follows Unix epoch")
+            .as_nanos();
+        let left = std::env::temp_dir().join(format!(
+            "mintx-proper-mate-family-left-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        let right = std::env::temp_dir().join(format!(
+            "mintx-proper-mate-family-right-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        std::fs::write(
+            &left,
+            format!(">read\n{}\n", String::from_utf8_lossy(&read)),
+        )
+        .expect("write proper-mate family overhang read");
+        std::fs::write(
+            &right,
+            format!(">mate\n{}\n", String::from_utf8_lossy(mate)),
+        )
+        .expect("write proper-mate family overhang mate");
+
+        let result = extend_final_proper_mate_family_phased_overhangs(
+            records,
+            &left,
+            Some(&right),
+            false,
+            false,
+            9,
+        )
+        .expect("extend a proper-mate isoform family consensus");
+        std::fs::remove_file(left).expect("remove proper-mate family overhang read");
+        std::fs::remove_file(right).expect("remove proper-mate family overhang mate");
+
+        assert_eq!(result.eligible_records, 2);
+        assert_eq!(result.candidate_families, 1);
+        assert_eq!(result.candidate_records, 2);
+        assert_eq!(result.replaced_records, 2);
+        assert_eq!(result.redundant_filtered_records, 0);
+        assert_eq!(result.prefix_bases, 0);
+        assert_eq!(result.suffix_bases, 2 * suffix.len());
+        assert!(result.records.iter().all(|record| record
+            .header
+            .contains("component_spanning_final_proper_mate_family_phased_overhang=1")));
+        assert!(result
+            .records
+            .iter()
+            .all(|record| record.seq.ends_with(&suffix)));
+    }
+
+    #[test]
+    fn final_proper_mate_family_phased_overhang_rejects_short_or_conflicting_tails() {
+        let supported = FinalReadOverhangChoice {
+            extension: vec![b'A'; FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_ADDED_BASES],
+            raw_support: 1,
+            support: 1,
+            conflicts: 0,
+            mate_source_support: 1,
+        };
+        assert!(final_proper_mate_family_phased_overhang_choice_supported(
+            &supported
+        ));
+
+        let mut short = supported.clone();
+        short.extension.pop();
+        assert!(!final_proper_mate_family_phased_overhang_choice_supported(
+            &short
+        ));
+
+        let mut conflicting = supported;
+        conflicting.conflicts = 1;
+        assert!(!final_proper_mate_family_phased_overhang_choice_supported(
+            &conflicting
+        ));
     }
 
     #[test]
