@@ -366,6 +366,17 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_incumbent_read_overhang_extended_records",
     "component_spanning_final_incumbent_read_overhang_prefix_bases",
     "component_spanning_final_incumbent_read_overhang_suffix_bases",
+    "component_spanning_final_undercovered_gene_family_read_overhang_scan_passes",
+    "component_spanning_final_undercovered_gene_family_read_overhang_eligible_records",
+    "component_spanning_final_undercovered_gene_family_read_overhang_short_eligible_records",
+    "component_spanning_final_undercovered_gene_family_read_overhang_short_mate_activated_records",
+    "component_spanning_final_undercovered_gene_family_read_overhang_long_eligible_records",
+    "component_spanning_final_undercovered_gene_family_read_overhang_long_chain_records",
+    "component_spanning_final_undercovered_gene_family_read_overhang_long_chain_extra_prefix_bases",
+    "component_spanning_final_undercovered_gene_family_read_overhang_long_chain_extra_suffix_bases",
+    "component_spanning_final_undercovered_gene_family_read_overhang_extended_records",
+    "component_spanning_final_undercovered_gene_family_read_overhang_prefix_bases",
+    "component_spanning_final_undercovered_gene_family_read_overhang_suffix_bases",
     "component_spanning_proper_mate_singleton_tip_source1_short_ladders",
     "component_spanning_proper_mate_singleton_tip_source1_short_min_fractional_support",
     "component_spanning_proper_mate_singleton_tip_source1_short_max_fractional_support_exclusive",
@@ -1609,6 +1620,17 @@ struct ComponentSpanningStats {
     final_incumbent_read_overhang_long_chain_records: usize,
     final_incumbent_read_overhang_long_chain_extra_prefix_bases: usize,
     final_incumbent_read_overhang_long_chain_extra_suffix_bases: usize,
+    final_undercovered_gene_family_read_overhang_eligible_records: usize,
+    final_undercovered_gene_family_read_overhang_extended_records: usize,
+    final_undercovered_gene_family_read_overhang_prefix_bases: usize,
+    final_undercovered_gene_family_read_overhang_suffix_bases: usize,
+    final_undercovered_gene_family_read_overhang_scan_passes: usize,
+    final_undercovered_gene_family_read_overhang_short_eligible_records: usize,
+    final_undercovered_gene_family_read_overhang_short_mate_activated_records: usize,
+    final_undercovered_gene_family_read_overhang_long_eligible_records: usize,
+    final_undercovered_gene_family_read_overhang_long_chain_records: usize,
+    final_undercovered_gene_family_read_overhang_long_chain_extra_prefix_bases: usize,
+    final_undercovered_gene_family_read_overhang_long_chain_extra_suffix_bases: usize,
     proper_mate_singleton_tip_source1_short_candidate_variants: usize,
     proper_mate_singleton_tip_source1_short_accepted_variants: usize,
     proper_mate_singleton_tip_source1_short_records: usize,
@@ -2877,6 +2899,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             long_chain_extra_suffix_bases,
         } = extend_final_incumbent_read_overhangs(
             final_records,
+            None,
             &args.left,
             args.right.as_deref(),
             args.revcomp_left,
@@ -3263,6 +3286,67 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             component_spanning_stats.cross_group_rescue_candidates += candidates;
             component_spanning_stats.cross_group_rescue_explained_records += explained_records;
             component_spanning_stats.cross_group_rescue_added_bases += added_bases;
+        }
+        if !undercovered_genes.is_empty()
+            && args.component_spanning_final_incumbent_read_overhangs
+            && args.component_spanning_final_incumbent_read_overhang_max_iterations > 0
+        {
+            let FinalReadOverhangExtensionResult {
+                records: extended,
+                eligible_records,
+                extended_records,
+                prefix_bases,
+                suffix_bases,
+                scan_passes,
+                short_eligible_records,
+                short_mate_activated_records,
+                long_eligible_records,
+                long_chain_records,
+                long_chain_extra_prefix_bases,
+                long_chain_extra_suffix_bases,
+            } = extend_final_incumbent_read_overhangs(
+                final_records,
+                Some(&undercovered_genes),
+                &args.left,
+                args.right.as_deref(),
+                args.revcomp_left,
+                args.revcomp_right,
+                read_anchor_stats.observed_read_length,
+                args.k,
+                &component_read_kmer_counts,
+                args.component_spanning_final_incumbent_read_overhang_max_iterations,
+                args.component_spanning_final_incumbent_short_mate_read_overhangs,
+                args.component_spanning_final_incumbent_long_read_overhangs,
+            )?;
+            final_records = extended;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_eligible_records = eligible_records;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_extended_records = extended_records;
+            component_spanning_stats.final_undercovered_gene_family_read_overhang_prefix_bases =
+                prefix_bases;
+            component_spanning_stats.final_undercovered_gene_family_read_overhang_suffix_bases =
+                suffix_bases;
+            component_spanning_stats.final_undercovered_gene_family_read_overhang_scan_passes =
+                scan_passes;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_short_eligible_records =
+                short_eligible_records;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_short_mate_activated_records =
+                short_mate_activated_records;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_long_eligible_records =
+                long_eligible_records;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_long_chain_records =
+                long_chain_records;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_long_chain_extra_prefix_bases =
+                long_chain_extra_prefix_bases;
+            component_spanning_stats
+                .final_undercovered_gene_family_read_overhang_long_chain_extra_suffix_bases =
+                long_chain_extra_suffix_bases;
         }
     }
     let output_records = final_records.len();
@@ -12286,6 +12370,7 @@ fn trim_final_read_overhang_extension(
 #[allow(clippy::too_many_arguments)]
 fn extend_final_incumbent_read_overhangs(
     mut records: Vec<Record>,
+    eligible_undercovered_genes: Option<&BTreeSet<String>>,
     left: &Path,
     right: Option<&Path>,
     revcomp_left: bool,
@@ -12297,6 +12382,7 @@ fn extend_final_incumbent_read_overhangs(
     short_mate_read_overhangs: bool,
     long_read_overhangs: bool,
 ) -> Result<FinalReadOverhangExtensionResult> {
+    let undercovered_gene_family_scope = eligible_undercovered_genes.is_some();
     let min_record_bases = observed_read_length
         .saturating_add(CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_ANCHOR_BASES);
     let mut longest_by_gene = HashMap::<String, usize>::new();
@@ -12309,10 +12395,21 @@ fn extend_final_incumbent_read_overhangs(
     let native_longest = records
         .iter()
         .map(|record| {
-            observed_read_length > 0
-                && longest_by_gene.get(record.gene.as_str()) == Some(&record.seq.len())
-                && record.header.contains("component_spanning_selected=1")
-                && record.header.contains("selection_source=incumbent")
+            let longest = observed_read_length > 0
+                && longest_by_gene.get(record.gene.as_str()) == Some(&record.seq.len());
+            let eligible_source = if let Some(genes) = eligible_undercovered_genes {
+                genes.contains(&record.gene)
+                    && (record
+                        .header
+                        .contains("component_spanning_final_undercovered_gene_family_candidate=1")
+                        || record
+                            .header
+                            .contains("component_spanning_cross_group_rescue=1"))
+            } else {
+                record.header.contains("component_spanning_selected=1")
+                    && record.header.contains("selection_source=incumbent")
+            };
+            longest && eligible_source
         })
         .collect::<Vec<_>>();
     let initially_short = records
@@ -12485,8 +12582,13 @@ fn extend_final_incumbent_read_overhangs(
         .filter(|&index| iterations[index] > 0)
     {
         let record = &mut records[index];
+        let scope_marker = if undercovered_gene_family_scope {
+            "component_spanning_final_undercovered_gene_family_read_overhang=1"
+        } else {
+            "component_spanning_final_incumbent_read_overhang=1"
+        };
         record.header.push_str(&format!(
-            " component_spanning_final_incumbent_read_overhang=1 \
+            " {scope_marker} \
              read_overhang_anchor_bases={} read_overhang_min_record_bases={} \
              read_overhang_iterations={} read_overhang_prefix_bases={} \
              read_overhang_suffix_bases={} original_record={}",
@@ -18036,6 +18138,39 @@ fn write_summary(
         component_spanning
             .final_incumbent_read_overhang_suffix_bases
             .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_scan_passes
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_short_eligible_records
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_short_mate_activated_records
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_long_eligible_records
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_long_chain_records
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_long_chain_extra_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_long_chain_extra_suffix_bases
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_extended_records
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_undercovered_gene_family_read_overhang_suffix_bases
+            .to_string(),
         py_bool(args.component_spanning_proper_mate_singleton_tip_source1_short_ladders)
             .to_string(),
         CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT.to_string(),
@@ -22111,6 +22246,7 @@ mod tests {
             ..
         } = extend_final_incumbent_read_overhangs(
             original.clone(),
+            None,
             &path,
             None,
             false,
@@ -22142,6 +22278,100 @@ mod tests {
         assert!(records[0].header.contains("read_overhang_iterations=2"));
         for index in 1..records.len() {
             assert_eq!(records[index].seq, original[index].seq);
+        }
+    }
+
+    #[test]
+    fn final_undercovered_gene_family_read_overhang_is_scoped_and_labeled() {
+        let recovered = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1 component_spanning_final_undercovered_gene_family_candidate=1"
+                .to_string(),
+            seq: vec![b'A'; 200],
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let recovered_sibling = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2 component_spanning_cross_group_rescue=1".to_string(),
+            seq: vec![b'A'; 190],
+            gene: recovered.gene.clone(),
+            component: recovered.component.clone(),
+            isoform: 2,
+        };
+        let out_of_scope = Record {
+            name: "MinTx_c0_g2_i1".to_string(),
+            header: "MinTx_c0_g2_i1 component_spanning_final_undercovered_gene_family_candidate=1"
+                .to_string(),
+            seq: vec![b'A'; 200],
+            gene: "MinTx_c0_g2".to_string(),
+            component: recovered.component.clone(),
+            isoform: 1,
+        };
+        let incumbent = Record {
+            name: "MinTx_c0_g3_i1".to_string(),
+            header: "MinTx_c0_g3_i1 component_spanning_selected=1 selection_source=incumbent"
+                .to_string(),
+            seq: vec![b'A'; 200],
+            gene: "MinTx_c0_g3".to_string(),
+            component: recovered.component.clone(),
+            isoform: 1,
+        };
+        let mut read = vec![b'A'; 140];
+        read.extend_from_slice(&[b'C'; 10]);
+        let path = std::env::temp_dir().join(format!(
+            "mintx-undercovered-family-read-overhang-{}-{}.fa",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            format!(">read\n{}\n", String::from_utf8_lossy(&read)),
+        )
+        .expect("write undercovered-family overhang read");
+        let k = 3;
+        let mut solid = HashMap::<u64, u32>::new();
+        for window in read.windows(k) {
+            let encoded = dna::encode_kmer(window).expect("test read is DNA");
+            solid.insert(canonical_kmer_code(encoded, k), 2);
+        }
+        let original = vec![recovered, recovered_sibling, out_of_scope, incumbent];
+        let eligible_genes = BTreeSet::from(["MinTx_c0_g1".to_string()]);
+
+        let result = extend_final_incumbent_read_overhangs(
+            original.clone(),
+            Some(&eligible_genes),
+            &path,
+            None,
+            false,
+            false,
+            150,
+            k,
+            &solid,
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            false,
+        )
+        .expect("extend recovered undercovered family");
+        std::fs::remove_file(path).expect("remove undercovered-family overhang read");
+
+        assert_eq!(result.eligible_records, 1);
+        assert_eq!(result.extended_records, 1);
+        assert_eq!(result.prefix_bases, 0);
+        assert_eq!(result.suffix_bases, 10);
+        assert_eq!(result.records[0].seq.len(), 210);
+        assert!(result.records[0]
+            .header
+            .contains("component_spanning_final_undercovered_gene_family_read_overhang=1"));
+        assert!(!result.records[0]
+            .header
+            .contains("component_spanning_final_incumbent_read_overhang=1"));
+        for index in 1..original.len() {
+            assert_eq!(result.records[index].seq, original[index].seq);
         }
     }
 
@@ -22186,6 +22416,7 @@ mod tests {
 
         let result = extend_final_incumbent_read_overhangs(
             vec![record],
+            None,
             &path,
             None,
             false,
@@ -22253,6 +22484,7 @@ mod tests {
 
         let conservative = extend_final_incumbent_read_overhangs(
             vec![record.clone()],
+            None,
             &path,
             None,
             false,
@@ -22267,6 +22499,7 @@ mod tests {
         .expect("apply conservative long-incumbent cap");
         let extended = extend_final_incumbent_read_overhangs(
             vec![record],
+            None,
             &path,
             None,
             false,
@@ -24316,6 +24549,7 @@ mod tests {
             ..
         } = extend_final_incumbent_read_overhangs(
             original.clone(),
+            None,
             &left,
             Some(&right),
             false,
