@@ -1666,6 +1666,7 @@ enum FinalReadOverhangScope<'a> {
 
 struct FinalLongPrefixPhasedOverhangResult {
     records: Vec<Record>,
+    proper_mate_family_deferred_proposals: Vec<DeferredFinalProperMateFamilyPhasedOverhangProposal>,
     eligible_records: usize,
     candidate_sides: usize,
     replaced_records: usize,
@@ -1721,6 +1722,16 @@ struct FinalProperMateFamilyPhasedOverhangResult {
     redundant_filtered_records: usize,
     prefix_bases: usize,
     suffix_bases: usize,
+}
+
+#[derive(Clone)]
+struct DeferredFinalProperMateFamilyPhasedOverhangProposal {
+    record_name: String,
+    original_sequence: Vec<u8>,
+    gene: String,
+    source_path: String,
+    prefix: bool,
+    choice: FinalReadOverhangChoice,
 }
 
 struct FinalSupportedPhasedOverhangProposal {
@@ -3235,6 +3246,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.final_incumbent_read_overhang_long_chain_extra_suffix_bases =
             long_chain_extra_suffix_bases;
     }
+    let mut deferred_final_proper_mate_family_phased_overhangs = Vec::new();
     // Run this replacement after all rejection stages so the completed incumbent is not
     // mistaken for an extra unphased candidate by the earlier family filters.
     if args.component_spanning_final_incumbent_dominant_terminal_variants {
@@ -3285,6 +3297,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
 
         let FinalLongPrefixPhasedOverhangResult {
             records: extended,
+            proper_mate_family_deferred_proposals,
             eligible_records,
             candidate_sides,
             replaced_records,
@@ -3329,6 +3342,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             args.k,
         )?;
         final_records = extended;
+        deferred_final_proper_mate_family_phased_overhangs = proper_mate_family_deferred_proposals;
         component_spanning_stats.final_long_prefix_phased_overhang_eligible_records =
             eligible_records;
         component_spanning_stats.final_long_prefix_phased_overhang_candidate_sides =
@@ -3846,14 +3860,10 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             redundant_filtered_records,
             prefix_bases,
             suffix_bases,
-        } = extend_final_proper_mate_family_phased_overhangs(
+        } = apply_deferred_final_proper_mate_family_phased_overhangs(
             final_records,
-            &args.left,
-            args.right.as_deref(),
-            args.revcomp_left,
-            args.revcomp_right,
-            args.k,
-        )?;
+            deferred_final_proper_mate_family_phased_overhangs,
+        );
         final_records = extended;
         component_spanning_stats.final_proper_mate_family_phased_overhang_eligible_records =
             eligible_records;
@@ -12403,6 +12413,23 @@ fn final_proper_mate_unique_phased_overhang_source_matches_gene(record: &Record)
         })
 }
 
+fn final_proper_mate_family_phased_overhang_record_eligible(record: &Record) -> bool {
+    record
+        .header
+        .contains("component_spanning_proper_mate_selected=1")
+        && header_value(&record.header, "proper_mate_unique_support") == Some("0")
+        && final_proper_mate_unique_phased_overhang_source_matches_gene(record)
+        && !record
+            .header
+            .contains("component_spanning_final_incumbent_long_prefix_replacement=1")
+        && !record
+            .header
+            .contains("component_spanning_final_incumbent_short_opposite_tip_replacement=1")
+        && !record
+            .header
+            .contains("component_spanning_final_candidate_terminal_replacement=1")
+}
+
 fn final_read_overhang_extensions_compatible(left: &[u8], right: &[u8], prefix: bool) -> bool {
     if prefix {
         left.ends_with(right) || right.ends_with(left)
@@ -12731,11 +12758,11 @@ fn collect_final_proper_mate_unique_phased_overhang_proposals(
     proposals
 }
 
-fn collect_final_proper_mate_family_phased_overhang_proposals(
+fn collect_deferred_final_proper_mate_family_phased_overhang_proposals(
     records: &[Record],
     candidates: &[FinalReadOverhangCandidates],
     eligible: &[usize],
-) -> (Vec<FinalSupportedPhasedOverhangProposal>, usize) {
+) -> Vec<DeferredFinalProperMateFamilyPhasedOverhangProposal> {
     type FamilyKey = (String, String, bool, Vec<u8>);
     let mut groups = HashMap::<FamilyKey, Vec<(usize, FinalReadOverhangChoice)>>::new();
     for index in eligible.iter().copied() {
@@ -12775,13 +12802,11 @@ fn collect_final_proper_mate_family_phased_overhang_proposals(
         }
     }
 
-    let mut candidate_families = 0_usize;
     let mut by_record = BTreeMap::<usize, Vec<(bool, FinalReadOverhangChoice, usize)>>::new();
     for ((_, _, prefix, _), group) in groups {
         if group.len() < FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_FAMILY_RECORDS {
             continue;
         }
-        candidate_families += 1;
         let family_records = group.len();
         for (index, choice) in group {
             by_record
@@ -12791,22 +12816,25 @@ fn collect_final_proper_mate_family_phased_overhang_proposals(
         }
     }
 
-    let proposals = by_record
+    by_record
         .into_iter()
         .filter_map(|(index, mut sides)| {
             if sides.len() != 1 {
                 return None;
             }
-            let (prefix, choice, family_records) = sides.pop().expect("one family side");
-            Some(FinalSupportedPhasedOverhangProposal {
-                index,
-                prefix: prefix.then_some(choice.clone()),
-                suffix: (!prefix).then_some(choice),
-                family_records,
+            let (prefix, choice, _) = sides.pop().expect("one family side");
+            Some(DeferredFinalProperMateFamilyPhasedOverhangProposal {
+                record_name: records[index].name.clone(),
+                original_sequence: records[index].seq.clone(),
+                gene: records[index].gene.clone(),
+                source_path: header_value(&records[index].header, "proper_mate_source_path")
+                    .expect("family overhang eligibility requires a source path")
+                    .to_string(),
+                prefix,
+                choice,
             })
         })
-        .collect();
-    (proposals, candidate_families)
+        .collect()
 }
 
 fn final_proper_mate_family_phased_overhang_choice_supported(
@@ -13353,6 +13381,7 @@ fn extend_final_long_prefix_phased_overhangs(
     let Some(right) = right else {
         return Ok(FinalLongPrefixPhasedOverhangResult {
             records,
+            proper_mate_family_deferred_proposals: Vec::new(),
             eligible_records: 0,
             candidate_sides: 0,
             replaced_records: 0,
@@ -13457,13 +13486,22 @@ fn extend_final_long_prefix_phased_overhangs(
             .then_some(index)
         })
         .collect::<Vec<_>>();
+    let proper_mate_family_eligible = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            final_proper_mate_family_phased_overhang_record_eligible(record).then_some(index)
+        })
+        .collect::<Vec<_>>();
     if eligible.is_empty()
         && selected_two_sided_eligible.is_empty()
         && proper_mate_unique_eligible.is_empty()
+        && proper_mate_family_eligible.is_empty()
         && transformed_nested_eligible.is_empty()
     {
         return Ok(FinalLongPrefixPhasedOverhangResult {
             records,
+            proper_mate_family_deferred_proposals: Vec::new(),
             eligible_records: 0,
             candidate_sides: 0,
             replaced_records: 0,
@@ -13506,6 +13544,7 @@ fn extend_final_long_prefix_phased_overhangs(
         .iter()
         .chain(&selected_two_sided_eligible)
         .chain(&proper_mate_unique_eligible)
+        .chain(&proper_mate_family_eligible)
         .chain(&transformed_nested_eligible)
         .copied()
         .collect::<Vec<_>>();
@@ -13576,6 +13615,12 @@ fn extend_final_long_prefix_phased_overhangs(
         &candidates,
         &proper_mate_unique_eligible,
     );
+    let proper_mate_family_deferred_proposals =
+        collect_deferred_final_proper_mate_family_phased_overhang_proposals(
+            &records,
+            &candidates,
+            &proper_mate_family_eligible,
+        );
     let selected_two_sided_candidate_records = selected_two_sided_proposals.len();
     let selected_strong_candidate_records = selected_strong_proposals.len();
     let transformed_nested_candidate_records = transformed_nested_proposals.len();
@@ -13768,6 +13813,7 @@ fn extend_final_long_prefix_phased_overhangs(
     }
     Ok(FinalLongPrefixPhasedOverhangResult {
         records,
+        proper_mate_family_deferred_proposals,
         eligible_records: eligible.len(),
         candidate_sides,
         replaced_records,
@@ -13810,74 +13856,88 @@ fn extend_final_long_prefix_phased_overhangs(
     })
 }
 
-fn extend_final_proper_mate_family_phased_overhangs(
+fn apply_deferred_final_proper_mate_family_phased_overhangs(
     mut records: Vec<Record>,
-    left: &Path,
-    right: Option<&Path>,
-    revcomp_left: bool,
-    revcomp_right: bool,
-    k: usize,
-) -> Result<FinalProperMateFamilyPhasedOverhangResult> {
-    let Some(right) = right else {
-        return Ok(FinalProperMateFamilyPhasedOverhangResult {
+    deferred: Vec<DeferredFinalProperMateFamilyPhasedOverhangProposal>,
+) -> FinalProperMateFamilyPhasedOverhangResult {
+    let eligible_records = records
+        .iter()
+        .filter(|record| final_proper_mate_family_phased_overhang_record_eligible(record))
+        .count();
+    if eligible_records == 0 || deferred.is_empty() {
+        return FinalProperMateFamilyPhasedOverhangResult {
             records,
-            eligible_records: 0,
+            eligible_records,
             candidate_families: 0,
             candidate_records: 0,
             replaced_records: 0,
             redundant_filtered_records: 0,
             prefix_bases: 0,
             suffix_bases: 0,
-        });
-    };
-    let eligible = records
+        };
+    }
+
+    type FamilyKey = (String, String, bool, Vec<u8>);
+    let record_indices = records
         .iter()
         .enumerate()
-        .filter_map(|(index, record)| {
-            (record
-                .header
-                .contains("component_spanning_proper_mate_selected=1")
-                && header_value(&record.header, "proper_mate_unique_support") == Some("0")
-                && final_proper_mate_unique_phased_overhang_source_matches_gene(record)
-                && !record
-                    .header
-                    .contains("component_spanning_final_incumbent_long_prefix_replacement=1")
-                && !record.header.contains(
-                    "component_spanning_final_incumbent_short_opposite_tip_replacement=1",
-                )
-                && !record
-                    .header
-                    .contains("component_spanning_final_candidate_terminal_replacement=1"))
-            .then_some(index)
+        .map(|(index, record)| (record.name.clone(), index))
+        .collect::<HashMap<_, _>>();
+    let mut surviving = HashMap::<FamilyKey, Vec<(usize, FinalReadOverhangChoice)>>::new();
+    for proposal in deferred {
+        let Some(&index) = record_indices.get(&proposal.record_name) else {
+            continue;
+        };
+        let record = &records[index];
+        if record.seq != proposal.original_sequence
+            || record.gene != proposal.gene
+            || header_value(&record.header, "proper_mate_source_path")
+                != Some(proposal.source_path.as_str())
+            || !final_proper_mate_family_phased_overhang_record_eligible(record)
+        {
+            continue;
+        }
+        surviving
+            .entry((
+                proposal.gene,
+                proposal.source_path,
+                proposal.prefix,
+                proposal.choice.extension.clone(),
+            ))
+            .or_default()
+            .push((index, proposal.choice));
+    }
+
+    let mut candidate_families = 0_usize;
+    let mut by_record = BTreeMap::<usize, Vec<(bool, FinalReadOverhangChoice, usize)>>::new();
+    for ((_, _, prefix, _), family) in surviving {
+        if family.len() < FINAL_PROPER_MATE_FAMILY_PHASED_OVERHANG_MIN_FAMILY_RECORDS {
+            continue;
+        }
+        candidate_families += 1;
+        let family_records = family.len();
+        for (index, choice) in family {
+            by_record
+                .entry(index)
+                .or_default()
+                .push((prefix, choice, family_records));
+        }
+    }
+    let proposals = by_record
+        .into_iter()
+        .filter_map(|(index, mut sides)| {
+            if sides.len() != 1 {
+                return None;
+            }
+            let (prefix, choice, family_records) = sides.pop().expect("one family side");
+            Some(FinalSupportedPhasedOverhangProposal {
+                index,
+                prefix: prefix.then_some(choice.clone()),
+                suffix: (!prefix).then_some(choice),
+                family_records,
+            })
         })
         .collect::<Vec<_>>();
-    if eligible.is_empty() {
-        return Ok(FinalProperMateFamilyPhasedOverhangResult {
-            records,
-            eligible_records: 0,
-            candidate_families: 0,
-            candidate_records: 0,
-            replaced_records: 0,
-            redundant_filtered_records: 0,
-            prefix_bases: 0,
-            suffix_bases: 0,
-        });
-    }
-    let candidates = collect_final_long_prefix_phased_overhang_candidates(
-        &records,
-        &eligible,
-        left,
-        right,
-        revcomp_left,
-        revcomp_right,
-        k,
-    )?;
-    let (proposals, candidate_families) =
-        collect_final_proper_mate_family_phased_overhang_proposals(
-            &records,
-            &candidates,
-            &eligible,
-        );
     let candidate_records = proposals.len();
     let mut seen = records
         .iter()
@@ -13889,16 +13949,16 @@ fn extend_final_proper_mate_family_phased_overhangs(
         &mut seen,
         FinalSupportedPhasedOverhangKind::ProperMateFamily,
     );
-    Ok(FinalProperMateFamilyPhasedOverhangResult {
+    FinalProperMateFamilyPhasedOverhangResult {
         records,
-        eligible_records: eligible.len(),
+        eligible_records,
         candidate_families,
         candidate_records,
         replaced_records: applied.replaced_records,
         redundant_filtered_records: applied.redundant_filtered_records,
         prefix_bases: applied.prefix_bases,
         suffix_bases: applied.suffix_bases,
-    })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -27653,7 +27713,7 @@ mod tests {
         )
         .expect("write proper-mate family overhang mate");
 
-        let result = extend_final_proper_mate_family_phased_overhangs(
+        let staged = extend_final_long_prefix_phased_overhangs(
             records,
             &left,
             Some(&right),
@@ -27661,7 +27721,24 @@ mod tests {
             false,
             9,
         )
-        .expect("extend a proper-mate isoform family consensus");
+        .expect("collect a proper-mate isoform family consensus");
+        let mut changed_records = staged.records.clone();
+        changed_records[1].seq[0] = if changed_records[1].seq[0] == b'A' {
+            b'C'
+        } else {
+            b'A'
+        };
+        let skipped = apply_deferred_final_proper_mate_family_phased_overhangs(
+            changed_records,
+            staged.proper_mate_family_deferred_proposals.clone(),
+        );
+        assert_eq!(skipped.candidate_families, 0);
+        assert_eq!(skipped.replaced_records, 0);
+
+        let result = apply_deferred_final_proper_mate_family_phased_overhangs(
+            staged.records,
+            staged.proper_mate_family_deferred_proposals,
+        );
         std::fs::remove_file(left).expect("remove proper-mate family overhang read");
         std::fs::remove_file(right).expect("remove proper-mate family overhang mate");
 
