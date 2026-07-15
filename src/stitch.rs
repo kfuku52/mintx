@@ -19733,7 +19733,7 @@ fn append_final_unselected_assigned_read_unitigs(
         return records;
     }
 
-    let covered_kmers = records
+    let mut covered_kmers = records
         .iter()
         .flat_map(|record| canonical_kmers_sorted(&record.seq, k))
         .collect::<HashSet<_>>();
@@ -19773,6 +19773,7 @@ fn append_final_unselected_assigned_read_unitigs(
         stats.final_unselected_assigned_read_unitig_added_records += 1;
         stats.final_unselected_assigned_read_unitig_added_bases += unitig.seq.len();
         stats.final_unselected_assigned_read_unitig_added_novel_kmers += novel_kmers;
+        covered_kmers.extend(kmers);
     }
     records
 }
@@ -29894,11 +29895,64 @@ mod tests {
         );
         assert_eq!(
             stats.final_unselected_assigned_read_unitig_eligible_candidates,
-            2
+            1
         );
         assert_eq!(stats.final_unselected_assigned_read_unitig_added_records, 1);
         assert_eq!(stats.final_unselected_assigned_read_unitig_added_bases, 100);
         assert!(stats.final_unselected_assigned_read_unitig_added_novel_kmers >= 50);
+    }
+
+    #[test]
+    fn unselected_assigned_read_unitig_updates_novelty_within_batch() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let first = pseudo_bases(887, 120);
+        let mut mostly_covered = first[40..].to_vec();
+        mostly_covered.extend_from_slice(&pseudo_bases(907, 40));
+        let assigned = [
+            VirtualSpanningRecord {
+                name: "MinTx_c0_read_unitig1".to_string(),
+                component: "MinTx_c0".to_string(),
+                seq: first.clone(),
+            },
+            VirtualSpanningRecord {
+                name: "MinTx_c0_read_unitig2".to_string(),
+                component: "MinTx_c0".to_string(),
+                seq: mostly_covered,
+            },
+        ];
+        let incumbent = Record {
+            name: "MinTx_c5_g1_i1".to_string(),
+            header: "MinTx_c5_g1_i1".to_string(),
+            seq: pseudo_bases(911, 160),
+            gene: "MinTx_c5_g1".to_string(),
+            component: "MinTx_c5".to_string(),
+            isoform: 1,
+        };
+        let mut stats = ComponentSpanningStats::default();
+        let records = append_final_unselected_assigned_read_unitigs(
+            vec![incumbent],
+            &assigned,
+            11,
+            &mut stats,
+        );
+
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[1].seq, first);
+        assert_eq!(
+            stats.final_unselected_assigned_read_unitig_eligible_candidates,
+            1
+        );
+        assert_eq!(stats.final_unselected_assigned_read_unitig_added_records, 1);
     }
 
     #[test]
