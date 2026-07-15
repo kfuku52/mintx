@@ -51,6 +51,9 @@ const FINAL_UNASSIGNED_UNITIG_GENE_MIN_NOVEL_KMERS: usize = 8;
 const FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_PERCENT: usize = 80;
 const FINAL_UNASSIGNED_UNITIG_GENE_MIN_MARGIN_PERCENT: usize = 90;
 const FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_RUN_READ_LENGTHS: usize = 3;
+const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_NOVEL_KMERS: usize = 50;
+const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS: usize = 3;
+const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT: usize = 80;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -716,6 +719,13 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_unassigned_unitig_gene_added_records",
     "component_spanning_final_unassigned_unitig_gene_added_bases",
     "component_spanning_final_unassigned_unitig_gene_added_novel_kmers",
+    "component_spanning_final_assigned_unitig_terminal_union_structural_candidates",
+    "component_spanning_final_assigned_unitig_terminal_union_eligible_candidates",
+    "component_spanning_final_assigned_unitig_terminal_union_ambiguous_filtered_candidates",
+    "component_spanning_final_assigned_unitig_terminal_union_added_records",
+    "component_spanning_final_assigned_unitig_terminal_union_added_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_prefix_bases",
+    "component_spanning_final_assigned_unitig_terminal_union_suffix_bases",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1656,6 +1666,13 @@ struct ComponentSpanningStats {
     final_unassigned_unitig_gene_added_records: usize,
     final_unassigned_unitig_gene_added_bases: usize,
     final_unassigned_unitig_gene_added_novel_kmers: usize,
+    final_assigned_unitig_terminal_union_structural_candidates: usize,
+    final_assigned_unitig_terminal_union_eligible_candidates: usize,
+    final_assigned_unitig_terminal_union_ambiguous_filtered_candidates: usize,
+    final_assigned_unitig_terminal_union_added_records: usize,
+    final_assigned_unitig_terminal_union_added_bases: usize,
+    final_assigned_unitig_terminal_union_prefix_bases: usize,
+    final_assigned_unitig_terminal_union_suffix_bases: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -17280,6 +17297,83 @@ struct FinalUnassignedUnitigGeneProposal {
     shared_run: usize,
 }
 
+struct FinalAssignedUnitigTerminalUnion {
+    seq: Vec<u8>,
+    donor: String,
+    donor_reverse: bool,
+    prefix: bool,
+    overlap: usize,
+    added_bases: usize,
+}
+
+fn select_final_assigned_unitig_terminal_union(
+    records: &[Record],
+    target: &[u8],
+    gene: &str,
+    observed_read_length: usize,
+) -> (Option<FinalAssignedUnitigTerminalUnion>, bool) {
+    let minimum_overlap = observed_read_length
+        .saturating_mul(FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS)
+        .max(1);
+    let mut proposals = Vec::<FinalAssignedUnitigTerminalUnion>::new();
+    for donor in records.iter().filter(|record| record.gene == gene) {
+        let reverse = dna::revcomp(&donor.seq);
+        for (oriented, donor_reverse) in [(&donor.seq, false), (&reverse, true)] {
+            for prefix in [true, false] {
+                let overlap = if prefix {
+                    suffix_prefix_overlap(oriented, target, minimum_overlap)
+                } else {
+                    suffix_prefix_overlap(target, oriented, minimum_overlap)
+                };
+                if overlap == 0
+                    || overlap.saturating_mul(100)
+                        < target.len().saturating_mul(
+                            FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT,
+                        )
+                {
+                    continue;
+                }
+                let added_bases = oriented.len().saturating_sub(overlap);
+                if added_bases == 0 {
+                    continue;
+                }
+                let mut seq = Vec::with_capacity(target.len() + added_bases);
+                if prefix {
+                    seq.extend_from_slice(oriented);
+                    seq.extend_from_slice(&target[overlap..]);
+                } else {
+                    seq.extend_from_slice(target);
+                    seq.extend_from_slice(&oriented[overlap..]);
+                }
+                proposals.push(FinalAssignedUnitigTerminalUnion {
+                    seq,
+                    donor: donor.name.clone(),
+                    donor_reverse,
+                    prefix,
+                    overlap,
+                    added_bases,
+                });
+            }
+        }
+    }
+    let Some(maximum_overlap) = proposals.iter().map(|proposal| proposal.overlap).max() else {
+        return (None, false);
+    };
+    let mut best_by_sequence = BTreeMap::<Vec<u8>, FinalAssignedUnitigTerminalUnion>::new();
+    for proposal in proposals
+        .into_iter()
+        .filter(|proposal| proposal.overlap == maximum_overlap)
+    {
+        best_by_sequence
+            .entry(canonical_sequence(&proposal.seq))
+            .or_insert(proposal);
+    }
+    if best_by_sequence.len() != 1 {
+        return (None, true);
+    }
+    (best_by_sequence.into_values().next(), false)
+}
+
 fn longest_shared_kmer_run_bases(sequence: &[u8], covered: &HashSet<u64>, k: usize) -> usize {
     if k == 0 || sequence.len() < k {
         return 0;
@@ -17457,6 +17551,23 @@ fn append_final_unassigned_unitig_gene_recoveries(
         if !seen_sequences.insert(canonical_sequence(&candidate.seq)) {
             continue;
         }
+        let terminal_union =
+            if proposal.novel_kmers >= FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_NOVEL_KMERS {
+                stats.final_assigned_unitig_terminal_union_structural_candidates += 1;
+                let (terminal_union, ambiguous) = select_final_assigned_unitig_terminal_union(
+                    &final_records,
+                    &candidate.seq,
+                    &proposal.gene,
+                    observed_read_length,
+                );
+                stats.final_assigned_unitig_terminal_union_ambiguous_filtered_candidates +=
+                    usize::from(ambiguous);
+                stats.final_assigned_unitig_terminal_union_eligible_candidates +=
+                    usize::from(terminal_union.is_some());
+                terminal_union
+            } else {
+                None
+            };
         let isoform = final_records
             .iter()
             .filter(|record| record.gene == proposal.gene)
@@ -17483,13 +17594,59 @@ fn append_final_unassigned_unitig_gene_recoveries(
                 support.raw,
             ),
             seq: candidate.seq.clone(),
-            gene: proposal.gene,
+            gene: proposal.gene.clone(),
             component: candidate.component.clone(),
             isoform,
         });
         stats.final_unassigned_unitig_gene_added_records += 1;
         stats.final_unassigned_unitig_gene_added_bases += candidate.seq.len();
         stats.final_unassigned_unitig_gene_added_novel_kmers += proposal.novel_kmers;
+        let Some(terminal_union) = terminal_union else {
+            continue;
+        };
+        if !seen_sequences.insert(canonical_sequence(&terminal_union.seq)) {
+            continue;
+        }
+        let union_isoform = isoform + 1;
+        let union_name = format!("{}_i{union_isoform}", proposal.gene);
+        final_records.push(Record {
+            name: union_name.clone(),
+            header: format!(
+                "{union_name} component_spanning_final_assigned_unitig_terminal_union=1 \
+                 assigned_unitig_terminal_union_target={name} \
+                 assigned_unitig_terminal_union_donor={} \
+                 assigned_unitig_terminal_union_donor_orientation={} \
+                 assigned_unitig_terminal_union_side={} \
+                 assigned_unitig_terminal_union_overlap={} \
+                 assigned_unitig_terminal_union_added_bases={} \
+                 assigned_unitig_terminal_union_novel_kmers={}",
+                terminal_union.donor,
+                if terminal_union.donor_reverse {
+                    "-"
+                } else {
+                    "+"
+                },
+                if terminal_union.prefix {
+                    "prefix"
+                } else {
+                    "suffix"
+                },
+                terminal_union.overlap,
+                terminal_union.added_bases,
+                proposal.novel_kmers,
+            ),
+            seq: terminal_union.seq.clone(),
+            gene: proposal.gene,
+            component: candidate.component.clone(),
+            isoform: union_isoform,
+        });
+        stats.final_assigned_unitig_terminal_union_added_records += 1;
+        stats.final_assigned_unitig_terminal_union_added_bases += terminal_union.seq.len();
+        if terminal_union.prefix {
+            stats.final_assigned_unitig_terminal_union_prefix_bases += terminal_union.added_bases;
+        } else {
+            stats.final_assigned_unitig_terminal_union_suffix_bases += terminal_union.added_bases;
+        }
     }
     final_records
 }
@@ -19578,6 +19735,27 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_unassigned_unitig_gene_added_novel_kmers
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_ambiguous_filtered_candidates
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_added_records
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_added_bases
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_assigned_unitig_terminal_union_suffix_bases
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -26324,6 +26502,82 @@ mod tests {
         assert_eq!(stats.final_unassigned_unitig_gene_added_records, 1);
         assert_eq!(stats.final_unassigned_unitig_gene_added_bases, 540);
         assert!(stats.final_unassigned_unitig_gene_added_novel_kmers >= 8);
+    }
+
+    #[test]
+    fn high_novel_assigned_unitig_adds_an_unambiguous_terminal_union() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let prefix = pseudo_bases(503, 300);
+        let shared = pseudo_bases(509, 500);
+        let suffix = pseudo_bases(521, 100);
+        let mut donor = prefix.clone();
+        donor.extend_from_slice(&shared);
+        let mut candidate_sequence = shared.clone();
+        candidate_sequence.extend_from_slice(&suffix);
+        let mut expected_union = prefix;
+        expected_union.extend_from_slice(&shared);
+        expected_union.extend_from_slice(&suffix);
+        let incumbent = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: donor,
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let candidate = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: candidate_sequence.clone(),
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_read_unitig2+".to_string(),
+            ],
+        };
+        let mut stats = ComponentSpanningStats::default();
+        let records = append_final_unassigned_unitig_gene_recoveries(
+            vec![incumbent],
+            &[candidate],
+            &[ProperMateSupport {
+                raw: 5,
+                unique: 0,
+                fractional: 0,
+            }],
+            &[None],
+            100,
+            25,
+            &mut stats,
+        );
+
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[1].name, "MinTx_c0_g1_i2");
+        assert_eq!(records[1].seq, candidate_sequence);
+        assert_eq!(records[2].name, "MinTx_c0_g1_i3");
+        assert_eq!(records[2].seq, expected_union);
+        assert!(records[2]
+            .header
+            .contains("component_spanning_final_assigned_unitig_terminal_union=1"));
+        assert_eq!(
+            stats.final_assigned_unitig_terminal_union_structural_candidates,
+            1
+        );
+        assert_eq!(
+            stats.final_assigned_unitig_terminal_union_eligible_candidates,
+            1
+        );
+        assert_eq!(stats.final_assigned_unitig_terminal_union_added_records, 1);
+        assert_eq!(stats.final_assigned_unitig_terminal_union_added_bases, 900);
+        assert_eq!(stats.final_assigned_unitig_terminal_union_prefix_bases, 300);
+        assert_eq!(stats.final_assigned_unitig_terminal_union_suffix_bases, 0);
     }
 
     #[test]
