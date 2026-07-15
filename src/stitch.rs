@@ -777,6 +777,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_mate_linked_orphan_unitig_added_records",
     "component_spanning_final_mate_linked_orphan_unitig_added_bases",
     "component_spanning_final_mate_linked_orphan_unitig_added_novel_kmers",
+    "component_spanning_final_unassigned_orphan_unitig_added_records",
+    "component_spanning_final_unassigned_orphan_unitig_added_bases",
+    "component_spanning_final_unassigned_orphan_unitig_added_novel_kmers",
     "component_spanning_final_mate_linked_orphan_subk_overlap_min_bases",
     "component_spanning_final_mate_linked_orphan_subk_overlap_long_family_min_bases",
     "component_spanning_final_mate_linked_orphan_subk_overlap_sparse_family_max_records",
@@ -1775,6 +1778,9 @@ struct ComponentSpanningStats {
     final_mate_linked_orphan_unitig_added_records: usize,
     final_mate_linked_orphan_unitig_added_bases: usize,
     final_mate_linked_orphan_unitig_added_novel_kmers: usize,
+    final_unassigned_orphan_unitig_added_records: usize,
+    final_unassigned_orphan_unitig_added_bases: usize,
+    final_unassigned_orphan_unitig_added_novel_kmers: usize,
     final_mate_linked_orphan_subk_overlap_candidate_records: usize,
     final_mate_linked_orphan_subk_overlap_unique_best_records: usize,
     final_mate_linked_orphan_subk_overlap_eligible_records: usize,
@@ -18407,6 +18413,10 @@ fn append_final_mate_linked_orphan_unitigs(
     }
     stats.final_mate_linked_orphan_unitig_eligible_genes = families.len();
 
+    let mut seen_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
     for (gene, family) in families {
         let (proposal_index, best_support, second_support) = family
             .into_iter()
@@ -18449,9 +18459,42 @@ fn append_final_mate_linked_orphan_unitigs(
             component: parse_component(&gene),
             isoform,
         });
+        seen_sequences.insert(canonical_sequence(&proposal.seq));
         stats.final_mate_linked_orphan_unitig_added_records += 1;
         stats.final_mate_linked_orphan_unitig_added_bases += proposal.seq.len();
         stats.final_mate_linked_orphan_unitig_added_novel_kmers += proposal.novel_kmers;
+    }
+
+    let mut next_component = records
+        .iter()
+        .filter_map(|record| record.component.strip_prefix("MinTx_c"))
+        .filter_map(|suffix| suffix.parse::<usize>().ok())
+        .max()
+        .map_or(0, |index| index.saturating_add(1));
+    for proposal in &proposals {
+        if !seen_sequences.insert(canonical_sequence(&proposal.seq)) {
+            continue;
+        }
+        let component = format!("MinTx_c{next_component}");
+        next_component = next_component.saturating_add(1);
+        let gene = format!("{component}_g1");
+        let name = format!("{gene}_i1");
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_unassigned_orphan_unitig=1 \
+                 unassigned_orphan_unitig_index={} unassigned_orphan_unitig_novel_kmers={}",
+                proposal.orphan_index + 1,
+                proposal.novel_kmers,
+            ),
+            seq: proposal.seq.clone(),
+            gene,
+            component,
+            isoform: 1,
+        });
+        stats.final_unassigned_orphan_unitig_added_records += 1;
+        stats.final_unassigned_orphan_unitig_added_bases += proposal.seq.len();
+        stats.final_unassigned_orphan_unitig_added_novel_kmers += proposal.novel_kmers;
     }
     Ok(records)
 }
@@ -21161,6 +21204,15 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_mate_linked_orphan_unitig_added_novel_kmers
+            .to_string(),
+        component_spanning
+            .final_unassigned_orphan_unitig_added_records
+            .to_string(),
+        component_spanning
+            .final_unassigned_orphan_unitig_added_bases
+            .to_string(),
+        component_spanning
+            .final_unassigned_orphan_unitig_added_novel_kmers
             .to_string(),
         FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES.to_string(),
         FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES.to_string(),
@@ -28379,7 +28431,7 @@ mod tests {
     }
 
     #[test]
-    fn mate_linked_orphan_unitig_requires_support_and_gene_margin() {
+    fn mate_linked_orphan_unitig_keeps_unassigned_candidates_independent() {
         fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
             (0..len)
                 .map(|_| {
@@ -28459,7 +28511,7 @@ mod tests {
         let mut stats = ComponentSpanningStats::default();
         let records = append_final_mate_linked_orphan_unitigs(
             vec![record("MinTx_c0_g1", gene1), record("MinTx_c0_g2", gene2)],
-            &[selected_orphan.clone(), weak_orphan],
+            &[selected_orphan.clone(), weak_orphan.clone()],
             &left_path,
             Some(&right_path),
             k,
@@ -28469,7 +28521,7 @@ mod tests {
         std::fs::remove_file(left_path).unwrap();
         std::fs::remove_file(right_path).unwrap();
 
-        assert_eq!(records.len(), 3);
+        assert_eq!(records.len(), 4);
         assert_eq!(records[2].name, "MinTx_c0_g1_i2");
         assert_eq!(records[2].seq, selected_orphan);
         assert!(records[2]
@@ -28481,6 +28533,11 @@ mod tests {
         assert!(records[2]
             .header
             .contains("mate_linked_orphan_unitig_pair_margin=2"));
+        assert_eq!(records[3].name, "MinTx_c1_g1_i1");
+        assert_eq!(records[3].seq, weak_orphan);
+        assert!(records[3]
+            .header
+            .contains("component_spanning_final_unassigned_orphan_unitig=1"));
         assert_eq!(
             stats.final_mate_linked_orphan_unitig_structural_candidates,
             2
@@ -28490,6 +28547,9 @@ mod tests {
         assert_eq!(stats.final_mate_linked_orphan_unitig_added_records, 1);
         assert_eq!(stats.final_mate_linked_orphan_unitig_added_bases, 100);
         assert!(stats.final_mate_linked_orphan_unitig_added_novel_kmers >= 50);
+        assert_eq!(stats.final_unassigned_orphan_unitig_added_records, 1);
+        assert_eq!(stats.final_unassigned_orphan_unitig_added_bases, 100);
+        assert!(stats.final_unassigned_orphan_unitig_added_novel_kmers >= 50);
     }
 
     #[test]
