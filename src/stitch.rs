@@ -46,6 +46,11 @@ const FINAL_UNITIG_ONLY_ISOFORM_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT: usize
 const FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MAX_ITERATIONS: usize = 16;
 const FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_FRACTIONAL_SUPPORT: u64 = 1_000_000;
 const FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_RECORD_READ_LENGTHS: usize = 8;
+const FINAL_UNASSIGNED_UNITIG_GENE_MIN_RAW_SUPPORT: u32 = 5;
+const FINAL_UNASSIGNED_UNITIG_GENE_MIN_NOVEL_KMERS: usize = 8;
+const FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_PERCENT: usize = 80;
+const FINAL_UNASSIGNED_UNITIG_GENE_MIN_MARGIN_PERCENT: usize = 90;
+const FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_RUN_READ_LENGTHS: usize = 3;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_PREFIX_MIN_SUPPORT: u32 = 1;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_SUFFIX_MIN_SUPPORT: u32 = 2;
 const FINAL_LONG_PREFIX_PHASED_OVERHANG_MIN_MATE_SUPPORT: u32 = 1;
@@ -704,6 +709,13 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_unitig_only_isoform_read_overhang_scan_passes",
     "component_spanning_final_unitig_only_isoform_read_overhang_prefix_bases",
     "component_spanning_final_unitig_only_isoform_read_overhang_suffix_bases",
+    "component_spanning_final_unassigned_unitig_gene_structural_candidates",
+    "component_spanning_final_unassigned_unitig_gene_assigned_candidates",
+    "component_spanning_final_unassigned_unitig_gene_eligible_candidates",
+    "component_spanning_final_unassigned_unitig_gene_eligible_genes",
+    "component_spanning_final_unassigned_unitig_gene_added_records",
+    "component_spanning_final_unassigned_unitig_gene_added_bases",
+    "component_spanning_final_unassigned_unitig_gene_added_novel_kmers",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -1637,6 +1649,13 @@ struct ComponentSpanningStats {
     final_unitig_only_isoform_read_overhang_scan_passes: usize,
     final_unitig_only_isoform_read_overhang_prefix_bases: usize,
     final_unitig_only_isoform_read_overhang_suffix_bases: usize,
+    final_unassigned_unitig_gene_structural_candidates: usize,
+    final_unassigned_unitig_gene_assigned_candidates: usize,
+    final_unassigned_unitig_gene_eligible_candidates: usize,
+    final_unassigned_unitig_gene_eligible_genes: usize,
+    final_unassigned_unitig_gene_added_records: usize,
+    final_unassigned_unitig_gene_added_bases: usize,
+    final_unassigned_unitig_gene_added_novel_kmers: usize,
     cross_group_rescue_candidates: usize,
     cross_group_rescue_explained_records: usize,
     cross_group_rescue_added_bases: usize,
@@ -3464,6 +3483,15 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_stats.final_unitig_only_isoform_read_overhang_suffix_bases =
             suffix_bases;
     }
+    final_records = append_final_unassigned_unitig_gene_recoveries(
+        final_records,
+        &component_spanning_candidates,
+        &component_spanning_proper_mate_support,
+        &component_spanning_candidate_genes,
+        read_anchor_stats.observed_read_length,
+        args.k,
+        &mut component_spanning_stats,
+    );
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -17243,6 +17271,229 @@ fn append_final_unitig_only_isoform_recoveries(
     (final_records, added_names)
 }
 
+struct FinalUnassignedUnitigGeneProposal {
+    candidate_index: usize,
+    gene: String,
+    novel_kmers: usize,
+    shared_percent: usize,
+    margin_percent: usize,
+    shared_run: usize,
+}
+
+fn longest_shared_kmer_run_bases(sequence: &[u8], covered: &HashSet<u64>, k: usize) -> usize {
+    if k == 0 || sequence.len() < k {
+        return 0;
+    }
+    let mut longest = 0_usize;
+    let mut current = 0_usize;
+    for window in sequence.windows(k) {
+        let shared = dna::encode_kmer(window)
+            .is_some_and(|encoded| covered.contains(&canonical_kmer_code(encoded, k)));
+        if shared {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    if longest == 0 {
+        0
+    } else {
+        longest + k - 1
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_final_unassigned_unitig_gene_recoveries(
+    mut final_records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    proper_mate_support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    observed_read_length: usize,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if proper_mate_support.len() != candidates.len()
+        || candidate_genes.len() != candidates.len()
+        || observed_read_length == 0
+        || k == 0
+    {
+        return final_records;
+    }
+
+    let mut gene_kmers = BTreeMap::<String, HashSet<u64>>::new();
+    let mut covered_kmers = HashSet::<u64>::new();
+    for record in &final_records {
+        let kmers = canonical_kmer_set(&record.seq, k);
+        covered_kmers.extend(kmers.iter().copied());
+        gene_kmers
+            .entry(record.gene.clone())
+            .or_default()
+            .extend(kmers);
+    }
+    let gene_kmers = gene_kmers.into_iter().collect::<Vec<_>>();
+    let mut kmer_owner = HashMap::<u64, usize>::new();
+    let mut shared_kmer_owners = HashMap::<u64, Vec<usize>>::new();
+    for (gene_index, (_, kmers)) in gene_kmers.iter().enumerate() {
+        for &kmer in kmers {
+            if let Some(&owner) = kmer_owner.get(&kmer) {
+                if owner != gene_index {
+                    shared_kmer_owners.entry(kmer).or_default().push(gene_index);
+                }
+            } else {
+                kmer_owner.insert(kmer, gene_index);
+            }
+        }
+    }
+    let minimum_shared_run = observed_read_length
+        .saturating_mul(FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_RUN_READ_LENGTHS);
+    let mut families = BTreeMap::<String, Vec<FinalUnassignedUnitigGeneProposal>>::new();
+
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        if candidate_genes[candidate_index].is_some()
+            || candidate.members.is_empty()
+            || !candidate
+                .members
+                .iter()
+                .all(|member| member.contains("_read_unitig"))
+        {
+            continue;
+        }
+        stats.final_unassigned_unitig_gene_structural_candidates += 1;
+        let kmers = canonical_kmer_set(&candidate.seq, k);
+        if kmers.is_empty() {
+            continue;
+        }
+        let mut score_by_gene = HashMap::<usize, usize>::new();
+        for candidate_kmer in &kmers {
+            let Some(&owner) = kmer_owner.get(candidate_kmer) else {
+                continue;
+            };
+            *score_by_gene.entry(owner).or_default() += 1;
+            if let Some(other_owners) = shared_kmer_owners.get(candidate_kmer) {
+                for &other_owner in other_owners {
+                    *score_by_gene.entry(other_owner).or_default() += 1;
+                }
+            }
+        }
+        let mut scores = score_by_gene.into_iter().collect::<Vec<_>>();
+        scores.sort_by(|left, right| {
+            right
+                .1
+                .cmp(&left.1)
+                .then_with(|| gene_kmers[left.0].0.cmp(&gene_kmers[right.0].0))
+        });
+        let Some(&(gene_index, best_shared)) = scores.first() else {
+            continue;
+        };
+        let second_shared = scores.get(1).map_or(0, |(_, shared)| *shared);
+        if best_shared.saturating_mul(100)
+            < kmers
+                .len()
+                .saturating_mul(FINAL_UNASSIGNED_UNITIG_GENE_MIN_SHARED_PERCENT)
+            || best_shared
+                .saturating_sub(second_shared)
+                .saturating_mul(100)
+                < best_shared.saturating_mul(FINAL_UNASSIGNED_UNITIG_GENE_MIN_MARGIN_PERCENT)
+        {
+            continue;
+        }
+        let gene = &gene_kmers[gene_index].0;
+        let shared_run =
+            longest_shared_kmer_run_bases(&candidate.seq, &gene_kmers[gene_index].1, k);
+        if shared_run < minimum_shared_run {
+            continue;
+        }
+        stats.final_unassigned_unitig_gene_assigned_candidates += 1;
+        let novel_kmers = kmers.difference(&covered_kmers).count();
+        if proper_mate_support[candidate_index].raw < FINAL_UNASSIGNED_UNITIG_GENE_MIN_RAW_SUPPORT
+            || novel_kmers < FINAL_UNASSIGNED_UNITIG_GENE_MIN_NOVEL_KMERS
+        {
+            continue;
+        }
+        stats.final_unassigned_unitig_gene_eligible_candidates += 1;
+        families
+            .entry(gene.clone())
+            .or_default()
+            .push(FinalUnassignedUnitigGeneProposal {
+                candidate_index,
+                gene: gene.clone(),
+                novel_kmers,
+                shared_percent: best_shared.saturating_mul(100) / kmers.len(),
+                margin_percent: best_shared
+                    .saturating_sub(second_shared)
+                    .saturating_mul(100)
+                    / best_shared,
+                shared_run,
+            });
+    }
+    stats.final_unassigned_unitig_gene_eligible_genes += families.len();
+
+    let mut seen_sequences = final_records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for family in families.into_values() {
+        let proposal = family
+            .into_iter()
+            .max_by(|left, right| {
+                left.novel_kmers
+                    .cmp(&right.novel_kmers)
+                    .then_with(|| {
+                        proper_mate_support[left.candidate_index]
+                            .raw
+                            .cmp(&proper_mate_support[right.candidate_index].raw)
+                    })
+                    .then_with(|| {
+                        candidates[left.candidate_index]
+                            .seq
+                            .len()
+                            .cmp(&candidates[right.candidate_index].seq.len())
+                    })
+                    .then_with(|| right.candidate_index.cmp(&left.candidate_index))
+            })
+            .expect("eligible unassigned-unitig gene family has a proposal");
+        let candidate = &candidates[proposal.candidate_index];
+        if !seen_sequences.insert(canonical_sequence(&candidate.seq)) {
+            continue;
+        }
+        let isoform = final_records
+            .iter()
+            .filter(|record| record.gene == proposal.gene)
+            .map(|record| record.isoform)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let name = format!("{}_i{isoform}", proposal.gene);
+        let support = proper_mate_support[proposal.candidate_index];
+        final_records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_unassigned_unitig_gene_recovery=1 \
+                 unassigned_unitig_candidate_index={} \
+                 unassigned_unitig_novel_kmers={} \
+                 unassigned_unitig_gene_shared_percent={} \
+                 unassigned_unitig_gene_margin_percent={} \
+                 unassigned_unitig_gene_shared_run={} proper_mate_support={}",
+                proposal.candidate_index,
+                proposal.novel_kmers,
+                proposal.shared_percent,
+                proposal.margin_percent,
+                proposal.shared_run,
+                support.raw,
+            ),
+            seq: candidate.seq.clone(),
+            gene: proposal.gene,
+            component: candidate.component.clone(),
+            isoform,
+        });
+        stats.final_unassigned_unitig_gene_added_records += 1;
+        stats.final_unassigned_unitig_gene_added_bases += candidate.seq.len();
+        stats.final_unassigned_unitig_gene_added_novel_kmers += proposal.novel_kmers;
+    }
+    final_records
+}
+
 fn append_missing_gene_family_candidates(
     grouped: &mut BTreeMap<String, Vec<ComponentSelectionCandidate>>,
     candidates: &[ComponentSpanningPath],
@@ -19306,6 +19557,27 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_unitig_only_isoform_read_overhang_suffix_bases
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_assigned_candidates
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_eligible_genes
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_added_records
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_added_bases
+            .to_string(),
+        component_spanning
+            .final_unassigned_unitig_gene_added_novel_kmers
             .to_string(),
     ];
     debug_assert_eq!(SUMMARY_FIELDS.len(), values.len());
@@ -25968,6 +26240,90 @@ mod tests {
             &bridge_heavy,
             COMPONENT_SPANNING_SELECTION_UNDERCOVERED_GENE_FAMILY_GENERAL_MIN_NOVEL_KMERS,
         ));
+    }
+
+    #[test]
+    fn unassigned_unitig_gene_recovery_requires_unique_long_gene_overlap() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        fn record(gene: &str, sequence: Vec<u8>) -> Record {
+            let name = format!("{gene}_i1");
+            Record {
+                name: name.clone(),
+                header: name,
+                seq: sequence,
+                gene: gene.to_string(),
+                component: "MinTx_c0".to_string(),
+                isoform: 1,
+            }
+        }
+        fn candidate(sequence: Vec<u8>, unitig: usize) -> ComponentSpanningPath {
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: sequence,
+                members: vec![
+                    format!("MinTx_c0_read_unitig{unitig}+"),
+                    format!("MinTx_c0_read_unitig{}+", unitig + 1),
+                ],
+            }
+        }
+
+        let gene1 = pseudo_bases(401, 500);
+        let gene2 = pseudo_bases(409, 500);
+        let ambiguous = pseudo_bases(419, 500);
+        let mut eligible = gene1.clone();
+        eligible.extend(pseudo_bases(431, 40));
+        let mut low_support = gene2.clone();
+        low_support.extend(pseudo_bases(433, 40));
+        let mut tied = ambiguous.clone();
+        tied.extend(pseudo_bases(439, 40));
+        let candidates = vec![
+            candidate(eligible.clone(), 1),
+            candidate(low_support, 3),
+            candidate(tied, 5),
+        ];
+        let support = [5, 4, 10].map(|raw| ProperMateSupport {
+            raw,
+            unique: 0,
+            fractional: 0,
+        });
+        let mut stats = ComponentSpanningStats::default();
+        let records = append_final_unassigned_unitig_gene_recoveries(
+            vec![
+                record("MinTx_c0_g1", gene1),
+                record("MinTx_c0_g2", gene2),
+                record("MinTx_c0_g3", ambiguous.clone()),
+                record("MinTx_c0_g4", ambiguous),
+            ],
+            &candidates,
+            &support,
+            &[None, None, None],
+            100,
+            25,
+            &mut stats,
+        );
+
+        assert_eq!(records.len(), 5);
+        assert_eq!(records[4].name, "MinTx_c0_g1_i2");
+        assert_eq!(records[4].seq, eligible);
+        assert!(records[4]
+            .header
+            .contains("component_spanning_final_unassigned_unitig_gene_recovery=1"));
+        assert_eq!(stats.final_unassigned_unitig_gene_structural_candidates, 3);
+        assert_eq!(stats.final_unassigned_unitig_gene_assigned_candidates, 2);
+        assert_eq!(stats.final_unassigned_unitig_gene_eligible_candidates, 1);
+        assert_eq!(stats.final_unassigned_unitig_gene_eligible_genes, 1);
+        assert_eq!(stats.final_unassigned_unitig_gene_added_records, 1);
+        assert_eq!(stats.final_unassigned_unitig_gene_added_bases, 540);
+        assert!(stats.final_unassigned_unitig_gene_added_novel_kmers >= 8);
     }
 
     #[test]
