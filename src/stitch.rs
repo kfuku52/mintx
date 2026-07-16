@@ -37,6 +37,7 @@ const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_SUPPORT: u32 = 1;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT: u32 = 2;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES: usize = 100;
 const FINAL_PHASED_SUPPORT_LEADER_READ_OVERHANG_MIN_MATE_SOURCE_KMERS: usize = 8;
+const FINAL_LOW_COUNT_UNSUPPORTED_LONG_MARKER_K: usize = 51;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS: usize = 4;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES: usize = 300;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS: usize = 4;
@@ -644,6 +645,12 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_low_count_length_twin_candidate_clusters",
     "component_spanning_final_low_count_length_twin_pruned_clusters",
     "component_spanning_final_low_count_length_twin_filtered_records",
+    "component_spanning_final_low_count_unsupported_long_marker_k",
+    "component_spanning_final_low_count_unsupported_long_marker_redundant_candidates",
+    "component_spanning_final_low_count_unsupported_long_marker_candidate_records",
+    "component_spanning_final_low_count_unsupported_long_marker_candidate_markers",
+    "component_spanning_final_low_count_unsupported_long_marker_read_supported_records",
+    "component_spanning_final_low_count_unsupported_long_marker_filtered_records",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -2077,6 +2084,11 @@ struct ComponentSpanningStats {
     final_low_count_length_twin_candidate_clusters: usize,
     final_low_count_length_twin_pruned_clusters: usize,
     final_low_count_length_twin_filtered_records: usize,
+    final_low_count_unsupported_long_marker_redundant_candidates: usize,
+    final_low_count_unsupported_long_marker_candidate_records: usize,
+    final_low_count_unsupported_long_marker_candidate_markers: usize,
+    final_low_count_unsupported_long_marker_read_supported_records: usize,
+    final_low_count_unsupported_long_marker_filtered_records: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -4043,6 +4055,23 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         low_count_length_twin_stats.pruned_clusters;
     component_spanning_stats.final_low_count_length_twin_filtered_records =
         low_count_length_twin_stats.filtered_records;
+    let (pruned, unsupported_long_marker_stats) = prune_final_unsupported_low_count_long_markers(
+        final_records,
+        &args.left,
+        args.right.as_deref(),
+        args.k,
+    )?;
+    final_records = pruned;
+    component_spanning_stats.final_low_count_unsupported_long_marker_redundant_candidates =
+        unsupported_long_marker_stats.redundant_candidates;
+    component_spanning_stats.final_low_count_unsupported_long_marker_candidate_records =
+        unsupported_long_marker_stats.candidate_records;
+    component_spanning_stats.final_low_count_unsupported_long_marker_candidate_markers =
+        unsupported_long_marker_stats.candidate_markers;
+    component_spanning_stats.final_low_count_unsupported_long_marker_read_supported_records =
+        unsupported_long_marker_stats.read_supported_records;
+    component_spanning_stats.final_low_count_unsupported_long_marker_filtered_records =
+        unsupported_long_marker_stats.filtered_records;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -16890,6 +16919,224 @@ fn prune_final_redundant_low_count_length_twins(
     (retained, stats)
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FinalUnsupportedLowCountLongMarkerStats {
+    redundant_candidates: usize,
+    candidate_records: usize,
+    candidate_markers: usize,
+    read_supported_records: usize,
+    filtered_records: usize,
+}
+
+#[derive(Debug)]
+struct FinalUnsupportedLowCountLongMarkerCandidate {
+    record_index: usize,
+    gene: String,
+    markers: Vec<u128>,
+}
+
+fn scan_rolling_canonical_long_markers<F>(sequence: &[u8], k: usize, mut visit: F)
+where
+    F: FnMut(u128),
+{
+    if k == 0 || k > 64 || sequence.len() < k {
+        return;
+    }
+    let mask = if k == 64 {
+        u128::MAX
+    } else {
+        (1_u128 << (2 * k)) - 1
+    };
+    let reverse_shift = 2 * (k - 1);
+    let mut forward = 0_u128;
+    let mut reverse = 0_u128;
+    let mut valid_bases = 0_usize;
+    for &base in sequence {
+        let Some(bits) = dna::enc_base(base) else {
+            forward = 0;
+            reverse = 0;
+            valid_bases = 0;
+            continue;
+        };
+        forward = ((forward << 2) & mask) | u128::from(bits);
+        reverse = (reverse >> 2) | (u128::from(bits ^ 3) << reverse_shift);
+        valid_bases = valid_bases.saturating_add(1).min(k);
+        if valid_bases == k {
+            visit(forward.min(reverse));
+        }
+    }
+}
+
+fn canonical_long_markers_sorted(sequence: &[u8], k: usize) -> Vec<u128> {
+    let mut markers = Vec::with_capacity(sequence.len().saturating_sub(k).saturating_add(1));
+    scan_rolling_canonical_long_markers(sequence, k, |marker| markers.push(marker));
+    markers.sort_unstable();
+    markers.dedup();
+    markers
+}
+
+fn scan_final_unsupported_long_marker_reads(
+    path: &Path,
+    marker_owners: &HashMap<u128, Vec<usize>>,
+    supported: &mut [bool],
+) -> Result<()> {
+    let mut reader = FastxReader::from_path(path)?;
+    let mut sequence = Vec::new();
+    while reader.next_sequence_into(&mut sequence)? {
+        sequence.make_ascii_uppercase();
+        scan_rolling_canonical_long_markers(
+            &sequence,
+            FINAL_LOW_COUNT_UNSUPPORTED_LONG_MARKER_K,
+            |marker| {
+                if let Some(owners) = marker_owners.get(&marker) {
+                    for &owner in owners {
+                        supported[owner] = true;
+                    }
+                }
+            },
+        );
+    }
+    Ok(())
+}
+
+fn prune_final_unsupported_low_count_long_markers(
+    records: Vec<Record>,
+    left_path: &Path,
+    right_path: Option<&Path>,
+    k: usize,
+) -> Result<(Vec<Record>, FinalUnsupportedLowCountLongMarkerStats)> {
+    let mut stats = FinalUnsupportedLowCountLongMarkerStats::default();
+    if records.len() < 3 || k == 0 || k > 32 {
+        return Ok((records, stats));
+    }
+
+    let low_count_indices = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("selection_source=low_count_candidate")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if low_count_indices.is_empty() {
+        return Ok((records, stats));
+    }
+    let candidate_genes = low_count_indices
+        .iter()
+        .map(|&index| records[index].gene.clone())
+        .collect::<BTreeSet<_>>();
+    let mut indices_by_gene = candidate_genes
+        .iter()
+        .map(|gene| (gene.clone(), Vec::new()))
+        .collect::<BTreeMap<_, _>>();
+    for (index, record) in records.iter().enumerate() {
+        if let Some(indices) = indices_by_gene.get_mut(record.gene.as_str()) {
+            indices.push(index);
+        }
+    }
+
+    let mut candidates = Vec::<FinalUnsupportedLowCountLongMarkerCandidate>::new();
+    for (gene, indices) in indices_by_gene {
+        let mut counts = HashMap::<u64, usize>::new();
+        let mut base_kmers_by_index = HashMap::<usize, Vec<u64>>::new();
+        for &index in &indices {
+            let kmers = canonical_kmers_sorted(&records[index].seq, k);
+            for &kmer in &kmers {
+                *counts.entry(kmer).or_default() += 1;
+            }
+            base_kmers_by_index.insert(index, kmers);
+        }
+        for &index in &indices {
+            if !records[index]
+                .header
+                .contains("selection_source=low_count_candidate")
+            {
+                continue;
+            }
+            let base_kmers = &base_kmers_by_index[&index];
+            if base_kmers.is_empty()
+                || !base_kmers
+                    .iter()
+                    .all(|kmer| counts.get(kmer).copied().unwrap_or_default() > 1)
+            {
+                continue;
+            }
+            stats.redundant_candidates += 1;
+            let mut covered_markers = Vec::<u128>::new();
+            for &other in &indices {
+                if other != index {
+                    covered_markers.extend(canonical_long_markers_sorted(
+                        &records[other].seq,
+                        FINAL_LOW_COUNT_UNSUPPORTED_LONG_MARKER_K,
+                    ));
+                }
+            }
+            covered_markers.sort_unstable();
+            covered_markers.dedup();
+            let markers = canonical_long_markers_sorted(
+                &records[index].seq,
+                FINAL_LOW_COUNT_UNSUPPORTED_LONG_MARKER_K,
+            )
+            .into_iter()
+            .filter(|marker| covered_markers.binary_search(marker).is_err())
+            .collect::<Vec<_>>();
+            if markers.is_empty() {
+                continue;
+            }
+            stats.candidate_markers += markers.len();
+            candidates.push(FinalUnsupportedLowCountLongMarkerCandidate {
+                record_index: index,
+                gene: gene.clone(),
+                markers,
+            });
+        }
+    }
+    stats.candidate_records = candidates.len();
+    if candidates.is_empty() {
+        return Ok((records, stats));
+    }
+
+    let mut marker_owners = HashMap::<u128, Vec<usize>>::new();
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        for &marker in &candidate.markers {
+            marker_owners
+                .entry(marker)
+                .or_default()
+                .push(candidate_index);
+        }
+    }
+    let mut supported = vec![false; candidates.len()];
+    scan_final_unsupported_long_marker_reads(left_path, &marker_owners, &mut supported)?;
+    if let Some(path) = right_path {
+        scan_final_unsupported_long_marker_reads(path, &marker_owners, &mut supported)?;
+    }
+    stats.read_supported_records = supported.iter().filter(|&&value| value).count();
+
+    let mut unsupported_by_gene = HashMap::<String, usize>::new();
+    for (candidate, &supported) in candidates.iter().zip(&supported) {
+        if !supported {
+            *unsupported_by_gene
+                .entry(candidate.gene.clone())
+                .or_default() += 1;
+        }
+    }
+    let mut filtered = vec![false; records.len()];
+    for (candidate, supported) in candidates.into_iter().zip(supported) {
+        if !supported && unsupported_by_gene[&candidate.gene] == 1 {
+            filtered[candidate.record_index] = true;
+            stats.filtered_records += 1;
+        }
+    }
+    let retained = records
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, record)| (!filtered[index]).then_some(record))
+        .collect();
+    Ok((retained, stats))
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -22358,6 +22605,22 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_low_count_length_twin_filtered_records
+            .to_string(),
+        FINAL_LOW_COUNT_UNSUPPORTED_LONG_MARKER_K.to_string(),
+        component_spanning
+            .final_low_count_unsupported_long_marker_redundant_candidates
+            .to_string(),
+        component_spanning
+            .final_low_count_unsupported_long_marker_candidate_records
+            .to_string(),
+        component_spanning
+            .final_low_count_unsupported_long_marker_candidate_markers
+            .to_string(),
+        component_spanning
+            .final_low_count_unsupported_long_marker_read_supported_records
+            .to_string(),
+        component_spanning
+            .final_low_count_unsupported_long_marker_filtered_records
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -28536,6 +28799,90 @@ mod tests {
                 "MinTx_c1_g1_i3",
             ]
         );
+    }
+
+    #[test]
+    fn final_unsupported_low_count_long_markers_require_an_exact_read() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        let record = |name: &str, gene: &str, sequence: Vec<u8>, low_count: bool| Record {
+            name: name.to_string(),
+            header: if low_count {
+                format!("{name} selection_source=low_count_candidate")
+            } else {
+                name.to_string()
+            },
+            seq: sequence,
+            gene: gene.to_string(),
+            component: parse_component(name),
+            isoform: 1,
+        };
+        let unsupported = pseudo_bases(1_041, 60);
+        let supported = pseudo_bases(1_043, 60);
+        let records = vec![
+            record(
+                "MinTx_c0_g1_i1",
+                "MinTx_c0_g1",
+                unsupported[..50].to_vec(),
+                false,
+            ),
+            record(
+                "MinTx_c0_g1_i2",
+                "MinTx_c0_g1",
+                unsupported[10..].to_vec(),
+                false,
+            ),
+            record("MinTx_c0_g1_i3", "MinTx_c0_g1", unsupported, true),
+            record(
+                "MinTx_c1_g1_i1",
+                "MinTx_c1_g1",
+                supported[..50].to_vec(),
+                false,
+            ),
+            record(
+                "MinTx_c1_g1_i2",
+                "MinTx_c1_g1",
+                supported[10..].to_vec(),
+                false,
+            ),
+            record("MinTx_c1_g1_i3", "MinTx_c1_g1", supported.clone(), true),
+        ];
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock follows Unix epoch")
+            .as_nanos();
+        let reads = std::env::temp_dir().join(format!(
+            "mintx-unsupported-long-marker-{}-{nonce}.fa",
+            std::process::id()
+        ));
+        std::fs::write(
+            &reads,
+            format!(">supported\n{}\n", String::from_utf8_lossy(&supported)),
+        )
+        .expect("write long-marker reads");
+
+        let (retained, stats) =
+            prune_final_unsupported_low_count_long_markers(records, &reads, None, 25)
+                .expect("prune unsupported long markers");
+        std::fs::remove_file(reads).expect("remove long-marker reads");
+        assert_eq!(stats.redundant_candidates, 2);
+        assert_eq!(stats.candidate_records, 2);
+        assert_eq!(stats.read_supported_records, 1);
+        assert_eq!(stats.filtered_records, 1);
+        assert!(!retained
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i3"));
+        assert!(retained
+            .iter()
+            .any(|record| record.name == "MinTx_c1_g1_i3"));
     }
 
     #[test]
