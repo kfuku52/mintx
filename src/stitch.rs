@@ -36,6 +36,7 @@ const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_OVERLAP_BASES: usize = 1
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_SUPPORT: u32 = 1;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT: u32 = 2;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES: usize = 100;
+const FINAL_PHASED_SUPPORT_LEADER_READ_OVERHANG_MIN_MATE_SOURCE_KMERS: usize = 8;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS: usize = 4;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES: usize = 300;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS: usize = 4;
@@ -635,6 +636,11 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_phased_support_leader_added_records",
     "component_spanning_final_phased_support_leader_added_bases",
     "component_spanning_final_phased_support_leader_added_novel_kmers",
+    "component_spanning_final_phased_support_leader_read_overhang_eligible_records",
+    "component_spanning_final_phased_support_leader_read_overhang_extended_records",
+    "component_spanning_final_phased_support_leader_read_overhang_scan_passes",
+    "component_spanning_final_phased_support_leader_read_overhang_prefix_bases",
+    "component_spanning_final_phased_support_leader_read_overhang_suffix_bases",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -1642,6 +1648,7 @@ struct FinalReadOverhangCollectionContext<'a> {
     read_suffix_targets: &'a HashMap<u128, Vec<FinalReadOverhangTarget>>,
     source_kmers: &'a [Option<HashSet<u64>>],
     k: usize,
+    min_mate_source_kmers: usize,
 }
 
 struct FinalLongPrefixPhasedOverhangCollectionContext<'a> {
@@ -1684,6 +1691,7 @@ enum FinalReadOverhangScope<'a> {
     UndercoveredGeneFamily(&'a BTreeSet<String>),
     UnitigOnlyIsoform(&'a BTreeSet<String>),
     AssignedUnitigTerminalUnion(&'a BTreeSet<String>),
+    PhasedSupportLeader,
 }
 
 struct FinalLongPrefixPhasedOverhangResult {
@@ -2058,6 +2066,11 @@ struct ComponentSpanningStats {
     final_phased_support_leader_added_records: usize,
     final_phased_support_leader_added_bases: usize,
     final_phased_support_leader_added_novel_kmers: usize,
+    final_phased_support_leader_read_overhang_eligible_records: usize,
+    final_phased_support_leader_read_overhang_extended_records: usize,
+    final_phased_support_leader_read_overhang_scan_passes: usize,
+    final_phased_support_leader_read_overhang_prefix_bases: usize,
+    final_phased_support_leader_read_overhang_suffix_bases: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -3976,6 +3989,44 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             phased_support_leader_stats.added_bases;
         component_spanning_stats.final_phased_support_leader_added_novel_kmers =
             phased_support_leader_stats.added_novel_kmers;
+        if phased_support_leader_stats.added_records > 0
+            && args.component_spanning_final_incumbent_read_overhangs
+            && args.component_spanning_final_incumbent_read_overhang_max_iterations > 0
+        {
+            let FinalReadOverhangExtensionResult {
+                records: extended,
+                eligible_records,
+                extended_records,
+                prefix_bases,
+                suffix_bases,
+                scan_passes,
+                ..
+            } = extend_final_incumbent_read_overhangs(
+                final_records,
+                FinalReadOverhangScope::PhasedSupportLeader,
+                &args.left,
+                args.right.as_deref(),
+                args.revcomp_left,
+                args.revcomp_right,
+                read_anchor_stats.observed_read_length,
+                args.k,
+                &component_read_kmer_counts,
+                args.component_spanning_final_incumbent_read_overhang_max_iterations,
+                args.component_spanning_final_incumbent_short_mate_read_overhangs,
+                args.component_spanning_final_incumbent_long_read_overhangs,
+            )?;
+            final_records = extended;
+            component_spanning_stats.final_phased_support_leader_read_overhang_eligible_records =
+                eligible_records;
+            component_spanning_stats.final_phased_support_leader_read_overhang_extended_records =
+                extended_records;
+            component_spanning_stats.final_phased_support_leader_read_overhang_scan_passes =
+                scan_passes;
+            component_spanning_stats.final_phased_support_leader_read_overhang_prefix_bases =
+                prefix_bases;
+            component_spanning_stats.final_phased_support_leader_read_overhang_suffix_bases =
+                suffix_bases;
+        }
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -12088,6 +12139,7 @@ fn collect_final_read_overhangs_from_sequence(
                     mate,
                     context.source_kmers[target.record_index].as_ref(),
                     context.k,
+                    context.min_mate_source_kmers,
                 )
             });
             let side = if target.reverse {
@@ -12128,6 +12180,7 @@ fn collect_final_read_overhangs_from_sequence(
                     mate,
                     context.source_kmers[target.record_index].as_ref(),
                     context.k,
+                    context.min_mate_source_kmers,
                 )
             });
             let side = if target.reverse {
@@ -12152,15 +12205,29 @@ fn final_read_overhang_mate_shares_source_kmer(
     mate: &[u8],
     source_kmers: Option<&HashSet<u64>>,
     k: usize,
+    min_source_kmers: usize,
 ) -> bool {
     let Some(source_kmers) = source_kmers else {
         return false;
     };
-    mate.windows(k).any(|window| {
-        dna::encode_kmer(window)
-            .map(|encoded| canonical_kmer_code(encoded, k))
-            .is_some_and(|encoded| source_kmers.contains(&encoded))
-    })
+    if min_source_kmers <= 1 {
+        return mate.windows(k).any(|window| {
+            dna::encode_kmer(window)
+                .map(|encoded| canonical_kmer_code(encoded, k))
+                .is_some_and(|encoded| source_kmers.contains(&encoded))
+        });
+    }
+    let mut shared = HashSet::with_capacity(min_source_kmers);
+    for encoded in mate.windows(k).filter_map(dna::encode_kmer) {
+        let encoded = canonical_kmer_code(encoded, k);
+        if source_kmers.contains(&encoded) {
+            shared.insert(encoded);
+            if shared.len() >= min_source_kmers {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn final_read_overhang_source_kmers(sequence: &[u8], k: usize) -> HashSet<u64> {
@@ -12281,7 +12348,7 @@ fn final_long_prefix_phased_overhang_mate_shares_source_kmer(
     let source_kmers = context.source_kmers[record_index].get_or_init(|| {
         final_read_overhang_source_kmers(&context.records[record_index].seq, context.k)
     });
-    final_read_overhang_mate_shares_source_kmer(mate, Some(source_kmers), context.k)
+    final_read_overhang_mate_shares_source_kmer(mate, Some(source_kmers), context.k, 1)
 }
 
 fn collect_final_long_prefix_phased_overhangs_from_sequence(
@@ -13328,6 +13395,12 @@ fn extend_final_incumbent_read_overhangs(
                             .header
                             .contains("component_spanning_final_assigned_unitig_terminal_union=1")
                 }
+                FinalReadOverhangScope::PhasedSupportLeader => {
+                    longest()
+                        && record
+                            .header
+                            .contains("component_spanning_final_phased_support_leader=1")
+                }
             }
         })
         .collect::<Vec<_>>();
@@ -13383,6 +13456,8 @@ fn extend_final_incumbent_read_overhangs(
     let mut prefix_bases = vec![0_usize; records.len()];
     let mut suffix_bases = vec![0_usize; records.len()];
     let mut iterations = vec![0_usize; records.len()];
+    let always_require_mate_validation =
+        matches!(scope, FinalReadOverhangScope::PhasedSupportLeader);
     let mut mate_validated = initially_short
         .iter()
         .map(|&short| !short)
@@ -13392,22 +13467,29 @@ fn extend_final_incumbent_read_overhangs(
         FinalReadOverhangScope::AssignedUnitigTerminalUnion(_) => {
             FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT
         }
+        FinalReadOverhangScope::PhasedSupportLeader => 0,
         _ => CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT,
+    };
+    let min_mate_source_kmers = if always_require_mate_validation {
+        FINAL_PHASED_SUPPORT_LEADER_READ_OVERHANG_MIN_MATE_SOURCE_KMERS
+    } else {
+        1
     };
     let mut scan_passes = 0_usize;
     for _ in 0..max_iterations {
-        let reverse_records = records
-            .iter()
-            .map(|record| dna::revcomp(&record.seq))
-            .collect::<Vec<_>>();
+        let mut reverse_records = vec![Vec::new(); records.len()];
+        for index in eligible.iter().copied() {
+            reverse_records[index] = dna::revcomp(&records[index].seq);
+        }
         let (read_prefix_targets, read_suffix_targets) =
             build_final_read_overhang_targets(&records, &reverse_records, &eligible);
         let source_kmers = records
             .iter()
             .enumerate()
             .map(|(index, record)| {
-                (initially_short[index] && !mate_validated[index])
-                    .then(|| final_read_overhang_source_kmers(&record.seq, k))
+                ((initially_short[index] && !mate_validated[index])
+                    || (always_require_mate_validation && eligible.binary_search(&index).is_ok()))
+                .then(|| final_read_overhang_source_kmers(&record.seq, k))
             })
             .collect::<Vec<_>>();
         let mut candidates = (0..records.len())
@@ -13420,6 +13502,7 @@ fn extend_final_incumbent_read_overhangs(
             read_suffix_targets: &read_suffix_targets,
             source_kmers: &source_kmers,
             k,
+            min_mate_source_kmers,
         };
         if let Some(right) = right {
             collect_final_read_overhangs_from_paired_paths(
@@ -13473,7 +13556,7 @@ fn extend_final_incumbent_read_overhangs(
             if suffix_bases[index].saturating_add(suffix.len()) > max_added_bases {
                 suffix.clear();
             }
-            let requires_mate_validation = !mate_validated[index];
+            let requires_mate_validation = always_require_mate_validation || !mate_validated[index];
             if requires_mate_validation && prefix_mate_source_support == 0 {
                 prefix.clear();
             }
@@ -13492,7 +13575,7 @@ fn extend_final_incumbent_read_overhangs(
             prefix_bases[index] += prefix.len();
             suffix_bases[index] += suffix.len();
             iterations[index] += 1;
-            if requires_mate_validation {
+            if requires_mate_validation && !always_require_mate_validation {
                 mate_validated[index] = true;
                 short_mate_activated[index] = true;
             }
@@ -13522,6 +13605,9 @@ fn extend_final_incumbent_read_overhangs(
             FinalReadOverhangScope::AssignedUnitigTerminalUnion(_) => {
                 "component_spanning_final_assigned_unitig_terminal_union_read_overhang=1"
             }
+            FinalReadOverhangScope::PhasedSupportLeader => {
+                "component_spanning_final_phased_support_leader_read_overhang=1"
+            }
         };
         record.header.push_str(&format!(
             " {scope_marker} \
@@ -13542,6 +13628,12 @@ fn extend_final_incumbent_read_overhangs(
             record.header.push_str(&format!(
                 " read_overhang_min_kmer_count={}",
                 FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT,
+            ));
+        }
+        if matches!(scope, FinalReadOverhangScope::PhasedSupportLeader) {
+            record.header.push_str(&format!(
+                " read_overhang_min_mate_source_kmers={}",
+                FINAL_PHASED_SUPPORT_LEADER_READ_OVERHANG_MIN_MATE_SOURCE_KMERS,
             ));
         }
         if short_mate_activated[index] {
@@ -22131,6 +22223,21 @@ fn write_summary(
             .final_phased_support_leader_added_novel_kmers
             .to_string(),
         component_spanning
+            .final_phased_support_leader_read_overhang_eligible_records
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_read_overhang_extended_records
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_read_overhang_scan_passes
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_read_overhang_prefix_bases
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_read_overhang_suffix_bases
+            .to_string(),
+        component_spanning
             .final_incumbent_dominant_terminal_long_candidates
             .to_string(),
         component_spanning
@@ -26241,6 +26348,105 @@ mod tests {
         for index in 1..original.len() {
             assert_eq!(result.records[index].seq, original[index].seq);
         }
+    }
+
+    #[test]
+    fn phased_support_leader_read_overhang_requires_strong_mate_source_support() {
+        let mut state = 0x8d31_4ca7_u32;
+        let full = (0..220)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"ACGT"[((state >> 30) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let target = Record {
+            name: "MinTx_c0_g1_i2".to_string(),
+            header: "MinTx_c0_g1_i2 component_spanning_final_phased_support_leader=1".to_string(),
+            seq: full[..200].to_vec(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 2,
+        };
+        let carrier = full[100..].to_vec();
+        let supporting_mate = full[20..140].to_vec();
+        let unsupported_mate = vec![b'N'; 120];
+        let stem = format!(
+            "mintx-phased-leader-read-overhang-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock follows Unix epoch")
+                .as_nanos()
+        );
+        let left_path = std::env::temp_dir().join(format!("{stem}-left.fa"));
+        let right_path = std::env::temp_dir().join(format!("{stem}-right.fa"));
+        std::fs::write(
+            &left_path,
+            format!(">carrier\n{}\n", String::from_utf8_lossy(&carrier)),
+        )
+        .expect("write phased-leader carrier read");
+        std::fs::write(
+            &right_path,
+            format!(
+                ">unsupported\n{}\n",
+                String::from_utf8_lossy(&unsupported_mate)
+            ),
+        )
+        .expect("write unsupported phased-leader mate");
+
+        let rejected = extend_final_incumbent_read_overhangs(
+            vec![target.clone()],
+            FinalReadOverhangScope::PhasedSupportLeader,
+            &left_path,
+            Some(&right_path),
+            false,
+            false,
+            120,
+            9,
+            &HashMap::new(),
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            false,
+        )
+        .expect("reject unsupported phased-leader carrier");
+        assert_eq!(rejected.extended_records, 0);
+        assert_eq!(rejected.records[0].seq, target.seq);
+
+        std::fs::write(
+            &right_path,
+            format!(
+                ">supported\n{}\n",
+                String::from_utf8_lossy(&supporting_mate)
+            ),
+        )
+        .expect("write supported phased-leader mate");
+        let accepted = extend_final_incumbent_read_overhangs(
+            vec![target],
+            FinalReadOverhangScope::PhasedSupportLeader,
+            &left_path,
+            Some(&right_path),
+            false,
+            false,
+            120,
+            9,
+            &HashMap::new(),
+            CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS,
+            false,
+            false,
+        )
+        .expect("accept mate-supported phased-leader carrier");
+        std::fs::remove_file(left_path).expect("remove phased-leader carrier read");
+        std::fs::remove_file(right_path).expect("remove phased-leader mate read");
+
+        assert_eq!(accepted.extended_records, 1);
+        assert_eq!(accepted.suffix_bases, 20);
+        assert_eq!(accepted.records[0].seq, full);
+        assert!(accepted.records[0]
+            .header
+            .contains("component_spanning_final_phased_support_leader_read_overhang=1"));
+        assert!(accepted.records[0]
+            .header
+            .contains("read_overhang_min_mate_source_kmers=8"));
     }
 
     #[test]
