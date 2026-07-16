@@ -290,6 +290,8 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_read_unitig_min_len",
     "component_spanning_read_unitigs",
     "component_spanning_orphan_read_unitigs",
+    "component_spanning_singleton_anchored_orphan_unitigs",
+    "component_spanning_singleton_anchored_assigned_filtered_unitigs",
     "component_spanning_singleton_terminal_walk",
     "component_spanning_singleton_terminal_max_edges",
     "component_spanning_singleton_terminal_max_bases",
@@ -840,6 +842,7 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_mate_linked_orphan_unitig_structural_candidates",
     "component_spanning_final_mate_linked_orphan_unitig_linked_candidates",
     "component_spanning_final_mate_linked_orphan_unitig_eligible_genes",
+    "component_spanning_final_mate_linked_orphan_unitig_ambiguous_pair_filtered_candidates",
     "component_spanning_final_mate_linked_orphan_unitig_added_records",
     "component_spanning_final_mate_linked_orphan_unitig_added_bases",
     "component_spanning_final_mate_linked_orphan_unitig_added_novel_kmers",
@@ -1524,6 +1527,8 @@ struct VirtualSpanningRecord {
 struct ComponentReadUnitigs {
     assigned: Vec<VirtualSpanningRecord>,
     orphaned: Vec<Vec<u8>>,
+    singleton_anchored_orphaned: Vec<Vec<u8>>,
+    singleton_anchored_assigned_filtered: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1814,6 +1819,8 @@ struct ComponentSpanningStats {
     bridge_records: usize,
     read_unitigs: usize,
     orphan_read_unitigs: usize,
+    singleton_anchored_orphan_unitigs: usize,
+    singleton_anchored_assigned_filtered_unitigs: usize,
     singleton_terminal_extended_candidates: usize,
     singleton_terminal_prefix_bases: usize,
     singleton_terminal_suffix_bases: usize,
@@ -1893,6 +1900,7 @@ struct ComponentSpanningStats {
     final_mate_linked_orphan_unitig_structural_candidates: usize,
     final_mate_linked_orphan_unitig_linked_candidates: usize,
     final_mate_linked_orphan_unitig_eligible_genes: usize,
+    final_mate_linked_orphan_unitig_ambiguous_pair_filtered_candidates: usize,
     final_mate_linked_orphan_unitig_added_records: usize,
     final_mate_linked_orphan_unitig_added_bases: usize,
     final_mate_linked_orphan_unitig_added_novel_kmers: usize,
@@ -2475,6 +2483,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_candidates,
         component_spanning_assigned_read_unitigs,
         component_spanning_orphan_read_unitigs,
+        component_spanning_singleton_anchored_orphan_read_unitigs,
         mut component_spanning_stats,
     ) = if component_spanning_generation_enabled {
         let distinct_read_kmers = component_read_kmer_counts.len();
@@ -2489,23 +2498,30 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         }
         component_read_kmer_counts.retain(|_, count| *count >= args.component_spanning_min_count);
         let solid_read_kmers = component_read_kmer_counts.len();
-        let (candidates, assigned_read_unitigs, orphan_read_unitigs, mut stats) =
-            generate_component_spanning_candidates(
-                &records,
-                &component_read_kmer_counts,
-                &component_read_unitig_kmer_counts,
-                &args,
-            );
+        let (
+            candidates,
+            assigned_read_unitigs,
+            orphan_read_unitigs,
+            singleton_anchored_orphan_read_unitigs,
+            mut stats,
+        ) = generate_component_spanning_candidates(
+            &records,
+            &component_read_kmer_counts,
+            &component_read_unitig_kmer_counts,
+            &args,
+        );
         stats.distinct_read_kmers = distinct_read_kmers;
         stats.solid_read_kmers = solid_read_kmers;
         (
             candidates,
             assigned_read_unitigs,
             orphan_read_unitigs,
+            singleton_anchored_orphan_read_unitigs,
             stats,
         )
     } else {
         (
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -3907,6 +3923,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &args.left,
         args.right.as_deref(),
         args.k,
+        false,
         &mut component_spanning_stats,
     )?;
     let (merged, _) = append_final_mate_linked_orphan_subk_overlaps(
@@ -4095,6 +4112,15 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         family_mosaic_stats.multi_candidate_genes;
     component_spanning_stats.final_low_count_family_mosaic_filtered_records =
         family_mosaic_stats.filtered_records;
+    final_records = append_final_mate_linked_orphan_unitigs(
+        final_records,
+        &component_spanning_singleton_anchored_orphan_read_unitigs,
+        &args.left,
+        args.right.as_deref(),
+        args.k,
+        true,
+        &mut component_spanning_stats,
+    )?;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -5746,6 +5772,7 @@ fn generate_component_spanning_candidates(
     Vec<ComponentSpanningPath>,
     Vec<VirtualSpanningRecord>,
     Vec<Vec<u8>>,
+    Vec<Vec<u8>>,
     ComponentSpanningStats,
 ) {
     let oriented = spanning_source_orientations(records, args.k);
@@ -5852,7 +5879,7 @@ fn generate_component_spanning_candidates(
     bridge_candidates.retain(|candidate| seen_sequences.insert(canonical_sequence(&candidate.seq)));
     let bridges = bridge_candidates;
     let read_unitigs = if args.component_spanning_read_unitigs {
-        component_read_unitigs(records, read_unitig_kmers, args)
+        component_read_unitigs(records, read_unitig_kmers, read_kmers, args)
     } else {
         ComponentReadUnitigs::default()
     };
@@ -5899,6 +5926,9 @@ fn generate_component_spanning_candidates(
         bridge_records: bridges.len(),
         read_unitigs: read_unitigs.assigned.len(),
         orphan_read_unitigs: read_unitigs.orphaned.len(),
+        singleton_anchored_orphan_unitigs: read_unitigs.singleton_anchored_orphaned.len(),
+        singleton_anchored_assigned_filtered_unitigs: read_unitigs
+            .singleton_anchored_assigned_filtered,
         singleton_terminal_extended_candidates: extended_candidates,
         singleton_terminal_prefix_bases: prefix_bases,
         singleton_terminal_suffix_bases: suffix_bases,
@@ -5908,7 +5938,13 @@ fn generate_component_spanning_candidates(
         candidate_paths: paths.len(),
         ..ComponentSpanningStats::default()
     };
-    (paths, read_unitigs.assigned, read_unitigs.orphaned, stats)
+    (
+        paths,
+        read_unitigs.assigned,
+        read_unitigs.orphaned,
+        read_unitigs.singleton_anchored_orphaned,
+        stats,
+    )
 }
 
 fn extend_component_spanning_candidate_terminals(
@@ -6815,6 +6851,7 @@ fn unsupported_prefix_quartet(sequence: &[u8]) -> Vec<Vec<u8>> {
 fn component_read_unitigs(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
+    solid_read_kmers: &HashMap<u64, u32>,
     args: &StitchArgs,
 ) -> ComponentReadUnitigs {
     let mut component_postings = HashMap::<u64, Vec<&str>>::new();
@@ -6831,12 +6868,40 @@ fn component_read_unitigs(
         components.dedup();
     }
 
-    let sequences = assembler::build_unitig_sequences_from_kmer_counts(
+    let mut sequences = assembler::build_unitig_sequences_from_kmer_counts(
         read_kmers,
         args.k,
         args.component_spanning_min_count,
         args.component_spanning_read_unitig_min_len,
     );
+    let mut singleton_anchored_sequences = HashSet::<Vec<u8>>::new();
+    if args.component_spanning_min_count > 1 && args.component_spanning_singleton_terminal_walk {
+        let mut seen = sequences
+            .iter()
+            .map(|sequence| canonical_sequence(sequence))
+            .collect::<HashSet<_>>();
+        sequences.extend(
+            assembler::build_unitig_sequences_from_kmer_counts(
+                read_kmers,
+                args.k,
+                1,
+                args.component_spanning_read_unitig_min_len,
+            )
+            .into_iter()
+            .filter(|sequence| {
+                let accepted = singleton_anchored_read_unitig_is_eligible(
+                    sequence,
+                    solid_read_kmers,
+                    args.k,
+                    args.component_spanning_read_unitig_min_len,
+                ) && seen.insert(canonical_sequence(sequence));
+                if accepted {
+                    singleton_anchored_sequences.insert(canonical_sequence(sequence));
+                }
+                accepted
+            }),
+        );
+    }
     let mut result = ComponentReadUnitigs::default();
     for (index, seq) in sequences.into_iter().enumerate() {
         let mut votes = BTreeMap::<&str, usize>::new();
@@ -6855,16 +6920,55 @@ fn component_read_unitigs(
                     .then_with(|| left_name.cmp(right_name))
             })
             .map(|(component, _)| component);
+        let singleton_anchored = singleton_anchored_sequences.contains(&canonical_sequence(&seq));
         match component {
+            Some(_) if singleton_anchored => {
+                result.singleton_anchored_assigned_filtered += 1;
+            }
             Some(component) => result.assigned.push(VirtualSpanningRecord {
                 name: format!("{component}_read_unitig{}", index + 1),
                 component: component.to_string(),
                 seq,
             }),
-            None => result.orphaned.push(seq),
+            None => {
+                if singleton_anchored {
+                    result.singleton_anchored_orphaned.push(seq);
+                } else {
+                    result.orphaned.push(seq);
+                }
+            }
         }
     }
     result
+}
+
+fn singleton_anchored_read_unitig_is_eligible(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    k: usize,
+    min_unitig_len: usize,
+) -> bool {
+    if k == 0 || sequence.len() < k {
+        return false;
+    }
+    let min_solid_anchor = k
+        .saturating_mul(2)
+        .max(min_unitig_len.saturating_sub(k).saturating_add(1));
+    let mut longest_solid_run = 0_usize;
+    let mut current_solid_run = 0_usize;
+    let mut has_singleton = false;
+    for window in sequence.windows(k) {
+        let solid = dna::encode_kmer(window)
+            .is_some_and(|kmer| solid_read_kmers.contains_key(&canonical_kmer_code(kmer, k)));
+        if solid {
+            current_solid_run += 1;
+            longest_solid_run = longest_solid_run.max(current_solid_run);
+        } else {
+            current_solid_run = 0;
+            has_singleton = true;
+        }
+    }
+    has_singleton && longest_solid_run >= min_solid_anchor
 }
 
 fn spanning_source_orientations(records: &[Record], k: usize) -> Vec<SpanningOrientedRecord> {
@@ -19771,6 +19875,7 @@ fn append_final_mate_linked_orphan_unitigs(
     left_path: &Path,
     right_path: Option<&Path>,
     k: usize,
+    reject_ambiguous_pair_links: bool,
     stats: &mut ComponentSpanningStats,
 ) -> Result<Vec<Record>> {
     let Some(right_path) = right_path else {
@@ -19798,7 +19903,7 @@ fn append_final_mate_linked_orphan_unitigs(
             novel_kmers,
         });
     }
-    stats.final_mate_linked_orphan_unitig_structural_candidates = proposals.len();
+    stats.final_mate_linked_orphan_unitig_structural_candidates += proposals.len();
     if proposals.is_empty() {
         return Ok(records);
     }
@@ -19910,6 +20015,7 @@ fn append_final_mate_linked_orphan_unitigs(
     }
 
     let mut families = BTreeMap::<String, Vec<(usize, u32, u32)>>::new();
+    let mut ambiguous_pair_filtered = HashSet::<usize>::new();
     for (proposal_index, scores) in support.iter().enumerate() {
         let mut ranked = scores
             .iter()
@@ -19931,6 +20037,11 @@ fn append_final_mate_linked_orphan_unitigs(
         {
             continue;
         }
+        if reject_ambiguous_pair_links && second_support > 0 {
+            ambiguous_pair_filtered.insert(proposal_index);
+            stats.final_mate_linked_orphan_unitig_ambiguous_pair_filtered_candidates += 1;
+            continue;
+        }
         stats.final_mate_linked_orphan_unitig_linked_candidates += 1;
         families.entry(gene_names[gene].clone()).or_default().push((
             proposal_index,
@@ -19938,7 +20049,7 @@ fn append_final_mate_linked_orphan_unitigs(
             second_support,
         ));
     }
-    stats.final_mate_linked_orphan_unitig_eligible_genes = families.len();
+    stats.final_mate_linked_orphan_unitig_eligible_genes += families.len();
 
     let mut seen_sequences = records
         .iter()
@@ -19993,7 +20104,10 @@ fn append_final_mate_linked_orphan_unitigs(
     }
 
     let mut next_component = next_mintx_component_index(&records);
-    for proposal in &proposals {
+    for (proposal_index, proposal) in proposals.iter().enumerate() {
+        if ambiguous_pair_filtered.contains(&proposal_index) {
+            continue;
+        }
         if !seen_sequences.insert(canonical_sequence(&proposal.seq)) {
             continue;
         }
@@ -22007,6 +22121,12 @@ fn write_summary(
         args.component_spanning_read_unitig_min_len.to_string(),
         component_spanning.read_unitigs.to_string(),
         component_spanning.orphan_read_unitigs.to_string(),
+        component_spanning
+            .singleton_anchored_orphan_unitigs
+            .to_string(),
+        component_spanning
+            .singleton_anchored_assigned_filtered_unitigs
+            .to_string(),
         py_bool(args.component_spanning_singleton_terminal_walk).to_string(),
         args.component_spanning_singleton_terminal_max_edges
             .to_string(),
@@ -23215,6 +23335,9 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_mate_linked_orphan_unitig_eligible_genes
+            .to_string(),
+        component_spanning
+            .final_mate_linked_orphan_unitig_ambiguous_pair_filtered_candidates
             .to_string(),
         component_spanning
             .final_mate_linked_orphan_unitig_added_records
@@ -26111,6 +26234,64 @@ mod tests {
             extend_component_spanning_candidate_terminals(&mut candidates, &counts, k, 4, 100);
         assert_eq!((extended, prefix, suffix), (1, 6, 3));
         assert_eq!(candidates[0].seq, truth);
+    }
+
+    #[test]
+    fn singleton_anchored_unitig_requires_a_full_solid_anchor_and_a_sparse_segment() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+
+        let sequence = pseudo_bases(1001, 180);
+        let k = 25;
+        let min_unitig_len = 80;
+        let markers = sequence
+            .windows(k)
+            .map(|window| {
+                let kmer = dna::encode_kmer(window).unwrap();
+                canonical_kmer_code(kmer, k)
+            })
+            .collect::<Vec<_>>();
+
+        let anchored = markers[..56]
+            .iter()
+            .map(|&marker| (marker, 2))
+            .collect::<HashMap<_, _>>();
+        assert!(singleton_anchored_read_unitig_is_eligible(
+            &sequence,
+            &anchored,
+            k,
+            min_unitig_len,
+        ));
+
+        let short_anchor = markers[..55]
+            .iter()
+            .map(|&marker| (marker, 2))
+            .collect::<HashMap<_, _>>();
+        assert!(!singleton_anchored_read_unitig_is_eligible(
+            &sequence,
+            &short_anchor,
+            k,
+            min_unitig_len,
+        ));
+
+        let all_solid = markers
+            .iter()
+            .map(|&marker| (marker, 2))
+            .collect::<HashMap<_, _>>();
+        assert!(!singleton_anchored_read_unitig_is_eligible(
+            &sequence,
+            &all_solid,
+            k,
+            min_unitig_len,
+        ));
     }
 
     #[test]
@@ -31508,12 +31689,27 @@ mod tests {
 
         let mut stats = ComponentSpanningStats::default();
         let records = append_final_mate_linked_orphan_unitigs(
+            vec![
+                record("MinTx_c0_g1", gene1.clone()),
+                record("MinTx_c0_g2", gene2.clone()),
+            ],
+            &[selected_orphan.clone(), weak_orphan.clone()],
+            &left_path,
+            Some(&right_path),
+            k,
+            false,
+            &mut stats,
+        )
+        .unwrap();
+        let mut filtered_stats = ComponentSpanningStats::default();
+        let filtered_records = append_final_mate_linked_orphan_unitigs(
             vec![record("MinTx_c0_g1", gene1), record("MinTx_c0_g2", gene2)],
             &[selected_orphan.clone(), weak_orphan.clone()],
             &left_path,
             Some(&right_path),
             k,
-            &mut stats,
+            true,
+            &mut filtered_stats,
         )
         .unwrap();
         std::fs::remove_file(left_path).unwrap();
@@ -31548,6 +31744,23 @@ mod tests {
         assert_eq!(stats.final_unassigned_orphan_unitig_added_records, 1);
         assert_eq!(stats.final_unassigned_orphan_unitig_added_bases, 100);
         assert!(stats.final_unassigned_orphan_unitig_added_novel_kmers >= 50);
+        assert_eq!(filtered_records.len(), 3);
+        assert_eq!(filtered_records[2].seq, weak_orphan);
+        assert!(filtered_records[2]
+            .header
+            .contains("component_spanning_final_unassigned_orphan_unitig=1"));
+        assert_eq!(
+            filtered_stats.final_mate_linked_orphan_unitig_ambiguous_pair_filtered_candidates,
+            1
+        );
+        assert_eq!(
+            filtered_stats.final_mate_linked_orphan_unitig_added_records,
+            0
+        );
+        assert_eq!(
+            filtered_stats.final_unassigned_orphan_unitig_added_records,
+            1
+        );
     }
 
     #[test]
