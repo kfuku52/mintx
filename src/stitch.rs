@@ -38,6 +38,8 @@ const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MIN_KMER_COUNT: u32 = 2;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ADDED_BASES: usize = 100;
 const FINAL_PHASED_SUPPORT_LEADER_READ_OVERHANG_MIN_MATE_SOURCE_KMERS: usize = 8;
 const FINAL_LOW_COUNT_UNSUPPORTED_LONG_MARKER_K: usize = 51;
+const FINAL_LOW_COUNT_FAMILY_MOSAIC_MIN_FAMILY_RECORDS: usize = 4;
+const FINAL_LOW_COUNT_FAMILY_MOSAIC_LONG_MARKER_K: usize = 51;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MIN_READ_LENGTHS: usize = 4;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_LONG_READ_OVERHANG_MAX_ADDED_BASES: usize = 300;
 const CONTINUOUS_FULL_FINAL_INCUMBENT_READ_OVERHANG_MAX_ITERATIONS: usize = 4;
@@ -651,6 +653,11 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_low_count_unsupported_long_marker_candidate_markers",
     "component_spanning_final_low_count_unsupported_long_marker_read_supported_records",
     "component_spanning_final_low_count_unsupported_long_marker_filtered_records",
+    "component_spanning_final_low_count_family_mosaic_min_family_records",
+    "component_spanning_final_low_count_family_mosaic_long_marker_k",
+    "component_spanning_final_low_count_family_mosaic_redundant_candidates",
+    "component_spanning_final_low_count_family_mosaic_multi_candidate_genes",
+    "component_spanning_final_low_count_family_mosaic_filtered_records",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -2089,6 +2096,9 @@ struct ComponentSpanningStats {
     final_low_count_unsupported_long_marker_candidate_markers: usize,
     final_low_count_unsupported_long_marker_read_supported_records: usize,
     final_low_count_unsupported_long_marker_filtered_records: usize,
+    final_low_count_family_mosaic_redundant_candidates: usize,
+    final_low_count_family_mosaic_multi_candidate_genes: usize,
+    final_low_count_family_mosaic_filtered_records: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -4072,6 +4082,19 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         unsupported_long_marker_stats.read_supported_records;
     component_spanning_stats.final_low_count_unsupported_long_marker_filtered_records =
         unsupported_long_marker_stats.filtered_records;
+    let (pruned, family_mosaic_stats) = prune_final_redundant_low_count_family_mosaics(
+        final_records,
+        args.k,
+        FINAL_LOW_COUNT_FAMILY_MOSAIC_LONG_MARKER_K,
+        FINAL_LOW_COUNT_FAMILY_MOSAIC_MIN_FAMILY_RECORDS,
+    );
+    final_records = pruned;
+    component_spanning_stats.final_low_count_family_mosaic_redundant_candidates =
+        family_mosaic_stats.redundant_candidates;
+    component_spanning_stats.final_low_count_family_mosaic_multi_candidate_genes =
+        family_mosaic_stats.multi_candidate_genes;
+    component_spanning_stats.final_low_count_family_mosaic_filtered_records =
+        family_mosaic_stats.filtered_records;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -17137,6 +17160,116 @@ fn prune_final_unsupported_low_count_long_markers(
     Ok((retained, stats))
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FinalLowCountFamilyMosaicStats {
+    redundant_candidates: usize,
+    multi_candidate_genes: usize,
+    filtered_records: usize,
+}
+
+fn prune_final_redundant_low_count_family_mosaics(
+    records: Vec<Record>,
+    k: usize,
+    long_marker_k: usize,
+    min_family_records: usize,
+) -> (Vec<Record>, FinalLowCountFamilyMosaicStats) {
+    let mut stats = FinalLowCountFamilyMosaicStats::default();
+    if records.len() < min_family_records || k == 0 || k > 32 || long_marker_k == 0 {
+        return (records, stats);
+    }
+
+    let candidate_genes = records
+        .iter()
+        .filter(|record| {
+            record
+                .header
+                .contains("selection_source=low_count_candidate")
+        })
+        .map(|record| record.gene.as_str())
+        .collect::<BTreeSet<_>>();
+    if candidate_genes.is_empty() {
+        return (records, stats);
+    }
+    let mut indices_by_gene = candidate_genes
+        .into_iter()
+        .map(|gene| (gene, Vec::new()))
+        .collect::<BTreeMap<_, _>>();
+    for (index, record) in records.iter().enumerate() {
+        if let Some(indices) = indices_by_gene.get_mut(record.gene.as_str()) {
+            indices.push(index);
+        }
+    }
+    let mut filtered = vec![false; records.len()];
+    for indices in indices_by_gene.values() {
+        if indices.len() < min_family_records {
+            continue;
+        }
+        let mut base_counts = HashMap::<u64, usize>::new();
+        let mut long_counts = HashMap::<u128, usize>::new();
+        let mut base_kmers = HashMap::<usize, Vec<u64>>::new();
+        let mut long_markers = HashMap::<usize, Vec<u128>>::new();
+        for &index in indices {
+            let kmers = canonical_kmers_sorted(&records[index].seq, k);
+            for &kmer in &kmers {
+                *base_counts.entry(kmer).or_default() += 1;
+            }
+            base_kmers.insert(index, kmers);
+            let markers = canonical_long_markers_sorted(&records[index].seq, long_marker_k);
+            for &marker in &markers {
+                *long_counts.entry(marker).or_default() += 1;
+            }
+            long_markers.insert(index, markers);
+        }
+
+        let mut candidates = Vec::new();
+        for &index in indices {
+            let record = &records[index];
+            if !record
+                .header
+                .contains("selection_source=low_count_candidate")
+            {
+                continue;
+            }
+            let reverse = dna::revcomp(&record.seq);
+            if indices.iter().copied().any(|other| {
+                other != index
+                    && (contains(&records[other].seq, &record.seq)
+                        || contains(&records[other].seq, &reverse))
+            }) {
+                continue;
+            }
+            let kmers = &base_kmers[&index];
+            let markers = &long_markers[&index];
+            if kmers.is_empty()
+                || markers.is_empty()
+                || !kmers
+                    .iter()
+                    .all(|kmer| base_counts.get(kmer).copied().unwrap_or_default() > 1)
+                || !markers
+                    .iter()
+                    .all(|marker| long_counts.get(marker).copied().unwrap_or_default() > 1)
+            {
+                continue;
+            }
+            candidates.push(index);
+        }
+        stats.redundant_candidates += candidates.len();
+        if candidates.len() == 1 {
+            filtered[candidates[0]] = true;
+            stats.filtered_records += 1;
+        } else if candidates.len() > 1 {
+            stats.multi_candidate_genes += 1;
+        }
+    }
+
+    let retained = records
+        .into_iter()
+        .zip(filtered)
+        .filter_map(|(record, filtered)| (!filtered).then_some(record))
+        .collect();
+    (retained, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -22621,6 +22754,17 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_low_count_unsupported_long_marker_filtered_records
+            .to_string(),
+        FINAL_LOW_COUNT_FAMILY_MOSAIC_MIN_FAMILY_RECORDS.to_string(),
+        FINAL_LOW_COUNT_FAMILY_MOSAIC_LONG_MARKER_K.to_string(),
+        component_spanning
+            .final_low_count_family_mosaic_redundant_candidates
+            .to_string(),
+        component_spanning
+            .final_low_count_family_mosaic_multi_candidate_genes
+            .to_string(),
+        component_spanning
+            .final_low_count_family_mosaic_filtered_records
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -28883,6 +29027,129 @@ mod tests {
         assert!(retained
             .iter()
             .any(|record| record.name == "MinTx_c1_g1_i3"));
+    }
+
+    #[test]
+    fn final_low_count_family_mosaic_requires_local_redundancy_without_containment() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        let record = |name: &str, sequence: Vec<u8>, low_count: bool| Record {
+            name: name.to_string(),
+            header: if low_count {
+                format!("{name} selection_source=low_count_candidate")
+            } else {
+                name.to_string()
+            },
+            seq: sequence,
+            gene: "MinTx_c0_g1".to_string(),
+            component: parse_component(name),
+            isoform: 1,
+        };
+        let a = pseudo_bases(2_001, 80);
+        let b = pseudo_bases(2_003, 80);
+        let c = pseudo_bases(2_005, 80);
+        let d = pseudo_bases(2_007, 80);
+        let e = pseudo_bases(2_009, 80);
+        let mosaic = [a.as_slice(), b.as_slice(), c.as_slice()].concat();
+        let contained_reverse = dna::revcomp(&[a.as_slice(), b.as_slice()].concat());
+        let records = vec![
+            record("MinTx_c0_g1_i1", mosaic, true),
+            record(
+                "MinTx_c0_g1_i2",
+                [a.as_slice(), b.as_slice(), d.as_slice()].concat(),
+                false,
+            ),
+            record(
+                "MinTx_c0_g1_i3",
+                [d.as_slice(), b.as_slice(), c.as_slice()].concat(),
+                false,
+            ),
+            record("MinTx_c0_g1_i4", e, false),
+            record("MinTx_c0_g1_i5", contained_reverse, true),
+        ];
+
+        let (retained, stats) = prune_final_redundant_low_count_family_mosaics(records, 25, 51, 4);
+        assert_eq!(stats.redundant_candidates, 1);
+        assert_eq!(stats.multi_candidate_genes, 0);
+        assert_eq!(stats.filtered_records, 1);
+        assert!(!retained
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(retained
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i5"));
+    }
+
+    #[test]
+    fn final_low_count_family_mosaic_preserves_multi_candidate_genes() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        let record = |name: &str, sequence: Vec<u8>, low_count: bool| Record {
+            name: name.to_string(),
+            header: if low_count {
+                format!("{name} selection_source=low_count_candidate")
+            } else {
+                name.to_string()
+            },
+            seq: sequence,
+            gene: "MinTx_c0_g1".to_string(),
+            component: parse_component(name),
+            isoform: 1,
+        };
+        let a = pseudo_bases(3_001, 80);
+        let b = pseudo_bases(3_003, 80);
+        let c = pseudo_bases(3_005, 80);
+        let d = pseudo_bases(3_007, 80);
+        let e = pseudo_bases(3_009, 80);
+        let records = vec![
+            record(
+                "MinTx_c0_g1_i1",
+                [a.as_slice(), b.as_slice(), c.as_slice()].concat(),
+                true,
+            ),
+            record(
+                "MinTx_c0_g1_i2",
+                [a.as_slice(), b.as_slice(), e.as_slice()].concat(),
+                true,
+            ),
+            record(
+                "MinTx_c0_g1_i3",
+                [a.as_slice(), b.as_slice(), d.as_slice()].concat(),
+                false,
+            ),
+            record(
+                "MinTx_c0_g1_i4",
+                [d.as_slice(), b.as_slice(), c.as_slice()].concat(),
+                false,
+            ),
+            record(
+                "MinTx_c0_g1_i5",
+                [d.as_slice(), b.as_slice(), e.as_slice()].concat(),
+                false,
+            ),
+        ];
+
+        let (retained, stats) = prune_final_redundant_low_count_family_mosaics(records, 25, 51, 4);
+        assert_eq!(stats.redundant_candidates, 2);
+        assert_eq!(stats.multi_candidate_genes, 1);
+        assert_eq!(stats.filtered_records, 0);
+        assert_eq!(retained.len(), 5);
     }
 
     #[test]
