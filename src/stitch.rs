@@ -59,6 +59,9 @@ const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_NOVEL_KMERS: usize = 50;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_OVERLAP_READ_LENGTHS: usize = 3;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_MIN_TARGET_OVERLAP_PERCENT: usize = 80;
 const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT: u32 = 0;
+const FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_UNITIG_OVERLAP_PERCENT: usize = 80;
+const FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_NOVEL_KMERS: usize = 1;
+const FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES: usize = 8;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS: usize = 50;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ: usize = 8;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_SUPPORT: u32 = 2;
@@ -849,6 +852,17 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_unassigned_orphan_unitig_added_records",
     "component_spanning_final_unassigned_orphan_unitig_added_bases",
     "component_spanning_final_unassigned_orphan_unitig_added_novel_kmers",
+    "component_spanning_final_singleton_assigned_terminal_union_min_overlap_bases",
+    "component_spanning_final_singleton_assigned_terminal_union_min_unitig_overlap_percent",
+    "component_spanning_final_singleton_assigned_terminal_union_min_novel_kmers",
+    "component_spanning_final_singleton_assigned_terminal_union_tip_clip_bases",
+    "component_spanning_final_singleton_assigned_terminal_union_structural_candidates",
+    "component_spanning_final_singleton_assigned_terminal_union_tip_clip_filtered_candidates",
+    "component_spanning_final_singleton_assigned_terminal_union_eligible_targets",
+    "component_spanning_final_singleton_assigned_terminal_union_ambiguous_targets",
+    "component_spanning_final_singleton_assigned_terminal_union_replaced_records",
+    "component_spanning_final_singleton_assigned_terminal_union_added_bases",
+    "component_spanning_final_singleton_assigned_terminal_union_added_novel_kmers",
     "component_spanning_final_unselected_assigned_read_unitig_min_novel_kmers",
     "component_spanning_final_unselected_assigned_read_unitig_structural_candidates",
     "component_spanning_final_unselected_assigned_read_unitig_eligible_candidates",
@@ -1527,8 +1541,8 @@ struct VirtualSpanningRecord {
 struct ComponentReadUnitigs {
     assigned: Vec<VirtualSpanningRecord>,
     orphaned: Vec<Vec<u8>>,
+    singleton_anchored_assigned: Vec<VirtualSpanningRecord>,
     singleton_anchored_orphaned: Vec<Vec<u8>>,
-    singleton_anchored_assigned_filtered: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1907,6 +1921,13 @@ struct ComponentSpanningStats {
     final_unassigned_orphan_unitig_added_records: usize,
     final_unassigned_orphan_unitig_added_bases: usize,
     final_unassigned_orphan_unitig_added_novel_kmers: usize,
+    final_singleton_assigned_terminal_union_structural_candidates: usize,
+    final_singleton_assigned_terminal_union_tip_clip_filtered_candidates: usize,
+    final_singleton_assigned_terminal_union_eligible_targets: usize,
+    final_singleton_assigned_terminal_union_ambiguous_targets: usize,
+    final_singleton_assigned_terminal_union_replaced_records: usize,
+    final_singleton_assigned_terminal_union_added_bases: usize,
+    final_singleton_assigned_terminal_union_added_novel_kmers: usize,
     final_unselected_assigned_read_unitig_structural_candidates: usize,
     final_unselected_assigned_read_unitig_eligible_candidates: usize,
     final_unselected_assigned_read_unitig_added_records: usize,
@@ -2483,6 +2504,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         component_spanning_candidates,
         component_spanning_assigned_read_unitigs,
         component_spanning_orphan_read_unitigs,
+        component_spanning_singleton_anchored_assigned_read_unitigs,
         component_spanning_singleton_anchored_orphan_read_unitigs,
         mut component_spanning_stats,
     ) = if component_spanning_generation_enabled {
@@ -2502,6 +2524,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             candidates,
             assigned_read_unitigs,
             orphan_read_unitigs,
+            singleton_anchored_assigned_read_unitigs,
             singleton_anchored_orphan_read_unitigs,
             mut stats,
         ) = generate_component_spanning_candidates(
@@ -2516,11 +2539,13 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             candidates,
             assigned_read_unitigs,
             orphan_read_unitigs,
+            singleton_anchored_assigned_read_unitigs,
             singleton_anchored_orphan_read_unitigs,
             stats,
         )
     } else {
         (
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -4121,6 +4146,14 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         true,
         &mut component_spanning_stats,
     )?;
+    final_records = replace_final_singleton_anchored_assigned_terminal_unions(
+        final_records,
+        &component_spanning_singleton_anchored_assigned_read_unitigs,
+        read_anchor_stats.observed_read_length,
+        args.component_spanning_read_unitig_min_len,
+        args.k,
+        &mut component_spanning_stats,
+    );
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -5772,6 +5805,7 @@ fn generate_component_spanning_candidates(
     Vec<ComponentSpanningPath>,
     Vec<VirtualSpanningRecord>,
     Vec<Vec<u8>>,
+    Vec<VirtualSpanningRecord>,
     Vec<Vec<u8>>,
     ComponentSpanningStats,
 ) {
@@ -5928,7 +5962,8 @@ fn generate_component_spanning_candidates(
         orphan_read_unitigs: read_unitigs.orphaned.len(),
         singleton_anchored_orphan_unitigs: read_unitigs.singleton_anchored_orphaned.len(),
         singleton_anchored_assigned_filtered_unitigs: read_unitigs
-            .singleton_anchored_assigned_filtered,
+            .singleton_anchored_assigned
+            .len(),
         singleton_terminal_extended_candidates: extended_candidates,
         singleton_terminal_prefix_bases: prefix_bases,
         singleton_terminal_suffix_bases: suffix_bases,
@@ -5942,6 +5977,7 @@ fn generate_component_spanning_candidates(
         paths,
         read_unitigs.assigned,
         read_unitigs.orphaned,
+        read_unitigs.singleton_anchored_assigned,
         read_unitigs.singleton_anchored_orphaned,
         stats,
     )
@@ -6922,8 +6958,14 @@ fn component_read_unitigs(
             .map(|(component, _)| component);
         let singleton_anchored = singleton_anchored_sequences.contains(&canonical_sequence(&seq));
         match component {
-            Some(_) if singleton_anchored => {
-                result.singleton_anchored_assigned_filtered += 1;
+            Some(component) if singleton_anchored => {
+                result
+                    .singleton_anchored_assigned
+                    .push(VirtualSpanningRecord {
+                        name: format!("{component}_singleton_read_unitig{}", index + 1),
+                        component: component.to_string(),
+                        seq,
+                    });
             }
             Some(component) => result.assigned.push(VirtualSpanningRecord {
                 name: format!("{component}_read_unitig{}", index + 1),
@@ -6951,9 +6993,7 @@ fn singleton_anchored_read_unitig_is_eligible(
     if k == 0 || sequence.len() < k {
         return false;
     }
-    let min_solid_anchor = k
-        .saturating_mul(2)
-        .max(min_unitig_len.saturating_sub(k).saturating_add(1));
+    let min_solid_anchor = singleton_anchored_min_solid_anchor_kmers(k, min_unitig_len);
     let mut longest_solid_run = 0_usize;
     let mut current_solid_run = 0_usize;
     let mut has_singleton = false;
@@ -6969,6 +7009,15 @@ fn singleton_anchored_read_unitig_is_eligible(
         }
     }
     has_singleton && longest_solid_run >= min_solid_anchor
+}
+
+fn singleton_anchored_min_solid_anchor_kmers(k: usize, min_unitig_len: usize) -> usize {
+    k.saturating_mul(2)
+        .max(min_unitig_len.saturating_sub(k).saturating_add(1))
+}
+
+fn singleton_anchored_min_solid_anchor_bases(k: usize, min_unitig_len: usize) -> usize {
+    singleton_anchored_min_solid_anchor_kmers(k, min_unitig_len).saturating_add(k.saturating_sub(1))
 }
 
 fn spanning_source_orientations(records: &[Record], k: usize) -> Vec<SpanningOrientedRecord> {
@@ -19869,6 +19918,163 @@ fn next_mintx_component_index(records: &[Record]) -> usize {
         .map_or(0, |index| index.saturating_add(1))
 }
 
+#[derive(Clone, Debug)]
+struct FinalSingletonAssignedTerminalUnionProposal {
+    candidate_name: String,
+    seq: Vec<u8>,
+    overlap: usize,
+    added_bases: usize,
+    prefix: bool,
+}
+
+fn replace_final_singleton_anchored_assigned_terminal_unions(
+    mut records: Vec<Record>,
+    candidates: &[VirtualSpanningRecord],
+    observed_read_length: usize,
+    min_unitig_len: usize,
+    k: usize,
+    stats: &mut ComponentSpanningStats,
+) -> Vec<Record> {
+    if records.is_empty() || candidates.is_empty() || observed_read_length == 0 || k == 0 {
+        return records;
+    }
+    let minimum_overlap = singleton_anchored_min_solid_anchor_bases(k, min_unitig_len);
+    let mut proposals = BTreeMap::<usize, Vec<FinalSingletonAssignedTerminalUnionProposal>>::new();
+    for candidate in candidates {
+        let reverse = dna::revcomp(&candidate.seq);
+        for (target_index, target) in records.iter().enumerate() {
+            if target.component != candidate.component {
+                continue;
+            }
+            for oriented in [&candidate.seq, &reverse] {
+                for prefix in [true, false] {
+                    let overlap = if prefix {
+                        suffix_prefix_overlap(oriented, &target.seq, minimum_overlap)
+                    } else {
+                        suffix_prefix_overlap(&target.seq, oriented, minimum_overlap)
+                    };
+                    if overlap == 0
+                        || overlap.saturating_mul(100)
+                            < oriented.len().saturating_mul(
+                                FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_UNITIG_OVERLAP_PERCENT,
+                            )
+                    {
+                        continue;
+                    }
+                    let added_bases = oriented.len().saturating_sub(overlap);
+                    if added_bases == 0 || added_bases > observed_read_length {
+                        continue;
+                    }
+                    stats.final_singleton_assigned_terminal_union_structural_candidates += 1;
+                    if added_bases <= FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES {
+                        stats
+                            .final_singleton_assigned_terminal_union_tip_clip_filtered_candidates +=
+                            1;
+                        continue;
+                    }
+                    let mut seq = Vec::with_capacity(target.seq.len() + added_bases);
+                    if prefix {
+                        seq.extend_from_slice(oriented);
+                        seq.extend_from_slice(&target.seq[overlap..]);
+                        seq.drain(..FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES);
+                    } else {
+                        seq.extend_from_slice(&target.seq);
+                        seq.extend_from_slice(&oriented[overlap..]);
+                        seq.truncate(seq.len().saturating_sub(
+                            FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES,
+                        ));
+                    }
+                    proposals.entry(target_index).or_default().push(
+                        FinalSingletonAssignedTerminalUnionProposal {
+                            candidate_name: candidate.name.clone(),
+                            seq,
+                            overlap,
+                            added_bases: added_bases
+                                - FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES,
+                            prefix,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    let mut covered_kmers = records
+        .iter()
+        .flat_map(|record| canonical_kmers_sorted(&record.seq, k))
+        .collect::<HashSet<_>>();
+    let mut seen_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    for (target_index, target_proposals) in proposals {
+        let mut by_sequence =
+            BTreeMap::<Vec<u8>, FinalSingletonAssignedTerminalUnionProposal>::new();
+        for proposal in target_proposals {
+            let canonical = canonical_sequence(&proposal.seq);
+            match by_sequence.get_mut(&canonical) {
+                Some(current) if proposal.overlap > current.overlap => *current = proposal,
+                None => {
+                    by_sequence.insert(canonical, proposal);
+                }
+                _ => {}
+            }
+        }
+        if by_sequence.len() != 1 {
+            stats.final_singleton_assigned_terminal_union_ambiguous_targets += 1;
+            continue;
+        }
+        let proposal = by_sequence
+            .into_values()
+            .next()
+            .expect("one singleton terminal-union proposal");
+        let canonical = canonical_sequence(&proposal.seq);
+        let kmers = canonical_kmer_set(&proposal.seq, k);
+        let novel_kmers = kmers.difference(&covered_kmers).count();
+        if novel_kmers < FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_NOVEL_KMERS
+            || !seen_sequences.insert(canonical)
+        {
+            continue;
+        }
+        stats.final_singleton_assigned_terminal_union_eligible_targets += 1;
+        let target = &records[target_index];
+        let target_name = target.name.clone();
+        let target_gene = target.gene.clone();
+        let target_component = target.component.clone();
+        let target_isoform = target.isoform;
+        let target_header = target.header.clone();
+        let added_bases = proposal.added_bases;
+        records[target_index] = Record {
+            name: target_name.clone(),
+            header: format!(
+                "{target_header} component_spanning_final_singleton_assigned_terminal_union=1 \
+                 singleton_assigned_terminal_union_target={} \
+                 singleton_assigned_terminal_union_candidate={} \
+                 singleton_assigned_terminal_union_side={} \
+                 singleton_assigned_terminal_union_overlap={} \
+                 singleton_assigned_terminal_union_tip_clip_bases={} \
+                 singleton_assigned_terminal_union_added_bases={} \
+                 singleton_assigned_terminal_union_novel_kmers={novel_kmers}",
+                target_name,
+                proposal.candidate_name,
+                if proposal.prefix { "prefix" } else { "suffix" },
+                proposal.overlap,
+                FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES,
+                proposal.added_bases,
+            ),
+            seq: proposal.seq,
+            gene: target_gene,
+            component: target_component,
+            isoform: target_isoform,
+        };
+        covered_kmers.extend(kmers);
+        stats.final_singleton_assigned_terminal_union_replaced_records += 1;
+        stats.final_singleton_assigned_terminal_union_added_bases += added_bases;
+        stats.final_singleton_assigned_terminal_union_added_novel_kmers += novel_kmers;
+    }
+    records
+}
+
 fn append_final_mate_linked_orphan_unitigs(
     mut records: Vec<Record>,
     orphan_unitigs: &[Vec<u8>],
@@ -23357,6 +23563,35 @@ fn write_summary(
         component_spanning
             .final_unassigned_orphan_unitig_added_novel_kmers
             .to_string(),
+        singleton_anchored_min_solid_anchor_bases(
+            args.k,
+            args.component_spanning_read_unitig_min_len,
+        )
+        .to_string(),
+        FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_UNITIG_OVERLAP_PERCENT.to_string(),
+        FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_NOVEL_KMERS.to_string(),
+        FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES.to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_tip_clip_filtered_candidates
+            .to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_eligible_targets
+            .to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_ambiguous_targets
+            .to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_replaced_records
+            .to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_added_bases
+            .to_string(),
+        component_spanning
+            .final_singleton_assigned_terminal_union_added_novel_kmers
+            .to_string(),
         FINAL_UNSELECTED_ASSIGNED_READ_UNITIG_MIN_NOVEL_KMERS.to_string(),
         component_spanning
             .final_unselected_assigned_read_unitig_structural_candidates
@@ -26292,6 +26527,66 @@ mod tests {
             k,
             min_unitig_len,
         ));
+
+        let target_sequence = pseudo_bases(2001, 300);
+        let tail = pseudo_bases(2002, 30);
+        let mut candidate_sequence = target_sequence[target_sequence.len() - 120..].to_vec();
+        candidate_sequence.extend_from_slice(&tail);
+        let target = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: target_sequence.clone(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let candidate = VirtualSpanningRecord {
+            name: "MinTx_c0_singleton_read_unitig1".to_string(),
+            component: "MinTx_c0".to_string(),
+            seq: candidate_sequence,
+        };
+        let mut stats = ComponentSpanningStats::default();
+        let extended = replace_final_singleton_anchored_assigned_terminal_unions(
+            vec![target.clone()],
+            std::slice::from_ref(&candidate),
+            150,
+            min_unitig_len,
+            k,
+            &mut stats,
+        );
+        assert_eq!(extended.len(), 1);
+        let mut expected = target_sequence.clone();
+        expected.extend_from_slice(
+            &tail[..tail.len() - FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES],
+        );
+        assert_eq!(extended[0].seq, expected);
+        assert_eq!(
+            stats.final_singleton_assigned_terminal_union_replaced_records,
+            1
+        );
+
+        let second_tail = pseudo_bases(2003, 30);
+        let mut second_sequence = target_sequence[target_sequence.len() - 120..].to_vec();
+        second_sequence.extend_from_slice(&second_tail);
+        let second_candidate = VirtualSpanningRecord {
+            name: "MinTx_c0_singleton_read_unitig2".to_string(),
+            component: "MinTx_c0".to_string(),
+            seq: second_sequence,
+        };
+        let mut ambiguous_stats = ComponentSpanningStats::default();
+        let ambiguous = replace_final_singleton_anchored_assigned_terminal_unions(
+            vec![target],
+            &[candidate, second_candidate],
+            150,
+            min_unitig_len,
+            k,
+            &mut ambiguous_stats,
+        );
+        assert_eq!(ambiguous.len(), 1);
+        assert_eq!(
+            ambiguous_stats.final_singleton_assigned_terminal_union_ambiguous_targets,
+            1
+        );
     }
 
     #[test]
