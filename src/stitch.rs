@@ -140,6 +140,8 @@ const FINAL_FOREIGN_FAMILY_LEADER_MIN_RAW_SUPPORT: u32 = 100;
 const FINAL_FOREIGN_FAMILY_LEADER_MIN_ADDED_BASES: usize = 1_000;
 const FINAL_FOREIGN_FAMILY_LEADER_MAX_INCUMBENT_LENGTH_PERCENT: u64 = 50;
 const FINAL_FOREIGN_FAMILY_LEADER_MAX_BRIDGE_RECORDS: usize = 2;
+const FINAL_PHASED_SUPPORT_LEADER_MIN_RAW_SUPPORT: u32 = 64;
+const FINAL_PHASED_SUPPORT_LEADER_MIN_NOVEL_KMERS: usize = 25;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MIN_FRACTIONAL_SUPPORT: u64 =
     15_000_000;
 const CONTINUOUS_FULL_PROPER_MATE_SINGLETON_TIP_SOURCE1_SHORT_MAX_FRACTIONAL_SUPPORT: u64 =
@@ -625,6 +627,14 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_foreign_family_leader_corroborated_candidates",
     "component_spanning_final_foreign_family_leader_added_records",
     "component_spanning_final_foreign_family_leader_added_bases",
+    "component_spanning_final_phased_support_leader_min_raw_support",
+    "component_spanning_final_phased_support_leader_min_novel_kmers",
+    "component_spanning_final_phased_support_leader_structural_candidates",
+    "component_spanning_final_phased_support_leader_family_leaders",
+    "component_spanning_final_phased_support_leader_eligible_candidates",
+    "component_spanning_final_phased_support_leader_added_records",
+    "component_spanning_final_phased_support_leader_added_bases",
+    "component_spanning_final_phased_support_leader_added_novel_kmers",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -2042,6 +2052,12 @@ struct ComponentSpanningStats {
     final_foreign_family_leader_corroborated_candidates: usize,
     final_foreign_family_leader_added_records: usize,
     final_foreign_family_leader_added_bases: usize,
+    final_phased_support_leader_structural_candidates: usize,
+    final_phased_support_leader_family_leaders: usize,
+    final_phased_support_leader_eligible_candidates: usize,
+    final_phased_support_leader_added_records: usize,
+    final_phased_support_leader_added_bases: usize,
+    final_phased_support_leader_added_novel_kmers: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -3937,6 +3953,29 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             prefix_bases;
         component_spanning_stats.final_proper_mate_unique_second_overhang_suffix_bases =
             suffix_bases;
+    }
+    if component_spanning_selection_applied && args.component_spanning_proper_mate_additive {
+        let (completed, phased_support_leader_stats) = append_final_phased_support_leaders(
+            final_records,
+            &component_spanning_candidates,
+            &component_spanning_proper_mate_support,
+            &component_spanning_candidate_genes,
+            &records,
+            args.k,
+        );
+        final_records = completed;
+        component_spanning_stats.final_phased_support_leader_structural_candidates =
+            phased_support_leader_stats.structural_candidates;
+        component_spanning_stats.final_phased_support_leader_family_leaders =
+            phased_support_leader_stats.family_leaders;
+        component_spanning_stats.final_phased_support_leader_eligible_candidates =
+            phased_support_leader_stats.eligible_candidates;
+        component_spanning_stats.final_phased_support_leader_added_records =
+            phased_support_leader_stats.added_records;
+        component_spanning_stats.final_phased_support_leader_added_bases =
+            phased_support_leader_stats.added_bases;
+        component_spanning_stats.final_phased_support_leader_added_novel_kmers =
+            phased_support_leader_stats.added_novel_kmers;
     }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
@@ -16452,6 +16491,200 @@ fn append_final_foreign_family_leader_completions(
     (records, stats)
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct FinalPhasedSupportLeaderStats {
+    structural_candidates: usize,
+    family_leaders: usize,
+    eligible_candidates: usize,
+    added_records: usize,
+    added_bases: usize,
+    added_novel_kmers: usize,
+}
+
+fn final_phased_support_leader_is_structural(
+    candidate: &ComponentSpanningPath,
+    gene: &str,
+    source_genes: &HashMap<&str, &str>,
+) -> bool {
+    if candidate.members.len() != 5
+        || !candidate.members[0].contains("_read_unitig")
+        || !candidate.members[4].contains("_read_unitig")
+        || candidate
+            .members
+            .iter()
+            .filter(|member| member.contains("_read_unitig"))
+            .count()
+            != 2
+        || candidate
+            .members
+            .iter()
+            .filter(|member| member.contains("_bridge"))
+            .count()
+            != 2
+    {
+        return false;
+    }
+    final_cross_isoform_internal_completion_native_source(candidate, source_genes)
+        .is_some_and(|(source, _)| source_genes.get(source).copied() == Some(gene))
+}
+
+fn final_phased_support_leader_is_better(
+    candidate: usize,
+    incumbent: usize,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+) -> bool {
+    let candidate_support = supports.get(candidate).copied().unwrap_or_default();
+    let incumbent_support = supports.get(incumbent).copied().unwrap_or_default();
+    candidate_support
+        .raw
+        .cmp(&incumbent_support.raw)
+        .then_with(|| {
+            candidate_support
+                .fractional
+                .cmp(&incumbent_support.fractional)
+        })
+        .then_with(|| candidate_support.unique.cmp(&incumbent_support.unique))
+        .then_with(|| {
+            candidates[candidate]
+                .seq
+                .len()
+                .cmp(&candidates[incumbent].seq.len())
+        })
+        .then_with(|| candidates[incumbent].seq.cmp(&candidates[candidate].seq))
+        .then_with(|| incumbent.cmp(&candidate))
+        == Ordering::Greater
+}
+
+fn append_final_phased_support_leaders(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    supports: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    sources: &[Record],
+    k: usize,
+) -> (Vec<Record>, FinalPhasedSupportLeaderStats) {
+    let source_genes = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.gene.as_str()))
+        .collect::<HashMap<_, _>>();
+    let mut leaders = BTreeMap::<String, usize>::new();
+    let mut stats = FinalPhasedSupportLeaderStats::default();
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        let Some(gene) = candidate_genes
+            .get(candidate_index)
+            .and_then(Option::as_deref)
+        else {
+            continue;
+        };
+        if component_spanning_foreign_source_count(candidate, gene, &source_genes) != 0 {
+            continue;
+        }
+        if final_phased_support_leader_is_structural(candidate, gene, &source_genes) {
+            stats.structural_candidates += 1;
+        }
+        if supports
+            .get(candidate_index)
+            .copied()
+            .unwrap_or_default()
+            .raw
+            < FINAL_PHASED_SUPPORT_LEADER_MIN_RAW_SUPPORT
+        {
+            continue;
+        }
+        match leaders.get_mut(gene) {
+            Some(incumbent)
+                if final_phased_support_leader_is_better(
+                    candidate_index,
+                    *incumbent,
+                    candidates,
+                    supports,
+                ) =>
+            {
+                *incumbent = candidate_index;
+            }
+            None => {
+                leaders.insert(gene.to_string(), candidate_index);
+            }
+            _ => {}
+        }
+    }
+    stats.family_leaders = leaders.len();
+    let phased_leaders = leaders
+        .into_iter()
+        .filter(|(gene, candidate_index)| {
+            final_phased_support_leader_is_structural(
+                &candidates[*candidate_index],
+                gene,
+                &source_genes,
+            )
+        })
+        .collect::<Vec<_>>();
+    if phased_leaders.is_empty() {
+        return (records, stats);
+    }
+
+    let mut covered_kmers = Vec::with_capacity(
+        records
+            .iter()
+            .map(|record| record.seq.len().saturating_sub(k.saturating_sub(1)))
+            .sum(),
+    );
+    for record in &records {
+        covered_kmers.extend(canonical_kmers_sorted(&record.seq, k));
+    }
+    covered_kmers.sort_unstable();
+    covered_kmers.dedup();
+    let mut next_isoforms = BTreeMap::<String, usize>::new();
+    for record in &records {
+        let next = next_isoforms.entry(record.gene.clone()).or_insert(1);
+        *next = (*next).max(record.isoform.saturating_add(1));
+    }
+    for (gene, candidate_index) in phased_leaders {
+        let candidate = &candidates[candidate_index];
+        let candidate_kmers = canonical_kmers_sorted(&candidate.seq, k);
+        let novel_kmers = candidate_kmers
+            .iter()
+            .filter(|kmer| covered_kmers.binary_search(kmer).is_err())
+            .count();
+        if novel_kmers < FINAL_PHASED_SUPPORT_LEADER_MIN_NOVEL_KMERS {
+            continue;
+        }
+        stats.eligible_candidates += 1;
+        let support = supports.get(candidate_index).copied().unwrap_or_default();
+        let isoform = *next_isoforms.entry(gene.clone()).or_insert(1);
+        *next_isoforms
+            .get_mut(&gene)
+            .expect("phased support leader isoform counter inserted") += 1;
+        let name = format!("{gene}_i{isoform}");
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_final_phased_support_leader=1 \
+                 phased_support_leader_candidate_index={candidate_index} \
+                 phased_support_leader_path_records={} \
+                 phased_support_leader_proper_mate_support={} \
+                 phased_support_leader_proper_mate_unique_support={} \
+                 phased_support_leader_proper_mate_fractional_support={} \
+                 phased_support_leader_novel_kmers={novel_kmers}",
+                candidate.members.join(","),
+                support.raw,
+                support.unique,
+                support.fractional,
+            ),
+            seq: candidate.seq.clone(),
+            gene,
+            component: candidate.component.clone(),
+            isoform,
+        });
+        merge_sorted_unique(&mut covered_kmers, &candidate_kmers);
+        stats.added_records += 1;
+        stats.added_bases += candidate.seq.len();
+        stats.added_novel_kmers += novel_kmers;
+    }
+    (records, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -21876,6 +22109,26 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_foreign_family_leader_added_bases
+            .to_string(),
+        FINAL_PHASED_SUPPORT_LEADER_MIN_RAW_SUPPORT.to_string(),
+        FINAL_PHASED_SUPPORT_LEADER_MIN_NOVEL_KMERS.to_string(),
+        component_spanning
+            .final_phased_support_leader_structural_candidates
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_family_leaders
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_eligible_candidates
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_added_records
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_added_bases
+            .to_string(),
+        component_spanning
+            .final_phased_support_leader_added_novel_kmers
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -27777,6 +28030,143 @@ mod tests {
         assert_eq!(stats.unique_pareto_leaders, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(completed.len(), 2);
+    }
+
+    #[test]
+    fn final_phased_support_leader_appends_a_strict_family_leader() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        let record = |name: &str, gene: &str, sequence: Vec<u8>| Record {
+            name: name.to_string(),
+            header: name.to_string(),
+            seq: sequence,
+            gene: gene.to_string(),
+            component: parse_component(name),
+            isoform: 1,
+        };
+        let source = record("MinTx_c0_g1_i1", "MinTx_c0_g1", pseudo_bases(1_013, 120));
+        let incumbent = record("MinTx_c9_g1_i1", "MinTx_c9_g1", pseudo_bases(1_019, 120));
+        let candidate_sequence = pseudo_bases(1_021, 160);
+        let candidate = ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: candidate_sequence.clone(),
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g1_i1+".to_string(),
+                "MinTx_c0_bridge1+".to_string(),
+                "MinTx_c0_bridge2-".to_string(),
+                "MinTx_c0_read_unitig2-".to_string(),
+            ],
+        };
+        let support = ProperMateSupport {
+            raw: FINAL_PHASED_SUPPORT_LEADER_MIN_RAW_SUPPORT,
+            unique: 0,
+            fractional: 12_000_000,
+        };
+
+        let (completed, stats) = append_final_phased_support_leaders(
+            vec![incumbent],
+            &[candidate],
+            &[support],
+            &[Some("MinTx_c0_g1".to_string())],
+            &[source],
+            11,
+        );
+        assert_eq!(stats.structural_candidates, 1);
+        assert_eq!(stats.family_leaders, 1);
+        assert_eq!(stats.eligible_candidates, 1);
+        assert_eq!(stats.added_records, 1);
+        assert_eq!(stats.added_bases, candidate_sequence.len());
+        assert!(stats.added_novel_kmers >= FINAL_PHASED_SUPPORT_LEADER_MIN_NOVEL_KMERS);
+        assert_eq!(completed.len(), 2);
+        assert_eq!(completed[1].name, "MinTx_c0_g1_i1");
+        assert_eq!(completed[1].seq, candidate_sequence);
+        assert!(completed[1]
+            .header
+            .contains("component_spanning_final_phased_support_leader=1"));
+    }
+
+    #[test]
+    fn final_phased_support_leader_does_not_promote_a_novel_runner_up() {
+        fn pseudo_bases(mut state: u64, len: usize) -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(2_862_933_555_777_941_757)
+                        .wrapping_add(3_037_000_493);
+                    b"ACGT"[((state >> 33) & 3) as usize]
+                })
+                .collect()
+        }
+        let covered = pseudo_bases(1_031, 160);
+        let incumbent = Record {
+            name: "MinTx_c9_g1_i1".to_string(),
+            header: "MinTx_c9_g1_i1".to_string(),
+            seq: covered.clone(),
+            gene: "MinTx_c9_g1".to_string(),
+            component: "MinTx_c9".to_string(),
+            isoform: 1,
+        };
+        let source = Record {
+            name: "MinTx_c0_g1_i1".to_string(),
+            header: "MinTx_c0_g1_i1".to_string(),
+            seq: pseudo_bases(1_033, 120),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            isoform: 1,
+        };
+        let path = |sequence: Vec<u8>, bridge: &str| ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: sequence,
+            members: vec![
+                "MinTx_c0_read_unitig1+".to_string(),
+                "MinTx_c0_g1_i1+".to_string(),
+                bridge.to_string(),
+                "MinTx_c0_bridge2-".to_string(),
+                "MinTx_c0_read_unitig2-".to_string(),
+            ],
+        };
+        let candidates = vec![
+            path(covered, "MinTx_c0_bridge1+"),
+            path(pseudo_bases(1_037, 160), "MinTx_c0_bridge3+"),
+        ];
+        let supports = vec![
+            ProperMateSupport {
+                raw: 100,
+                unique: 0,
+                fractional: 10_000_000,
+            },
+            ProperMateSupport {
+                raw: 99,
+                unique: 0,
+                fractional: 9_900_000,
+            },
+        ];
+
+        let (completed, stats) = append_final_phased_support_leaders(
+            vec![incumbent],
+            &candidates,
+            &supports,
+            &[
+                Some("MinTx_c0_g1".to_string()),
+                Some("MinTx_c0_g1".to_string()),
+            ],
+            &[source],
+            11,
+        );
+        assert_eq!(stats.structural_candidates, 2);
+        assert_eq!(stats.family_leaders, 1);
+        assert_eq!(stats.eligible_candidates, 0);
+        assert_eq!(stats.added_records, 0);
+        assert_eq!(completed.len(), 1);
     }
 
     #[test]
