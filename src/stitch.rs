@@ -641,6 +641,9 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_phased_support_leader_read_overhang_scan_passes",
     "component_spanning_final_phased_support_leader_read_overhang_prefix_bases",
     "component_spanning_final_phased_support_leader_read_overhang_suffix_bases",
+    "component_spanning_final_low_count_length_twin_candidate_clusters",
+    "component_spanning_final_low_count_length_twin_pruned_clusters",
+    "component_spanning_final_low_count_length_twin_filtered_records",
     "component_spanning_final_incumbent_dominant_terminal_long_candidates",
     "component_spanning_final_incumbent_dominant_terminal_long_family_groups",
     "component_spanning_final_incumbent_dominant_terminal_long_family_filtered_candidates",
@@ -2071,6 +2074,9 @@ struct ComponentSpanningStats {
     final_phased_support_leader_read_overhang_scan_passes: usize,
     final_phased_support_leader_read_overhang_prefix_bases: usize,
     final_phased_support_leader_read_overhang_suffix_bases: usize,
+    final_low_count_length_twin_candidate_clusters: usize,
+    final_low_count_length_twin_pruned_clusters: usize,
+    final_low_count_length_twin_filtered_records: usize,
     final_incumbent_dominant_terminal_redundant_filtered_records: usize,
     final_incumbent_dominant_terminal_prefix_bases: usize,
     final_incumbent_dominant_terminal_suffix_bases: usize,
@@ -4028,6 +4034,15 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
                 suffix_bases;
         }
     }
+    let (pruned, low_count_length_twin_stats) =
+        prune_final_redundant_low_count_length_twins(final_records, args.k);
+    final_records = pruned;
+    component_spanning_stats.final_low_count_length_twin_candidate_clusters =
+        low_count_length_twin_stats.candidate_clusters;
+    component_spanning_stats.final_low_count_length_twin_pruned_clusters =
+        low_count_length_twin_stats.pruned_clusters;
+    component_spanning_stats.final_low_count_length_twin_filtered_records =
+        low_count_length_twin_stats.filtered_records;
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -16777,6 +16792,104 @@ fn append_final_phased_support_leaders(
     (records, stats)
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FinalLowCountLengthTwinPruneStats {
+    candidate_clusters: usize,
+    pruned_clusters: usize,
+    filtered_records: usize,
+}
+
+fn prune_final_redundant_low_count_length_twins(
+    records: Vec<Record>,
+    k: usize,
+) -> (Vec<Record>, FinalLowCountLengthTwinPruneStats) {
+    let mut stats = FinalLowCountLengthTwinPruneStats::default();
+    if records.len() < 3 || k == 0 {
+        return (records, stats);
+    }
+
+    let mut candidate_clusters = BTreeMap::<(&str, usize), Vec<usize>>::new();
+    for (index, record) in records.iter().enumerate() {
+        if record
+            .header
+            .contains("selection_source=low_count_candidate")
+        {
+            candidate_clusters
+                .entry((record.gene.as_str(), record.seq.len()))
+                .or_default()
+                .push(index);
+        }
+    }
+    candidate_clusters.retain(|_, cluster| cluster.len() >= 2);
+    stats.candidate_clusters = candidate_clusters.len();
+    if candidate_clusters.is_empty() {
+        return (records, stats);
+    }
+
+    let mut clusters_by_gene = BTreeMap::<&str, Vec<Vec<usize>>>::new();
+    for ((gene, _), cluster) in candidate_clusters {
+        clusters_by_gene.entry(gene).or_default().push(cluster);
+    }
+    let mut indices_by_gene = BTreeMap::<&str, Vec<usize>>::new();
+    for gene in clusters_by_gene.keys() {
+        indices_by_gene.insert(gene, Vec::new());
+    }
+    for (index, record) in records.iter().enumerate() {
+        if let Some(indices) = indices_by_gene.get_mut(record.gene.as_str()) {
+            indices.push(index);
+        }
+    }
+
+    let mut filtered = vec![false; records.len()];
+    for (gene, clusters) in clusters_by_gene {
+        let indices = &indices_by_gene[gene];
+
+        let mut kmers_by_index = HashMap::<usize, Vec<u64>>::with_capacity(indices.len());
+        let mut current_counts = HashMap::<u64, usize>::new();
+        for &index in indices {
+            let kmers = canonical_kmers_sorted(&records[index].seq, k);
+            for &kmer in &kmers {
+                *current_counts.entry(kmer).or_default() += 1;
+            }
+            kmers_by_index.insert(index, kmers);
+        }
+
+        for cluster in clusters {
+            let mut cluster_counts = HashMap::<u64, usize>::new();
+            for index in &cluster {
+                for &kmer in &kmers_by_index[index] {
+                    *cluster_counts.entry(kmer).or_default() += 1;
+                }
+            }
+            let fully_redundant = cluster_counts.iter().all(|(kmer, cluster_count)| {
+                current_counts.get(kmer).copied().unwrap_or_default() > *cluster_count
+            });
+            if !fully_redundant {
+                continue;
+            }
+
+            stats.pruned_clusters += 1;
+            stats.filtered_records += cluster.len();
+            for index in cluster {
+                filtered[index] = true;
+                for kmer in &kmers_by_index[&index] {
+                    let count = current_counts
+                        .get_mut(kmer)
+                        .expect("current k-mer count contains every record k-mer");
+                    *count -= 1;
+                }
+            }
+        }
+    }
+
+    let retained = records
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, record)| (!filtered[index]).then_some(record))
+        .collect();
+    (retained, stats)
+}
+
 fn select_proper_mate_singleton_tip_ladders(
     candidates: &[ProperMateSingletonTipLadderCandidate],
     min_corroborating_support_percent: u64,
@@ -22236,6 +22349,15 @@ fn write_summary(
             .to_string(),
         component_spanning
             .final_phased_support_leader_read_overhang_suffix_bases
+            .to_string(),
+        component_spanning
+            .final_low_count_length_twin_candidate_clusters
+            .to_string(),
+        component_spanning
+            .final_low_count_length_twin_pruned_clusters
+            .to_string(),
+        component_spanning
+            .final_low_count_length_twin_filtered_records
             .to_string(),
         component_spanning
             .final_incumbent_dominant_terminal_long_candidates
@@ -28373,6 +28495,47 @@ mod tests {
         assert_eq!(stats.eligible_candidates, 0);
         assert_eq!(stats.added_records, 0);
         assert_eq!(completed.len(), 1);
+    }
+
+    #[test]
+    fn final_low_count_length_twins_require_external_kmer_coverage() {
+        let record = |name: &str, gene: &str, sequence: &[u8], low_count: bool| Record {
+            name: name.to_string(),
+            header: if low_count {
+                format!("{name} selection_source=low_count_candidate")
+            } else {
+                name.to_string()
+            },
+            seq: sequence.to_vec(),
+            gene: gene.to_string(),
+            component: parse_component(name),
+            isoform: 1,
+        };
+        let records = vec![
+            record("MinTx_c0_g1_i1", "MinTx_c0_g1", b"AAACCCGGGTTT", false),
+            record("MinTx_c0_g1_i2", "MinTx_c0_g1", b"AAACCC", true),
+            record("MinTx_c0_g1_i3", "MinTx_c0_g1", b"CCCGGG", true),
+            record("MinTx_c1_g1_i1", "MinTx_c1_g1", b"CCCCCC", false),
+            record("MinTx_c1_g1_i2", "MinTx_c1_g1", b"ATATAT", true),
+            record("MinTx_c1_g1_i3", "MinTx_c1_g1", b"TATATA", true),
+        ];
+
+        let (retained, stats) = prune_final_redundant_low_count_length_twins(records, 3);
+        assert_eq!(stats.candidate_clusters, 2);
+        assert_eq!(stats.pruned_clusters, 1);
+        assert_eq!(stats.filtered_records, 2);
+        assert_eq!(
+            retained
+                .iter()
+                .map(|record| record.name.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "MinTx_c0_g1_i1",
+                "MinTx_c1_g1_i1",
+                "MinTx_c1_g1_i2",
+                "MinTx_c1_g1_i3",
+            ]
+        );
     }
 
     #[test]
