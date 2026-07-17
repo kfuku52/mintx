@@ -17,8 +17,17 @@ use crate::swissprot::{
 };
 
 const READ_TERMINAL_LOCAL_PREFIX_TRIM_MIN_ADD_CAP: usize = 11;
-const CONTINUOUS_FULL_HIGH_ERROR_RATIO: f64 = 18.0;
+const CONTINUOUS_FULL_HIGH_ERROR_RATIO: f64 = 10.0;
 const CONTINUOUS_FULL_HIGH_ERROR_MIN_COUNT: u32 = 8;
+const CONTINUOUS_FULL_DEGRADED_MIN_RATIO: f64 = 8.0;
+const CONTINUOUS_FULL_DEGRADED_HIGH_RATIO: f64 = 9.4;
+const CONTINUOUS_FULL_DEGRADED_MAX_DISTINCT_KMERS_PER_READ: f64 = 5.0;
+const CONTINUOUS_FULL_SHIFTED_DEGRADED_MIN_RATIO: f64 = 7.2;
+const CONTINUOUS_FULL_SHIFTED_DEGRADED_MAX_RATIO: f64 = 8.0;
+const CONTINUOUS_FULL_SHIFTED_DEGRADED_MAX_DISTINCT_KMERS_PER_READ: f64 = 5.5;
+const CONTINUOUS_FULL_DEGRADED_MIN_COUNT: u32 = 5;
+const CONTINUOUS_FULL_DEGRADED_HIGH_MIN_COUNT: u32 = 8;
+const CONTINUOUS_FULL_DEGRADED_EVIDENCE_RESCUE_MIN_RAW_SUPPORT: u32 = 450;
 
 #[derive(Args, Debug, Clone)]
 pub struct AssembleArgs {
@@ -169,6 +178,16 @@ pub struct AssembleArgs {
     /// Optional diagnostic FASTA of continuous-full component-spanning candidates.
     #[arg(long)]
     pub continuous_full_candidates_out: Option<PathBuf>,
+
+    /// Explicitly enable the default component-spanning evidence rescue.
+    ///
+    /// Retained for command-line compatibility; evidence rescue is enabled by default.
+    #[arg(long, conflicts_with = "no_continuous_full_evidence_rescue")]
+    pub continuous_full_evidence_rescue: bool,
+
+    /// Disable component-spanning candidates corroborated by proper mates or read unitigs.
+    #[arg(long, conflicts_with = "continuous_full_evidence_rescue")]
+    pub no_continuous_full_evidence_rescue: bool,
 
     /// Optional per-placement TSV for diagnosing continuous-full proper-mate fragment spans.
     #[arg(long)]
@@ -2991,17 +3010,19 @@ struct SolidKmers {
 impl SolidKmers {
     fn from_unsorted(mut entries: Vec<(u64, u32)>) -> Self {
         entries.sort_unstable_by_key(|&(kmer, _)| kmer);
-        let mut merged: Vec<(u64, u32)> = Vec::with_capacity(entries.len());
-        for (kmer, count) in entries {
-            if let Some((last_kmer, last_count)) = merged.last_mut() {
-                if *last_kmer == kmer {
-                    *last_count = last_count.saturating_add(count);
-                    continue;
-                }
+        let mut write = 0_usize;
+        for read in 0..entries.len() {
+            let (kmer, count) = entries[read];
+            if write > 0 && entries[write - 1].0 == kmer {
+                entries[write - 1].1 = entries[write - 1].1.saturating_add(count);
+            } else {
+                entries[write] = (kmer, count);
+                write += 1;
             }
-            merged.push((kmer, count));
         }
-        Self { entries: merged }
+        entries.truncate(write);
+        entries.shrink_to_fit();
+        Self { entries }
     }
 
     fn len(&self) -> usize {
@@ -3010,10 +3031,6 @@ impl SolidKmers {
 
     fn retain_min_count(&mut self, min_count: u32) {
         self.entries.retain(|&(_, count)| count >= min_count);
-    }
-
-    fn kmers(&self) -> impl Iterator<Item = u64> + '_ {
-        self.entries.iter().map(|&(kmer, _)| kmer)
     }
 
     fn contains(&self, kmer: u64) -> bool {
@@ -3031,6 +3048,48 @@ impl SolidKmers {
     }
 }
 
+trait SolidKmerIndex {
+    fn entries(&self) -> &[(u64, u32)];
+
+    fn len(&self) -> usize {
+        self.entries().len()
+    }
+
+    fn kmer_at(&self, index: usize) -> u64 {
+        self.entries()[index].0
+    }
+
+    fn lookup(&self, kmer: u64) -> Option<usize> {
+        self.entries()
+            .binary_search_by_key(&kmer, |&(entry_kmer, _)| entry_kmer)
+            .ok()
+    }
+
+    fn contains(&self, kmer: u64) -> bool {
+        self.lookup(kmer).is_some()
+    }
+
+    fn count(&self, kmer: u64) -> Option<u32> {
+        self.lookup(kmer).map(|idx| self.entries()[idx].1)
+    }
+}
+
+impl SolidKmerIndex for SolidKmers {
+    fn entries(&self) -> &[(u64, u32)] {
+        &self.entries
+    }
+}
+
+struct SolidKmerSlice<'a> {
+    entries: &'a [(u64, u32)],
+}
+
+impl SolidKmerIndex for SolidKmerSlice<'_> {
+    fn entries(&self) -> &[(u64, u32)] {
+        self.entries
+    }
+}
+
 #[derive(Debug, Clone)]
 struct EdgeState {
     outgoing_masks: Vec<u8>,
@@ -3043,13 +3102,13 @@ impl EdgeState {
         }
     }
 
-    fn contains(&self, solid: &SolidKmers, from: u64, to: u64) -> bool {
+    fn contains(&self, solid: &impl SolidKmerIndex, from: u64, to: u64) -> bool {
         solid
             .lookup(from)
             .is_some_and(|idx| self.outgoing_masks[idx] & edge_mask(to) != 0)
     }
 
-    fn mark(&mut self, solid: &SolidKmers, from: u64, to: u64) -> bool {
+    fn mark(&mut self, solid: &impl SolidKmerIndex, from: u64, to: u64) -> bool {
         let Some(idx) = solid.lookup(from) else {
             return false;
         };
@@ -3103,12 +3162,30 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let mut phase_timings = PhaseTimings::default();
 
     let phase_start = Instant::now();
-    let mut counts = count_kmers(&args)?;
+    let mut count_args = args.clone();
+    if primary_output_continuous_full {
+        // continuous-full needs the count-1 read graph later. Keep it in the compact
+        // sorted representation produced by the assembler counter instead of
+        // rebuilding two large hash tables in the stitch stage.
+        count_args.min_count = 1;
+    }
+    let mut counts = count_kmers(&count_args)?;
+    let continuous_full_read_kmers = if primary_output_continuous_full {
+        let entries = std::mem::take(&mut counts.solid.entries);
+        counts.solid.entries = entries
+            .iter()
+            .filter_map(|&(kmer, count)| (count >= requested_min_count).then_some((kmer, count)))
+            .collect();
+        Some(entries)
+    } else {
+        None
+    };
     let continuous_full_solid = if primary_output_continuous_full {
         let stats = select_continuous_full_solid_threshold(
             requested_min_count,
             counts.distinct_kmers,
             counts.solid.len(),
+            counts.read_stats.records,
             !args.no_continuous_full_adaptive_solid,
         );
         if stats.selected_min_count > args.min_count {
@@ -3804,10 +3881,23 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args),
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args),
             args.continuous_full_candidates_out.as_deref(),
+            args.continuous_full_evidence_rescue || !args.no_continuous_full_evidence_rescue,
+            continuous_full_solid
+                .is_some_and(|stats| stats.decision_reason == "high_distinct_solid_ratio"),
+            continuous_full_solid
+                .is_some_and(|stats| {
+                    matches!(
+                        stats.decision_reason,
+                        "degraded_distinct_per_read" | "degraded_high_distinct_solid_ratio"
+                    )
+                })
+                .then_some(CONTINUOUS_FULL_DEGRADED_EVIDENCE_RESCUE_MIN_RAW_SUPPORT)
+                .unwrap_or(0),
             continuous_full_solid.is_some_and(|stats| stats.selected_min_count >= 8)
                 && !args.no_continuous_full_high_error_terminal_extension,
             args.revcomp_left,
             args.revcomp_right,
+            continuous_full_read_kmers,
         )?;
         rename(&temporary_output, &args.output).with_context(|| {
             format!(
@@ -6151,12 +6241,13 @@ where
     }
 }
 
-fn build_unitigs(solid: &SolidKmers, k: usize, min_len: usize) -> Vec<Unitig> {
+fn build_unitigs(solid: &impl SolidKmerIndex, k: usize, min_len: usize) -> Vec<Unitig> {
     let mut unitigs = Vec::new();
     let mut visited_edges = EdgeState::new(solid.len());
     let mut emitted_singletons = vec![false; solid.len()];
 
-    for (idx, node) in solid.kmers().enumerate() {
+    for idx in 0..solid.len() {
+        let node = solid.kmer_at(idx);
         let out = out_neighbors(solid, node, k);
         let indeg = in_degree(solid, node, k);
         if out.is_empty() {
@@ -6181,7 +6272,8 @@ fn build_unitigs(solid: &SolidKmers, k: usize, min_len: usize) -> Vec<Unitig> {
         }
     }
 
-    for node in solid.kmers() {
+    for idx in 0..solid.len() {
+        let node = solid.kmer_at(idx);
         let out = out_neighbors(solid, node, k);
         for next in out.iter() {
             if !visited_edges.contains(solid, node, next) {
@@ -6207,6 +6299,7 @@ fn build_unitigs(solid: &SolidKmers, k: usize, min_len: usize) -> Vec<Unitig> {
     unitigs
 }
 
+#[cfg(test)]
 pub(crate) fn build_unitig_sequences_from_kmer_counts(
     counts: &HashMap<u64, u32>,
     k: usize,
@@ -6225,9 +6318,34 @@ pub(crate) fn build_unitig_sequences_from_kmer_counts(
         .collect()
 }
 
+pub(crate) fn build_unitig_sequences_from_sorted_kmer_counts(
+    counts: &[(u64, u32)],
+    k: usize,
+    min_count: u32,
+    min_len: usize,
+) -> Vec<Vec<u8>> {
+    if min_count <= 1 {
+        let solid = SolidKmerSlice { entries: counts };
+        return build_unitigs(&solid, k, min_len)
+            .into_iter()
+            .map(|unitig| unitig.seq)
+            .collect();
+    }
+    let solid = SolidKmers {
+        entries: counts
+            .iter()
+            .filter_map(|&(kmer, count)| (count >= min_count).then_some((kmer, count)))
+            .collect(),
+    };
+    build_unitigs(&solid, k, min_len)
+        .into_iter()
+        .map(|unitig| unitig.seq)
+        .collect()
+}
+
 fn walk_unitig(
     unitigs: &mut Vec<Unitig>,
-    solid: &SolidKmers,
+    solid: &impl SolidKmerIndex,
     visited_edges: &mut EdgeState,
     start: u64,
     first_next: u64,
@@ -6273,7 +6391,7 @@ fn walk_unitig(
 
 fn emit_singleton(
     unitigs: &mut Vec<Unitig>,
-    solid: &SolidKmers,
+    solid: &impl SolidKmerIndex,
     node: u64,
     k: usize,
     min_len: usize,
@@ -6290,7 +6408,7 @@ fn emit_singleton(
     }
 }
 
-fn out_neighbors(solid: &SolidKmers, node: u64, k: usize) -> NeighborList {
+fn out_neighbors(solid: &impl SolidKmerIndex, node: u64, k: usize) -> NeighborList {
     let mut out = NeighborList::new();
     for base in 0..4 {
         let next = dna::successor(node, k, base);
@@ -6301,7 +6419,7 @@ fn out_neighbors(solid: &SolidKmers, node: u64, k: usize) -> NeighborList {
     out
 }
 
-fn in_degree(solid: &SolidKmers, node: u64, k: usize) -> usize {
+fn in_degree(solid: &impl SolidKmerIndex, node: u64, k: usize) -> usize {
     (0..4)
         .filter(|&base| solid.contains(dna::predecessor(node, k, base)))
         .count()
@@ -6500,6 +6618,7 @@ fn select_continuous_full_solid_threshold(
     requested_min_count: u32,
     distinct_kmers: usize,
     solid_kmers: usize,
+    reads: usize,
     adaptive: bool,
 ) -> ContinuousFullSolidStats {
     let distinct_solid_ratio = if solid_kmers == 0 {
@@ -6507,6 +6626,19 @@ fn select_continuous_full_solid_threshold(
     } else {
         distinct_kmers as f64 / solid_kmers as f64
     };
+    let distinct_kmers_per_read = if reads == 0 {
+        f64::INFINITY
+    } else {
+        distinct_kmers as f64 / reads as f64
+    };
+    let legacy_degraded_like = distinct_kmers_per_read
+        <= CONTINUOUS_FULL_DEGRADED_MAX_DISTINCT_KMERS_PER_READ
+        && distinct_solid_ratio >= CONTINUOUS_FULL_DEGRADED_MIN_RATIO;
+    let shifted_degraded_like = distinct_kmers_per_read
+        <= CONTINUOUS_FULL_SHIFTED_DEGRADED_MAX_DISTINCT_KMERS_PER_READ
+        && (CONTINUOUS_FULL_SHIFTED_DEGRADED_MIN_RATIO..CONTINUOUS_FULL_SHIFTED_DEGRADED_MAX_RATIO)
+            .contains(&distinct_solid_ratio);
+    let degraded_like = legacy_degraded_like || shifted_degraded_like;
     let (selected_min_count, decision_reason) = if !adaptive {
         (requested_min_count, "adaptive_disabled")
     } else if requested_min_count == 4 && distinct_solid_ratio >= CONTINUOUS_FULL_HIGH_ERROR_RATIO {
@@ -6516,6 +6648,16 @@ fn select_continuous_full_solid_threshold(
         )
     } else if requested_min_count != 4 {
         (requested_min_count, "explicit_min_count")
+    } else if degraded_like && distinct_solid_ratio >= CONTINUOUS_FULL_DEGRADED_HIGH_RATIO {
+        (
+            CONTINUOUS_FULL_DEGRADED_HIGH_MIN_COUNT,
+            "degraded_high_distinct_solid_ratio",
+        )
+    } else if degraded_like {
+        (
+            CONTINUOUS_FULL_DEGRADED_MIN_COUNT,
+            "degraded_distinct_per_read",
+        )
     } else {
         (requested_min_count, "standard_distinct_solid_ratio")
     };
@@ -38882,6 +39024,16 @@ mod tests {
             build_unitig_sequences_from_kmer_counts(&counts, k, 2, 1),
             vec![seq.to_vec()]
         );
+        let mut sorted_counts = counts.into_iter().collect::<Vec<_>>();
+        sorted_counts.sort_unstable_by_key(|&(kmer, _)| kmer);
+        assert_eq!(
+            build_unitig_sequences_from_sorted_kmer_counts(&sorted_counts, k, 2, 1),
+            vec![seq.to_vec()]
+        );
+        assert_eq!(
+            build_unitig_sequences_from_sorted_kmer_counts(&sorted_counts, k, 1, 1),
+            vec![seq.to_vec()]
+        );
     }
 
     #[test]
@@ -44225,21 +44377,60 @@ mod tests {
 
     #[test]
     fn continuous_full_solid_threshold_targets_high_error_spectrum() {
-        let standard = select_continuous_full_solid_threshold(4, 69_648, 8_176, true);
+        let standard = select_continuous_full_solid_threshold(4, 69_648, 8_176, 10_000, true);
         assert_eq!(standard.selected_min_count, 4);
         assert_eq!(standard.decision_reason, "standard_distinct_solid_ratio");
 
-        let high_error = select_continuous_full_solid_threshold(4, 179_534, 8_562, true);
+        let boundary = select_continuous_full_solid_threshold(4, 100_000, 10_000, 20_000, true);
+        assert_eq!(boundary.selected_min_count, 8);
+        assert_eq!(boundary.decision_reason, "high_distinct_solid_ratio");
+
+        let high_error = select_continuous_full_solid_threshold(4, 179_534, 8_562, 10_000, true);
         assert_eq!(high_error.selected_min_count, 8);
         assert_eq!(high_error.decision_reason, "high_distinct_solid_ratio");
 
-        let explicit = select_continuous_full_solid_threshold(6, 179_534, 8_028, true);
+        let explicit = select_continuous_full_solid_threshold(6, 179_534, 8_028, 10_000, true);
         assert_eq!(explicit.selected_min_count, 6);
         assert_eq!(explicit.decision_reason, "explicit_min_count");
 
-        let disabled = select_continuous_full_solid_threshold(4, 179_534, 8_562, false);
+        let disabled = select_continuous_full_solid_threshold(4, 179_534, 8_562, 10_000, false);
         assert_eq!(disabled.selected_min_count, 4);
         assert_eq!(disabled.decision_reason, "adaptive_disabled");
+    }
+
+    #[test]
+    fn continuous_full_solid_threshold_adapts_degraded_spectrum() {
+        let moderate = select_continuous_full_solid_threshold(4, 693_881, 74_528, 144_000, true);
+        assert_eq!(moderate.selected_min_count, 5);
+        assert_eq!(moderate.decision_reason, "degraded_distinct_per_read");
+
+        let noisy = select_continuous_full_solid_threshold(4, 702_155, 73_416, 144_000, true);
+        assert_eq!(noisy.selected_min_count, 8);
+        assert_eq!(noisy.decision_reason, "degraded_high_distinct_solid_ratio");
+
+        let clean = select_continuous_full_solid_threshold(4, 747_024, 79_310, 144_000, true);
+        assert_eq!(clean.selected_min_count, 4);
+        assert_eq!(clean.decision_reason, "standard_distinct_solid_ratio");
+
+        let ambiguity = select_continuous_full_solid_threshold(4, 753_074, 79_235, 144_000, true);
+        assert_eq!(ambiguity.selected_min_count, 4);
+        assert_eq!(ambiguity.decision_reason, "standard_distinct_solid_ratio");
+
+        let shifted_degraded =
+            select_continuous_full_solid_threshold(4, 763_378, 98_800, 144_000, true);
+        assert_eq!(shifted_degraded.selected_min_count, 5);
+        assert_eq!(
+            shifted_degraded.decision_reason,
+            "degraded_distinct_per_read"
+        );
+
+        let shifted_clean =
+            select_continuous_full_solid_threshold(4, 824_320, 114_528, 144_000, true);
+        assert_eq!(shifted_clean.selected_min_count, 4);
+        assert_eq!(
+            shifted_clean.decision_reason,
+            "standard_distinct_solid_ratio"
+        );
     }
 
     #[test]
@@ -49773,6 +49964,8 @@ mod tests {
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
+            continuous_full_evidence_rescue: false,
+            no_continuous_full_evidence_rescue: false,
             continuous_full_proper_mate_span_diagnostics_out: None,
             continuous_full_proper_mate_fragment_likelihood: false,
             continuous_full_proper_mate_view: Vec::new(),
@@ -50130,6 +50323,8 @@ mod tests {
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
+            continuous_full_evidence_rescue: false,
+            no_continuous_full_evidence_rescue: false,
             continuous_full_proper_mate_span_diagnostics_out: None,
             continuous_full_proper_mate_fragment_likelihood: false,
             continuous_full_proper_mate_view: Vec::new(),
@@ -50501,6 +50696,8 @@ mod tests {
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
+            continuous_full_evidence_rescue: false,
+            no_continuous_full_evidence_rescue: false,
             continuous_full_proper_mate_span_diagnostics_out: None,
             continuous_full_proper_mate_fragment_likelihood: false,
             continuous_full_proper_mate_view: Vec::new(),

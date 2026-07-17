@@ -1,7 +1,7 @@
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
-use std::fs::{create_dir_all, File};
+use std::fs::{create_dir_all, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -62,11 +62,17 @@ const FINAL_ASSIGNED_UNITIG_TERMINAL_UNION_READ_OVERHANG_MIN_KMER_COUNT: u32 = 0
 const FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_UNITIG_OVERLAP_PERCENT: usize = 80;
 const FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_MIN_NOVEL_KMERS: usize = 1;
 const FINAL_SINGLETON_ASSIGNED_TERMINAL_UNION_TIP_CLIP_BASES: usize = 8;
+const FINAL_SINGLETON_ASSIGNED_INTERNAL_TWO_ANCHOR_MIN_OVERLAP_BASES: usize = 25;
+const FINAL_SINGLETON_TWO_ANCHOR_QUANTIFIABILITY_MIN_UNIQUE_PAIR_CREDITS: u64 = 2;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_NOVEL_KMERS: usize = 50;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_MARKERS_PER_READ: usize = 8;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_SUPPORT: u32 = 2;
 const FINAL_MATE_LINKED_ORPHAN_UNITIG_MIN_PAIR_MARGIN: u32 = 2;
 const FINAL_UNSELECTED_ASSIGNED_READ_UNITIG_MIN_NOVEL_KMERS: usize = 50;
+// Output compactness is secondary to transcript coverage for the default profile.
+// Keep the implementation available for controlled experiments, but do not discard
+// singleton records merely because a recovered unitig contains their sequence.
+const FINAL_RECOVERED_UNITIG_SINGLETON_CONTAINMENT_MIN_CANDIDATES: usize = 0;
 const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES: usize = 6;
 const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES: usize = 16;
 const FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_SPARSE_FAMILY_MAX_RECORDS: usize = 2;
@@ -869,6 +875,10 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_final_unselected_assigned_read_unitig_added_records",
     "component_spanning_final_unselected_assigned_read_unitig_added_bases",
     "component_spanning_final_unselected_assigned_read_unitig_added_novel_kmers",
+    "component_spanning_final_recovered_unitig_singleton_containment_min_candidates",
+    "component_spanning_final_recovered_unitig_singleton_containment_structural_queries",
+    "component_spanning_final_recovered_unitig_singleton_containment_unique_pairs",
+    "component_spanning_final_recovered_unitig_singleton_containment_filtered_records",
     "component_spanning_final_mate_linked_orphan_subk_overlap_min_bases",
     "component_spanning_final_mate_linked_orphan_subk_overlap_long_family_min_bases",
     "component_spanning_final_mate_linked_orphan_subk_overlap_sparse_family_max_records",
@@ -1082,6 +1092,15 @@ pub struct StitchArgs {
     /// Optional diagnostic FASTA of low-count, component-spanning path candidates.
     #[arg(long)]
     pub component_spanning_candidates_out: Option<PathBuf>,
+    /// Append candidates corroborated by unique proper mates or two read unitigs.
+    #[arg(long)]
+    pub component_spanning_evidence_rescue: bool,
+    /// Require two unique proper mates for evidence rescue on high-error input.
+    #[arg(long)]
+    pub component_spanning_evidence_rescue_high_error: bool,
+    /// Also rescue one-read-unitig candidates at or above this raw proper-mate support; zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_spanning_evidence_rescue_one_read_unitig_min_raw_support: u32,
     /// Keep the pre-Cycle903 continuous-full selector for long reads.
     #[arg(long)]
     pub no_component_spanning_selection: bool,
@@ -1941,6 +1960,9 @@ struct ComponentSpanningStats {
     final_unselected_assigned_read_unitig_added_records: usize,
     final_unselected_assigned_read_unitig_added_bases: usize,
     final_unselected_assigned_read_unitig_added_novel_kmers: usize,
+    final_recovered_unitig_singleton_containment_structural_queries: usize,
+    final_recovered_unitig_singleton_containment_unique_pairs: usize,
+    final_recovered_unitig_singleton_containment_filtered_records: usize,
     final_mate_linked_orphan_subk_overlap_candidate_records: usize,
     final_mate_linked_orphan_subk_overlap_unique_best_records: usize,
     final_mate_linked_orphan_subk_overlap_eligible_records: usize,
@@ -2251,11 +2273,39 @@ struct ReadAnchorStats {
     adaptive: bool,
 }
 
+#[derive(Debug)]
+struct KmerCountTable {
+    entries: Vec<(u64, u32)>,
+}
+
+impl KmerCountTable {
+    fn from_unsorted(mut entries: Vec<(u64, u32)>) -> Self {
+        entries.sort_unstable_by_key(|&(kmer, _)| kmer);
+        entries.shrink_to_fit();
+        Self { entries }
+    }
+
+    fn get(&self, kmer: &u64) -> Option<&u32> {
+        self.entries
+            .binary_search_by_key(kmer, |&(entry, _)| entry)
+            .ok()
+            .map(|index| &self.entries[index].1)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
+        self.entries.iter().copied()
+    }
+
+    fn sorted(&self) -> &[(u64, u32)] {
+        &self.entries
+    }
+}
+
 pub fn run(args: StitchArgs) -> Result<()> {
     let output = args.out.clone();
     let detail = args.detail_out.clone();
     let summary = args.summary_out.clone();
-    run_inner(args)?;
+    run_inner(args, None)?;
     println!("{}", output.display());
     println!("{}", detail.display());
     println!("{}", summary.display());
@@ -2289,9 +2339,13 @@ pub(crate) fn run_continuous_full(
     component_spanning_proper_mate_singleton_tip_source2_ladders: bool,
     component_spanning_final_incumbent_dominant_terminal_variants: bool,
     component_spanning_candidates_out: Option<&Path>,
+    component_spanning_evidence_rescue: bool,
+    component_spanning_evidence_rescue_high_error: bool,
+    component_spanning_evidence_rescue_one_read_unitig_min_raw_support: u32,
     high_error_terminal_extension: bool,
     revcomp_left: bool,
     revcomp_right: bool,
+    precomputed_read_kmers: Option<Vec<(u64, u32)>>,
 ) -> Result<StitchOutputStats> {
     run_inner(StitchArgs {
         stitch_preset: StitchPreset::ContinuousFull,
@@ -2338,6 +2392,9 @@ pub(crate) fn run_continuous_full(
         max_materialized_paths_per_group: 3,
         materialized_paths_only: false,
         component_spanning_candidates_out: component_spanning_candidates_out.map(Path::to_path_buf),
+        component_spanning_evidence_rescue,
+        component_spanning_evidence_rescue_high_error,
+        component_spanning_evidence_rescue_one_read_unitig_min_raw_support,
         no_component_spanning_selection: !component_spanning_selection,
         no_component_spanning_cross_group_rescue: !component_spanning_cross_group_rescue,
         component_spanning_min_count: 2,
@@ -2445,10 +2502,13 @@ pub(crate) fn run_continuous_full(
         component_spanning_final_source_path_length_cluster_separation_bases: 75,
         component_spanning_final_cross_gene_singleton_containment_min_coverers: 1,
         scan_revcomp_reads: true,
-    })
+    }, precomputed_read_kmers)
 }
 
-fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
+fn run_inner(
+    mut args: StitchArgs,
+    precomputed_read_kmers: Option<Vec<(u64, u32)>>,
+) -> Result<StitchOutputStats> {
     apply_stitch_preset(&mut args);
     let read_anchor_stats = apply_read_length_adaptive_anchor(&mut args)?;
     validate_args(&args)?;
@@ -2486,13 +2546,15 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
     let mut terminal_base_counts = HashMap::<TerminalBaseKey, u32>::new();
     let mut component_read_kmer_counts = HashMap::<u64, u32>::new();
-    let mut component_read_unitig_kmer_counts = HashMap::<u64, u32>::new();
+    let mut counted_read_unitig_kmers = HashMap::<u64, u32>::new();
+    let has_precomputed_read_kmers = precomputed_read_kmers.is_some();
     let component_spanning_selection_requested =
         args.stitch_preset == StitchPreset::ContinuousFull && !args.no_component_spanning_selection;
     let component_spanning_selection_applied = component_spanning_selection_requested
         && read_anchor_stats.observed_read_length >= COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH;
     let component_spanning_generation_enabled = args.component_spanning_candidates_out.is_some()
         || args.proper_mate_span_diagnostics_out.is_some()
+        || args.component_spanning_evidence_rescue
         || component_spanning_selection_applied
         || args.component_spanning_proper_mate_selection
         || (args.component_spanning_final_incumbent_read_overhangs
@@ -2508,26 +2570,27 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         &mut read_thread_counts,
         &mut terminal_base_counts,
         &mut component_read_kmer_counts,
-        &mut component_read_unitig_kmer_counts,
-        component_spanning_generation_enabled,
+        &mut counted_read_unitig_kmers,
+        component_spanning_generation_enabled && !has_precomputed_read_kmers,
     )?;
-    if args.component_spanning_read_unitigs {
-        collapse_oriented_kmer_counts(
+    let mut component_spanning_singleton_kmers = HashSet::<u64>::new();
+    let component_read_unitig_kmer_counts = KmerCountTable::from_unsorted(
+        precomputed_read_kmers
+            .unwrap_or_else(|| counted_read_unitig_kmers.into_iter().collect::<Vec<_>>()),
+    );
+    let mut distinct_read_kmers = component_read_kmer_counts.len();
+    if has_precomputed_read_kmers || args.component_spanning_read_unitigs {
+        let partitioned = partition_oriented_kmer_counts(
             &component_read_unitig_kmer_counts,
             args.k,
-            &mut component_read_kmer_counts,
+            args.component_spanning_min_count,
+            args.component_spanning_singleton_terminal_walk
+                && args.component_spanning_proper_mate_selection,
         );
-    }
-    let mut component_spanning_singleton_kmers = HashSet::<u64>::new();
-    let (
-        component_spanning_candidates,
-        component_spanning_assigned_read_unitigs,
-        component_spanning_orphan_read_unitigs,
-        component_spanning_singleton_anchored_assigned_read_unitigs,
-        component_spanning_singleton_anchored_orphan_read_unitigs,
-        mut component_spanning_stats,
-    ) = if component_spanning_generation_enabled {
-        let distinct_read_kmers = component_read_kmer_counts.len();
+        distinct_read_kmers = partitioned.distinct;
+        component_read_kmer_counts = partitioned.solid;
+        component_spanning_singleton_kmers = partitioned.singletons;
+    } else {
         if args.component_spanning_singleton_terminal_walk
             && args.component_spanning_proper_mate_selection
         {
@@ -2538,6 +2601,16 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             );
         }
         component_read_kmer_counts.retain(|_, count| *count >= args.component_spanning_min_count);
+        component_read_kmer_counts.shrink_to_fit();
+    }
+    let (
+        component_spanning_candidates,
+        component_spanning_assigned_read_unitigs,
+        component_spanning_orphan_read_unitigs,
+        component_spanning_singleton_anchored_assigned_read_unitigs,
+        component_spanning_singleton_anchored_orphan_read_unitigs,
+        mut component_spanning_stats,
+    ) = if component_spanning_generation_enabled {
         let solid_read_kmers = component_read_kmer_counts.len();
         let (
             candidates,
@@ -2572,15 +2645,26 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
             ComponentSpanningStats::default(),
         )
     };
+    drop(component_read_unitig_kmer_counts);
     component_spanning_stats.selection_requested = component_spanning_selection_requested;
     component_spanning_stats.selection_applied = component_spanning_selection_applied;
     let collect_proper_mate_diagnostics = args.proper_mate_span_diagnostics_out.is_some();
-    let score_proper_mates =
-        args.component_spanning_proper_mate_selection || collect_proper_mate_diagnostics;
+    let score_proper_mates = args.component_spanning_proper_mate_selection
+        || args.component_spanning_evidence_rescue
+        || collect_proper_mate_diagnostics;
     let component_spanning_candidate_genes = if score_proper_mates {
+        let source_index = SourceSequenceIndex::new(&records);
+        let mut matched_sources = Vec::new();
         component_spanning_candidates
             .iter()
-            .map(|candidate| dominant_source_gene(&candidate.seq, &records))
+            .map(|candidate| {
+                dominant_source_gene_indexed(
+                    &candidate.seq,
+                    &records,
+                    &source_index,
+                    &mut matched_sources,
+                )
+            })
             .collect::<Vec<_>>()
     } else {
         Vec::new()
@@ -2619,6 +2703,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         write_component_spanning_candidates(
             path,
             &component_spanning_candidates,
+            &component_spanning_singleton_anchored_assigned_read_unitigs,
             &component_spanning_proper_mate_support,
             &component_spanning_candidate_genes,
             &records,
@@ -4176,6 +4261,41 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
         args.k,
         &mut component_spanning_stats,
     );
+    let (compacted, recovered_containment_stats) =
+        compact_final_recovered_unitig_singleton_containments(
+            final_records,
+            FINAL_RECOVERED_UNITIG_SINGLETON_CONTAINMENT_MIN_CANDIDATES,
+        );
+    final_records = compacted;
+    component_spanning_stats.final_recovered_unitig_singleton_containment_structural_queries =
+        recovered_containment_stats.structural_queries;
+    component_spanning_stats.final_recovered_unitig_singleton_containment_unique_pairs =
+        recovered_containment_stats.unique_pairs;
+    component_spanning_stats.final_recovered_unitig_singleton_containment_filtered_records =
+        recovered_containment_stats.filtered_records;
+    if args.component_spanning_evidence_rescue {
+        final_records = append_component_spanning_evidence_rescues(
+            final_records,
+            &component_spanning_candidates,
+            &component_spanning_proper_mate_support,
+            &component_spanning_candidate_genes,
+            args.component_spanning_evidence_rescue_high_error,
+            args.component_spanning_evidence_rescue_one_read_unitig_min_raw_support,
+        );
+    }
+    if let Some(path) = &args.component_spanning_candidates_out {
+        let singleton_two_anchor_assessments = singleton_two_anchor_quantifiability_assessments(
+            &final_records,
+            &component_spanning_singleton_anchored_assigned_read_unitigs,
+            &component_read_kmer_counts,
+            &component_spanning_singleton_kmers,
+            &args,
+        )?;
+        append_singleton_two_anchor_quantifiability_diagnostics(
+            path,
+            &singleton_two_anchor_assessments,
+        )?;
+    }
     let output_records = final_records.len();
     let output_stats = stitch_output_stats(final_records.iter());
     write_fasta(&args.out, final_records.iter())?;
@@ -4376,11 +4496,13 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
         );
     }
     if (args.component_spanning_proper_mate_selection
+        || args.component_spanning_evidence_rescue
         || args.proper_mate_span_diagnostics_out.is_some())
         && args.right.is_none()
     {
         bail!(
-            "--component-spanning-proper-mate-selection and \
+            "--component-spanning-proper-mate-selection, \
+             --component-spanning-evidence-rescue, and \
              --proper-mate-span-diagnostics-out require --right"
         );
     }
@@ -5802,6 +5924,7 @@ fn count_reverse_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>
     }
 }
 
+#[cfg(test)]
 fn collapse_oriented_kmer_counts(
     oriented: &HashMap<u64, u32>,
     k: usize,
@@ -5814,6 +5937,46 @@ fn collapse_oriented_kmer_counts(
             .entry(marker)
             .and_modify(|total| *total = total.saturating_add(count))
             .or_insert(count);
+    }
+}
+
+struct PartitionedReadKmers {
+    solid: HashMap<u64, u32>,
+    singletons: HashSet<u64>,
+    distinct: usize,
+}
+
+fn partition_oriented_kmer_counts(
+    oriented: &KmerCountTable,
+    k: usize,
+    min_count: u32,
+    collect_singletons: bool,
+) -> PartitionedReadKmers {
+    let mut solid = HashMap::<u64, u32>::new();
+    let mut singletons = HashSet::<u64>::new();
+    let mut distinct = 0_usize;
+    for (kmer, count) in oriented.iter() {
+        let reverse = reverse_complement_kmer_code(kmer, k);
+        let canonical = kmer.min(reverse);
+        if kmer != canonical && oriented.get(&canonical).is_some() {
+            continue;
+        }
+        let total = if reverse == kmer {
+            count
+        } else {
+            count.saturating_add(oriented.get(&reverse).copied().unwrap_or(0))
+        };
+        distinct += 1;
+        if total >= min_count {
+            solid.insert(canonical, total);
+        } else if collect_singletons && total == 1 {
+            singletons.insert(canonical);
+        }
+    }
+    PartitionedReadKmers {
+        solid,
+        singletons,
+        distinct,
     }
 }
 
@@ -5835,7 +5998,7 @@ fn canonical_kmer_code(code: u64, k: usize) -> u64 {
 fn generate_component_spanning_candidates(
     records: &[Record],
     read_kmers: &HashMap<u64, u32>,
-    read_unitig_kmers: &HashMap<u64, u32>,
+    read_unitig_kmers: &KmerCountTable,
     args: &StitchArgs,
 ) -> (
     Vec<ComponentSpanningPath>,
@@ -6021,7 +6184,7 @@ fn generate_component_spanning_candidates(
 
 fn extend_component_spanning_candidate_terminals(
     candidates: &mut Vec<ComponentSpanningPath>,
-    read_kmers: &HashMap<u64, u32>,
+    read_kmers: &KmerCountTable,
     k: usize,
     max_singleton_edges: usize,
     max_bases_per_side: usize,
@@ -6066,7 +6229,7 @@ fn extend_component_spanning_candidate_terminals(
 fn singleton_terminal_extension(
     sequence: &[u8],
     prefix: bool,
-    read_kmers: &HashMap<u64, u32>,
+    read_kmers: &KmerCountTable,
     k: usize,
     max_singleton_edges: usize,
     max_bases: usize,
@@ -6117,7 +6280,7 @@ fn singleton_terminal_extension(
 fn unique_singleton_terminal_bridge(
     start: u64,
     prefix: bool,
-    read_kmers: &HashMap<u64, u32>,
+    read_kmers: &KmerCountTable,
     k: usize,
     max_edges: usize,
 ) -> Option<SingletonTerminalBridge> {
@@ -6196,7 +6359,7 @@ fn terminal_graph_neighbors(
     node: u64,
     prefix: bool,
     min_count: u32,
-    read_kmers: &HashMap<u64, u32>,
+    read_kmers: &KmerCountTable,
     k: usize,
 ) -> Vec<(u8, u64, u32)> {
     let mut neighbors = Vec::with_capacity(4);
@@ -6922,7 +7085,7 @@ fn unsupported_prefix_quartet(sequence: &[u8]) -> Vec<Vec<u8>> {
 
 fn component_read_unitigs(
     records: &[Record],
-    read_kmers: &HashMap<u64, u32>,
+    read_kmers: &KmerCountTable,
     solid_read_kmers: &HashMap<u64, u32>,
     args: &StitchArgs,
 ) -> ComponentReadUnitigs {
@@ -6940,8 +7103,8 @@ fn component_read_unitigs(
         components.dedup();
     }
 
-    let mut sequences = assembler::build_unitig_sequences_from_kmer_counts(
-        read_kmers,
+    let mut sequences = assembler::build_unitig_sequences_from_sorted_kmer_counts(
+        read_kmers.sorted(),
         args.k,
         args.component_spanning_min_count,
         args.component_spanning_read_unitig_min_len,
@@ -6953,8 +7116,8 @@ fn component_read_unitigs(
             .map(|sequence| canonical_sequence(sequence))
             .collect::<HashSet<_>>();
         sequences.extend(
-            assembler::build_unitig_sequences_from_kmer_counts(
-                read_kmers,
+            assembler::build_unitig_sequences_from_sorted_kmer_counts(
+                read_kmers.sorted(),
                 args.k,
                 1,
                 args.component_spanning_read_unitig_min_len,
@@ -7521,7 +7684,7 @@ fn collect_fragment_likelihood_evidence(
     candidates: &[ComponentSpanningPath],
     candidate_gene_ids: &[Option<usize>],
     k: usize,
-    index: &HashMap<u64, Vec<CandidateSequenceMarker>>,
+    index: &CandidateSequenceIndex,
     min_span: usize,
     max_span: usize,
 ) -> Result<(Vec<usize>, HashMap<(usize, usize), u32>)> {
@@ -7784,22 +7947,34 @@ fn credit_proper_mate_pair(
     stats.ambiguous_pairs += usize::from(ambiguous);
 }
 
+struct CandidateSequenceIndex {
+    step: usize,
+    postings: HashMap<u64, Vec<CandidateSequenceMarker>>,
+}
+
+impl CandidateSequenceIndex {
+    fn is_empty(&self) -> bool {
+        self.postings.is_empty()
+    }
+}
+
 fn candidate_sequence_index(
     candidates: &[ComponentSpanningPath],
     k: usize,
     step: usize,
-) -> (HashMap<u64, Vec<CandidateSequenceMarker>>, usize) {
-    let mut index = HashMap::<u64, Vec<CandidateSequenceMarker>>::new();
+) -> (CandidateSequenceIndex, usize) {
+    let step = step.max(1);
+    let mut postings = HashMap::<u64, Vec<CandidateSequenceMarker>>::new();
     let mut marker_count = 0_usize;
     for (candidate, record) in candidates.iter().enumerate() {
         if record.seq.len() < k {
             continue;
         }
-        for position in (0..=record.seq.len() - k).step_by(step.max(1)) {
+        for position in (0..=record.seq.len() - k).step_by(step) {
             let Some(marker) = dna::encode_kmer(&record.seq[position..position + k]) else {
                 continue;
             };
-            index
+            postings
                 .entry(marker)
                 .or_default()
                 .push(CandidateSequenceMarker {
@@ -7809,25 +7984,35 @@ fn candidate_sequence_index(
             marker_count += 1;
         }
     }
-    (index, marker_count)
+    (CandidateSequenceIndex { step, postings }, marker_count)
 }
 
 fn exact_candidate_mappings(
     sequence: &[u8],
     candidates: &[ComponentSpanningPath],
     k: usize,
-    index: &HashMap<u64, Vec<CandidateSequenceMarker>>,
+    index: &CandidateSequenceIndex,
     mappings: &mut Vec<(usize, usize)>,
 ) {
     mappings.clear();
     if sequence.len() < k {
         return;
     }
-    for (read_position, window) in sequence.windows(k).enumerate() {
+    // Candidate markers occur every `step` positions. For an A/C/G/T-only
+    // exact placement, one of the first `step` read k-mers is aligned to a
+    // marker, so later read windows cannot discover a placement that these
+    // windows miss. Preserve the full scan for sequences with an unencodable
+    // base because the first phase-aligned marker may have been omitted.
+    let scan_windows = if sequence.iter().all(|&base| dna::enc_base(base).is_some()) {
+        index.step
+    } else {
+        usize::MAX
+    };
+    for (read_position, window) in sequence.windows(k).take(scan_windows).enumerate() {
         let Some(marker) = dna::encode_kmer(window) else {
             continue;
         };
-        let Some(postings) = index.get(&marker) else {
+        let Some(postings) = index.postings.get(&marker) else {
             continue;
         };
         for posting in postings {
@@ -11532,6 +11717,154 @@ fn compact_cross_gene_singleton_containments(
         .zip(keep)
         .filter_map(|(record, keep)| keep.then_some(record))
         .collect()
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+struct FinalRecoveredUnitigContainmentStats {
+    structural_queries: usize,
+    unique_pairs: usize,
+    filtered_records: usize,
+}
+
+fn compact_final_recovered_unitig_singleton_containments(
+    records: Vec<Record>,
+    min_candidates: usize,
+) -> (Vec<Record>, FinalRecoveredUnitigContainmentStats) {
+    if min_candidates == 0 || records.len() < 2 {
+        return (records, FinalRecoveredUnitigContainmentStats::default());
+    }
+    let mut gene_sizes = HashMap::<&str, usize>::new();
+    for record in &records {
+        *gene_sizes.entry(record.gene.as_str()).or_default() += 1;
+    }
+    let recovered = records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| {
+            record
+                .header
+                .contains("component_spanning_final_unselected_assigned_read_unitig=1")
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if recovered.is_empty() {
+        return (records, FinalRecoveredUnitigContainmentStats::default());
+    }
+
+    let prefix_bases = SOURCE_SEQUENCE_INDEX_PREFIX_BASES;
+    let mut prefix_queries = HashMap::<Vec<u8>, Vec<(usize, bool)>>::new();
+    let mut short_queries = Vec::<usize>::new();
+    let mut reverse_queries = vec![None::<Vec<u8>>; records.len()];
+    for (query, record) in records.iter().enumerate() {
+        if gene_sizes[record.gene.as_str()] != 1
+            || record
+                .header
+                .contains("component_spanning_final_unselected_assigned_read_unitig=1")
+        {
+            continue;
+        }
+        let reverse = dna::revcomp(&record.seq);
+        if record.seq.len() < prefix_bases {
+            short_queries.push(query);
+        } else {
+            prefix_queries
+                .entry(record.seq[..prefix_bases].to_vec())
+                .or_default()
+                .push((query, false));
+            prefix_queries
+                .entry(reverse[..prefix_bases].to_vec())
+                .or_default()
+                .push((query, true));
+        }
+        reverse_queries[query] = Some(reverse);
+    }
+
+    let mut query_coverers = vec![Vec::<usize>::new(); records.len()];
+    for &container in &recovered {
+        let container_record = &records[container];
+        for (position, prefix) in container_record.seq.windows(prefix_bases).enumerate() {
+            let Some(queries) = prefix_queries.get(prefix) else {
+                continue;
+            };
+            for &(query, reverse) in queries {
+                let query_record = &records[query];
+                if query_record.gene == container_record.gene
+                    || query_record.seq.len() >= container_record.seq.len()
+                    || query_coverers[query].contains(&container)
+                {
+                    continue;
+                }
+                let query_sequence = if reverse {
+                    reverse_queries[query]
+                        .as_deref()
+                        .expect("indexed query has a reverse complement")
+                } else {
+                    query_record.seq.as_slice()
+                };
+                let end = position.saturating_add(query_sequence.len());
+                if end <= container_record.seq.len()
+                    && container_record.seq[position..end] == *query_sequence
+                {
+                    query_coverers[query].push(container);
+                }
+            }
+        }
+        for &query in &short_queries {
+            let query_record = &records[query];
+            if query_record.gene == container_record.gene
+                || query_record.seq.len() >= container_record.seq.len()
+            {
+                continue;
+            }
+            let reverse = reverse_queries[query]
+                .as_deref()
+                .expect("short query has a reverse complement");
+            if contains(&container_record.seq, &query_record.seq)
+                || contains(&container_record.seq, reverse)
+            {
+                query_coverers[query].push(container);
+            }
+        }
+    }
+
+    let mut stats = FinalRecoveredUnitigContainmentStats {
+        structural_queries: query_coverers
+            .iter()
+            .filter(|coverers| !coverers.is_empty())
+            .count(),
+        ..FinalRecoveredUnitigContainmentStats::default()
+    };
+    let mut unique_container_queries = HashMap::<usize, usize>::new();
+    for coverers in &query_coverers {
+        if let [container] = coverers.as_slice() {
+            *unique_container_queries.entry(*container).or_default() += 1;
+        }
+    }
+    let eligible = query_coverers
+        .iter()
+        .enumerate()
+        .filter_map(|(query, coverers)| {
+            let [container] = coverers.as_slice() else {
+                return None;
+            };
+            (unique_container_queries.get(container) == Some(&1)).then_some(query)
+        })
+        .collect::<Vec<_>>();
+    stats.unique_pairs = eligible.len();
+    if eligible.len() < min_candidates {
+        return (records, stats);
+    }
+
+    let filtered = eligible.into_iter().collect::<HashSet<_>>();
+    stats.filtered_records = filtered.len();
+    (
+        records
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, record)| (!filtered.contains(&index)).then_some(record))
+            .collect(),
+        stats,
+    )
 }
 
 fn final_path_kmer_record_confidence(
@@ -19202,7 +19535,7 @@ fn select_component_spanning_output(
             stats.selection_candidates_filtered += 1;
             continue;
         }
-        let Some(gene) = dominant_source_gene(&candidate.seq, sources) else {
+        let Some(gene) = candidate_genes.get(index).and_then(Option::as_ref).cloned() else {
             stats.selection_candidates_filtered += 1;
             continue;
         };
@@ -22014,7 +22347,96 @@ fn minimum_read_kmer_count(sequence: &[u8], k: usize, read_kmers: &HashMap<u64, 
         .unwrap_or(0)
 }
 
-fn dominant_source_gene(sequence: &[u8], sources: &[Record]) -> Option<String> {
+const SOURCE_SEQUENCE_INDEX_PREFIX_BASES: usize = 16;
+
+struct SourceSequenceIndex {
+    prefix_bases: usize,
+    prefix_postings: HashMap<Vec<u8>, Vec<usize>>,
+    short_sources: Vec<usize>,
+}
+
+impl SourceSequenceIndex {
+    fn new(sources: &[Record]) -> Self {
+        let prefix_bases = SOURCE_SEQUENCE_INDEX_PREFIX_BASES;
+        let mut prefix_postings = HashMap::<Vec<u8>, Vec<usize>>::new();
+        let mut short_sources = Vec::new();
+        for (index, source) in sources.iter().enumerate() {
+            if source.seq.len() < prefix_bases {
+                short_sources.push(index);
+            } else {
+                prefix_postings
+                    .entry(source.seq[..prefix_bases].to_vec())
+                    .or_default()
+                    .push(index);
+            }
+        }
+        Self {
+            prefix_bases,
+            prefix_postings,
+            short_sources,
+        }
+    }
+}
+
+fn collect_indexed_source_containments(
+    sequence: &[u8],
+    sources: &[Record],
+    index: &SourceSequenceIndex,
+    matched_sources: &mut Vec<usize>,
+) {
+    if sequence.len() >= index.prefix_bases {
+        for (position, prefix) in sequence.windows(index.prefix_bases).enumerate() {
+            let Some(postings) = index.prefix_postings.get(prefix) else {
+                continue;
+            };
+            for &source_index in postings {
+                let source = &sources[source_index].seq;
+                let Some(end) = position.checked_add(source.len()) else {
+                    continue;
+                };
+                if end <= sequence.len() && sequence[position..end] == *source {
+                    matched_sources.push(source_index);
+                }
+            }
+        }
+    }
+    for &source_index in &index.short_sources {
+        if contains(sequence, &sources[source_index].seq) {
+            matched_sources.push(source_index);
+        }
+    }
+}
+
+fn dominant_source_gene_indexed(
+    sequence: &[u8],
+    sources: &[Record],
+    index: &SourceSequenceIndex,
+    matched_sources: &mut Vec<usize>,
+) -> Option<String> {
+    matched_sources.clear();
+    collect_indexed_source_containments(sequence, sources, index, matched_sources);
+    let reverse = dna::revcomp(sequence);
+    collect_indexed_source_containments(&reverse, sources, index, matched_sources);
+    matched_sources.sort_unstable();
+    matched_sources.dedup();
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for &source_index in matched_sources.iter() {
+        *counts
+            .entry(sources[source_index].gene.as_str())
+            .or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by(|(left_gene, left_count), (right_gene, right_count)| {
+            left_count
+                .cmp(right_count)
+                .then_with(|| left_gene.cmp(right_gene))
+        })
+        .map(|(gene, _)| gene.to_string())
+}
+
+#[cfg(test)]
+fn dominant_source_gene_naive(sequence: &[u8], sources: &[Record]) -> Option<String> {
     let reverse = dna::revcomp(sequence);
     let mut counts = BTreeMap::<&str, usize>::new();
     for source in sources {
@@ -22260,9 +22682,91 @@ fn collect_component_spanning_path_dfs(
     }
 }
 
+fn append_component_spanning_evidence_rescues(
+    mut records: Vec<Record>,
+    candidates: &[ComponentSpanningPath],
+    support: &[ProperMateSupport],
+    candidate_genes: &[Option<String>],
+    high_error: bool,
+    one_read_unitig_min_raw_support: u32,
+) -> Vec<Record> {
+    let minimum_unique_support = if high_error { 2 } else { 1 };
+    let mut seen_sequences = records
+        .iter()
+        .map(|record| record.seq.clone())
+        .collect::<HashSet<_>>();
+    let mut next_isoform = BTreeMap::<String, usize>::new();
+    for record in &records {
+        next_isoform
+            .entry(record.gene.clone())
+            .and_modify(|next| *next = (*next).max(record.isoform.saturating_add(1)))
+            .or_insert(record.isoform.saturating_add(1));
+    }
+
+    for (index, candidate) in candidates.iter().enumerate() {
+        let support = support.get(index).copied().unwrap_or_default();
+        let read_unitig_records = candidate
+            .members
+            .iter()
+            .filter(|member| member.contains("_read_unitig"))
+            .count();
+        let one_read_unitig_rescue = one_read_unitig_min_raw_support > 0
+            && read_unitig_records == 1
+            && support.raw >= one_read_unitig_min_raw_support;
+        if support.unique < minimum_unique_support
+            && read_unitig_records < 2
+            && !one_read_unitig_rescue
+        {
+            continue;
+        }
+        if !seen_sequences.insert(candidate.seq.clone()) {
+            continue;
+        }
+        let gene = candidate_genes
+            .get(index)
+            .and_then(Option::as_ref)
+            .cloned()
+            .unwrap_or_else(|| format!("{}_rescue_g{}", candidate.component, index + 1));
+        let isoform = *next_isoform.entry(gene.clone()).or_insert(1);
+        *next_isoform
+            .get_mut(&gene)
+            .expect("evidence-rescue isoform counter inserted") += 1;
+        let name = format!("{gene}_i{isoform}");
+        records.push(Record {
+            name: name.clone(),
+            header: format!(
+                "{name} component_spanning_evidence_rescue=1 candidate_index={} \
+                 evidence_rescue_high_error={} proper_mate_support={} \
+                 proper_mate_unique_support={} proper_mate_fractional_support={} \
+                 proper_mate_fragment_likelihood_support={} read_unitig_records={} \
+                 evidence_rescue_one_read_unitig={} \
+                 evidence_rescue_one_read_unitig_min_raw_support={} \
+                 path_record_count={} path_records={}",
+                index + 1,
+                usize::from(high_error),
+                support.raw,
+                support.unique,
+                support.fractional,
+                support.fragment_likelihood,
+                read_unitig_records,
+                usize::from(one_read_unitig_rescue),
+                one_read_unitig_min_raw_support,
+                candidate.members.len(),
+                candidate.members.join(","),
+            ),
+            seq: candidate.seq.clone(),
+            gene,
+            component: candidate.component.clone(),
+            isoform,
+        });
+    }
+    records
+}
+
 fn write_component_spanning_candidates(
     path: &Path,
     records: &[ComponentSpanningPath],
+    singleton_anchored_assigned: &[VirtualSpanningRecord],
     support: &[ProperMateSupport],
     genes: &[Option<String>],
     sources: &[Record],
@@ -22328,7 +22832,522 @@ fn write_component_spanning_candidates(
             out.write_all(b"\n")?;
         }
     }
+    for (index, record) in singleton_anchored_assigned.iter().enumerate() {
+        let topology = singleton_candidate_kmer_topology(
+            &record.seq,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        );
+        writeln!(
+            out,
+            ">{}_singleton_assigned_candidate{} component_spanning_singleton_anchored_assigned_candidate=1 singleton_assigned_candidate_index={} source_component={} solid_kmers={} singleton_kmers={} longest_solid_run_kmers={} leading_singleton_kmers={} trailing_singleton_kmers={} internal_singleton_runs={} max_internal_singleton_run_kmers={} path_record_count=1 path_records={}",
+            record.component,
+            index + 1,
+            index,
+            record.component,
+            topology.solid_kmers,
+            topology.singleton_kmers,
+            topology.longest_solid_run_kmers,
+            topology.leading_singleton_kmers,
+            topology.trailing_singleton_kmers,
+            topology.internal_singleton_runs,
+            topology.max_internal_singleton_run_kmers,
+            record.name,
+        )?;
+        for chunk in record.seq.chunks(80) {
+            out.write_all(chunk)?;
+            out.write_all(b"\n")?;
+        }
+    }
     Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct SingletonCandidateKmerTopology {
+    solid_kmers: usize,
+    singleton_kmers: usize,
+    longest_solid_run_kmers: usize,
+    leading_singleton_kmers: usize,
+    trailing_singleton_kmers: usize,
+    internal_singleton_runs: usize,
+    max_internal_singleton_run_kmers: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SingletonTwoAnchorQuantifiabilityProposal {
+    singleton_index: usize,
+    singleton_name: String,
+    gene: String,
+    component: String,
+    seq: Vec<u8>,
+    left_name: String,
+    right_name: String,
+    left_reverse: bool,
+    right_reverse: bool,
+    singleton_reverse: bool,
+    left_overlap: usize,
+    right_overlap: usize,
+    novel_kmers: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct QuantifiabilityEvidence {
+    unique_classes: usize,
+    unique_pair_credits: u64,
+    shadowed_unique_classes: usize,
+    shadowed_unique_pair_credits: u64,
+    ambiguous_classes: usize,
+    ambiguous_pair_credits: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SingletonTwoAnchorQuantifiabilityAssessment {
+    proposal: SingletonTwoAnchorQuantifiabilityProposal,
+    evidence: QuantifiabilityEvidence,
+    single_read_evidence: QuantifiabilityEvidence,
+}
+
+fn singleton_two_anchor_quantifiability_proposals(
+    records: &[Record],
+    singleton_anchored_assigned: &[VirtualSpanningRecord],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+    minimum_overlap: usize,
+) -> Vec<SingletonTwoAnchorQuantifiabilityProposal> {
+    if records.len() < 2 || k == 0 || minimum_overlap == 0 {
+        return Vec::new();
+    }
+    let reverse_records = records
+        .iter()
+        .map(|record| dna::revcomp(&record.seq))
+        .collect::<Vec<_>>();
+    let covered_kmers = records
+        .iter()
+        .flat_map(|record| canonical_kmers_sorted(&record.seq, k))
+        .collect::<HashSet<_>>();
+    let represented_sequences = records
+        .iter()
+        .map(|record| canonical_sequence(&record.seq))
+        .collect::<HashSet<_>>();
+    let mut proposals = Vec::new();
+
+    for (singleton_index, singleton) in singleton_anchored_assigned.iter().enumerate() {
+        let topology = singleton_candidate_kmer_topology(
+            &singleton.seq,
+            solid_read_kmers,
+            singleton_read_kmers,
+            k,
+        );
+        if topology.internal_singleton_runs == 0 {
+            continue;
+        }
+        let singleton_reverse_sequence = dna::revcomp(&singleton.seq);
+        let mut paths_by_sequence =
+            BTreeMap::<Vec<u8>, SingletonTwoAnchorQuantifiabilityProposal>::new();
+        for (oriented_singleton, singleton_reverse) in
+            [(&singleton.seq, false), (&singleton_reverse_sequence, true)]
+        {
+            let mut left_anchors = Vec::<(usize, bool, usize)>::new();
+            let mut right_anchors = Vec::<(usize, bool, usize)>::new();
+            for (record_index, record) in records.iter().enumerate() {
+                for reverse in [false, true] {
+                    let oriented_record = if reverse {
+                        reverse_records[record_index].as_slice()
+                    } else {
+                        record.seq.as_slice()
+                    };
+                    let left_overlap =
+                        suffix_prefix_overlap(oriented_record, oriented_singleton, minimum_overlap);
+                    if left_overlap > 0 && left_overlap < oriented_singleton.len() {
+                        left_anchors.push((record_index, reverse, left_overlap));
+                    }
+                    let right_overlap =
+                        suffix_prefix_overlap(oriented_singleton, oriented_record, minimum_overlap);
+                    if right_overlap > 0 && right_overlap < oriented_singleton.len() {
+                        right_anchors.push((record_index, reverse, right_overlap));
+                    }
+                }
+            }
+            for &(left_index, left_reverse, left_overlap) in &left_anchors {
+                for &(right_index, right_reverse, right_overlap) in &right_anchors {
+                    if left_index == right_index
+                        || records[left_index].gene != records[right_index].gene
+                        || left_overlap.saturating_add(right_overlap) >= oriented_singleton.len()
+                    {
+                        continue;
+                    }
+                    let left = if left_reverse {
+                        reverse_records[left_index].as_slice()
+                    } else {
+                        records[left_index].seq.as_slice()
+                    };
+                    let right = if right_reverse {
+                        reverse_records[right_index].as_slice()
+                    } else {
+                        records[right_index].seq.as_slice()
+                    };
+                    let mut seq = Vec::with_capacity(
+                        left.len() + oriented_singleton.len() + right.len()
+                            - left_overlap
+                            - right_overlap,
+                    );
+                    seq.extend_from_slice(left);
+                    seq.extend_from_slice(&oriented_singleton[left_overlap..]);
+                    seq.extend_from_slice(&right[right_overlap..]);
+                    let canonical = canonical_sequence(&seq);
+                    if represented_sequences.contains(&canonical) {
+                        continue;
+                    }
+                    let novel_kmers = canonical_kmer_set(&seq, k)
+                        .difference(&covered_kmers)
+                        .count();
+                    if novel_kmers == 0 {
+                        continue;
+                    }
+                    paths_by_sequence.entry(canonical).or_insert_with(|| {
+                        SingletonTwoAnchorQuantifiabilityProposal {
+                            singleton_index,
+                            singleton_name: singleton.name.clone(),
+                            gene: records[left_index].gene.clone(),
+                            component: records[left_index].component.clone(),
+                            seq,
+                            left_name: records[left_index].name.clone(),
+                            right_name: records[right_index].name.clone(),
+                            left_reverse,
+                            right_reverse,
+                            singleton_reverse,
+                            left_overlap,
+                            right_overlap,
+                            novel_kmers,
+                        }
+                    });
+                }
+            }
+        }
+        if paths_by_sequence.len() == 1 {
+            proposals.extend(paths_by_sequence.into_values());
+        }
+    }
+    proposals
+}
+
+fn quantifiability_evidence_by_proposal(
+    equivalence_classes: &[ProperMateEquivalenceClass],
+    base_candidates: usize,
+    proposals: usize,
+) -> Vec<QuantifiabilityEvidence> {
+    let mut evidence = vec![QuantifiabilityEvidence::default(); proposals];
+    for class in equivalence_classes {
+        let proposal_candidates = class
+            .candidates
+            .iter()
+            .copied()
+            .filter(|&candidate| candidate >= base_candidates)
+            .collect::<Vec<_>>();
+        for candidate in proposal_candidates {
+            let Some(item) = evidence.get_mut(candidate - base_candidates) else {
+                continue;
+            };
+            if class.candidates.len() == 1 {
+                item.unique_classes += 1;
+                item.unique_pair_credits += u64::from(class.count);
+            } else {
+                item.ambiguous_classes += 1;
+                item.ambiguous_pair_credits += u64::from(class.count);
+                if class.candidates.len() == 2
+                    && class
+                        .candidates
+                        .iter()
+                        .filter(|&&other| other < base_candidates)
+                        .count()
+                        == 1
+                {
+                    item.shadowed_unique_classes += 1;
+                    item.shadowed_unique_pair_credits += u64::from(class.count);
+                }
+            }
+        }
+    }
+    evidence
+}
+
+fn score_single_read_equivalence_classes(
+    args: &StitchArgs,
+    candidates: &[ComponentSpanningPath],
+    candidate_genes: &[Option<String>],
+) -> Result<Vec<ProperMateEquivalenceClass>> {
+    let (index, _) = candidate_sequence_index(
+        candidates,
+        args.k,
+        COMPONENT_SPANNING_PROPER_MATE_INDEX_STEP,
+    );
+    if index.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut gene_ids_by_name = BTreeMap::<&str, usize>::new();
+    for gene in candidate_genes.iter().filter_map(Option::as_deref) {
+        let next = gene_ids_by_name.len();
+        gene_ids_by_name.entry(gene).or_insert(next);
+    }
+    let candidate_gene_ids = candidate_genes
+        .iter()
+        .map(|gene| {
+            gene.as_deref()
+                .and_then(|name| gene_ids_by_name.get(name).copied())
+        })
+        .collect::<Vec<_>>();
+    let mut class_counts = HashMap::<Vec<usize>, u32>::new();
+    let mut sequence = Vec::new();
+    let mut forward = Vec::<(usize, usize)>::new();
+    let mut reverse = Vec::<(usize, usize)>::new();
+    let mut mapped = Vec::<usize>::new();
+    for path in std::iter::once(args.left.as_path()).chain(args.right.as_deref()) {
+        let mut reader = FastxReader::from_path(path)?;
+        while reader.next_sequence_into(&mut sequence)? {
+            let reverse_sequence = dna::revcomp(&sequence);
+            exact_candidate_mappings(&sequence, candidates, args.k, &index, &mut forward);
+            exact_candidate_mappings(&reverse_sequence, candidates, args.k, &index, &mut reverse);
+            mapped.clear();
+            mapped.extend(forward.iter().map(|&(candidate, _)| candidate));
+            mapped.extend(reverse.iter().map(|&(candidate, _)| candidate));
+            mapped.sort_unstable_by_key(|&candidate| {
+                (
+                    candidate_gene_ids
+                        .get(candidate)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(usize::MAX),
+                    candidate,
+                )
+            });
+            mapped.dedup();
+            let mut start = 0;
+            while start < mapped.len() {
+                let Some(gene) = candidate_gene_ids.get(mapped[start]).copied().flatten() else {
+                    break;
+                };
+                let end = mapped[start..]
+                    .partition_point(|&candidate| candidate_gene_ids[candidate] == Some(gene))
+                    + start;
+                let count = class_counts.entry(mapped[start..end].to_vec()).or_default();
+                *count = count.saturating_add(1);
+                start = end;
+            }
+        }
+    }
+    let mut classes = class_counts
+        .into_iter()
+        .map(|(candidates, count)| ProperMateEquivalenceClass { candidates, count })
+        .collect::<Vec<_>>();
+    classes.sort_by(|left, right| left.candidates.cmp(&right.candidates));
+    Ok(classes)
+}
+
+fn singleton_two_anchor_quantifiability_assessments(
+    records: &[Record],
+    singleton_anchored_assigned: &[VirtualSpanningRecord],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    args: &StitchArgs,
+) -> Result<Vec<SingletonTwoAnchorQuantifiabilityAssessment>> {
+    if args.right.is_none() {
+        return Ok(Vec::new());
+    }
+    let proposals = singleton_two_anchor_quantifiability_proposals(
+        records,
+        singleton_anchored_assigned,
+        solid_read_kmers,
+        singleton_read_kmers,
+        args.k,
+        FINAL_SINGLETON_ASSIGNED_INTERNAL_TWO_ANCHOR_MIN_OVERLAP_BASES.max(args.k),
+    );
+    if proposals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let base_candidates = records.len();
+    let mut candidates = records
+        .iter()
+        .map(|record| ComponentSpanningPath {
+            component: record.component.clone(),
+            seq: record.seq.clone(),
+            members: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    candidates.extend(proposals.iter().map(|proposal| ComponentSpanningPath {
+        component: proposal.component.clone(),
+        seq: proposal.seq.clone(),
+        members: Vec::new(),
+    }));
+    let mut genes = records
+        .iter()
+        .map(|record| Some(record.gene.clone()))
+        .collect::<Vec<_>>();
+    genes.extend(proposals.iter().map(|proposal| Some(proposal.gene.clone())));
+    let mut diagnostic_args = args.clone();
+    diagnostic_args.proper_mate_span_diagnostics_out = None;
+    diagnostic_args.proper_mate_views.clear();
+    diagnostic_args.component_spanning_proper_mate_rank_mode = ProperMateRankMode::Raw;
+    let (_, classes, _, _) =
+        score_component_spanning_proper_mates(&diagnostic_args, &candidates, &genes, true)?;
+    let evidence = quantifiability_evidence_by_proposal(&classes, base_candidates, proposals.len());
+    let single_read_classes =
+        score_single_read_equivalence_classes(&diagnostic_args, &candidates, &genes)?;
+    let single_read_evidence = quantifiability_evidence_by_proposal(
+        &single_read_classes,
+        base_candidates,
+        proposals.len(),
+    );
+    Ok(proposals
+        .into_iter()
+        .zip(evidence.into_iter().zip(single_read_evidence))
+        .map(|(proposal, (evidence, single_read_evidence))| {
+            SingletonTwoAnchorQuantifiabilityAssessment {
+                proposal,
+                evidence,
+                single_read_evidence,
+            }
+        })
+        .collect())
+}
+
+fn singleton_two_anchor_quantifiability_is_eligible(
+    assessment: &SingletonTwoAnchorQuantifiabilityAssessment,
+) -> bool {
+    let evidence = assessment.evidence;
+    let single_read = assessment.single_read_evidence;
+    evidence.unique_pair_credits
+        >= FINAL_SINGLETON_TWO_ANCHOR_QUANTIFIABILITY_MIN_UNIQUE_PAIR_CREDITS
+        && evidence.shadowed_unique_pair_credits == 0
+        && evidence.ambiguous_pair_credits == 0
+        && single_read.unique_pair_credits
+            >= FINAL_SINGLETON_TWO_ANCHOR_QUANTIFIABILITY_MIN_UNIQUE_PAIR_CREDITS
+        && single_read.unique_pair_credits > single_read.ambiguous_pair_credits
+}
+
+fn append_singleton_two_anchor_quantifiability_diagnostics(
+    path: &Path,
+    assessments: &[SingletonTwoAnchorQuantifiabilityAssessment],
+) -> Result<()> {
+    if assessments.is_empty() {
+        return Ok(());
+    }
+
+    let mut out = BufWriter::new(OpenOptions::new().append(true).open(path)?);
+    for (index, assessment) in assessments.iter().enumerate() {
+        let proposal = &assessment.proposal;
+        let evidence = assessment.evidence;
+        let single_read = assessment.single_read_evidence;
+        let net_discriminating_pair_credits = i128::from(evidence.unique_pair_credits)
+            - i128::from(evidence.shadowed_unique_pair_credits);
+        let eligible = singleton_two_anchor_quantifiability_is_eligible(assessment);
+        writeln!(
+            out,
+            ">{component}_singleton_two_anchor_quantifiability_proposal{} component_spanning_singleton_two_anchor_quantifiability_proposal=1 singleton_assigned_candidate_index={} singleton_assigned_candidate={} candidate_gene={} left_record={} left_reverse={} right_record={} right_reverse={} singleton_reverse={} left_overlap={} right_overlap={} novel_kmers={} unique_classes={} unique_pair_credits={} shadowed_unique_classes={} shadowed_unique_pair_credits={} ambiguous_classes={} ambiguous_pair_credits={} net_discriminating_pair_credits={} single_read_unique_classes={} single_read_unique_credits={} single_read_shadowed_unique_classes={} single_read_shadowed_unique_credits={} single_read_ambiguous_classes={} single_read_ambiguous_credits={} quantifiability_eligible={}",
+            index + 1,
+            proposal.singleton_index,
+            proposal.singleton_name,
+            proposal.gene,
+            proposal.left_name,
+            usize::from(proposal.left_reverse),
+            proposal.right_name,
+            usize::from(proposal.right_reverse),
+            usize::from(proposal.singleton_reverse),
+            proposal.left_overlap,
+            proposal.right_overlap,
+            proposal.novel_kmers,
+            evidence.unique_classes,
+            evidence.unique_pair_credits,
+            evidence.shadowed_unique_classes,
+            evidence.shadowed_unique_pair_credits,
+            evidence.ambiguous_classes,
+            evidence.ambiguous_pair_credits,
+            net_discriminating_pair_credits,
+            single_read.unique_classes,
+            single_read.unique_pair_credits,
+            single_read.shadowed_unique_classes,
+            single_read.shadowed_unique_pair_credits,
+            single_read.ambiguous_classes,
+            single_read.ambiguous_pair_credits,
+            usize::from(eligible),
+            component = proposal.component,
+        )?;
+        for chunk in proposal.seq.chunks(80) {
+            out.write_all(chunk)?;
+            out.write_all(b"\n")?;
+        }
+    }
+    Ok(())
+}
+
+fn singleton_candidate_kmer_topology(
+    sequence: &[u8],
+    solid_read_kmers: &HashMap<u64, u32>,
+    singleton_read_kmers: &HashSet<u64>,
+    k: usize,
+) -> SingletonCandidateKmerTopology {
+    if k == 0 || sequence.len() < k {
+        return SingletonCandidateKmerTopology::default();
+    }
+    let classes = sequence
+        .windows(k)
+        .map(|window| {
+            dna::encode_kmer(window)
+                .map(|kmer| canonical_kmer_code(kmer, k))
+                .map(|kmer| {
+                    if solid_read_kmers.contains_key(&kmer) {
+                        2_u8
+                    } else if singleton_read_kmers.contains(&kmer) {
+                        1_u8
+                    } else {
+                        0_u8
+                    }
+                })
+                .unwrap_or(0)
+        })
+        .collect::<Vec<_>>();
+    let mut topology = SingletonCandidateKmerTopology {
+        solid_kmers: classes.iter().filter(|&&class| class == 2).count(),
+        singleton_kmers: classes.iter().filter(|&&class| class == 1).count(),
+        leading_singleton_kmers: classes.iter().take_while(|&&class| class == 1).count(),
+        trailing_singleton_kmers: classes
+            .iter()
+            .rev()
+            .take_while(|&&class| class == 1)
+            .count(),
+        ..SingletonCandidateKmerTopology::default()
+    };
+    let mut solid_run = 0_usize;
+    let mut position = 0_usize;
+    while position < classes.len() {
+        if classes[position] == 2 {
+            solid_run += 1;
+            topology.longest_solid_run_kmers = topology.longest_solid_run_kmers.max(solid_run);
+            position += 1;
+            continue;
+        }
+        solid_run = 0;
+        if classes[position] != 1 {
+            position += 1;
+            continue;
+        }
+        let start = position;
+        while position < classes.len() && classes[position] == 1 {
+            position += 1;
+        }
+        if start > 0
+            && position < classes.len()
+            && classes[start - 1] == 2
+            && classes[position] == 2
+        {
+            let run = position - start;
+            topology.internal_singleton_runs += 1;
+            topology.max_internal_singleton_run_kmers =
+                topology.max_internal_singleton_run_kmers.max(run);
+        }
+    }
+    topology
 }
 
 fn is_materialized_path(record: &Record) -> bool {
@@ -24150,6 +25169,16 @@ fn write_summary(
         component_spanning
             .final_unselected_assigned_read_unitig_added_novel_kmers
             .to_string(),
+        FINAL_RECOVERED_UNITIG_SINGLETON_CONTAINMENT_MIN_CANDIDATES.to_string(),
+        component_spanning
+            .final_recovered_unitig_singleton_containment_structural_queries
+            .to_string(),
+        component_spanning
+            .final_recovered_unitig_singleton_containment_unique_pairs
+            .to_string(),
+        component_spanning
+            .final_recovered_unitig_singleton_containment_filtered_records
+            .to_string(),
         FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_MIN_BASES.to_string(),
         FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_LONG_FAMILY_MIN_BASES.to_string(),
         FINAL_MATE_LINKED_ORPHAN_SUBK_OVERLAP_SPARSE_FAMILY_MAX_RECORDS.to_string(),
@@ -24527,6 +25556,28 @@ mod tests {
         let mut collapsed = HashMap::new();
         collapse_oriented_kmer_counts(&directed, 3, &mut collapsed);
         assert_eq!(collapsed, counts);
+
+        let directed = KmerCountTable::from_unsorted(directed.into_iter().collect());
+        let partitioned = partition_oriented_kmer_counts(&directed, 3, 2, true);
+        assert_eq!(partitioned.solid, counts);
+        assert!(partitioned.singletons.is_empty());
+        assert_eq!(partitioned.distinct, 2);
+    }
+
+    #[test]
+    fn read_kmer_partition_keeps_exact_canonical_singletons() {
+        let k = 3;
+        let singleton = dna::encode_kmer(b"AAC").unwrap();
+        let repeated = dna::encode_kmer(b"ACC").unwrap();
+        let directed = KmerCountTable::from_unsorted(vec![(singleton, 1), (repeated, 2)]);
+        let partitioned = partition_oriented_kmer_counts(&directed, k, 2, true);
+        assert_eq!(partitioned.distinct, 2);
+        assert_eq!(partitioned.solid.len(), 1);
+        assert_eq!(partitioned.solid[&canonical_kmer_code(repeated, k)], 2);
+        assert_eq!(
+            partitioned.singletons,
+            HashSet::from([canonical_kmer_code(singleton, k)])
+        );
     }
 
     #[test]
@@ -24821,6 +25872,49 @@ mod tests {
             ),
             Ordering::Less
         );
+    }
+
+    #[test]
+    fn sparse_candidate_index_finds_every_marker_phase_from_prefix_windows() {
+        let mut state = 7_u64;
+        let sequence = (0..160)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                b"ACGT"[((state >> 62) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let candidates = vec![ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: sequence.clone(),
+            members: Vec::new(),
+        }];
+        let (index, _) = candidate_sequence_index(&candidates, 31, 16);
+        let mut mappings = Vec::new();
+        for start in 0..=64 {
+            exact_candidate_mappings(
+                &sequence[start..start + 64],
+                &candidates,
+                31,
+                &index,
+                &mut mappings,
+            );
+            assert_eq!(mappings, vec![(0, start)], "start={start}");
+        }
+    }
+
+    #[test]
+    fn sparse_candidate_index_falls_back_after_an_invalid_marker() {
+        let candidates = vec![ComponentSpanningPath {
+            component: "MinTx_c0".to_string(),
+            seq: b"NAAACCCCGGGG".to_vec(),
+            members: Vec::new(),
+        }];
+        let (index, _) = candidate_sequence_index(&candidates, 3, 4);
+        let mut mappings = Vec::new();
+        exact_candidate_mappings(b"NAAACCCCGGGG", &candidates, 3, &index, &mut mappings);
+        assert_eq!(mappings, vec![(0, 0)]);
     }
 
     #[test]
@@ -26883,6 +27977,11 @@ mod tests {
         write_component_spanning_candidates(
             &path,
             &candidates,
+            &[VirtualSpanningRecord {
+                name: "MinTx_c7_singleton_read_unitig1".to_string(),
+                component: "MinTx_c7".to_string(),
+                seq: b"GGGTTT".to_vec(),
+            }],
             &support,
             &[Some("MinTx_c7_g2".to_string())],
             &[],
@@ -26899,6 +27998,330 @@ mod tests {
         assert!(fasta.contains("proper_mate_support=17"));
         assert!(fasta.contains("proper_mate_unique_support=3"));
         assert!(fasta.contains("proper_mate_fractional_support=12500000"));
+        assert!(fasta.contains("component_spanning_singleton_anchored_assigned_candidate=1"));
+        assert!(fasta.contains("source_component=MinTx_c7"));
+        assert!(fasta.contains("solid_kmers=0"));
+        assert!(fasta.contains("singleton_kmers=0"));
+        assert!(fasta.contains("path_records=MinTx_c7_singleton_read_unitig1"));
+    }
+
+    #[test]
+    fn evidence_rescue_accepts_unique_mates_or_two_read_unitigs() {
+        let records = vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")];
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"CCCGGG".to_vec(),
+                members: vec!["source_a+".to_string(), "source_b+".to_string()],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"GGGTTT".to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig1+".to_string(),
+                    "MinTx_c0_read_unitig2+".to_string(),
+                ],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"TTTAAA".to_vec(),
+                members: vec!["MinTx_c0_read_unitig3+".to_string()],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"AAACCC".to_vec(),
+                members: vec!["source_c+".to_string()],
+            },
+        ];
+        let support = vec![
+            ProperMateSupport {
+                unique: 1,
+                ..ProperMateSupport::default()
+            },
+            ProperMateSupport::default(),
+            ProperMateSupport::default(),
+            ProperMateSupport {
+                unique: 3,
+                ..ProperMateSupport::default()
+            },
+        ];
+        let output = append_component_spanning_evidence_rescues(
+            records,
+            &candidates,
+            &support,
+            &[Some("MinTx_c0_g2".to_string()), None, None, None],
+            false,
+            0,
+        );
+
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[1].seq, b"CCCGGG");
+        assert_eq!(output[2].seq, b"GGGTTT");
+        assert!(output[1]
+            .header
+            .contains("component_spanning_evidence_rescue=1"));
+        assert!(output[2].header.contains("read_unitig_records=2"));
+    }
+
+    #[test]
+    fn high_error_evidence_rescue_requires_two_unique_mates() {
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"CCCGGG".to_vec(),
+                members: vec!["source_a+".to_string()],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"GGGTTT".to_vec(),
+                members: vec!["source_b+".to_string()],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"TTTAAA".to_vec(),
+                members: vec![
+                    "MinTx_c0_read_unitig1+".to_string(),
+                    "MinTx_c0_read_unitig2+".to_string(),
+                ],
+            },
+        ];
+        let support = vec![
+            ProperMateSupport {
+                unique: 1,
+                ..ProperMateSupport::default()
+            },
+            ProperMateSupport {
+                unique: 2,
+                ..ProperMateSupport::default()
+            },
+            ProperMateSupport::default(),
+        ];
+        let output = append_component_spanning_evidence_rescues(
+            vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")],
+            &candidates,
+            &support,
+            &[None, None, None],
+            true,
+            0,
+        );
+
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[1].seq, b"GGGTTT");
+        assert_eq!(output[2].seq, b"TTTAAA");
+        assert!(output[1].header.contains("evidence_rescue_high_error=1"));
+    }
+
+    #[test]
+    fn degraded_evidence_rescue_requires_strong_raw_support_for_one_read_unitig() {
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"CCCGGG".to_vec(),
+                members: vec!["MinTx_c0_read_unitig1+".to_string()],
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: b"GGGTTT".to_vec(),
+                members: vec!["MinTx_c0_read_unitig2+".to_string()],
+            },
+        ];
+        let support = vec![
+            ProperMateSupport {
+                raw: 450,
+                ..ProperMateSupport::default()
+            },
+            ProperMateSupport {
+                raw: 449,
+                ..ProperMateSupport::default()
+            },
+        ];
+        let output = append_component_spanning_evidence_rescues(
+            vec![test_group_record("MinTx_c0_g1_i1", b"AAACCC")],
+            &candidates,
+            &support,
+            &[None, None],
+            false,
+            450,
+        );
+
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[1].seq, b"CCCGGG");
+        assert!(output[1]
+            .header
+            .contains("evidence_rescue_one_read_unitig=1"));
+        assert!(output[1]
+            .header
+            .contains("evidence_rescue_one_read_unitig_min_raw_support=450"));
+    }
+
+    #[test]
+    fn singleton_candidate_topology_reports_internal_sparse_runs() {
+        let mut state = 991_u64;
+        let sequence = (0..80)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(2_862_933_555_777_941_757)
+                    .wrapping_add(3_037_000_493);
+                b"ACGT"[((state >> 33) & 3) as usize]
+            })
+            .collect::<Vec<_>>();
+        let k = 11;
+        let kmers = sequence
+            .windows(k)
+            .map(|window| canonical_kmer_code(dna::encode_kmer(window).expect("valid k-mer"), k))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kmers.iter().copied().collect::<HashSet<_>>().len(),
+            kmers.len()
+        );
+        let solid = kmers
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &kmer)| (!(8..=10).contains(&index)).then_some((kmer, 2_u32)))
+            .collect::<HashMap<_, _>>();
+        let singletons = kmers[8..=10].iter().copied().collect::<HashSet<_>>();
+
+        let topology = singleton_candidate_kmer_topology(&sequence, &solid, &singletons, k);
+
+        assert_eq!(topology.solid_kmers, kmers.len() - 3);
+        assert_eq!(topology.singleton_kmers, 3);
+        assert_eq!(topology.leading_singleton_kmers, 0);
+        assert_eq!(topology.trailing_singleton_kmers, 0);
+        assert_eq!(topology.internal_singleton_runs, 1);
+        assert_eq!(topology.max_internal_singleton_run_kmers, 3);
+        assert_eq!(topology.longest_solid_run_kmers, kmers.len() - 11);
+    }
+
+    #[test]
+    fn singleton_two_anchor_quantifiability_builds_one_unique_bridge() {
+        let records = vec![
+            test_group_record("MinTx_c0_g1_i1", b"AAAACCCC"),
+            test_group_record("MinTx_c0_g1_i2", b"GGGGTTTT"),
+        ];
+        let singleton = VirtualSpanningRecord {
+            name: "MinTx_c0_singleton_read_unitig1".to_string(),
+            component: "MinTx_c0".to_string(),
+            seq: b"CCCCAAGGGG".to_vec(),
+        };
+        let k = 3;
+        let solid = [b"CCC".as_slice(), b"GGG".as_slice()]
+            .into_iter()
+            .map(|sequence| {
+                (
+                    canonical_kmer_code(dna::encode_kmer(sequence).expect("valid k-mer"), k),
+                    2_u32,
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        let singletons = [b"CCA".as_slice(), b"CAA", b"AAG", b"AGG"]
+            .into_iter()
+            .map(|sequence| {
+                canonical_kmer_code(dna::encode_kmer(sequence).expect("valid k-mer"), k)
+            })
+            .collect::<HashSet<_>>();
+
+        let proposals = singleton_two_anchor_quantifiability_proposals(
+            &records,
+            &[singleton],
+            &solid,
+            &singletons,
+            k,
+            4,
+        );
+
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(
+            canonical_sequence(&proposals[0].seq),
+            canonical_sequence(b"AAAACCCCAAGGGGTTTT")
+        );
+        assert_eq!(proposals[0].left_overlap, 4);
+        assert_eq!(proposals[0].right_overlap, 4);
+        assert!(proposals[0].novel_kmers > 0);
+    }
+
+    #[test]
+    fn quantifiability_evidence_balances_unique_gain_and_shadowing() {
+        let classes = vec![
+            ProperMateEquivalenceClass {
+                candidates: vec![2],
+                count: 5,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 2],
+                count: 7,
+            },
+            ProperMateEquivalenceClass {
+                candidates: vec![0, 1, 2],
+                count: 11,
+            },
+        ];
+
+        let evidence = quantifiability_evidence_by_proposal(&classes, 2, 1);
+
+        assert_eq!(
+            evidence,
+            vec![QuantifiabilityEvidence {
+                unique_classes: 1,
+                unique_pair_credits: 5,
+                shadowed_unique_classes: 1,
+                shadowed_unique_pair_credits: 7,
+                ambiguous_classes: 2,
+                ambiguous_pair_credits: 18,
+            }]
+        );
+    }
+
+    #[test]
+    fn singleton_two_anchor_quantifiability_requires_single_read_net_gain() {
+        let proposal = SingletonTwoAnchorQuantifiabilityProposal {
+            singleton_index: 0,
+            singleton_name: "MinTx_c0_singleton_read_unitig1".to_string(),
+            gene: "MinTx_c0_g1".to_string(),
+            component: "MinTx_c0".to_string(),
+            seq: b"AAAACCCCAAGGGGTTTT".to_vec(),
+            left_name: "MinTx_c0_g1_i1".to_string(),
+            right_name: "MinTx_c0_g1_i2".to_string(),
+            left_reverse: false,
+            right_reverse: false,
+            singleton_reverse: false,
+            left_overlap: 4,
+            right_overlap: 4,
+            novel_kmers: 4,
+        };
+        let eligible = SingletonTwoAnchorQuantifiabilityAssessment {
+            proposal: proposal.clone(),
+            evidence: QuantifiabilityEvidence {
+                unique_classes: 1,
+                unique_pair_credits: 5,
+                ..QuantifiabilityEvidence::default()
+            },
+            single_read_evidence: QuantifiabilityEvidence {
+                unique_classes: 1,
+                unique_pair_credits: 5,
+                ..QuantifiabilityEvidence::default()
+            },
+        };
+        let shadowed = SingletonTwoAnchorQuantifiabilityAssessment {
+            proposal,
+            evidence: QuantifiabilityEvidence {
+                unique_classes: 1,
+                unique_pair_credits: 5,
+                shadowed_unique_classes: 1,
+                shadowed_unique_pair_credits: 1,
+                ambiguous_classes: 1,
+                ambiguous_pair_credits: 1,
+            },
+            single_read_evidence: QuantifiabilityEvidence {
+                unique_classes: 1,
+                unique_pair_credits: 5,
+                ambiguous_classes: 1,
+                ambiguous_pair_credits: 6,
+                ..QuantifiabilityEvidence::default()
+            },
+        };
+
+        assert!(singleton_two_anchor_quantifiability_is_eligible(&eligible));
+        assert!(!singleton_two_anchor_quantifiability_is_eligible(&shadowed));
     }
 
     #[test]
@@ -27182,6 +28605,88 @@ mod tests {
     }
 
     #[test]
+    fn recovered_unitig_singleton_containment_compacts_a_dense_unique_surface() {
+        let queries: [&[u8]; 6] = [
+            b"AAACCC", b"AACCGG", b"AAGGTT", b"ACACGT", b"AGCTTC", b"ATGCGA",
+        ];
+        let mut records = Vec::new();
+        for (index, query) in queries.into_iter().enumerate() {
+            let query_name = format!("MinTx_c0_g{}_i1", index + 1);
+            let mut query_record = test_group_record(&query_name, query);
+            query_record.gene = format!("MinTx_c0_g{}", index + 1);
+            records.push(query_record);
+
+            let container_name = format!("MinTx_c{}_g1_i1", index + 1);
+            let container_sequence = [b"GGG".as_slice(), query, b"TTT"].concat();
+            let mut container = test_group_record(&container_name, &container_sequence);
+            container.gene = format!("MinTx_c{}_g1", index + 1);
+            container.header = format!(
+                "{} component_spanning_final_unselected_assigned_read_unitig=1",
+                container.name
+            );
+            records.push(container);
+        }
+
+        let (compacted, stats) = compact_final_recovered_unitig_singleton_containments(records, 6);
+        assert_eq!(compacted.len(), 6);
+        assert!(compacted.iter().all(|record| record
+            .header
+            .contains("component_spanning_final_unselected_assigned_read_unitig=1")));
+        assert_eq!(
+            stats,
+            FinalRecoveredUnitigContainmentStats {
+                structural_queries: 6,
+                unique_pairs: 6,
+                filtered_records: 6,
+            }
+        );
+    }
+
+    #[test]
+    fn recovered_unitig_singleton_containment_preserves_ambiguous_pairs() {
+        let queries: [&[u8]; 7] = [
+            b"AAACCC", b"AACCGG", b"AAGGTT", b"ACACGT", b"AGCTTC", b"ATGCGA", b"CCGTTA",
+        ];
+        let mut records = Vec::new();
+        for (index, query) in queries.into_iter().enumerate() {
+            let query_name = format!("MinTx_c0_g{}_i1", index + 1);
+            let mut query_record = test_group_record(&query_name, query);
+            query_record.gene = format!("MinTx_c0_g{}", index + 1);
+            records.push(query_record);
+
+            let container_name = format!("MinTx_c{}_g1_i1", index + 1);
+            let container_sequence = [b"GGG".as_slice(), query, b"TTT"].concat();
+            let mut container = test_group_record(&container_name, &container_sequence);
+            container.gene = format!("MinTx_c{}_g1", index + 1);
+            container.header = format!(
+                "{} component_spanning_final_unselected_assigned_read_unitig=1",
+                container.name
+            );
+            records.push(container);
+        }
+        let mut ambiguous = test_group_record("MinTx_c0_g8_i1", b"AACCC");
+        ambiguous.gene = "MinTx_c0_g8".to_string();
+        records.push(ambiguous);
+
+        let (compacted, stats) = compact_final_recovered_unitig_singleton_containments(records, 6);
+        assert_eq!(compacted.len(), 9);
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g1_i1"));
+        assert!(compacted
+            .iter()
+            .any(|record| record.name == "MinTx_c0_g8_i1"));
+        assert_eq!(
+            stats,
+            FinalRecoveredUnitigContainmentStats {
+                structural_queries: 8,
+                unique_pairs: 6,
+                filtered_records: 6,
+            }
+        );
+    }
+
+    #[test]
     fn singleton_terminal_walk_reaches_solid_graph_and_dead_end() {
         let truth = b"ACGTTGCACTGATCGTACCATGGCATAGCTTACGGA";
         let k = 5;
@@ -27202,6 +28707,7 @@ mod tests {
             seq: truth[6..truth.len() - 3].to_vec(),
             members: Vec::new(),
         }];
+        let counts = KmerCountTable::from_unsorted(counts.into_iter().collect());
         let (extended, prefix, suffix) =
             extend_component_spanning_candidate_terminals(&mut candidates, &counts, k, 4, 100);
         assert_eq!((extended, prefix, suffix), (1, 6, 3));
@@ -33308,6 +34814,33 @@ mod tests {
         assert_eq!(combined[1].name, "strong");
         assert_eq!(added, 1);
         assert_eq!(filtered, 2);
+    }
+
+    #[test]
+    fn indexed_dominant_source_gene_matches_naive_containment() {
+        let mut sources = vec![
+            test_path_record("a1", "gene_a", b"AACCGGTTAACCGGTTAACC"),
+            test_path_record("a2", "gene_a", b"TTGGCCAATTGGCCAATTGG"),
+            test_path_record("b1", "gene_b", b"ACGTACGTACGTACGTACGT"),
+            test_path_record("b2", "gene_b", b"GATCGATCGATCGATCGATC"),
+            test_path_record("short", "gene_short", b"AACCGG"),
+        ];
+        // A duplicate prefix exercises the posting list while preserving exact matching.
+        sources.push(test_path_record("b3", "gene_b", b"ACGTACGTACGTACGTTTTT"));
+        let index = SourceSequenceIndex::new(&sources);
+        let mut matched = Vec::new();
+        let sequences = vec![
+            b"GGGAACCGGTTAACCGGTTAACCTTTTTGGCCAATTGGCCAATTGGCCC".to_vec(),
+            dna::revcomp(b"TTTACGTACGTACGTACGTACGTGGGGATCGATCGATCGATCGATCAAA"),
+            b"TTTAACCGGAAA".to_vec(),
+            b"CCCCCCCCCCCCCCCCCCCC".to_vec(),
+        ];
+        for sequence in sequences {
+            assert_eq!(
+                dominant_source_gene_indexed(&sequence, &sources, &index, &mut matched),
+                dominant_source_gene_naive(&sequence, &sources),
+            );
+        }
     }
 
     fn test_record(name: &str, seq: &[u8]) -> Record {
