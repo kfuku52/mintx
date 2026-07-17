@@ -170,6 +170,18 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub continuous_full_candidates_out: Option<PathBuf>,
 
+    /// Optional per-placement TSV for diagnosing continuous-full proper-mate fragment spans.
+    #[arg(long)]
+    pub continuous_full_proper_mate_span_diagnostics_out: Option<PathBuf>,
+
+    /// Rank proper-mate candidates by an empirical fragment-length likelihood. Experimental and opt-in.
+    #[arg(long)]
+    pub continuous_full_proper_mate_fragment_likelihood: bool,
+
+    /// Extra paired-read view used only for empirical fragment-likelihood scoring. Repeat as LEFT RIGHT.
+    #[arg(long, num_args = 2, value_names = ["LEFT", "RIGHT"])]
+    pub continuous_full_proper_mate_view: Vec<PathBuf>,
+
     /// Keep the four-base continuous-full terminal extension at high error.
     #[arg(long)]
     pub no_continuous_full_high_error_terminal_extension: bool,
@@ -3770,6 +3782,11 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             &temporary_output,
             &detail_output,
             &summary_output,
+            args.continuous_full_proper_mate_span_diagnostics_out
+                .as_deref(),
+            args.continuous_full_proper_mate_fragment_likelihood
+                || !args.continuous_full_proper_mate_view.is_empty(),
+            &args.continuous_full_proper_mate_view,
             args.k,
             !args.no_continuous_full_adaptive_read_anchor,
             !args.no_continuous_full_component_spanning,
@@ -49756,6 +49773,9 @@ mod tests {
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
+            continuous_full_proper_mate_span_diagnostics_out: None,
+            continuous_full_proper_mate_fragment_likelihood: false,
+            continuous_full_proper_mate_view: Vec::new(),
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -50110,6 +50130,9 @@ mod tests {
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
+            continuous_full_proper_mate_span_diagnostics_out: None,
+            continuous_full_proper_mate_fragment_likelihood: false,
+            continuous_full_proper_mate_view: Vec::new(),
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,
@@ -50478,6 +50501,9 @@ mod tests {
             no_continuous_full_proper_mate_singleton_tip_source2_ladders: false,
             no_continuous_full_final_incumbent_dominant_terminal_variants: false,
             continuous_full_candidates_out: None,
+            continuous_full_proper_mate_span_diagnostics_out: None,
+            continuous_full_proper_mate_fragment_likelihood: false,
+            continuous_full_proper_mate_view: Vec::new(),
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
             profile_only: false,

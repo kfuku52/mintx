@@ -927,6 +927,7 @@ pub enum ProperMateRankMode {
     Raw,
     Fractional,
     Unique,
+    FragmentLikelihood,
 }
 
 impl ProperMateRankMode {
@@ -935,6 +936,7 @@ impl ProperMateRankMode {
             Self::Raw => "raw",
             Self::Fractional => "fractional",
             Self::Unique => "unique",
+            Self::FragmentLikelihood => "fragment-likelihood",
         }
     }
 }
@@ -1008,6 +1010,12 @@ pub struct StitchArgs {
     pub detail_out: PathBuf,
     #[arg(long = "summary-out")]
     pub summary_out: PathBuf,
+    /// Optional per-placement TSV for diagnosing proper-mate fragment spans.
+    #[arg(long = "proper-mate-span-diagnostics-out")]
+    pub proper_mate_span_diagnostics_out: Option<PathBuf>,
+    /// Extra paired-read view used only for empirical fragment-likelihood scoring. Repeat as LEFT RIGHT.
+    #[arg(long = "proper-mate-view", num_args = 2, value_names = ["LEFT", "RIGHT"])]
+    pub proper_mate_views: Vec<PathBuf>,
     #[arg(short = 'k', default_value_t = 25)]
     pub k: usize,
     #[arg(long, default_value_t = 3)]
@@ -2261,6 +2269,9 @@ pub(crate) fn run_continuous_full(
     out: &Path,
     detail_out: &Path,
     summary_out: &Path,
+    proper_mate_span_diagnostics_out: Option<&Path>,
+    proper_mate_fragment_likelihood: bool,
+    proper_mate_views: &[PathBuf],
     k: usize,
     adaptive_read_anchor: bool,
     component_spanning_selection: bool,
@@ -2292,6 +2303,9 @@ pub(crate) fn run_continuous_full(
         out: out.to_path_buf(),
         detail_out: detail_out.to_path_buf(),
         summary_out: summary_out.to_path_buf(),
+        proper_mate_span_diagnostics_out: proper_mate_span_diagnostics_out
+            .map(Path::to_path_buf),
+        proper_mate_views: proper_mate_views.to_vec(),
         k,
         min_anchor_kmers: 3,
         min_pack_records: 3,
@@ -2354,7 +2368,11 @@ pub(crate) fn run_continuous_full(
             CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT,
         component_spanning_proper_mate_additive_max_source_records:
             CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MAX_SOURCE_RECORDS,
-        component_spanning_proper_mate_rank_mode: ProperMateRankMode::Raw,
+        component_spanning_proper_mate_rank_mode: if proper_mate_fragment_likelihood {
+            ProperMateRankMode::FragmentLikelihood
+        } else {
+            ProperMateRankMode::Raw
+        },
         component_spanning_proper_mate_min_span: 180,
         component_spanning_proper_mate_max_span: 340,
         component_spanning_proper_mate_min_support: 1,
@@ -2474,6 +2492,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let component_spanning_selection_applied = component_spanning_selection_requested
         && read_anchor_stats.observed_read_length >= COMPONENT_SPANNING_SELECTION_MIN_READ_LENGTH;
     let component_spanning_generation_enabled = args.component_spanning_candidates_out.is_some()
+        || args.proper_mate_span_diagnostics_out.is_some()
         || component_spanning_selection_applied
         || args.component_spanning_proper_mate_selection
         || (args.component_spanning_final_incumbent_read_overhangs
@@ -2555,7 +2574,10 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     };
     component_spanning_stats.selection_requested = component_spanning_selection_requested;
     component_spanning_stats.selection_applied = component_spanning_selection_applied;
-    let component_spanning_candidate_genes = if args.component_spanning_proper_mate_selection {
+    let collect_proper_mate_diagnostics = args.proper_mate_span_diagnostics_out.is_some();
+    let score_proper_mates =
+        args.component_spanning_proper_mate_selection || collect_proper_mate_diagnostics;
+    let component_spanning_candidate_genes = if score_proper_mates {
         component_spanning_candidates
             .iter()
             .map(|candidate| dominant_source_gene(&candidate.seq, &records))
@@ -2566,7 +2588,7 @@ fn run_inner(mut args: StitchArgs) -> Result<StitchOutputStats> {
     let (
         component_spanning_proper_mate_support,
         component_spanning_proper_mate_equivalence_classes,
-    ) = if args.component_spanning_proper_mate_selection {
+    ) = if score_proper_mates {
         let (support, equivalence_classes, markers, multiplicity) =
             score_component_spanning_proper_mates(
                 &args,
@@ -4353,8 +4375,22 @@ fn validate_args(args: &StitchArgs) -> Result<()> {
              active continuous-full selection or --component-spanning-proper-mate-selection"
         );
     }
-    if args.component_spanning_proper_mate_selection && args.right.is_none() {
-        bail!("--component-spanning-proper-mate-selection requires --right");
+    if (args.component_spanning_proper_mate_selection
+        || args.proper_mate_span_diagnostics_out.is_some())
+        && args.right.is_none()
+    {
+        bail!(
+            "--component-spanning-proper-mate-selection and \
+             --proper-mate-span-diagnostics-out require --right"
+        );
+    }
+    if args.proper_mate_views.len() % 2 != 0 {
+        bail!("--proper-mate-view requires one LEFT and one RIGHT path per view");
+    }
+    if !args.proper_mate_views.is_empty()
+        && args.component_spanning_proper_mate_rank_mode != ProperMateRankMode::FragmentLikelihood
+    {
+        bail!("--proper-mate-view requires --component-spanning-proper-mate-rank-mode fragment-likelihood");
     }
     if args.component_spanning_proper_mate_additive
         && !args.component_spanning_proper_mate_selection
@@ -7093,6 +7129,7 @@ struct ProperMateSupport {
     raw: u32,
     unique: u32,
     fractional: u64,
+    fragment_likelihood: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -7106,6 +7143,34 @@ struct ProperMateMultiplicityStats {
 struct ProperMateEquivalenceClass {
     candidates: Vec<usize>,
     count: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ProperMateOrientation {
+    Forward,
+    Reverse,
+}
+
+impl ProperMateOrientation {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Forward => "forward",
+            Self::Reverse => "reverse",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ProperMatePlacement {
+    candidate: usize,
+    orientation: ProperMateOrientation,
+    upstream_start: usize,
+    downstream_start: usize,
+    start_span: usize,
+    outer_fragment_length: usize,
+    upstream_read_length: usize,
+    downstream_read_length: usize,
+    within_current_span: bool,
 }
 
 #[derive(Debug)]
@@ -7152,6 +7217,90 @@ fn proper_mate_original_candidate(record: &Record) -> &str {
     header_value(&record.header, "original_candidate").unwrap_or(record.name.as_str())
 }
 
+fn open_proper_mate_span_diagnostics(path: Option<&Path>) -> Result<Option<BufWriter<File>>> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let file =
+        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
+    let mut writer = BufWriter::new(file);
+    writeln!(
+        writer,
+        "pair_index\tcandidate_index\tcomponent\tgene\tcandidate_length\t\
+         ordered_candidate_count\tcurrent_window_candidate_count\t\
+         gene_ordered_candidate_count\tgene_current_window_candidate_count\t\
+         candidate_placement_count\t\
+         orientation\tupstream_start\tdownstream_start\tstart_span\t\
+         outer_fragment_length\tupstream_read_length\tdownstream_read_length\t\
+         within_current_span"
+    )
+    .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(Some(writer))
+}
+
+fn write_proper_mate_span_diagnostics(
+    writer: &mut impl Write,
+    pair_index: usize,
+    placements: &[ProperMatePlacement],
+    ordered_candidates: &[usize],
+    current_window_candidates: &[usize],
+    candidates: &[ComponentSpanningPath],
+    candidate_genes: &[Option<String>],
+    candidate_gene_ids: &[Option<usize>],
+) -> Result<()> {
+    let mut placement_counts = HashMap::<usize, usize>::new();
+    for placement in placements {
+        *placement_counts.entry(placement.candidate).or_default() += 1;
+    }
+    for placement in placements {
+        let candidate = &candidates[placement.candidate];
+        let gene_id = candidate_gene_ids
+            .get(placement.candidate)
+            .copied()
+            .flatten();
+        let gene_ordered_candidate_count = gene_id.map_or(0, |gene| {
+            ordered_candidates
+                .iter()
+                .filter(|&&other| candidate_gene_ids.get(other) == Some(&Some(gene)))
+                .count()
+        });
+        let gene_current_window_candidate_count = gene_id.map_or(0, |gene| {
+            current_window_candidates
+                .iter()
+                .filter(|&&other| candidate_gene_ids.get(other) == Some(&Some(gene)))
+                .count()
+        });
+        let candidate_placement_count = placement_counts[&placement.candidate];
+        let gene = candidate_genes
+            .get(placement.candidate)
+            .and_then(Option::as_deref)
+            .unwrap_or("");
+        writeln!(
+            writer,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            pair_index,
+            placement.candidate,
+            candidate.component,
+            gene,
+            candidate.seq.len(),
+            ordered_candidates.len(),
+            current_window_candidates.len(),
+            gene_ordered_candidate_count,
+            gene_current_window_candidate_count,
+            candidate_placement_count,
+            placement.orientation.name(),
+            placement.upstream_start,
+            placement.downstream_start,
+            placement.start_span,
+            placement.outer_fragment_length,
+            placement.upstream_read_length,
+            placement.downstream_read_length,
+            usize::from(placement.within_current_span),
+        )?;
+    }
+    Ok(())
+}
+
 fn score_component_spanning_proper_mates(
     args: &StitchArgs,
     candidates: &[ComponentSpanningPath],
@@ -7163,6 +7312,8 @@ fn score_component_spanning_proper_mates(
     usize,
     ProperMateMultiplicityStats,
 )> {
+    let mut span_diagnostics =
+        open_proper_mate_span_diagnostics(args.proper_mate_span_diagnostics_out.as_deref())?;
     let (index, marker_count) = candidate_sequence_index(
         candidates,
         args.k,
@@ -7171,7 +7322,14 @@ fn score_component_spanning_proper_mates(
     let mut support = vec![ProperMateSupport::default(); candidates.len()];
     let mut multiplicity = ProperMateMultiplicityStats::default();
     let mut equivalence_class_counts = HashMap::<Vec<usize>, u32>::new();
+    let fragment_likelihood_enabled =
+        args.component_spanning_proper_mate_rank_mode == ProperMateRankMode::FragmentLikelihood;
+    let mut fragment_placements = HashMap::<(usize, usize), u32>::new();
+    let mut fragment_calibration_lengths = Vec::<usize>::new();
     if index.is_empty() {
+        if let Some(writer) = span_diagnostics.as_mut() {
+            writer.flush()?;
+        }
         return Ok((support, Vec::new(), marker_count, multiplicity));
     }
     let mut gene_ids_by_name = BTreeMap::<&str, usize>::new();
@@ -7200,12 +7358,16 @@ fn score_component_spanning_proper_mates(
     let mut reverse_left = Vec::<(usize, usize)>::new();
     let mut reverse_right = Vec::<(usize, usize)>::new();
     let mut pair_candidates = Vec::<usize>::new();
+    let mut ordered_candidates = Vec::<usize>::new();
+    let mut placements = Vec::<ProperMatePlacement>::new();
+    let mut pair_index = 0_usize;
     loop {
         if !left_reader.next_sequence_into(&mut left)?
             || !right_reader.next_sequence_into(&mut right)?
         {
             break;
         }
+        pair_index += 1;
         let reverse_complement_left = dna::revcomp(&left);
         let reverse_complement_right = dna::revcomp(&right);
         exact_candidate_mappings(&left, candidates, args.k, &index, &mut forward_left);
@@ -7225,22 +7387,93 @@ fn score_component_spanning_proper_mates(
             &mut reverse_right,
         );
         pair_candidates.clear();
-        collect_proper_mate_candidates(
-            &forward_left,
-            &forward_right,
-            args.component_spanning_proper_mate_min_span,
-            args.component_spanning_proper_mate_max_span,
-            &mut pair_candidates,
-        );
-        collect_proper_mate_candidates(
-            &reverse_left,
-            &reverse_right,
-            args.component_spanning_proper_mate_min_span,
-            args.component_spanning_proper_mate_max_span,
-            &mut pair_candidates,
-        );
+        if span_diagnostics.is_some() || fragment_likelihood_enabled {
+            placements.clear();
+            collect_ordered_mate_placements(
+                &forward_left,
+                &forward_right,
+                args.component_spanning_proper_mate_min_span,
+                args.component_spanning_proper_mate_max_span,
+                ProperMateOrientation::Forward,
+                left.len(),
+                right.len(),
+                &mut placements,
+            );
+            collect_ordered_mate_placements(
+                &reverse_left,
+                &reverse_right,
+                args.component_spanning_proper_mate_min_span,
+                args.component_spanning_proper_mate_max_span,
+                ProperMateOrientation::Reverse,
+                right.len(),
+                left.len(),
+                &mut placements,
+            );
+            ordered_candidates.clear();
+            ordered_candidates.extend(placements.iter().map(|placement| placement.candidate));
+            ordered_candidates.sort_unstable();
+            ordered_candidates.dedup();
+            pair_candidates.extend(
+                placements
+                    .iter()
+                    .filter(|placement| placement.within_current_span)
+                    .map(|placement| placement.candidate),
+            );
+            if fragment_likelihood_enabled {
+                let mut gene_placements = HashMap::<usize, (usize, usize)>::new();
+                for placement in &placements {
+                    let Some(gene) = candidate_gene_ids
+                        .get(placement.candidate)
+                        .copied()
+                        .flatten()
+                    else {
+                        continue;
+                    };
+                    let count = fragment_placements
+                        .entry((placement.candidate, placement.outer_fragment_length))
+                        .or_default();
+                    *count = count.saturating_add(1);
+                    let entry = gene_placements
+                        .entry(gene)
+                        .or_insert((0, placement.outer_fragment_length));
+                    entry.0 += 1;
+                }
+                fragment_calibration_lengths.extend(
+                    gene_placements
+                        .into_values()
+                        .filter_map(|(count, length)| (count == 1).then_some(length)),
+                );
+            }
+        } else {
+            collect_proper_mate_candidates(
+                &forward_left,
+                &forward_right,
+                args.component_spanning_proper_mate_min_span,
+                args.component_spanning_proper_mate_max_span,
+                &mut pair_candidates,
+            );
+            collect_proper_mate_candidates(
+                &reverse_left,
+                &reverse_right,
+                args.component_spanning_proper_mate_min_span,
+                args.component_spanning_proper_mate_max_span,
+                &mut pair_candidates,
+            );
+        }
         pair_candidates.sort_unstable();
         pair_candidates.dedup();
+        if let Some(writer) = span_diagnostics.as_mut() {
+            write_proper_mate_span_diagnostics(
+                writer,
+                pair_index,
+                &placements,
+                &ordered_candidates,
+                &pair_candidates,
+                candidates,
+                candidate_genes,
+                &candidate_gene_ids,
+            )?;
+        }
         credit_proper_mate_pair(
             &mut support,
             &mut pair_candidates,
@@ -7250,12 +7483,244 @@ fn score_component_spanning_proper_mates(
             &mut multiplicity,
         );
     }
+    if let Some(writer) = span_diagnostics.as_mut() {
+        writer.flush()?;
+    }
+    if fragment_likelihood_enabled {
+        let mut evidence_views = vec![(fragment_calibration_lengths, fragment_placements)];
+        for view in args.proper_mate_views.chunks_exact(2) {
+            evidence_views.push(collect_fragment_likelihood_evidence(
+                &view[0],
+                &view[1],
+                candidates,
+                &candidate_gene_ids,
+                args.k,
+                &index,
+                args.component_spanning_proper_mate_min_span,
+                args.component_spanning_proper_mate_max_span,
+            )?);
+        }
+        assign_fragment_likelihood_support(
+            &mut support,
+            candidates,
+            &candidate_gene_ids,
+            &evidence_views,
+        );
+    }
     let mut equivalence_classes = equivalence_class_counts
         .into_iter()
         .map(|(candidates, count)| ProperMateEquivalenceClass { candidates, count })
         .collect::<Vec<_>>();
     equivalence_classes.sort_by(|left, right| left.candidates.cmp(&right.candidates));
     Ok((support, equivalence_classes, marker_count, multiplicity))
+}
+
+fn collect_fragment_likelihood_evidence(
+    left_path: &Path,
+    right_path: &Path,
+    candidates: &[ComponentSpanningPath],
+    candidate_gene_ids: &[Option<usize>],
+    k: usize,
+    index: &HashMap<u64, Vec<CandidateSequenceMarker>>,
+    min_span: usize,
+    max_span: usize,
+) -> Result<(Vec<usize>, HashMap<(usize, usize), u32>)> {
+    let mut left_reader = FastxReader::from_path(left_path)?;
+    let mut right_reader = FastxReader::from_path(right_path)?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut forward_left = Vec::<(usize, usize)>::new();
+    let mut forward_right = Vec::<(usize, usize)>::new();
+    let mut reverse_left = Vec::<(usize, usize)>::new();
+    let mut reverse_right = Vec::<(usize, usize)>::new();
+    let mut placements = Vec::<ProperMatePlacement>::new();
+    let mut all_placements = HashMap::<(usize, usize), u32>::new();
+    let mut calibration_lengths = Vec::<usize>::new();
+    loop {
+        if !left_reader.next_sequence_into(&mut left)?
+            || !right_reader.next_sequence_into(&mut right)?
+        {
+            break;
+        }
+        let reverse_complement_left = dna::revcomp(&left);
+        let reverse_complement_right = dna::revcomp(&right);
+        exact_candidate_mappings(&left, candidates, k, index, &mut forward_left);
+        exact_candidate_mappings(
+            &reverse_complement_right,
+            candidates,
+            k,
+            index,
+            &mut forward_right,
+        );
+        exact_candidate_mappings(&right, candidates, k, index, &mut reverse_left);
+        exact_candidate_mappings(
+            &reverse_complement_left,
+            candidates,
+            k,
+            index,
+            &mut reverse_right,
+        );
+        placements.clear();
+        collect_ordered_mate_placements(
+            &forward_left,
+            &forward_right,
+            min_span,
+            max_span,
+            ProperMateOrientation::Forward,
+            left.len(),
+            right.len(),
+            &mut placements,
+        );
+        collect_ordered_mate_placements(
+            &reverse_left,
+            &reverse_right,
+            min_span,
+            max_span,
+            ProperMateOrientation::Reverse,
+            right.len(),
+            left.len(),
+            &mut placements,
+        );
+        let mut gene_placements = HashMap::<usize, (usize, usize)>::new();
+        for placement in &placements {
+            let Some(gene) = candidate_gene_ids
+                .get(placement.candidate)
+                .copied()
+                .flatten()
+            else {
+                continue;
+            };
+            let count = all_placements
+                .entry((placement.candidate, placement.outer_fragment_length))
+                .or_default();
+            *count = count.saturating_add(1);
+            let entry = gene_placements
+                .entry(gene)
+                .or_insert((0, placement.outer_fragment_length));
+            entry.0 += 1;
+        }
+        calibration_lengths.extend(
+            gene_placements
+                .into_values()
+                .filter_map(|(count, length)| (count == 1).then_some(length)),
+        );
+    }
+    Ok((calibration_lengths, all_placements))
+}
+
+const PROPER_MATE_FRAGMENT_LIKELIHOOD_CONTAMINATION: f64 = 0.01;
+const PROPER_MATE_FRAGMENT_LIKELIHOOD_SCALE: f64 = 1_000_000_000_000.0;
+
+fn linear_percentile(sorted: &[usize], fraction: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let position = (sorted.len() - 1) as f64 * fraction;
+    let lower = position.floor() as usize;
+    let upper = (lower + 1).min(sorted.len() - 1);
+    let weight = position - lower as f64;
+    sorted[lower] as f64 * (1.0 - weight) + sorted[upper] as f64 * weight
+}
+
+fn fragment_likelihood_bandwidth(lengths: &[usize]) -> f64 {
+    if lengths.len() < 2 {
+        return 1.0;
+    }
+    let mean = lengths.iter().map(|&value| value as f64).sum::<f64>() / lengths.len() as f64;
+    let variance = lengths
+        .iter()
+        .map(|&value| (value as f64 - mean).powi(2))
+        .sum::<f64>()
+        / (lengths.len() - 1) as f64;
+    let standard_deviation = variance.sqrt();
+    let mut sorted = lengths.to_vec();
+    sorted.sort_unstable();
+    let interquartile_range = linear_percentile(&sorted, 0.75) - linear_percentile(&sorted, 0.25);
+    let robust_scale = if interquartile_range > 0.0 {
+        interquartile_range / 1.34
+    } else {
+        0.0
+    };
+    let scale = match (standard_deviation > 0.0, robust_scale > 0.0) {
+        (true, true) => standard_deviation.min(robust_scale),
+        (true, false) => standard_deviation,
+        (false, true) => robust_scale,
+        (false, false) => 1.0,
+    };
+    (0.9 * scale * (lengths.len() as f64).powf(-0.2)).max(1.0)
+}
+
+fn assign_fragment_likelihood_support(
+    support: &mut [ProperMateSupport],
+    candidates: &[ComponentSpanningPath],
+    candidate_gene_ids: &[Option<usize>],
+    evidence_views: &[(Vec<usize>, HashMap<(usize, usize), u32>)],
+) {
+    let mut aggregate = vec![0.0_f64; support.len()];
+    let mut usable_views = 0_usize;
+    for (calibration_lengths, placements) in evidence_views {
+        if calibration_lengths.len() < 2 || placements.is_empty() {
+            continue;
+        }
+        usable_views += 1;
+        let bandwidth = fragment_likelihood_bandwidth(calibration_lengths);
+        let kernel_scale = bandwidth * (2.0 * std::f64::consts::PI).sqrt();
+        let uniform_max = placements
+            .keys()
+            .map(|&(_, length)| length)
+            .max()
+            .unwrap_or(1)
+            .max(1) as f64;
+        let mut density_cache = HashMap::<usize, f64>::new();
+        let mut scores = vec![0.0_f64; support.len()];
+        for (&(candidate, fragment_length), &count) in placements {
+            let density = *density_cache.entry(fragment_length).or_insert_with(|| {
+                let kernel = calibration_lengths
+                    .iter()
+                    .map(|&observed| {
+                        (-0.5 * ((fragment_length as f64 - observed as f64) / bandwidth).powi(2))
+                            .exp()
+                    })
+                    .sum::<f64>()
+                    / (calibration_lengths.len() as f64 * kernel_scale);
+                (1.0 - PROPER_MATE_FRAGMENT_LIKELIHOOD_CONTAMINATION) * kernel
+                    + PROPER_MATE_FRAGMENT_LIKELIHOOD_CONTAMINATION / uniform_max
+            });
+            let effective_positions = candidates[candidate]
+                .seq
+                .len()
+                .saturating_sub(fragment_length)
+                .saturating_add(1)
+                .max(1) as f64;
+            scores[candidate] += density / effective_positions * f64::from(count);
+        }
+        let mut gene_totals = HashMap::<usize, f64>::new();
+        for (candidate, &score) in scores.iter().enumerate() {
+            if let Some(gene) = candidate_gene_ids.get(candidate).copied().flatten() {
+                *gene_totals.entry(gene).or_default() += score;
+            }
+        }
+        for (candidate, score) in scores.into_iter().enumerate() {
+            let Some(gene) = candidate_gene_ids.get(candidate).copied().flatten() else {
+                continue;
+            };
+            let total = gene_totals.get(&gene).copied().unwrap_or_default();
+            if total > 0.0 {
+                aggregate[candidate] += score / total;
+            }
+        }
+    }
+    if usable_views == 0 {
+        return;
+    }
+    for (candidate, score) in aggregate.into_iter().enumerate() {
+        if score > 0.0 {
+            support[candidate].fragment_likelihood =
+                (score / usable_views as f64 * PROPER_MATE_FRAGMENT_LIKELIHOOD_SCALE)
+                    .round()
+                    .clamp(1.0, u64::MAX as f64) as u64;
+        }
+    }
 }
 
 fn credit_proper_mate_pair(
@@ -7425,6 +7890,64 @@ fn collect_proper_mate_candidates(
         }
         left_start = left_end;
         right_start = right_end;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_ordered_mate_placements(
+    upstream: &[(usize, usize)],
+    downstream: &[(usize, usize)],
+    min_span: usize,
+    max_span: usize,
+    orientation: ProperMateOrientation,
+    upstream_read_length: usize,
+    downstream_read_length: usize,
+    out: &mut Vec<ProperMatePlacement>,
+) {
+    let mut upstream_start = 0_usize;
+    let mut downstream_start = 0_usize;
+    while upstream_start < upstream.len() && downstream_start < downstream.len() {
+        let candidate = upstream[upstream_start].0;
+        match candidate.cmp(&downstream[downstream_start].0) {
+            Ordering::Less => {
+                upstream_start += 1;
+                continue;
+            }
+            Ordering::Greater => {
+                downstream_start += 1;
+                continue;
+            }
+            Ordering::Equal => {}
+        }
+        let upstream_end = upstream[upstream_start..]
+            .partition_point(|&(other, _)| other == candidate)
+            + upstream_start;
+        let downstream_end = downstream[downstream_start..]
+            .partition_point(|&(other, _)| other == candidate)
+            + downstream_start;
+        for &(_, upstream_position) in &upstream[upstream_start..upstream_end] {
+            for &(_, downstream_position) in &downstream[downstream_start..downstream_end] {
+                let Some(start_span) = downstream_position.checked_sub(upstream_position) else {
+                    continue;
+                };
+                if start_span == 0 {
+                    continue;
+                }
+                out.push(ProperMatePlacement {
+                    candidate,
+                    orientation,
+                    upstream_start: upstream_position,
+                    downstream_start: downstream_position,
+                    start_span,
+                    outer_fragment_length: start_span.saturating_add(downstream_read_length),
+                    upstream_read_length,
+                    downstream_read_length,
+                    within_current_span: start_span >= min_span && start_span <= max_span,
+                });
+            }
+        }
+        upstream_start = upstream_end;
+        downstream_start = downstream_end;
     }
 }
 
@@ -10682,8 +11205,19 @@ fn compact_final_source_paths(
                 unique: header_u64(&records[record].header, "proper_mate_unique_support")
                     .min(u32::MAX as u64) as u32,
                 fractional: header_u64(&records[record].header, "proper_mate_fractional_support"),
+                fragment_likelihood: header_u64(
+                    &records[record].header,
+                    "proper_mate_fragment_likelihood_support",
+                ),
             })
-            .max_by_key(|score| (score.unique, score.fractional, score.raw))
+            .max_by_key(|score| {
+                (
+                    score.fragment_likelihood,
+                    score.unique,
+                    score.fractional,
+                    score.raw,
+                )
+            })
             .unwrap_or_default();
         units.push(FinalSourcePathUnit {
             records: unit_records,
@@ -11088,6 +11622,12 @@ fn proper_mate_rank_order(
             .cmp(&left.unique)
             .then_with(|| right.fractional.cmp(&left.fractional))
             .then_with(|| right.raw.cmp(&left.raw)),
+        ProperMateRankMode::FragmentLikelihood => right
+            .fragment_likelihood
+            .cmp(&left.fragment_likelihood)
+            .then_with(|| right.raw.cmp(&left.raw))
+            .then_with(|| right.fractional.cmp(&left.fractional))
+            .then_with(|| right.unique.cmp(&left.unique)),
     }
 }
 
@@ -11580,8 +12120,9 @@ fn add_component_spanning_proper_mate_candidates(
                     || args.component_spanning_proper_mate_path_kmer_dominance_min_coverers > 0
                 {
                     format!(
-                        " proper_mate_unique_support={} proper_mate_fractional_support={}",
-                        count.unique, count.fractional
+                        " proper_mate_unique_support={} proper_mate_fractional_support={} \
+                         proper_mate_fragment_likelihood_support={}",
+                        count.unique, count.fractional, count.fragment_likelihood
                     )
                 } else {
                     String::new()
@@ -21768,7 +22309,7 @@ fn write_component_spanning_candidates(
             .unwrap_or_default();
         writeln!(
             out,
-            ">{}_g1_i{} component_spanning_candidate=1 candidate_index={} candidate_gene={} foreign_source_records={} proper_mate_support={} proper_mate_unique_support={} proper_mate_fractional_support={} path_record_count={} path_records={}{}",
+            ">{}_g1_i{} component_spanning_candidate=1 candidate_index={} candidate_gene={} foreign_source_records={} proper_mate_support={} proper_mate_unique_support={} proper_mate_fractional_support={} proper_mate_fragment_likelihood_support={} path_record_count={} path_records={}{}",
             record.component,
             isoform,
             index,
@@ -21777,6 +22318,7 @@ fn write_component_spanning_candidates(
             support.raw,
             support.unique,
             support.fractional,
+            support.fragment_likelihood,
             record.members.len(),
             record.members.join(","),
             terminal_metadata,
@@ -24070,6 +24612,45 @@ mod tests {
         collect_proper_mate_candidates(&[(0, 3), (1, 4)], &[(0, 13), (1, 24)], 9, 12, &mut proper);
         assert_eq!(proper, vec![0]);
 
+        let mut placements = Vec::new();
+        collect_ordered_mate_placements(
+            &[(0, 3), (1, 4)],
+            &[(0, 13), (1, 24)],
+            9,
+            12,
+            ProperMateOrientation::Forward,
+            6,
+            7,
+            &mut placements,
+        );
+        assert_eq!(
+            placements,
+            vec![
+                ProperMatePlacement {
+                    candidate: 0,
+                    orientation: ProperMateOrientation::Forward,
+                    upstream_start: 3,
+                    downstream_start: 13,
+                    start_span: 10,
+                    outer_fragment_length: 17,
+                    upstream_read_length: 6,
+                    downstream_read_length: 7,
+                    within_current_span: true,
+                },
+                ProperMatePlacement {
+                    candidate: 1,
+                    orientation: ProperMateOrientation::Forward,
+                    upstream_start: 4,
+                    downstream_start: 24,
+                    start_span: 20,
+                    outer_fragment_length: 27,
+                    upstream_read_length: 6,
+                    downstream_read_length: 7,
+                    within_current_span: false,
+                },
+            ]
+        );
+
         let mut support = vec![ProperMateSupport::default(); 3];
         let mut multiplicity = ProperMateMultiplicityStats::default();
         let mut equivalence_classes = HashMap::new();
@@ -24202,6 +24783,145 @@ mod tests {
             .any(|record| record.name == "MinTx_c0_g1_i4"));
         assert_eq!(stats.proper_mate_terminal_signature_filtered_candidates, 1);
         assert_eq!(stats.proper_mate_selected_candidates, 3);
+    }
+
+    #[test]
+    fn fragment_likelihood_support_prefers_the_calibrated_insert_distribution() {
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: vec![b'A'; 1_000],
+                members: Vec::new(),
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: vec![b'C'; 1_000],
+                members: Vec::new(),
+            },
+        ];
+        let mut support = vec![ProperMateSupport::default(); 2];
+        support[0].raw = 2;
+        support[1].raw = 3;
+        assign_fragment_likelihood_support(
+            &mut support,
+            &candidates,
+            &[Some(0), Some(0)],
+            &[(
+                (vec![248, 250, 250, 252]),
+                HashMap::from([((0, 250), 1), ((1, 350), 1)]),
+            )],
+        );
+
+        assert!(support[0].fragment_likelihood > support[1].fragment_likelihood);
+        assert_eq!(
+            proper_mate_rank_order(
+                ProperMateRankMode::FragmentLikelihood,
+                support[0],
+                support[1],
+            ),
+            Ordering::Less
+        );
+    }
+
+    #[test]
+    fn fragment_likelihood_support_averages_gene_normalized_views() {
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: vec![b'A'; 1_000],
+                members: Vec::new(),
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: vec![b'C'; 1_000],
+                members: Vec::new(),
+            },
+        ];
+        let calibration = vec![248, 250, 250, 252];
+        let first = HashMap::from([((0, 250), 1), ((1, 350), 1)]);
+        let replicate = HashMap::from([((0, 250), 1), ((1, 250), 10)]);
+        let mut support = vec![ProperMateSupport::default(); 2];
+        assign_fragment_likelihood_support(
+            &mut support,
+            &candidates,
+            &[Some(0), Some(0)],
+            &[
+                (calibration.clone(), first),
+                (calibration.clone(), replicate.clone()),
+                (calibration, replicate),
+            ],
+        );
+
+        assert!(support[1].fragment_likelihood > support[0].fragment_likelihood);
+    }
+
+    #[test]
+    fn proper_mate_span_diagnostics_preserve_multiple_candidate_placements() {
+        let candidates = vec![
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: vec![b'A'; 100],
+                members: Vec::new(),
+            },
+            ComponentSpanningPath {
+                component: "MinTx_c0".to_string(),
+                seq: vec![b'C'; 120],
+                members: Vec::new(),
+            },
+        ];
+        let placements = vec![
+            ProperMatePlacement {
+                candidate: 0,
+                orientation: ProperMateOrientation::Forward,
+                upstream_start: 3,
+                downstream_start: 13,
+                start_span: 10,
+                outer_fragment_length: 17,
+                upstream_read_length: 6,
+                downstream_read_length: 7,
+                within_current_span: true,
+            },
+            ProperMatePlacement {
+                candidate: 0,
+                orientation: ProperMateOrientation::Reverse,
+                upstream_start: 5,
+                downstream_start: 17,
+                start_span: 12,
+                outer_fragment_length: 18,
+                upstream_read_length: 7,
+                downstream_read_length: 6,
+                within_current_span: true,
+            },
+            ProperMatePlacement {
+                candidate: 1,
+                orientation: ProperMateOrientation::Forward,
+                upstream_start: 8,
+                downstream_start: 17,
+                start_span: 9,
+                outer_fragment_length: 16,
+                upstream_read_length: 6,
+                downstream_read_length: 7,
+                within_current_span: true,
+            },
+        ];
+        let mut output = Vec::new();
+        write_proper_mate_span_diagnostics(
+            &mut output,
+            42,
+            &placements,
+            &[0, 1],
+            &[0, 1],
+            &candidates,
+            &[Some("gene_a".to_string()), Some("gene_a".to_string())],
+            &[Some(0), Some(0)],
+        )
+        .unwrap();
+        let rows = String::from_utf8(output).unwrap();
+        let rows = rows.lines().collect::<Vec<_>>();
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].starts_with("42\t0\tMinTx_c0\tgene_a\t100\t2\t2\t2\t2\t2\tforward"));
+        assert!(rows[1].starts_with("42\t0\tMinTx_c0\tgene_a\t100\t2\t2\t2\t2\t2\treverse"));
+        assert!(rows[2].starts_with("42\t1\tMinTx_c0\tgene_a\t120\t2\t2\t2\t2\t1\tforward"));
     }
 
     #[test]
@@ -24388,6 +25108,7 @@ mod tests {
             candidate(b"AAATTT"),
         ];
         let support = ProperMateSupport {
+            fragment_likelihood: 0,
             raw: 5,
             unique: 0,
             fractional: 2_500_000,
@@ -24444,6 +25165,7 @@ mod tests {
             (
                 candidate,
                 ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw,
                     unique: 0,
                     fractional: raw as u64 * COMPONENT_SPANNING_PROPER_MATE_FRACTIONAL_SCALE,
@@ -24998,16 +25720,19 @@ mod tests {
         let support = vec![
             ProperMateSupport::default(),
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 10,
                 fractional: 10_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 0,
                 fractional: 5_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 1,
                 unique: 1,
                 fractional: 1_000_000,
@@ -25079,6 +25804,7 @@ mod tests {
         let support = vec![
             ProperMateSupport::default(),
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 10,
                 fractional: 10_000_000,
@@ -25132,6 +25858,7 @@ mod tests {
         let support = vec![
             ProperMateSupport::default(),
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 1,
                 fractional: 10_000_000,
@@ -25178,6 +25905,7 @@ mod tests {
             foreign_source_members: 0,
             max_len,
             support: ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 0,
                 fractional,
@@ -25790,6 +26518,7 @@ mod tests {
                 foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: 10,
                     unique: 4,
                     fractional: 4_000_000,
@@ -25805,6 +26534,7 @@ mod tests {
                 foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: 10,
                     unique: 2,
                     fractional: 2_000_000,
@@ -25846,6 +26576,7 @@ mod tests {
             ProperMateSupport::default(),
             ProperMateSupport::default(),
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 20,
                 unique: 0,
                 fractional: 20_000_000,
@@ -25923,6 +26654,7 @@ mod tests {
                 foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: if record == 2 { 1 } else { 20 },
                     unique: if record == 0 { 5 } else { 0 },
                     fractional: if record == 0 { 5_000_000 } else { 0 },
@@ -25972,16 +26704,19 @@ mod tests {
         );
         let support = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 5,
                 fractional: 5_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 5,
                 fractional: 5_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 1,
                 fractional: 1_000_000,
@@ -26032,6 +26767,7 @@ mod tests {
                 foreign_source_members: 0,
                 max_len: 1000,
                 support: ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: 10,
                     unique: if record == 0 { 1 } else { 5 },
                     fractional: 0,
@@ -26139,6 +26875,7 @@ mod tests {
             members: vec!["source+".to_string(), "bridge-".to_string()],
         }];
         let support = vec![ProperMateSupport {
+            fragment_likelihood: 0,
             raw: 17,
             unique: 3,
             fractional: 12_500_000,
@@ -26925,11 +27662,13 @@ mod tests {
         ];
         let support = [
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 4,
                 unique: 0,
                 fractional: 1_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 64,
                 unique: 0,
                 fractional: 32_000_000,
@@ -27086,31 +27825,37 @@ mod tests {
         ];
         let support = [
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 32,
                 unique: 2,
                 fractional: 20_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 16,
                 unique: 0,
                 fractional: 5_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 128,
                 unique: 32,
                 fractional: 100_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 64,
                 unique: 4,
                 fractional: 40_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 64,
                 unique: 4,
                 fractional: 40_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 256,
                 unique: 64,
                 fractional: 200_000_000,
@@ -28360,6 +29105,7 @@ mod tests {
             ],
         };
         let support = ProperMateSupport {
+            fragment_likelihood: 0,
             raw: 50,
             unique: 0,
             fractional: 10_000_000,
@@ -28439,11 +29185,13 @@ mod tests {
             &[dominant_source_extension, dominated_cross_isoform],
             &[
                 ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: 51,
                     unique: 0,
                     fractional: 10_100_000,
                 },
                 ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: 50,
                     unique: 0,
                     fractional: 10_000_000,
@@ -28531,6 +29279,7 @@ mod tests {
             Some("MinTx_c0_g1".to_string()),
         ];
         let strong_support = ProperMateSupport {
+            fragment_likelihood: 0,
             raw: 100,
             unique: 0,
             fractional: 20_000_000,
@@ -28563,6 +29312,7 @@ mod tests {
             &[
                 strong_support,
                 ProperMateSupport {
+                    fragment_likelihood: 0,
                     raw: 99,
                     unique: 0,
                     fractional: 19_999_999,
@@ -28641,21 +29391,25 @@ mod tests {
         ];
         let supports = [
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 100,
                 unique: 0,
                 fractional: 9_100_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 110,
                 unique: 0,
                 fractional: 10_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 105,
                 unique: 0,
                 fractional: 9_500_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 108,
                 unique: 0,
                 fractional: 9_800_000,
@@ -28790,6 +29544,7 @@ mod tests {
         ];
         let supports = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 50,
                 unique: 0,
                 fractional: 5_000_000,
@@ -28918,21 +29673,25 @@ mod tests {
         ];
         let supports = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 150,
                 unique: 0,
                 fractional: 14_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 160,
                 unique: 0,
                 fractional: 16_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 155,
                 unique: 0,
                 fractional: 15_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 158,
                 unique: 0,
                 fractional: 15_500_000,
@@ -29054,21 +29813,25 @@ mod tests {
         ];
         let supports = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 150,
                 unique: 0,
                 fractional: 15_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 160,
                 unique: 0,
                 fractional: 16_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 155,
                 unique: 0,
                 fractional: 15_500_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 158,
                 unique: 0,
                 fractional: 15_800_000,
@@ -29157,11 +29920,13 @@ mod tests {
         let candidates = vec![path(leader_seq.clone()), path(dominated_seq)];
         let supports = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 127,
                 unique: 0,
                 fractional: 19_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 126,
                 unique: 0,
                 fractional: 18_000_000,
@@ -29221,6 +29986,7 @@ mod tests {
         let candidates = vec![path(first), path(second)];
         let supports = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 127,
                 unique: 0,
                 fractional: 19_000_000,
@@ -29278,6 +30044,7 @@ mod tests {
             ],
         };
         let support = ProperMateSupport {
+            fragment_likelihood: 0,
             raw: FINAL_PHASED_SUPPORT_LEADER_MIN_RAW_SUPPORT,
             unique: 0,
             fractional: 12_000_000,
@@ -29351,11 +30118,13 @@ mod tests {
         ];
         let supports = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 100,
                 unique: 0,
                 fractional: 10_000_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 99,
                 unique: 0,
                 fractional: 9_900_000,
@@ -30556,11 +31325,13 @@ mod tests {
         ];
         let source1_support = [
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 16,
                 unique: 15,
                 fractional: 16_250_000,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 16,
                 unique: 14,
                 fractional: 16_000_000,
@@ -31154,6 +31925,7 @@ mod tests {
             }
         }
         let support = [100, 105, 104, 110].map(|raw| ProperMateSupport {
+            fragment_likelihood: 0,
             raw,
             unique: 0,
             fractional: raw as u64 * 100_000,
@@ -31239,6 +32011,7 @@ mod tests {
             }
         }
         let support = [100, 105, 104, 200].map(|raw| ProperMateSupport {
+            fragment_likelihood: 0,
             raw,
             unique: 0,
             fractional: raw as u64 * 50_000,
@@ -31349,6 +32122,7 @@ mod tests {
             *count = 2;
         }
         let support = [14, 11].map(|raw| ProperMateSupport {
+            fragment_likelihood: 0,
             raw,
             unique: 0,
             fractional: raw as u64 * 250_000,
@@ -31464,6 +32238,7 @@ mod tests {
             candidate(tied, 5),
         ];
         let support = [5, 4, 10].map(|raw| ProperMateSupport {
+            fragment_likelihood: 0,
             raw,
             unique: 0,
             fractional: 0,
@@ -32102,6 +32877,7 @@ mod tests {
             vec![incumbent],
             &[candidate],
             &[ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 5,
                 unique: 0,
                 fractional: 0,
@@ -32207,16 +32983,19 @@ mod tests {
         ];
         let support = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 20,
                 unique: 0,
                 fractional: 1,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 21,
                 unique: 0,
                 fractional: 1,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 100,
                 unique: 100,
                 fractional: 100,
@@ -32326,11 +33105,13 @@ mod tests {
         ];
         let support = vec![
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 10,
                 unique: 0,
                 fractional: FINAL_UNITIG_ONLY_ISOFORM_READ_OVERHANG_MIN_FRACTIONAL_SUPPORT,
             },
             ProperMateSupport {
+                fragment_likelihood: 0,
                 raw: 100,
                 unique: 10,
                 fractional: 2,
