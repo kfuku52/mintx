@@ -16,6 +16,43 @@ SCRIPT = Path(__file__).with_name("compare.py")
 
 
 class CompareMinTxProfilesTest(unittest.TestCase):
+    def test_multik_standard_is_default_and_compact_is_explicit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            default_out = root / "default"
+            compact_out = root / "compact"
+            common = [
+                sys.executable,
+                str(SCRIPT),
+                "--left",
+                str(root / "reads_1.fq"),
+                "--tools",
+                "mintx_multik",
+                "--check-tools-only",
+                "--mintx-bin",
+                str(root / "missing-mintx"),
+            ]
+            subprocess.run([*common, "--outdir", str(default_out)], check=True)
+            subprocess.run(
+                [
+                    *common,
+                    "--outdir",
+                    str(compact_out),
+                    "--mintx-multik-read-rescue-output-profile",
+                    "compact",
+                ],
+                check=True,
+            )
+
+            default_cmd = shlex.split(read_tsv(default_out / "summary.tsv")[0]["command"])
+            compact_cmd = shlex.split(read_tsv(compact_out / "summary.tsv")[0]["command"])
+            self.assertEqual(
+                flag_value(default_cmd, "--read-rescue-output-profile"), "standard"
+            )
+            self.assertEqual(
+                flag_value(compact_cmd, "--read-rescue-output-profile"), "compact"
+            )
+
     def test_default_direct_profiles_use_distinct_presets_and_stems(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -31,7 +68,7 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                     "--outdir",
                     str(outdir),
                     "--tools",
-                    "mintx,mintx_isoform_clean,mintx_precise",
+                    "mintx,mintx_unitigs,mintx_isoform_clean,mintx_precise",
                     "--check-tools-only",
                     "--mintx-bin",
                     str(root / "missing-mintx"),
@@ -43,11 +80,27 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                 row["tool"]: row
                 for row in read_tsv(outdir / "summary.tsv")
             }
-            self.assertEqual(set(rows), {"mintx", "mintx_isoform_clean", "mintx_precise"})
+            self.assertEqual(
+                set(rows),
+                {"mintx", "mintx_unitigs", "mintx_isoform_clean", "mintx_precise"},
+            )
 
             mintx_cmd = shlex.split(rows["mintx"]["command"])
+            unitigs_cmd = shlex.split(rows["mintx_unitigs"]["command"])
             clean_cmd = shlex.split(rows["mintx_isoform_clean"]["command"])
             precise_cmd = shlex.split(rows["mintx_precise"]["command"])
+            self.assertEqual(
+                flag_value(mintx_cmd, "--primary-output-mode"), "continuous-full"
+            )
+            self.assertEqual(
+                flag_value(unitigs_cmd, "--primary-output-mode"), "unitigs"
+            )
+            self.assertEqual(
+                flag_value(unitigs_cmd, "--component-preset"), "default"
+            )
+            self.assertEqual(
+                flag_value(precise_cmd, "--primary-output-mode"), "continuous-full"
+            )
             self.assertEqual(
                 flag_value(mintx_cmd, "--component-preset"),
                 "degraded-recall-full-chase-noisy",
@@ -61,6 +114,9 @@ class CompareMinTxProfilesTest(unittest.TestCase):
                 "degraded-recall",
             )
             self.assertEqual(flag_value(mintx_cmd, "-o"), str(outdir / "mintx.fa"))
+            self.assertEqual(
+                flag_value(unitigs_cmd, "-o"), str(outdir / "mintx_unitigs.fa")
+            )
             self.assertEqual(
                 flag_value(clean_cmd, "-o"),
                 str(outdir / "mintx_isoform_clean.fa"),

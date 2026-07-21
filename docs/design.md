@@ -1,6 +1,6 @@
 # MinTx Design
 
-MinTx is a low-memory de novo transcriptome assembly experiment for short RNA-seq reads.
+MinTx is a low-memory de novo transcriptome assembler for short RNA-seq reads.
 
 ## Name
 
@@ -26,9 +26,9 @@ explicit preset, currently `--component-preset degraded-recall-aggressive` or
 its clearer alias `--component-preset degraded-recall-full-chase`, so safe
 MinTx rows and recall-search rows remain separately reportable.
 
-## Current MVP
+## Implementation Overview
 
-The first implementation is deliberately simple:
+The core implementation is organized around:
 
 ```text
 reads
@@ -41,7 +41,31 @@ reads
   -> optional sparse bridge-supported path cover
 ```
 
-This gives us a fast smoke-testable baseline and a stable CLI while leaving room to replace internals.
+This provides a fast, smoke-testable assembly pipeline and a stable CLI while leaving room to improve internals.
+
+The multi-k runner (`bench/run_mintx_multik.py`) accumulates exact and
+containment-related evidence from `k=19,21,25,31`. Its default
+`evidence-read-rescue-cover` mode combines the residual-cover base, long
+read-supported single-k rescue, and the compact output profile described below.
+The earlier `evidence-path-cover` mode partitions candidates into exact-
+containment families and emits one path per family. Within 20 bases of a
+maximal family root it prefers greater accumulated cross-k support, then the
+shortest equally supported path. The bounded shorter-path tie break prevents a
+weak terminal extension from deleting a better reconstructed 90%-length
+carrier. `evidence-path-cover`, `maximal`, `containment-tree`, and `none` remain
+explicit ablations; `--path-cover-max-terminal-trim` controls the bounded
+uncertainty window.
+
+The opt-in `evidence-residual-cover` mode improves the high-recall/record-count
+Pareto point without returning to a dense containment tree. It starts from the
+same primary path, then emits at most one residual path per family when that
+path has a different direct-k signature, contributes k values absent from the
+primary preferentially, stays within 75 bases of the family root, and trails
+the primary accumulated support by at most one. The 25-case locked panel gives
+4,370/7,200 true 90%-coverage hits in 14,741 records, versus 17,029 records for
+the equal-recall containment tree. `--residual-path-max-terminal-trim` and
+`--residual-path-max-support-gap` expose the two bounds. This mode is explicit
+because the one-path default remains a valid lower-cardinality Pareto point.
 
 Two counter backends are available:
 
@@ -234,13 +258,40 @@ forward matching stage, status, and max-replay-order filters. This lets
 simulated and real-read panels leave a branch-specific partial-to-full queue
 beside their ordinary partial summary and recommendation artifacts.
 
-Known MVP limitations:
+Current limitations:
 
 - the current graph is directed, not bidirected/canonical;
 - unstranded libraries may produce reverse-complement duplicate fragments;
 - graph traversal still keeps solid k-mers in memory, but in compact sorted form;
 - overflow heuristics still need tuning on larger datasets;
-- `--paths` is a coverage-aware greedy sparse baseline, not final isoform-resolved transcript reconstruction.
+- `--paths` is a coverage-aware greedy sparse baseline; use component-path output for the current transcript-level assembly path.
+
+Multi-k post-assembly defaults to
+`--compaction evidence-read-rescue-cover`. This mode retains the supported
+residual-cover base, scores long single-k paths with base-unique canonical
+25-mers and paired-fragment equivalence classes, applies a local BIC penalty,
+and rejects isolated novel-k-mer islands consistent with an unsupported single
+substitution. The default 25-marker ceiling is the maximum-recall profile;
+`--read-rescue-island-max-novel-kmers 100` selects the more conservative
+balanced profile. The selector is reference-free; transcript truth is used
+only by the benchmark evaluator.
+
+Read-rescue output then applies an evidence-aware, reference-free near-
+containment pass. It votes for ungapped placements with exact 15-mer seeds,
+checks both orientations, and permits at most 10 terminal overhang bases. The
+default `--read-rescue-output-profile standard` uses 0.99 identity plus only
+long singleton sentinels. On the locked 25-case panel it emits 6,341 records
+with 4,296/7,200 90%-covered truth transcripts, compared with Trinity's 6,338
+records and 4,294 hits on the same panel. The optional `compact` profile uses
+0.999 identity without a sentinel union and emits 9,290 records while retaining
+4,462 hits. `max-recall` restores long support sentinels and emits 12,710 records
+while preserving all 4,470 hits. These profiles expose the recall/cardinality
+tradeoff explicitly. The report records the selected profile, the pre-compaction
+count, and the number filtered. The optional `compact` profile preserves the
+max-recall panel Gene-DE MCC, precision, and recall exactly; Switch AUPRC changes
+from 0.90868 to 0.90671. The default `standard` profile reaches Switch MCC
+0.84814 versus 0.83359 for `max-recall`, while Gene-DE MCC changes from 0.92681
+to 0.92541.
 
 ## Intended SOTA-Oriented Architecture
 

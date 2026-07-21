@@ -1,6 +1,6 @@
 # Next Performance Cycle
 
-This note records the next concrete cycle toward the MinTx SOTA target after the first compact counter/unitig/GFA/coverage-aware path-cover MVP.
+This note records the next concrete cycle toward the MinTx SOTA target after the first compact counter/unitig/GFA/coverage-aware path-cover milestone.
 
 ## Current Evidence
 
@@ -15357,6 +15357,40 @@ the next worklist from same-component shared partial rows before replay, and
 only allow those lower-coverage/longer-extension support-rejected rows to reach
 stitching when their source-context columns show a specific partial/shared
 container to complete.
+
+## Read-rescue output-cardinality compaction
+
+The 25-case decision-fidelity panel exposed a separate output-cardinality
+problem after read rescue: the maximum-recall union emitted 15,544 records.
+A reference-free post-rescue screen evaluated exact containment, bidirectional
+near-containment, evidence-aware representative ordering, support/length
+sentinels, and aggressive 0.99-identity compression. The optional
+`--read-rescue-output-profile compact` uses 0.999 identity, 10-base terminal
+overhang tolerance, both orientations, and support-first representative order.
+It emits 9,290 records with 4,462/7,200 90%-coverage hits, an 8-hit or
+0.111-point loss from the uncompressed read-rescue output. Absolute chimeric
+records fall from 1,967 to 1,669. The explicit `max-recall` sibling restores
+two long-record sentinel classes, emits 12,710 records with all 4,470 hits, and
+has 1,824 chimeric records.
+
+The default cardinality-oriented `standard` profile emits 6,341 records,
+keeps 4,296 hits, and has 560 chimeric records; Trinity emits 6,338
+records, keeps 4,294 hits, and has 1,638 chimeric records on the same panel.
+All three production replays match their independently materialized screening
+FASTA files exactly, use the same 7,200-truth denominator, and retain the
+246.57 MiB panel peak RSS. Reproducible comparison artifacts are
+`work/performance-cycle-20260718/cardinality_assembly_comparison.tsv` and
+`work/performance-cycle-20260718/cardinality_downstream_comparison.tsv`.
+The downstream guardrail favors `compact` when recall preservation is primary:
+Gene-DE MCC/precision/recall are identical to `max-recall`, while Switch AUPRC
+changes from 0.90868 to 0.90671 and Switch MCC from 0.83359 to 0.83238. The
+`standard` profile changes Gene-DE MCC from 0.92681 to 0.92541 but raises
+Switch MCC to 0.84814. Both downstream panels completed 25/25 cases and passed
+all 8 structural/arithmetic validation checks. A later explicit product-policy
+decision prioritizes output cardinality and therefore makes `standard` the
+multi-k runner and `bench/compare.py` default; `compact` remains the balanced
+higher-recall option. The former `evidence-path-cover` default remains an
+explicit ablation.
 
 ## Engineering Constraints
 

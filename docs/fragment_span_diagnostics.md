@@ -146,6 +146,25 @@ aware final selector can consume the improved ranking without discarding
 isoforms.  A blanket top-1 or aggressive truncation experiment is not justified
 by these results.
 
+## Outer-fragment span probe
+
+The historical 180--340 proper-mate window is applied to read start-to-start
+distance. For libraries whose reported insert size is the outer fragment
+length, this shifts the accepted distribution by roughly one downstream read
+length. The opt-in probe below applies the same window directly to the outer
+fragment length while preserving the historical default for controlled real-
+data comparison:
+
+```text
+mintx assemble -1 reads_1.fq -2 reads_2.fq -o out.fa \
+  --continuous-full-proper-mate-outer-fragment-span
+```
+
+The corresponding standalone stitch option is
+`--component-spanning-proper-mate-outer-fragment-span`. The report records
+`component_spanning_proper_mate_span_metric` so benchmark outputs cannot mix
+the two interpretations silently.
+
 The extra view is streamed into a `(candidate, fragment length)` count table.
 On the 5,000-pair smoke case, one repeated extra view changed wall time from
 29.63 to 30.06 seconds and maximum RSS from 73,158,656 to 73,912,320 bytes in

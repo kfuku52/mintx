@@ -2,7 +2,7 @@
 name = "mintx"
 version = "0.1.0"
 edition = "2021"
-description = "MinTx (min-tex): low-memory de novo transcriptome assembly experiments"
+description = "MinTx (min-tex): low-memory de novo transcriptome assembler"
 license = "MIT"
 
 [dependencies]

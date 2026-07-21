@@ -2,10 +2,11 @@ use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 use std::fs::{create_dir_all, File, OpenOptions};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, ValueEnum};
 use flate2::read::MultiGzDecoder;
 
@@ -684,6 +685,7 @@ const SUMMARY_FIELDS: &[&str] = &[
     "component_spanning_proper_mate_equivalence_classes",
     "component_spanning_proper_mate_equivalence_class_pair_credits",
     "component_spanning_proper_mate_max_gene_candidates_per_pair",
+    "component_spanning_proper_mate_span_metric",
     "component_spanning_proper_mate_min_span",
     "component_spanning_proper_mate_max_span",
     "component_spanning_proper_mate_min_support",
@@ -1182,6 +1184,11 @@ pub struct StitchArgs {
     /// Append bounded dominant solid-k-mer terminal variants for final incumbents.
     #[arg(long)]
     pub component_spanning_final_incumbent_dominant_terminal_variants: bool,
+    /// Enable the experimental direct-read bridge for unselected assigned unitigs.
+    /// This pass has unbounded anchor fanout on repetitive reads and is intentionally
+    /// opt-in until its candidate index is bounded.
+    #[arg(long, hide = true)]
+    pub component_spanning_final_unselected_assigned_direct_read_bridges: bool,
     /// Minimum fractional proper-mate support for an additive candidate. Zero disables the gate.
     #[arg(long, default_value_t = 0)]
     pub component_spanning_proper_mate_additive_min_fractional_support: u64,
@@ -1197,6 +1204,9 @@ pub struct StitchArgs {
     /// Maximum start-to-start span for ordered proper-mate candidate support.
     #[arg(long, default_value_t = 340)]
     pub component_spanning_proper_mate_max_span: usize,
+    /// Interpret the proper-mate span window as outer fragment length instead of read-start distance.
+    #[arg(long)]
+    pub component_spanning_proper_mate_outer_fragment_span: bool,
     /// Minimum ordered proper-mate pairs required to add a candidate.
     #[arg(long, default_value_t = 1)]
     pub component_spanning_proper_mate_min_support: u32,
@@ -2253,6 +2263,33 @@ const FINAL_EVIDENCE_BUDGET_MAX_RECORDS_PER_GENE: usize = 4;
 const FINAL_EVIDENCE_BUDGET_SUPPORT_FACTOR_PERCENT: u64 = 130;
 const FINAL_EVIDENCE_BUDGET_TARGET_RECORDS_PER_GENE_PERCENT: usize = 117;
 
+#[derive(Default)]
+struct KmerHasher(u64);
+
+impl Hasher for KmerHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut hash = 0xcbf29ce484222325_u64;
+        for &byte in bytes {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+        self.0 = hash;
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        let mut mixed = value.wrapping_add(0x9e3779b97f4a7c15);
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d049bb133111eb);
+        self.0 = mixed ^ (mixed >> 31);
+    }
+}
+
+type KmerHashMap<V> = HashMap<u64, V, BuildHasherDefault<KmerHasher>>;
+type KmerHashSet = HashSet<u64, BuildHasherDefault<KmerHasher>>;
+
 #[derive(Clone, Copy, Debug)]
 struct EndpointRef {
     group: usize,
@@ -2282,6 +2319,27 @@ impl KmerCountTable {
     fn from_unsorted(mut entries: Vec<(u64, u32)>) -> Self {
         entries.sort_unstable_by_key(|&(kmer, _)| kmer);
         entries.shrink_to_fit();
+        Self { entries }
+    }
+
+    fn from_occurrences(mut kmers: Vec<u64>) -> Self {
+        kmers.sort_unstable();
+        let unique = kmers
+            .iter()
+            .enumerate()
+            .filter(|&(index, kmer)| index == 0 || kmers[index - 1] != *kmer)
+            .count();
+        let mut entries = Vec::<(u64, u32)>::with_capacity(unique);
+        let mut index = 0_usize;
+        while index < kmers.len() {
+            let kmer = kmers[index];
+            let mut end = index + 1;
+            while end < kmers.len() && kmers[end] == kmer {
+                end += 1;
+            }
+            entries.push((kmer, u32::try_from(end - index).unwrap_or(u32::MAX)));
+            index = end;
+        }
         Self { entries }
     }
 
@@ -2321,6 +2379,7 @@ pub(crate) fn run_continuous_full(
     summary_out: &Path,
     proper_mate_span_diagnostics_out: Option<&Path>,
     proper_mate_fragment_likelihood: bool,
+    proper_mate_outer_fragment_span: bool,
     proper_mate_views: &[PathBuf],
     k: usize,
     adaptive_read_anchor: bool,
@@ -2421,6 +2480,7 @@ pub(crate) fn run_continuous_full(
         component_spanning_proper_mate_singleton_tip_source1_short_ladders,
         component_spanning_proper_mate_singleton_tip_source2_ladders,
         component_spanning_final_incumbent_dominant_terminal_variants,
+        component_spanning_final_unselected_assigned_direct_read_bridges: false,
         component_spanning_proper_mate_additive_min_fractional_support:
             CONTINUOUS_FULL_PROPER_MATE_ADDITIVE_MIN_FRACTIONAL_SUPPORT,
         component_spanning_proper_mate_additive_max_source_records:
@@ -2432,6 +2492,7 @@ pub(crate) fn run_continuous_full(
         },
         component_spanning_proper_mate_min_span: 180,
         component_spanning_proper_mate_max_span: 340,
+        component_spanning_proper_mate_outer_fragment_span: proper_mate_outer_fragment_span,
         component_spanning_proper_mate_min_support: 1,
         component_spanning_proper_mate_max_paths_per_group: 10,
         component_spanning_proper_mate_max_paths_per_fragment_pattern: 1,
@@ -2536,17 +2597,11 @@ fn run_inner(
         .iter()
         .map(|record| unique_kmers(&record.seq, args.k, false))
         .collect();
-    let mut postings: HashMap<u64, Vec<usize>> = HashMap::new();
-    for (record_idx, kmers) in record_kmers.iter().enumerate() {
-        for &kmer in kmers {
-            postings.entry(kmer).or_default().push(record_idx);
-        }
-    }
+    let postings = CandidatePostings::build(&record_kmers)?;
     let mut anchor_reads = vec![0_u32; records.len()];
     let mut read_thread_counts = HashMap::<ReadThreadKey, u32>::new();
     let mut terminal_base_counts = HashMap::<TerminalBaseKey, u32>::new();
     let mut component_read_kmer_counts = HashMap::<u64, u32>::new();
-    let mut counted_read_unitig_kmers = HashMap::<u64, u32>::new();
     let has_precomputed_read_kmers = precomputed_read_kmers.is_some();
     let component_spanning_selection_requested =
         args.stitch_preset == StitchPreset::ContinuousFull && !args.no_component_spanning_selection;
@@ -2559,6 +2614,8 @@ fn run_inner(
         || args.component_spanning_proper_mate_selection
         || (args.component_spanning_final_incumbent_read_overhangs
             && args.component_spanning_final_incumbent_read_overhang_max_iterations > 0);
+    let collect_component_read_kmers =
+        component_spanning_generation_enabled && !has_precomputed_read_kmers;
     score_read_pairs(
         &args,
         &postings,
@@ -2569,15 +2626,19 @@ fn run_inner(
         endpoint_index.as_ref(),
         &mut read_thread_counts,
         &mut terminal_base_counts,
-        &mut component_read_kmer_counts,
-        &mut counted_read_unitig_kmers,
-        component_spanning_generation_enabled && !has_precomputed_read_kmers,
     )?;
+    drop(postings);
+    let counted_read_unitig_kmers = collect_component_read_kmers
+        .then(|| count_component_read_kmers(&args, &mut component_read_kmer_counts))
+        .transpose()?
+        .flatten();
     let mut component_spanning_singleton_kmers = HashSet::<u64>::new();
-    let component_read_unitig_kmer_counts = KmerCountTable::from_unsorted(
-        precomputed_read_kmers
-            .unwrap_or_else(|| counted_read_unitig_kmers.into_iter().collect::<Vec<_>>()),
-    );
+    let component_read_unitig_kmer_counts = match precomputed_read_kmers {
+        Some(entries) => KmerCountTable::from_unsorted(entries),
+        None => counted_read_unitig_kmers.unwrap_or_else(|| KmerCountTable {
+            entries: Vec::new(),
+        }),
+    };
     let mut distinct_read_kmers = component_read_kmer_counts.len();
     if has_precomputed_read_kmers || args.component_spanning_read_unitigs {
         let partitioned = partition_oriented_kmer_counts(
@@ -2621,6 +2682,7 @@ fn run_inner(
             mut stats,
         ) = generate_component_spanning_candidates(
             &records,
+            &record_kmers,
             &component_read_kmer_counts,
             &component_read_unitig_kmer_counts,
             &args,
@@ -2732,12 +2794,17 @@ fn run_inner(
 
     let mut next_isoform = BTreeMap::<String, usize>::new();
     let mut seen_sequences = HashSet::<Vec<u8>>::new();
+    // Keep the canonical materialized-sequence index incrementally. Rebuilding it
+    // from every source and all previously packed paths for each group made this
+    // loop quadratic in the number of groups and dominated real-RNA-seq runs.
+    let mut materialized_canonical = HashSet::<Vec<u8>>::new();
     for record in &records {
         next_isoform
             .entry(record.gene.clone())
             .and_modify(|value| *value = (*value).max(record.isoform + 1))
             .or_insert((record.isoform + 1).max(1));
         seen_sequences.insert(record.seq.clone());
+        materialized_canonical.insert(canonical_sequence(&record.seq));
     }
 
     let spacer = vec![b'N'; args.spacer_bases];
@@ -2909,6 +2976,7 @@ fn run_inner(
                 row.min_link,
                 group.gene.clone(),
             ));
+            materialized_canonical.insert(canonical_sequence(&seq));
             packed.push(Record {
                 name: pack_id.clone(),
                 header,
@@ -2920,18 +2988,13 @@ fn run_inner(
         }
 
         if args.emit_exact_overlap_paths {
-            let source_canonical: HashSet<Vec<u8>> = records
-                .iter()
-                .chain(packed.iter())
-                .map(|record| canonical_sequence(&record.seq))
-                .collect();
             let paths = select_exact_overlap_paths(
                 group,
                 &records,
                 exact_path_min_overlap,
                 args.min_exact_path_records,
                 args.max_exact_paths_per_group,
-                &source_canonical,
+                &materialized_canonical,
             );
             for mut path in paths {
                 let terminal = extend_materialized_path_terminals(
@@ -2943,9 +3006,10 @@ fn run_inner(
                     args.terminal_extension_min_support,
                 );
                 let canonical = canonical_sequence(&path.seq);
-                if !seen_sequences.insert(canonical) {
+                if !seen_sequences.insert(canonical.clone()) {
                     continue;
                 }
+                materialized_canonical.insert(canonical);
                 let isoform = *next_isoform.entry(group.gene.clone()).or_insert(1);
                 *next_isoform.get_mut(&group.gene).expect("gene inserted") += 1;
                 let path_id = format!("{}_i{}", group.gene, isoform);
@@ -3002,18 +3066,13 @@ fn run_inner(
         }
 
         if args.emit_read_thread_paths {
-            let source_canonical: HashSet<Vec<u8>> = records
-                .iter()
-                .chain(packed.iter())
-                .map(|record| canonical_sequence(&record.seq))
-                .collect();
             let paths = select_read_thread_paths(
                 group,
                 &records,
                 exact_path_min_overlap,
                 args.min_exact_path_records,
                 args.max_read_thread_paths_per_group,
-                &source_canonical,
+                &materialized_canonical,
                 &read_thread_bridges[group_idx],
             );
             for mut path in paths {
@@ -3026,9 +3085,10 @@ fn run_inner(
                     args.terminal_extension_min_support,
                 );
                 let canonical = canonical_sequence(&path.seq);
-                if !seen_sequences.insert(canonical) {
+                if !seen_sequences.insert(canonical.clone()) {
                     continue;
                 }
+                materialized_canonical.insert(canonical);
                 let isoform = *next_isoform.entry(group.gene.clone()).or_insert(1);
                 *next_isoform.get_mut(&group.gene).expect("gene inserted") += 1;
                 let path_id = format!("{}_i{}", group.gene, isoform);
@@ -4077,13 +4137,15 @@ fn run_inner(
         args.k,
         &mut component_spanning_stats,
     );
-    final_records = bridge_final_unselected_assigned_read_unitigs_with_direct_reads(
-        final_records,
-        &args.left,
-        args.right.as_deref(),
-        args.k,
-        &mut component_spanning_stats,
-    )?;
+    if args.component_spanning_final_unselected_assigned_direct_read_bridges {
+        final_records = bridge_final_unselected_assigned_read_unitigs_with_direct_reads(
+            final_records,
+            &args.left,
+            args.right.as_deref(),
+            args.k,
+            &mut component_spanning_stats,
+        )?;
+    }
     if args.component_spanning_final_incumbent_dominant_terminal_variants {
         let FinalProperMateFamilyPhasedOverhangResult {
             records: extended,
@@ -4747,10 +4809,75 @@ fn supported_read_thread_bridges(
     out
 }
 
+#[derive(Clone, Copy, Default)]
+struct CandidatePostingRange {
+    start: u32,
+    end: u32,
+    next: u32,
+}
+
+struct CandidatePostings {
+    ranges: KmerHashMap<CandidatePostingRange>,
+    records: Vec<u32>,
+}
+
+impl CandidatePostings {
+    fn build(record_kmers: &[Vec<u64>]) -> Result<Self> {
+        let total_kmers = record_kmers.iter().map(Vec::len).sum::<usize>();
+        let mut ranges = KmerHashMap::<CandidatePostingRange>::with_capacity_and_hasher(
+            total_kmers / 3,
+            BuildHasherDefault::default(),
+        );
+        for kmers in record_kmers {
+            for &kmer in kmers {
+                let range = ranges.entry(kmer).or_default();
+                range.end = range
+                    .end
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow!("candidate k-mer posting count exceeds u32"))?;
+            }
+        }
+
+        let total_postings = ranges.values().try_fold(0_u32, |total, range| {
+            total
+                .checked_add(range.end)
+                .ok_or_else(|| anyhow!("candidate k-mer postings exceed u32"))
+        })?;
+        let mut offset = 0_u32;
+        for range in ranges.values_mut() {
+            let count = range.end;
+            range.start = offset;
+            range.end = offset + count;
+            range.next = offset;
+            offset = range.end;
+        }
+
+        let mut records = vec![0_u32; total_postings as usize];
+        for (record_idx, kmers) in record_kmers.iter().enumerate() {
+            let record_idx = u32::try_from(record_idx)
+                .map_err(|_| anyhow!("candidate record count exceeds u32"))?;
+            for &kmer in kmers {
+                let range = ranges
+                    .get_mut(&kmer)
+                    .expect("counted candidate k-mer must have a posting range");
+                records[range.next as usize] = record_idx;
+                range.next += 1;
+            }
+        }
+
+        Ok(Self { ranges, records })
+    }
+
+    fn get(&self, kmer: u64) -> Option<&[u32]> {
+        let range = self.ranges.get(&kmer)?;
+        Some(&self.records[range.start as usize..range.end as usize])
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn score_read_pairs(
     args: &StitchArgs,
-    postings: &HashMap<u64, Vec<usize>>,
+    postings: &CandidatePostings,
     record_group: &[usize],
     record_local: &[usize],
     groups: &mut [Group],
@@ -4758,9 +4885,6 @@ fn score_read_pairs(
     endpoint_index: Option<&EndpointIndex>,
     read_thread_counts: &mut HashMap<ReadThreadKey, u32>,
     terminal_base_counts: &mut HashMap<TerminalBaseKey, u32>,
-    component_read_kmer_counts: &mut HashMap<u64, u32>,
-    component_read_unitig_kmer_counts: &mut HashMap<u64, u32>,
-    collect_component_read_kmers: bool,
 ) -> Result<()> {
     let mut left_reader = FastxReader::from_path(&args.left)?;
     let mut right_reader = args
@@ -4781,15 +4905,6 @@ fn score_read_pairs(
             }
         } else {
             right.clear();
-        }
-        if collect_component_read_kmers {
-            if args.component_spanning_read_unitigs {
-                count_forward_kmers(&left, args.k, component_read_unitig_kmer_counts);
-                count_reverse_kmers(&right, args.k, component_read_unitig_kmer_counts);
-            } else {
-                count_canonical_kmers(&left, args.k, component_read_kmer_counts);
-                count_canonical_kmers(&right, args.k, component_read_kmer_counts);
-            }
         }
         process_pair(
             &left,
@@ -4884,6 +4999,43 @@ fn score_read_pairs(
         }
     }
     Ok(())
+}
+
+fn count_component_read_kmers(
+    args: &StitchArgs,
+    canonical_counts: &mut HashMap<u64, u32>,
+) -> Result<Option<KmerCountTable>> {
+    let mut left_reader = FastxReader::from_path(&args.left)?;
+    let mut right_reader = args
+        .right
+        .as_ref()
+        .map(|path| FastxReader::from_path(path))
+        .transpose()?;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut oriented_kmers = Vec::<u64>::new();
+    loop {
+        if !left_reader.next_sequence_into(&mut left)? {
+            break;
+        }
+        if let Some(reader) = right_reader.as_mut() {
+            if !reader.next_sequence_into(&mut right)? {
+                break;
+            }
+        } else {
+            right.clear();
+        }
+        if args.component_spanning_read_unitigs {
+            collect_forward_kmers(&left, args.k, &mut oriented_kmers);
+            collect_reverse_kmers(&right, args.k, &mut oriented_kmers);
+        } else {
+            count_canonical_kmers(&left, args.k, canonical_counts);
+            count_canonical_kmers(&right, args.k, canonical_counts);
+        }
+    }
+    Ok(args
+        .component_spanning_read_unitigs
+        .then(|| KmerCountTable::from_occurrences(oriented_kmers)))
 }
 
 struct HitScratch {
@@ -5029,7 +5181,7 @@ fn process_pair(
     right: &[u8],
     reverse: bool,
     args: &StitchArgs,
-    postings: &HashMap<u64, Vec<usize>>,
+    postings: &CandidatePostings,
     record_group: &[usize],
     record_local: &[usize],
     groups: &mut [Group],
@@ -5096,7 +5248,7 @@ fn find_hits(
     reverse: bool,
     k: usize,
     min_anchor_kmers: u32,
-    postings: &HashMap<u64, Vec<usize>>,
+    postings: &CandidatePostings,
     counts: &mut [u32],
     touched: &mut Vec<usize>,
     kmers: &mut Vec<u64>,
@@ -5105,8 +5257,9 @@ fn find_hits(
     collect_unique_kmers(seq, k, reverse, kmers);
     touched.clear();
     for kmer in kmers.iter() {
-        if let Some(records) = postings.get(kmer) {
+        if let Some(records) = postings.get(*kmer) {
             for &record_idx in records {
+                let record_idx = record_idx as usize;
                 if counts[record_idx] == 0 {
                     touched.push(record_idx);
                 }
@@ -5893,6 +6046,49 @@ fn count_canonical_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u3
     }
 }
 
+fn collect_forward_kmers(sequence: &[u8], k: usize, kmers: &mut Vec<u64>) {
+    if sequence.len() < k {
+        return;
+    }
+    let mask = dna::kmer_mask(k);
+    let mut code = 0_u64;
+    let mut valid = 0_usize;
+    for &base in sequence {
+        let Some(bits) = dna::enc_base(base) else {
+            code = 0;
+            valid = 0;
+            continue;
+        };
+        code = ((code << 2) | bits) & mask;
+        valid += 1;
+        if valid >= k {
+            kmers.push(code);
+        }
+    }
+}
+
+fn collect_reverse_kmers(sequence: &[u8], k: usize, kmers: &mut Vec<u64>) {
+    if sequence.len() < k {
+        return;
+    }
+    let mask = dna::kmer_mask(k);
+    let mut code = 0_u64;
+    let mut valid = 0_usize;
+    for &base in sequence.iter().rev() {
+        let Some(bits) = dna::enc_base(base) else {
+            code = 0;
+            valid = 0;
+            continue;
+        };
+        code = ((code << 2) | (3 - bits)) & mask;
+        valid += 1;
+        if valid >= k {
+            kmers.push(code);
+        }
+    }
+}
+
+#[cfg(test)]
 fn count_forward_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>) {
     if sequence.len() < k {
         return;
@@ -5908,6 +6104,7 @@ fn count_forward_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>
     }
 }
 
+#[cfg(test)]
 fn count_reverse_kmers(sequence: &[u8], k: usize, counts: &mut HashMap<u64, u32>) {
     if sequence.len() < k {
         return;
@@ -5952,19 +6149,20 @@ fn partition_oriented_kmer_counts(
     min_count: u32,
     collect_singletons: bool,
 ) -> PartitionedReadKmers {
-    let mut solid = HashMap::<u64, u32>::new();
+    let mut solid = HashMap::<u64, u32>::with_capacity(oriented.entries.len() / 3);
     let mut singletons = HashSet::<u64>::new();
     let mut distinct = 0_usize;
     for (kmer, count) in oriented.iter() {
         let reverse = reverse_complement_kmer_code(kmer, k);
         let canonical = kmer.min(reverse);
-        if kmer != canonical && oriented.get(&canonical).is_some() {
-            continue;
-        }
         let total = if reverse == kmer {
             count
         } else {
-            count.saturating_add(oriented.get(&reverse).copied().unwrap_or(0))
+            let reverse_count = oriented.get(&reverse).copied();
+            if kmer != canonical && reverse_count.is_some() {
+                continue;
+            }
+            count.saturating_add(reverse_count.unwrap_or(0))
         };
         distinct += 1;
         if total >= min_count {
@@ -5981,13 +6179,17 @@ fn partition_oriented_kmer_counts(
 }
 
 #[inline]
-fn reverse_complement_kmer_code(mut code: u64, k: usize) -> u64 {
-    let mut reverse = 0_u64;
-    for _ in 0..k {
-        reverse = (reverse << 2) | (3 - (code & 3));
-        code >>= 2;
+fn reverse_complement_kmer_code(code: u64, k: usize) -> u64 {
+    if k == 0 {
+        return 0;
     }
-    reverse
+    let mut reverse = !code;
+    reverse = ((reverse & 0x3333_3333_3333_3333) << 2) | ((reverse >> 2) & 0x3333_3333_3333_3333);
+    reverse = ((reverse & 0x0f0f_0f0f_0f0f_0f0f) << 4) | ((reverse >> 4) & 0x0f0f_0f0f_0f0f_0f0f);
+    reverse = ((reverse & 0x00ff_00ff_00ff_00ff) << 8) | ((reverse >> 8) & 0x00ff_00ff_00ff_00ff);
+    reverse = ((reverse & 0x0000_ffff_0000_ffff) << 16) | ((reverse >> 16) & 0x0000_ffff_0000_ffff);
+    reverse = reverse.rotate_left(32);
+    reverse >> (64 - 2 * k)
 }
 
 #[inline]
@@ -5997,6 +6199,7 @@ fn canonical_kmer_code(code: u64, k: usize) -> u64 {
 
 fn generate_component_spanning_candidates(
     records: &[Record],
+    record_kmers: &[Vec<u64>],
     read_kmers: &HashMap<u64, u32>,
     read_unitig_kmers: &KmerCountTable,
     args: &StitchArgs,
@@ -6112,7 +6315,7 @@ fn generate_component_spanning_candidates(
     bridge_candidates.retain(|candidate| seen_sequences.insert(canonical_sequence(&candidate.seq)));
     let bridges = bridge_candidates;
     let read_unitigs = if args.component_spanning_read_unitigs {
-        component_read_unitigs(records, read_unitig_kmers, read_kmers, args)
+        component_read_unitigs(records, record_kmers, read_unitig_kmers, read_kmers, args)
     } else {
         ComponentReadUnitigs::default()
     };
@@ -7083,25 +7286,63 @@ fn unsupported_prefix_quartet(sequence: &[u8]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+struct ComponentPostings<'a> {
+    names: Vec<&'a str>,
+    record_components: Vec<u32>,
+    postings: CandidatePostings,
+}
+
+impl<'a> ComponentPostings<'a> {
+    fn build(records: &'a [Record], record_kmers: &[Vec<u64>]) -> Result<Self> {
+        let mut names = records
+            .iter()
+            .map(|record| record.component.as_str())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        names.dedup();
+
+        let record_components = records
+            .iter()
+            .map(|record| {
+                names
+                    .binary_search(&record.component.as_str())
+                    .expect("candidate component must be indexed") as u32
+            })
+            .collect();
+        Ok(Self {
+            names,
+            record_components,
+            postings: CandidatePostings::build(record_kmers)?,
+        })
+    }
+
+    fn components(&self, kmer: u64, out: &mut Vec<u32>) {
+        out.clear();
+        if let Some(records) = self.postings.get(kmer) {
+            out.extend(
+                records
+                    .iter()
+                    .map(|&record| self.record_components[record as usize]),
+            );
+            out.sort_unstable();
+            out.dedup();
+        }
+    }
+
+    fn name(&self, component: u32) -> &'a str {
+        self.names[component as usize]
+    }
+}
+
 fn component_read_unitigs(
     records: &[Record],
+    record_kmers: &[Vec<u64>],
     read_kmers: &KmerCountTable,
     solid_read_kmers: &HashMap<u64, u32>,
     args: &StitchArgs,
 ) -> ComponentReadUnitigs {
-    let mut component_postings = HashMap::<u64, Vec<&str>>::new();
-    for record in records {
-        for marker in unique_kmers(&record.seq, args.k, false) {
-            component_postings
-                .entry(marker)
-                .or_default()
-                .push(record.component.as_str());
-        }
-    }
-    for components in component_postings.values_mut() {
-        components.sort_unstable();
-        components.dedup();
-    }
+    let component_postings = ComponentPostings::build(records, record_kmers)
+        .expect("component postings must fit supported index sizes");
 
     let mut sequences = assembler::build_unitig_sequences_from_sorted_kmer_counts(
         read_kmers.sorted(),
@@ -7138,13 +7379,13 @@ fn component_read_unitigs(
         );
     }
     let mut result = ComponentReadUnitigs::default();
+    let mut marker_components = Vec::<u32>::new();
     for (index, seq) in sequences.into_iter().enumerate() {
         let mut votes = BTreeMap::<&str, usize>::new();
         for marker in unique_kmers(&seq, args.k, false) {
-            if let Some(components) = component_postings.get(&marker) {
-                for &component in components {
-                    *votes.entry(component).or_default() += 1;
-                }
+            component_postings.components(marker, &mut marker_components);
+            for &component in &marker_components {
+                *votes.entry(component_postings.name(component)).or_default() += 1;
             }
         }
         let component = votes
@@ -7550,7 +7791,10 @@ fn score_component_spanning_proper_mates(
             &mut reverse_right,
         );
         pair_candidates.clear();
-        if span_diagnostics.is_some() || fragment_likelihood_enabled {
+        if span_diagnostics.is_some()
+            || fragment_likelihood_enabled
+            || args.component_spanning_proper_mate_outer_fragment_span
+        {
             placements.clear();
             collect_ordered_mate_placements(
                 &forward_left,
@@ -7560,6 +7804,7 @@ fn score_component_spanning_proper_mates(
                 ProperMateOrientation::Forward,
                 left.len(),
                 right.len(),
+                args.component_spanning_proper_mate_outer_fragment_span,
                 &mut placements,
             );
             collect_ordered_mate_placements(
@@ -7570,6 +7815,7 @@ fn score_component_spanning_proper_mates(
                 ProperMateOrientation::Reverse,
                 right.len(),
                 left.len(),
+                args.component_spanning_proper_mate_outer_fragment_span,
                 &mut placements,
             );
             ordered_candidates.clear();
@@ -7661,6 +7907,7 @@ fn score_component_spanning_proper_mates(
                 &index,
                 args.component_spanning_proper_mate_min_span,
                 args.component_spanning_proper_mate_max_span,
+                args.component_spanning_proper_mate_outer_fragment_span,
             )?);
         }
         assign_fragment_likelihood_support(
@@ -7687,6 +7934,7 @@ fn collect_fragment_likelihood_evidence(
     index: &CandidateSequenceIndex,
     min_span: usize,
     max_span: usize,
+    outer_fragment_span: bool,
 ) -> Result<(Vec<usize>, HashMap<(usize, usize), u32>)> {
     let mut left_reader = FastxReader::from_path(left_path)?;
     let mut right_reader = FastxReader::from_path(right_path)?;
@@ -7732,6 +7980,7 @@ fn collect_fragment_likelihood_evidence(
             ProperMateOrientation::Forward,
             left.len(),
             right.len(),
+            outer_fragment_span,
             &mut placements,
         );
         collect_ordered_mate_placements(
@@ -7742,6 +7991,7 @@ fn collect_fragment_likelihood_evidence(
             ProperMateOrientation::Reverse,
             right.len(),
             left.len(),
+            outer_fragment_span,
             &mut placements,
         );
         let mut gene_placements = HashMap::<usize, (usize, usize)>::new();
@@ -8087,6 +8337,7 @@ fn collect_ordered_mate_placements(
     orientation: ProperMateOrientation,
     upstream_read_length: usize,
     downstream_read_length: usize,
+    outer_fragment_span: bool,
     out: &mut Vec<ProperMatePlacement>,
 ) {
     let mut upstream_start = 0_usize;
@@ -8118,16 +8369,22 @@ fn collect_ordered_mate_placements(
                 if start_span == 0 {
                     continue;
                 }
+                let outer_fragment_length = start_span.saturating_add(downstream_read_length);
+                let measured_span = if outer_fragment_span {
+                    outer_fragment_length
+                } else {
+                    start_span
+                };
                 out.push(ProperMatePlacement {
                     candidate,
                     orientation,
                     upstream_start: upstream_position,
                     downstream_start: downstream_position,
                     start_span,
-                    outer_fragment_length: start_span.saturating_add(downstream_read_length),
+                    outer_fragment_length,
                     upstream_read_length,
                     downstream_read_length,
-                    within_current_span: start_span >= min_span && start_span <= max_span,
+                    within_current_span: measured_span >= min_span && measured_span <= max_span,
                 });
             }
         }
@@ -22454,6 +22711,124 @@ fn dominant_source_gene_naive(sequence: &[u8], sources: &[Record]) -> Option<Str
         .map(|(gene, _)| gene.to_string())
 }
 
+fn visit_encoded_kmers(sequence: &[u8], k: usize, mut visit: impl FnMut(u64, usize)) {
+    if k == 0 || sequence.len() < k {
+        return;
+    }
+    let mask = dna::kmer_mask(k);
+    let mut code = 0_u64;
+    let mut valid = 0_usize;
+    for (index, &base) in sequence.iter().enumerate() {
+        let Some(bits) = dna::enc_base(base) else {
+            code = 0;
+            valid = 0;
+            continue;
+        };
+        code = ((code << 2) | bits) & mask;
+        valid += 1;
+        if valid >= k {
+            visit(code, index + 1);
+        }
+    }
+}
+
+struct ExactKmerPostings {
+    ranges: KmerHashMap<CandidatePostingRange>,
+    entries: Vec<(u32, u32)>,
+}
+
+struct KmerMembershipFilter {
+    bits: Vec<u64>,
+    bit_mask: usize,
+}
+
+impl KmerMembershipFilter {
+    fn new(markers: &KmerHashSet) -> Self {
+        let bit_count = markers.len().saturating_mul(16).next_power_of_two().max(64);
+        let mut filter = Self {
+            bits: vec![0; bit_count / 64],
+            bit_mask: bit_count - 1,
+        };
+        for &marker in markers {
+            let bit = filter.bit(marker);
+            filter.bits[bit / 64] |= 1_u64 << (bit % 64);
+        }
+        filter
+    }
+
+    #[inline]
+    fn contains(&self, marker: u64) -> bool {
+        let bit = self.bit(marker);
+        self.bits[bit / 64] & (1_u64 << (bit % 64)) != 0
+    }
+
+    #[inline]
+    fn bit(&self, marker: u64) -> usize {
+        (marker ^ (marker >> 23) ^ (marker >> 41)) as usize & self.bit_mask
+    }
+}
+
+impl ExactKmerPostings {
+    fn build(records: &[SpanningOrientedRecord], k: usize, relevant_markers: &KmerHashSet) -> Self {
+        let mut ranges = KmerHashMap::<CandidatePostingRange>::with_capacity_and_hasher(
+            relevant_markers.len(),
+            BuildHasherDefault::default(),
+        );
+        ranges.extend(
+            relevant_markers
+                .iter()
+                .map(|&marker| (marker, CandidatePostingRange::default())),
+        );
+        let relevant_filter = KmerMembershipFilter::new(relevant_markers);
+        for record in records {
+            visit_encoded_kmers(&record.seq, k, |marker, overlap| {
+                if overlap < record.seq.len() && relevant_filter.contains(marker) {
+                    if let Some(range) = ranges.get_mut(&marker) {
+                        range.end = range
+                            .end
+                            .checked_add(1)
+                            .expect("exact k-mer postings exceed u32");
+                    }
+                }
+            });
+        }
+
+        let mut offset = 0_u32;
+        for range in ranges.values_mut() {
+            let count = range.end;
+            range.start = offset;
+            range.end = offset
+                .checked_add(count)
+                .expect("exact k-mer postings exceed u32");
+            range.next = offset;
+            offset = range.end;
+        }
+        let mut entries = vec![(0_u32, 0_u32); offset as usize];
+        for (state, record) in records.iter().enumerate() {
+            let state = u32::try_from(state).expect("oriented record count exceeds u32");
+            visit_encoded_kmers(&record.seq, k, |marker, overlap| {
+                if overlap >= record.seq.len() || !relevant_filter.contains(marker) {
+                    return;
+                }
+                let Some(range) = ranges.get_mut(&marker) else {
+                    return;
+                };
+                entries[range.next as usize] = (
+                    state,
+                    u32::try_from(overlap).expect("candidate overlap exceeds u32"),
+                );
+                range.next += 1;
+            });
+        }
+        Self { ranges, entries }
+    }
+
+    fn get(&self, marker: u64) -> Option<&[(u32, u32)]> {
+        let range = self.ranges.get(&marker)?;
+        Some(&self.entries[range.start as usize..range.end as usize])
+    }
+}
+
 fn collect_component_spanning_paths(
     records: &[VirtualSpanningRecord],
     min_overlap: usize,
@@ -22479,23 +22854,27 @@ fn collect_component_spanning_paths(
             seq: dna::revcomp(&source.seq),
         });
     }
-    let mut prefixes = HashMap::<Vec<u8>, Vec<(usize, usize)>>::new();
-    for (state, record) in oriented.iter().enumerate() {
-        for overlap in min_overlap..record.seq.len() {
-            prefixes
-                .entry(record.seq[overlap - min_overlap..overlap].to_vec())
-                .or_default()
-                .push((state, overlap));
-        }
-    }
+    let mut terminal_markers =
+        KmerHashSet::with_capacity_and_hasher(oriented.len(), BuildHasherDefault::default());
+    terminal_markers.extend(
+        oriented
+            .iter()
+            .filter_map(|record| dna::encode_kmer(&record.seq[record.seq.len() - min_overlap..])),
+    );
+    let prefixes = ExactKmerPostings::build(&oriented, min_overlap, &terminal_markers);
     let mut adjacency = vec![Vec::<(usize, usize)>::new(); oriented.len()];
     for (left_state, left) in oriented.iter().enumerate() {
         let marker = &left.seq[left.seq.len() - min_overlap..];
+        let Some(marker) = dna::encode_kmer(marker) else {
+            continue;
+        };
         let Some(right_states) = prefixes.get(marker) else {
             continue;
         };
         let mut best = HashMap::<usize, usize>::new();
         for &(right_state, overlap) in right_states {
+            let right_state = right_state as usize;
+            let overlap = overlap as usize;
             let right = &oriented[right_state];
             if left.record == right.record
                 || left.component != right.component
@@ -23442,30 +23821,16 @@ fn header_u64(header: &str, key: &str) -> u64 {
 }
 
 fn canonical_kmer_set(sequence: &[u8], k: usize) -> HashSet<u64> {
-    if sequence.len() < k {
-        return HashSet::new();
-    }
-    sequence
-        .windows(k)
-        .filter_map(|window| {
-            let forward = dna::encode_kmer(window)?;
-            let mut reverse = 0_u64;
-            for &base in window.iter().rev() {
-                reverse = (reverse << 2) | (3 - dna::enc_base(base)?);
-            }
-            Some(forward.min(reverse))
-        })
-        .collect()
+    let mut kmers = HashSet::with_capacity(sequence.len().saturating_sub(k).saturating_add(1));
+    scan_rolling_canonical_kmers(sequence, k, |marker| {
+        kmers.insert(marker);
+    });
+    kmers
 }
 
 fn canonical_kmers_sorted(sequence: &[u8], k: usize) -> Vec<u64> {
-    let mut kmers = sequence
-        .windows(k)
-        .filter_map(|window| {
-            let forward = dna::encode_kmer(window)?;
-            Some(canonical_kmer_code(forward, k))
-        })
-        .collect::<Vec<_>>();
+    let mut kmers = Vec::with_capacity(sequence.len().saturating_sub(k).saturating_add(1));
+    scan_rolling_canonical_kmers(sequence, k, |marker| kmers.push(marker));
     kmers.sort_unstable();
     kmers.dedup();
     kmers
@@ -24690,6 +25055,12 @@ fn write_summary(
         component_spanning
             .proper_mate_max_gene_candidates_per_pair
             .to_string(),
+        if args.component_spanning_proper_mate_outer_fragment_span {
+            "outer-fragment-length"
+        } else {
+            "start-to-start"
+        }
+        .to_string(),
         args.component_spanning_proper_mate_min_span.to_string(),
         args.component_spanning_proper_mate_max_span.to_string(),
         args.component_spanning_proper_mate_min_support.to_string(),
@@ -25339,6 +25710,26 @@ mod tests {
     }
 
     #[test]
+    fn packed_reverse_complement_matches_explicit_sequences() {
+        for k in 1..=31 {
+            for seed in 0..128_u64 {
+                let mut state = seed;
+                let sequence = (0..k)
+                    .map(|_| {
+                        state = state
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(1);
+                        b"ACGT"[(state >> 62) as usize]
+                    })
+                    .collect::<Vec<_>>();
+                let code = dna::encode_kmer(&sequence).unwrap();
+                let expected = dna::encode_kmer(&dna::revcomp(&sequence)).unwrap();
+                assert_eq!(reverse_complement_kmer_code(code, k), expected);
+            }
+        }
+    }
+
+    #[test]
     fn parses_mintx_gene_and_isoform() {
         assert_eq!(
             parse_gene_isoform("MinTx_c42_g3_i12"),
@@ -25553,6 +25944,14 @@ mod tests {
         assert_eq!(directed.len(), 2);
         assert!(directed.values().all(|&count| count == 2));
 
+        let mut occurrences = Vec::new();
+        collect_forward_kmers(b"AAAC", 3, &mut occurrences);
+        collect_reverse_kmers(b"GTTT", 3, &mut occurrences);
+        let occurrence_table = KmerCountTable::from_occurrences(occurrences);
+        let mut expected = directed.iter().map(|(&k, &v)| (k, v)).collect::<Vec<_>>();
+        expected.sort_unstable();
+        assert_eq!(occurrence_table.sorted(), expected.as_slice());
+
         let mut collapsed = HashMap::new();
         collapse_oriented_kmer_counts(&directed, 3, &mut collapsed);
         assert_eq!(collapsed, counts);
@@ -25672,6 +26071,7 @@ mod tests {
             ProperMateOrientation::Forward,
             6,
             7,
+            false,
             &mut placements,
         );
         assert_eq!(
@@ -25701,6 +26101,21 @@ mod tests {
                 },
             ]
         );
+
+        let mut outer_span_placements = Vec::new();
+        collect_ordered_mate_placements(
+            &[(0, 3), (1, 4)],
+            &[(0, 13), (1, 24)],
+            17,
+            18,
+            ProperMateOrientation::Forward,
+            6,
+            7,
+            true,
+            &mut outer_span_placements,
+        );
+        assert!(outer_span_placements[0].within_current_span);
+        assert!(!outer_span_placements[1].within_current_span);
 
         let mut support = vec![ProperMateSupport::default(); 3];
         let mut multiplicity = ProperMateMultiplicityStats::default();

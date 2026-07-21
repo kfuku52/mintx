@@ -39,6 +39,7 @@ MINTX_DEFAULT_COMPONENT_PRESET = "degraded-recall-full-chase-noisy"
 MINTX_PRECISE_COMPONENT_PRESET = "degraded-recall"
 MINTX_DIRECT_TOOLS = {
     "mintx",
+    "mintx_unitigs",
     "mintx_isoform_clean",
     "mintx_precise",
     "mintx_swissprot_diamond",
@@ -626,10 +627,10 @@ def main() -> int:
         default="mintx,rnaspades,trinity,rnabloom,translig",
         help=(
             "comma-separated tools to include: "
-            "mintx,mintx_isoform_clean,mintx_precise,mintx_swissprot_diamond,mintx_swissprot_sketch,"
+            "mintx,mintx_unitigs,mintx_isoform_clean,mintx_precise,mintx_swissprot_diamond,mintx_swissprot_sketch,"
             "mintx_swissprot_diamond_bowtie2,mintx_swissprot_diamond_internal,"
             "mintx_swissprot_sketch_bowtie2,mintx_swissprot_sketch_internal,"
-            "mintx_remap_bowtie2,mintx_remap_internal,mintx_adaptive,mintx_multimin,"
+            "mintx_remap_bowtie2,mintx_remap_internal,mintx_adaptive,mintx_multik,mintx_multimin,"
             "mintx_readext,rnaspades,trinity,rnabloom,translig"
         ),
     )
@@ -1191,6 +1192,57 @@ def main() -> int:
     )
     parser.add_argument("--mintx-adaptive-degraded-ratio-cutoff", type=float, default=0.15)
     parser.add_argument("--mintx-adaptive-degraded-read-len-cutoff", type=float, default=95.0)
+    parser.add_argument("--mintx-multik-k-values", default="19,21,25,31")
+    parser.add_argument("--mintx-multik-consensus-min-k", type=int, default=2)
+    parser.add_argument(
+        "--mintx-multik-compaction",
+        choices=[
+            "evidence-path-cover",
+            "evidence-residual-cover",
+            "evidence-read-rescue-cover",
+            "maximal",
+            "containment-tree",
+            "none",
+        ],
+        default="evidence-read-rescue-cover",
+    )
+    parser.add_argument(
+        "--mintx-multik-compaction-min-parent-ratio", type=float, default=0.925
+    )
+    parser.add_argument("--mintx-multik-path-cover-max-terminal-trim", type=int, default=20)
+    parser.add_argument("--mintx-multik-residual-path-max-terminal-trim", type=int, default=75)
+    parser.add_argument("--mintx-multik-residual-path-max-support-gap", type=int, default=1)
+    parser.add_argument("--mintx-multik-read-rescue-min-len", type=int, default=550)
+    parser.add_argument("--mintx-multik-read-rescue-marker-k", type=int, default=25)
+    parser.add_argument(
+        "--mintx-multik-read-rescue-bic-multiplier", type=float, default=0.1
+    )
+    parser.add_argument(
+        "--mintx-multik-read-rescue-island-max-novel-kmers",
+        type=int,
+        default=25,
+    )
+    parser.add_argument(
+        "--mintx-multik-read-rescue-residual-max-terminal-trim",
+        type=int,
+        default=50,
+    )
+    parser.add_argument(
+        "--mintx-multik-read-rescue-output-profile",
+        choices=["standard", "compact", "max-recall", "uncompressed"],
+        default="standard",
+    )
+    parser.add_argument("--mintx-multik-phase-min-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-multik-phase-marker-k", type=int, default=19)
+    parser.add_argument("--mintx-multik-phase-boundary-step", type=int, default=50)
+    parser.add_argument(
+        "--mintx-multik-unitig-provider",
+        choices=["native", "ggcat"],
+        default="native",
+    )
+    parser.add_argument("--mintx-multik-ggcat-bin", default="ggcat")
+    parser.add_argument("--mintx-multik-ggcat-memory-gb", type=float, default=1.0)
+    parser.add_argument("--mintx-multik-ggcat-threads", type=int, default=1)
     parser.add_argument(
         "--mintx-multimin-counts-preset",
         choices=["manual", "high-recall", "low-resource"],
@@ -1408,8 +1460,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-primary-output-mode",
-        choices=["unitigs", "component-paths"],
-        default="unitigs",
+        choices=["continuous-full", "unitigs", "component-paths"],
+        default="continuous-full",
+        help=(
+            "primary MinTx FASTA mode; defaults to the product CLI mode. "
+            "The mintx_unitigs alias provides a graph-threshold-matched unitig baseline"
+        ),
     )
     parser.add_argument(
         "--mintx-component-preset",
@@ -3293,6 +3349,7 @@ def main() -> int:
             row.update(tool_output_stats(name, run_dir))
             if name in MINTX_DIRECT_TOOLS or name in {
                 "mintx_adaptive",
+                "mintx_multik",
                 "mintx_multimin",
                 "mintx_readext",
             }:
@@ -3462,6 +3519,12 @@ def main() -> int:
 
 
 def mintx_component_preset_for_tool(args: argparse.Namespace, tool: str) -> str:
+    if tool == "mintx_unitigs":
+        # Unitig output never consumes component-path tuning. Keeping the
+        # product component preset here would still mutate graph-level
+        # min-count/min-length values, so use the neutral preset for a matched
+        # primary-output-mode ablation.
+        return "default"
     requested = getattr(args, "mintx_component_preset", "default")
     if requested != "default":
         return requested
@@ -3470,6 +3533,14 @@ def mintx_component_preset_for_tool(args: argparse.Namespace, tool: str) -> str:
     if tool == "mintx_precise":
         return MINTX_PRECISE_COMPONENT_PRESET
     return MINTX_DEFAULT_COMPONENT_PRESET
+
+
+def mintx_primary_output_mode_for_tool(
+    args: argparse.Namespace, tool: str
+) -> str:
+    if tool == "mintx_unitigs":
+        return "unitigs"
+    return getattr(args, "mintx_primary_output_mode", "continuous-full")
 
 
 def apply_mintx_mate_union_preset(args: argparse.Namespace) -> None:
@@ -3788,6 +3859,7 @@ def mintx_profile_variant_command(
         "mintx",
         target_stem,
         mintx_component_preset_for_tool(args, target_stem),
+        mintx_primary_output_mode_for_tool(args, target_stem),
     )
     guide = mintx_profile_swissprot_guide(target_stem)
     if guide is None:
@@ -3808,6 +3880,7 @@ def mintx_variant_command(
     source_stem: str,
     target_stem: str,
     component_preset: str,
+    primary_output_mode: str,
 ) -> list[str]:
     source_prefix = str(outdir / source_stem)
     target_prefix = str(outdir / target_stem)
@@ -3823,6 +3896,12 @@ def mintx_variant_command(
         variant.extend(["--component-preset", component_preset])
     else:
         variant[preset_index] = component_preset
+    try:
+        output_mode_index = variant.index("--primary-output-mode") + 1
+    except ValueError:
+        variant.extend(["--primary-output-mode", primary_output_mode])
+    else:
+        variant[output_mode_index] = primary_output_mode
     return variant
 
 
@@ -4561,6 +4640,12 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_crossover_connector_min_support),
             ]
     mintx_tool = ("mintx", mintx_exe, mintx_version_cmd, mintx_cmd)
+    mintx_unitigs_tool = (
+        "mintx_unitigs",
+        mintx_exe,
+        mintx_version_cmd,
+        mintx_profile_variant_command(args, mintx_cmd, outdir, "mintx_unitigs"),
+    )
     mintx_precise_tool = (
         "mintx_precise",
         mintx_exe,
@@ -4594,6 +4679,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
 
     return [
         mintx_tool,
+        mintx_unitigs_tool,
         mintx_isoform_clean_tool,
         mintx_precise_tool,
         *mintx_profile_tools,
@@ -4895,6 +4981,72 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_path_graph_fill_min_pair_support),
                 "--path-graph-fill-pair-span-bonus",
                 str(args.mintx_path_graph_fill_pair_span_bonus),
+            ],
+        ),
+        (
+            "mintx_multik",
+            resolve_executable(args.mintx_bin),
+            [args.mintx_bin, "--version"],
+            [
+                "python3",
+                str(Path(__file__).with_name("run_mintx_multik.py")),
+                "--left",
+                args.left,
+                *([] if not args.right else ["--right", args.right]),
+                "--outdir",
+                str(outdir),
+                "--mintx-bin",
+                args.mintx_bin,
+                *(["--revcomp-left"] if args.mintx_revcomp_left else []),
+                *(["--revcomp-right"] if args.mintx_revcomp_right else []),
+                "--k-values",
+                args.mintx_multik_k_values,
+                "--min-count",
+                str(args.min_count),
+                "--min-len",
+                str(args.min_len),
+                "--counter",
+                args.mintx_counter,
+                "--buckets",
+                str(args.mintx_buckets),
+                "--unitig-provider",
+                args.mintx_multik_unitig_provider,
+                "--ggcat-bin",
+                args.mintx_multik_ggcat_bin,
+                "--ggcat-memory-gb",
+                str(args.mintx_multik_ggcat_memory_gb),
+                "--ggcat-threads",
+                str(args.mintx_multik_ggcat_threads),
+                "--consensus-min-k",
+                str(args.mintx_multik_consensus_min_k),
+                "--compaction",
+                args.mintx_multik_compaction,
+                "--compaction-min-parent-ratio",
+                str(args.mintx_multik_compaction_min_parent_ratio),
+                "--path-cover-max-terminal-trim",
+                str(args.mintx_multik_path_cover_max_terminal_trim),
+                "--residual-path-max-terminal-trim",
+                str(args.mintx_multik_residual_path_max_terminal_trim),
+                "--residual-path-max-support-gap",
+                str(args.mintx_multik_residual_path_max_support_gap),
+                "--read-rescue-min-len",
+                str(args.mintx_multik_read_rescue_min_len),
+                "--read-rescue-marker-k",
+                str(args.mintx_multik_read_rescue_marker_k),
+                "--read-rescue-bic-multiplier",
+                str(args.mintx_multik_read_rescue_bic_multiplier),
+                "--read-rescue-island-max-novel-kmers",
+                str(args.mintx_multik_read_rescue_island_max_novel_kmers),
+                "--read-rescue-residual-max-terminal-trim",
+                str(args.mintx_multik_read_rescue_residual_max_terminal_trim),
+                "--read-rescue-output-profile",
+                args.mintx_multik_read_rescue_output_profile,
+                "--phase-min-fraction",
+                str(args.mintx_multik_phase_min_fraction),
+                "--phase-marker-k",
+                str(args.mintx_multik_phase_marker_k),
+                "--phase-boundary-step",
+                str(args.mintx_multik_phase_boundary_step),
             ],
         ),
         (
@@ -14573,6 +14725,16 @@ def tool_output_roots(tool: str, outdir: Path) -> list[Path]:
         roots = [outdir / name for name in names]
         roots.extend(sorted(outdir.glob("m[0-9]*")))
         return roots
+    if tool == "mintx_multik":
+        names = [
+            "mintx_multik.fa",
+            "mintx_multik.report.tsv",
+            "mintx_multik.runs.tsv",
+            "mintx_multik.evidence.tsv",
+        ]
+        roots = [outdir / name for name in names]
+        roots.extend(sorted(outdir.glob("k[0-9]*")))
+        return roots
     if tool == "mintx_readext":
         names = [
             "mintx_readext.fa",
@@ -14770,6 +14932,7 @@ def resolve_executable(value: str) -> str | None:
 def parse_tool_selection(value: str) -> set[str]:
     known = {
         "mintx",
+        "mintx_unitigs",
         "mintx_isoform_clean",
         "mintx_precise",
         "mintx_swissprot_diamond",
@@ -14781,6 +14944,7 @@ def parse_tool_selection(value: str) -> set[str]:
         "mintx_remap_bowtie2",
         "mintx_remap_internal",
         "mintx_adaptive",
+        "mintx_multik",
         "mintx_multimin",
         "mintx_readext",
         "rnaspades",
@@ -14815,6 +14979,8 @@ def find_assembly_output(tool: str, outdir: Path, args: argparse.Namespace) -> P
         return first_existing(candidates)
     if tool == "mintx_multimin":
         return first_existing([outdir / "mintx_multimin.fa"])
+    if tool == "mintx_multik":
+        return first_existing([outdir / "mintx_multik.fa"])
     if tool == "mintx_readext":
         return first_existing([outdir / "mintx_readext.fa"])
     if tool == "rnaspades":

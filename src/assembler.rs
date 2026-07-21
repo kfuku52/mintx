@@ -1,9 +1,10 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
-use std::fs::{copy, create_dir_all, remove_file, rename, File, OpenOptions};
+use std::fs::{copy, create_dir_all, remove_dir_all, remove_file, rename, File, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
@@ -43,9 +44,17 @@ pub struct AssembleArgs {
     #[arg(short = 'k', long, default_value_t = 25)]
     pub k: usize,
 
+    /// Keep the requested --k after applying a component preset. Used by multi-k consensus runs.
+    #[arg(long)]
+    pub keep_requested_k: bool,
+
     /// Minimum k-mer count retained as solid sequence.
     #[arg(short = 'm', long, default_value_t = 4)]
     pub min_count: u32,
+
+    /// Keep the requested --min-count after applying a component preset.
+    #[arg(long)]
+    pub keep_requested_min_count: bool,
 
     /// Keep --min-count fixed instead of raising it for a high-error continuous-full k-mer spectrum.
     #[arg(long)]
@@ -62,6 +71,22 @@ pub struct AssembleArgs {
     /// K-mer counter backend.
     #[arg(long, value_enum, default_value_t = CounterMode::Memory)]
     pub counter: CounterMode,
+
+    /// Provider used to compact the retained de Bruijn graph into unitigs.
+    #[arg(long, value_enum, default_value_t = UnitigProvider::Native)]
+    pub unitig_provider: UnitigProvider,
+
+    /// GGCAT executable used by --unitig-provider ggcat.
+    #[arg(long, default_value = "ggcat")]
+    pub ggcat_bin: PathBuf,
+
+    /// Suggested GGCAT memory budget in GiB.
+    #[arg(long, default_value_t = 1.0)]
+    pub ggcat_memory_gb: f64,
+
+    /// Threads used by the external GGCAT unitig provider.
+    #[arg(long, default_value_t = 1)]
+    pub ggcat_threads: usize,
 
     /// Minimizer length used by the bucketed external counter.
     #[arg(long, default_value_t = 12)]
@@ -179,13 +204,15 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub continuous_full_candidates_out: Option<PathBuf>,
 
-    /// Explicitly enable the default component-spanning evidence rescue.
+    /// Enable experimental component-spanning evidence rescue.
     ///
-    /// Retained for command-line compatibility; evidence rescue is enabled by default.
+    /// This is opt-in because unphased rescue paths can join unrelated loci in
+    /// complex real transcriptomes. Paired multi-k workflows apply an
+    /// additional candidate-set phase guard before retaining these paths.
     #[arg(long, conflicts_with = "no_continuous_full_evidence_rescue")]
     pub continuous_full_evidence_rescue: bool,
 
-    /// Disable component-spanning candidates corroborated by proper mates or read unitigs.
+    /// Disable component-spanning evidence rescue (compatibility flag; already the default).
     #[arg(long, conflicts_with = "continuous_full_evidence_rescue")]
     pub no_continuous_full_evidence_rescue: bool,
 
@@ -196,6 +223,10 @@ pub struct AssembleArgs {
     /// Rank proper-mate candidates by an empirical fragment-length likelihood. Experimental and opt-in.
     #[arg(long)]
     pub continuous_full_proper_mate_fragment_likelihood: bool,
+
+    /// Interpret the 180--340 proper-mate span window as outer fragment length instead of read-start distance. Experimental and opt-in.
+    #[arg(long)]
+    pub continuous_full_proper_mate_outer_fragment_span: bool,
 
     /// Extra paired-read view used only for empirical fragment-likelihood scoring. Repeat as LEFT RIGHT.
     #[arg(long, num_args = 2, value_names = ["LEFT", "RIGHT"])]
@@ -586,6 +617,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub path_graph_fill_reciprocal_best: bool,
 
+    /// Number of top-ranked graph-fill edges retained per endpoint by reciprocal-best filtering.
+    #[arg(long, default_value_t = 1)]
+    pub path_graph_fill_reciprocal_best_width: usize,
+
     /// Maximum endpoint mean-coverage ratio allowed for graph-fill path edges. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub path_graph_fill_max_coverage_ratio: f64,
@@ -609,6 +644,10 @@ pub struct AssembleArgs {
     /// Maximum component-solver paths emitted per branchy component.
     #[arg(long, default_value_t = 10)]
     pub component_paths_per_component: usize,
+
+    /// Override the component-solver path cap after applying a convenience preset.
+    #[arg(long)]
+    pub component_paths_per_component_override: Option<usize>,
 
     /// Beam width for --component-paths bounded component solver.
     #[arg(long, default_value_t = 64)]
@@ -782,6 +821,10 @@ pub struct AssembleArgs {
     /// Candidate selection strategy for accepted read-supported terminal extensions.
     #[arg(long, value_enum, default_value_t = ReadTerminalExtendSelectMode::Overlap)]
     pub component_read_terminal_extend_select: ReadTerminalExtendSelectMode,
+
+    /// Override the read-terminal candidate selector after applying a convenience preset.
+    #[arg(long, value_enum)]
+    pub component_read_terminal_extend_select_override: Option<ReadTerminalExtendSelectMode>,
 
     /// k-mer size used to validate read-supported terminal extension.
     #[arg(long, default_value_t = 25)]
@@ -1352,9 +1395,37 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 2)]
     pub component_terminal_extend_edges: usize,
 
+    /// Override the graph-terminal extension cap after applying a convenience preset.
+    #[arg(long)]
+    pub component_terminal_extend_edges_override: Option<usize>,
+
+    /// Cross ambiguous component-path termini when one graph edge has paired-read support from the existing path.
+    #[arg(long)]
+    pub component_terminal_extend_paired: bool,
+
+    /// Minimum long-range paired-read links required to cross an ambiguous terminal branch.
+    #[arg(long, default_value_t = 1)]
+    pub component_terminal_extend_paired_min_support: u32,
+
+    /// Required paired-support ratio of the best ambiguous terminal edge to the runner-up.
+    #[arg(long, default_value_t = 1.5)]
+    pub component_terminal_extend_paired_min_ratio: f64,
+
+    /// Seed paired graph-path extension from pair-supported branch unitigs, not only from preselected bridge paths.
+    #[arg(long)]
+    pub component_terminal_extend_unitig_seeds: bool,
+
+    /// Maximum pair-supported branch-unitig seeds added to component path extension.
+    #[arg(long, default_value_t = 256)]
+    pub component_terminal_extend_unitig_seed_max_paths: usize,
+
     /// Add up to this many selected-path crossover recombinations per component. Zero disables.
     #[arg(long, default_value_t = 8)]
     pub component_crossover_paths_per_component: usize,
+
+    /// Override the component crossover cap after applying a convenience preset.
+    #[arg(long)]
+    pub component_crossover_paths_per_component_override: Option<usize>,
 
     /// Minimum crossover path length as a fraction of the longest selected path in the same component. Zero disables this guard.
     #[arg(long, default_value_t = 0.55)]
@@ -1383,6 +1454,14 @@ pub enum CounterMode {
     Memory,
     /// Minimizer-bucketed external sort/count backend.
     Bucket,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum UnitigProvider {
+    /// MinTx's directed compact graph builder.
+    Native,
+    /// GGCAT canonical graph compaction, reoriented against MinTx read counts.
+    Ggcat,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -2514,6 +2593,11 @@ struct ComponentPathConfig {
     trim_weak_end_bases: usize,
     trim_weak_end_max_cov_ratio: f64,
     terminal_extend_edges: usize,
+    terminal_extend_paired: bool,
+    terminal_extend_paired_min_support: u32,
+    terminal_extend_paired_min_ratio: f64,
+    terminal_extend_unitig_seeds: bool,
+    terminal_extend_unitig_seed_max_paths: usize,
     crossover_paths_per_component: usize,
     crossover_min_length_fraction: f64,
     crossover_connector_edges: usize,
@@ -3125,18 +3209,37 @@ fn edge_mask(to: u64) -> u8 {
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
     let pipeline_start = Instant::now();
+    let requested_k = args.k;
     let requested_min_count = args.min_count;
     let primary_output_continuous_full =
         args.primary_output_mode == PrimaryOutputMode::ContinuousFull;
     validate_counter_args(&args)?;
     let auto_degraded = resolve_auto_degraded_component_preset(&mut args)?;
     apply_component_preset(&mut args);
+    if args.keep_requested_k {
+        args.k = requested_k;
+    }
+    if args.keep_requested_min_count {
+        args.min_count = requested_min_count;
+    }
+    if let Some(value) = args.component_paths_per_component_override {
+        args.component_paths_per_component = value;
+    }
+    if let Some(value) = args.component_crossover_paths_per_component_override {
+        args.component_crossover_paths_per_component = value;
+    }
+    if let Some(value) = args.component_terminal_extend_edges_override {
+        args.component_terminal_extend_edges = value;
+    }
     if primary_output_continuous_full {
         args.min_count = requested_min_count;
     }
     apply_component_exact_delete_prune_preset(&mut args);
     apply_component_terminal_trim_preset(&mut args);
     apply_read_terminal_extend_preset(&mut args);
+    if let Some(select) = args.component_read_terminal_extend_select_override {
+        args.component_read_terminal_extend_select = select;
+    }
     dna::validate_k(args.k)?;
     if args.profile_only && args.swissprot_guide != SwissProtGuideMode::Off {
         bail!(
@@ -3216,7 +3319,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
 
     let phase_start = Instant::now();
-    let unitigs = build_unitigs(solid, args.k, 1);
+    let unitigs = match args.unitig_provider {
+        UnitigProvider::Native => build_unitigs(solid, args.k, 1),
+        UnitigProvider::Ggcat => build_unitigs_with_ggcat(&args, solid)?,
+    };
     phase_timings.build_unitigs_ms = elapsed_ms(phase_start);
 
     let mut output_stats = OutputStats::default();
@@ -3296,6 +3402,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     args.path_graph_fill_unbridged_endpoints,
                     args.path_graph_fill_after_bridge_cover,
                     args.path_graph_fill_reciprocal_best,
+                    args.path_graph_fill_reciprocal_best_width,
                     args.path_graph_fill_max_coverage_ratio,
                     &evidence.pair_links,
                     args.path_graph_fill_min_pair_support,
@@ -3442,6 +3549,14 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     trim_weak_end_bases: args.component_trim_weak_end_bases,
                     trim_weak_end_max_cov_ratio: args.component_trim_weak_end_max_cov_ratio,
                     terminal_extend_edges: args.component_terminal_extend_edges,
+                    terminal_extend_paired: args.component_terminal_extend_paired,
+                    terminal_extend_paired_min_support: args
+                        .component_terminal_extend_paired_min_support,
+                    terminal_extend_paired_min_ratio: args
+                        .component_terminal_extend_paired_min_ratio,
+                    terminal_extend_unitig_seeds: args.component_terminal_extend_unitig_seeds,
+                    terminal_extend_unitig_seed_max_paths: args
+                        .component_terminal_extend_unitig_seed_max_paths,
                     crossover_paths_per_component: args.component_crossover_paths_per_component,
                     crossover_min_length_fraction: args.component_crossover_min_length_fraction,
                     crossover_connector_edges: args.component_crossover_connector_edges,
@@ -3863,6 +3978,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 .as_deref(),
             args.continuous_full_proper_mate_fragment_likelihood
                 || !args.continuous_full_proper_mate_view.is_empty(),
+            args.continuous_full_proper_mate_outer_fragment_span,
             &args.continuous_full_proper_mate_view,
             args.k,
             !args.no_continuous_full_adaptive_read_anchor,
@@ -3881,7 +3997,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             continuous_full_proper_mate_singleton_tip_source2_ladders_enabled(&args),
             continuous_full_final_incumbent_dominant_terminal_variants_enabled(&args),
             args.continuous_full_candidates_out.as_deref(),
-            args.continuous_full_evidence_rescue || !args.no_continuous_full_evidence_rescue,
+            args.continuous_full_evidence_rescue && !args.no_continuous_full_evidence_rescue,
             continuous_full_solid
                 .is_some_and(|stats| stats.decision_reason == "high_distinct_solid_ratio"),
             continuous_full_solid
@@ -4766,6 +4882,12 @@ fn read_terminal_extend_preset_values(
 }
 
 fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
+    if !args.ggcat_memory_gb.is_finite() || args.ggcat_memory_gb <= 0.0 {
+        bail!("--ggcat-memory-gb must be a finite positive value");
+    }
+    if args.ggcat_threads == 0 {
+        bail!("--ggcat-threads must be greater than zero");
+    }
     if args.minimizer_len == 0 || args.minimizer_len > args.k {
         bail!("--minimizer-len must be in 1..=k");
     }
@@ -4786,6 +4908,26 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
     }
     if args.path_score_margin < 0 {
         bail!("--path-score-margin must be non-negative");
+    }
+    if !args.component_terminal_extend_paired_min_ratio.is_finite()
+        || args.component_terminal_extend_paired_min_ratio < 1.0
+    {
+        bail!("--component-terminal-extend-paired-min-ratio must be finite and at least 1.0");
+    }
+    if args.component_terminal_extend_paired
+        && args.component_terminal_extend_paired_min_support == 0
+    {
+        bail!("--component-terminal-extend-paired-min-support must be greater than zero");
+    }
+    if args.component_terminal_extend_unitig_seeds && !args.component_terminal_extend_paired {
+        bail!(
+            "--component-terminal-extend-unitig-seeds requires --component-terminal-extend-paired"
+        );
+    }
+    if args.component_terminal_extend_unitig_seeds
+        && args.component_terminal_extend_unitig_seed_max_paths == 0
+    {
+        bail!("--component-terminal-extend-unitig-seed-max-paths must be greater than zero");
     }
     if !args.path_min_mean_cov.is_finite() || args.path_min_mean_cov < 0.0 {
         bail!("--path-min-mean-cov must be a finite non-negative value");
@@ -6299,6 +6441,147 @@ fn build_unitigs(solid: &impl SolidKmerIndex, k: usize, min_len: usize) -> Vec<U
     unitigs
 }
 
+fn build_unitigs_with_ggcat(args: &AssembleArgs, solid: &SolidKmers) -> Result<Vec<Unitig>> {
+    let graph_path = path_with_suffix(&args.output, ".ggcat-provider.gfa");
+    let temp_dir = path_with_suffix(&args.output, ".ggcat-provider-tmp");
+    if graph_path.exists() {
+        remove_file(&graph_path).with_context(|| {
+            format!(
+                "failed to remove stale GGCAT graph {}",
+                graph_path.display()
+            )
+        })?;
+    }
+    if temp_dir.exists() {
+        remove_dir_all(&temp_dir).with_context(|| {
+            format!(
+                "failed to remove stale GGCAT temporary directory {}",
+                temp_dir.display()
+            )
+        })?;
+    }
+    let mut command = Command::new(&args.ggcat_bin);
+    command
+        .arg("build")
+        .arg("--kmer-length")
+        .arg(args.k.to_string())
+        .arg("--min-multiplicity")
+        .arg(args.min_count.to_string())
+        .arg("--threads-count")
+        .arg(args.ggcat_threads.to_string())
+        .arg("--memory")
+        .arg(args.ggcat_memory_gb.to_string())
+        .arg("--temp-dir")
+        .arg(&temp_dir)
+        .arg("--gfa-v1")
+        .arg("--generate-maximal-unitigs-links")
+        .arg(&args.left);
+    if let Some(right) = &args.right {
+        command.arg(right);
+    }
+    command.arg("--output-file").arg(&graph_path);
+    let status = command.status().with_context(|| {
+        format!(
+            "failed to launch GGCAT unitig provider {}",
+            args.ggcat_bin.display()
+        )
+    })?;
+    if !status.success() {
+        bail!(
+            "GGCAT unitig provider failed with status {status}; graph={}",
+            graph_path.display()
+        );
+    }
+    let unitigs = read_ggcat_gfa_unitigs(&graph_path, solid, args.k)?;
+    if unitigs.is_empty() && !solid.entries.is_empty() {
+        bail!(
+            "GGCAT unitig provider emitted no segments for {} solid k-mers",
+            solid.entries.len()
+        );
+    }
+    if !args.keep_temps {
+        remove_file(&graph_path).ok();
+        remove_dir_all(&temp_dir).ok();
+    }
+    Ok(unitigs)
+}
+
+fn read_ggcat_gfa_unitigs(path: &Path, solid: &SolidKmers, k: usize) -> Result<Vec<Unitig>> {
+    let file = File::open(path)
+        .with_context(|| format!("failed to open GGCAT graph {}", path.display()))?;
+    let mut unitigs = Vec::new();
+    for line in BufReader::new(file).lines() {
+        let line =
+            line.with_context(|| format!("failed to read GGCAT graph {}", path.display()))?;
+        let mut fields = line.split('\t');
+        if fields.next() != Some("S") {
+            continue;
+        }
+        let _name = fields.next();
+        let Some(sequence) = fields.next() else {
+            bail!("malformed GGCAT GFA segment in {}", path.display());
+        };
+        let sequence = sequence.as_bytes().to_ascii_uppercase();
+        if sequence.len() < k {
+            continue;
+        }
+        let sequence = orient_ggcat_unitig(sequence, solid, k);
+        let first_kmer = dna::encode_kmer(&sequence[..k])
+            .with_context(|| format!("non-DNA GGCAT segment in {}", path.display()))?;
+        let last_kmer = dna::encode_kmer(&sequence[sequence.len() - k..])
+            .with_context(|| format!("non-DNA GGCAT segment in {}", path.display()))?;
+        let (coverage_sum, observed_kmers) = directed_ggcat_unitig_coverage(&sequence, solid, k);
+        let kmers = sequence.len() - k + 1;
+        unitigs.push(Unitig {
+            seq: sequence,
+            first_kmer,
+            last_kmer,
+            mean_cov: if observed_kmers == 0 {
+                0.0
+            } else {
+                coverage_sum as f64 / observed_kmers as f64
+            },
+            kmers,
+        });
+    }
+    unitigs.sort_by(|left, right| {
+        right
+            .seq
+            .len()
+            .cmp(&left.seq.len())
+            .then_with(|| right.kmers.cmp(&left.kmers))
+            .then_with(|| left.seq.cmp(&right.seq))
+    });
+    Ok(unitigs)
+}
+
+fn orient_ggcat_unitig(sequence: Vec<u8>, solid: &SolidKmers, k: usize) -> Vec<u8> {
+    let reverse = dna::revcomp(&sequence);
+    let forward_score = directed_ggcat_unitig_coverage(&sequence, solid, k);
+    let reverse_score = directed_ggcat_unitig_coverage(&reverse, solid, k);
+    if reverse_score > forward_score || (reverse_score == forward_score && reverse < sequence) {
+        reverse
+    } else {
+        sequence
+    }
+}
+
+fn directed_ggcat_unitig_coverage(sequence: &[u8], solid: &SolidKmers, k: usize) -> (u64, usize) {
+    let mut coverage_sum = 0_u64;
+    let mut observed = 0_usize;
+    scan_rolling_kmers(sequence, k, |event| {
+        if let Some((kmer, _)) = event {
+            if let Some(count) = solid.count(kmer) {
+                coverage_sum = coverage_sum.saturating_add(count as u64);
+                observed += 1;
+            }
+        }
+        Ok(())
+    })
+    .expect("GGCAT unitig coverage scan is infallible");
+    (coverage_sum, observed)
+}
+
 #[cfg(test)]
 pub(crate) fn build_unitig_sequences_from_kmer_counts(
     counts: &HashMap<u64, u32>,
@@ -7383,6 +7666,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "path_graph_fill_reciprocal_best\t{}",
             paths.graph_fill_reciprocal_best
+        )?;
+        writeln!(
+            writer,
+            "path_graph_fill_reciprocal_best_width\t{}",
+            args.path_graph_fill_reciprocal_best_width
         )?;
         writeln!(
             writer,
@@ -9707,6 +9995,31 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_terminal_extend_paired\t{}",
+            args.component_terminal_extend_paired
+        )?;
+        writeln!(
+            writer,
+            "component_path_terminal_extend_paired_min_support\t{}",
+            args.component_terminal_extend_paired_min_support
+        )?;
+        writeln!(
+            writer,
+            "component_path_terminal_extend_paired_min_ratio\t{:.3}",
+            args.component_terminal_extend_paired_min_ratio
+        )?;
+        writeln!(
+            writer,
+            "component_path_terminal_extend_unitig_seeds\t{}",
+            args.component_terminal_extend_unitig_seeds
+        )?;
+        writeln!(
+            writer,
+            "component_path_terminal_extend_unitig_seed_max_paths\t{}",
+            args.component_terminal_extend_unitig_seed_max_paths
+        )?;
+        writeln!(
+            writer,
             "component_path_crossover_paths_per_component\t{}",
             paths.crossover_paths_per_component
         )?;
@@ -10227,6 +10540,7 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         writeln!(writer, "component_path_max_len\t{}", paths.max_len)?;
     }
     writeln!(writer, "solid_graph\tcompact_sorted")?;
+    writeln!(writer, "unitig_provider\t{:?}", args.unitig_provider)?;
     writeln!(writer, "edge_state\tcompact_outgoing_bitset")?;
     writeln!(writer, "minimizer_len\t{}", args.minimizer_len)?;
     writeln!(writer, "buckets\t{}", args.buckets)?;
@@ -10672,6 +10986,7 @@ fn infer_transcript_paths(
         graph_fill_unbridged_endpoints,
         graph_fill_after_bridge_cover,
         false,
+        1,
         graph_fill_max_coverage_ratio,
         pair_links,
         graph_fill_min_pair_support,
@@ -10690,6 +11005,7 @@ fn infer_transcript_paths_with_graph_fill_reciprocal_best(
     graph_fill_unbridged_endpoints: bool,
     graph_fill_after_bridge_cover: bool,
     graph_fill_reciprocal_best: bool,
+    graph_fill_reciprocal_best_width: usize,
     graph_fill_max_coverage_ratio: f64,
     pair_links: &HashMap<(usize, usize), u32>,
     graph_fill_min_pair_support: u32,
@@ -10703,6 +11019,7 @@ fn infer_transcript_paths_with_graph_fill_reciprocal_best(
         fill_graph && !graph_fill_after_bridge_cover,
         graph_fill_unbridged_endpoints,
         graph_fill_reciprocal_best,
+        graph_fill_reciprocal_best_width,
         graph_fill_max_coverage_ratio,
         pair_links,
         graph_fill_min_pair_support,
@@ -10728,8 +11045,17 @@ fn infer_transcript_paths_with_graph_fill_reciprocal_best(
         | PathMode::Adaptive => {}
     }
     let mut retained_candidate_edges = candidates.len();
-    sort_path_candidates(&mut candidates, unitigs, mode, graph_fill_pair_span_bonus);
     let mut retained_candidates = candidates.clone();
+    if graph_fill_reciprocal_best && graph_fill_reciprocal_best_width > 1 {
+        retain_reciprocal_best_graph_fill_candidates(
+            &mut candidates,
+            unitigs,
+            mode,
+            graph_fill_pair_span_bonus,
+            1,
+        );
+    }
+    sort_path_candidates(&mut candidates, unitigs, mode, graph_fill_pair_span_bonus);
 
     let mut outgoing: Vec<Option<PathEdge>> = vec![None; unitigs.len()];
     let mut incoming: Vec<Option<PathEdge>> = vec![None; unitigs.len()];
@@ -10746,6 +11072,7 @@ fn infer_transcript_paths_with_graph_fill_reciprocal_best(
             mode,
             pair_links,
             graph_fill_reciprocal_best,
+            graph_fill_reciprocal_best_width,
             graph_fill_min_pair_support,
             graph_fill_pair_span_bonus,
             &outgoing,
@@ -10863,6 +11190,7 @@ fn build_path_candidates(
     fill_graph: bool,
     graph_fill_unbridged_endpoints: bool,
     graph_fill_reciprocal_best: bool,
+    graph_fill_reciprocal_best_width: usize,
     graph_fill_max_coverage_ratio: f64,
     pair_links: &HashMap<(usize, usize), u32>,
     graph_fill_min_pair_support: u32,
@@ -10893,6 +11221,7 @@ fn build_path_candidates(
             min_support,
             graph_fill_unbridged_endpoints,
             graph_fill_reciprocal_best,
+            graph_fill_reciprocal_best_width,
             graph_fill_max_coverage_ratio,
             mode,
             pair_links,
@@ -10910,6 +11239,7 @@ fn add_graph_fill_candidates(
     min_support: u32,
     graph_fill_unbridged_endpoints: bool,
     graph_fill_reciprocal_best: bool,
+    graph_fill_reciprocal_best_width: usize,
     graph_fill_max_coverage_ratio: f64,
     mode: PathMode,
     pair_links: &HashMap<(usize, usize), u32>,
@@ -10932,6 +11262,7 @@ fn add_graph_fill_candidates(
         mode,
         pair_links,
         graph_fill_reciprocal_best,
+        graph_fill_reciprocal_best_width,
         graph_fill_min_pair_support,
         graph_fill_pair_span_bonus,
         candidates,
@@ -10951,6 +11282,7 @@ fn add_graph_fill_candidates_after_bridge_cover(
     mode: PathMode,
     pair_links: &HashMap<(usize, usize), u32>,
     graph_fill_reciprocal_best: bool,
+    graph_fill_reciprocal_best_width: usize,
     graph_fill_min_pair_support: u32,
     graph_fill_pair_span_bonus: usize,
     outgoing: &[Option<PathEdge>],
@@ -10966,6 +11298,7 @@ fn add_graph_fill_candidates_after_bridge_cover(
         mode,
         pair_links,
         graph_fill_reciprocal_best,
+        graph_fill_reciprocal_best_width,
         graph_fill_min_pair_support,
         graph_fill_pair_span_bonus,
         candidates,
@@ -10982,6 +11315,7 @@ fn add_graph_fill_candidates_with_endpoint_filter<F>(
     mode: PathMode,
     pair_links: &HashMap<(usize, usize), u32>,
     graph_fill_reciprocal_best: bool,
+    graph_fill_reciprocal_best_width: usize,
     graph_fill_min_pair_support: u32,
     graph_fill_pair_span_bonus: usize,
     candidates: &mut Vec<PathCandidate>,
@@ -11045,6 +11379,7 @@ fn add_graph_fill_candidates_with_endpoint_filter<F>(
             unitigs,
             mode,
             graph_fill_pair_span_bonus,
+            graph_fill_reciprocal_best_width,
         );
         candidates.extend(graph_fill_candidates);
     }
@@ -11168,35 +11503,35 @@ fn retain_reciprocal_best_graph_fill_candidates(
     unitigs: &[Unitig],
     mode: PathMode,
     graph_fill_pair_span_bonus: usize,
+    width: usize,
 ) {
-    let mut best_outgoing = vec![None; unitigs.len()];
-    let mut best_incoming = vec![None; unitigs.len()];
+    let width = width.max(1);
+    let mut best_outgoing = vec![Vec::<usize>::new(); unitigs.len()];
+    let mut best_incoming = vec![Vec::<usize>::new(); unitigs.len()];
     for (idx, candidate) in candidates.iter().enumerate() {
         if !candidate.graph_fill {
             continue;
         }
-        update_best_path_candidate(
-            &mut best_outgoing[candidate.from],
-            idx,
-            candidates,
-            unitigs,
-            mode,
-            graph_fill_pair_span_bonus,
-        );
-        update_best_path_candidate(
-            &mut best_incoming[candidate.to],
-            idx,
-            candidates,
-            unitigs,
-            mode,
-            graph_fill_pair_span_bonus,
-        );
+        best_outgoing[candidate.from].push(idx);
+        best_incoming[candidate.to].push(idx);
+    }
+    for indexes in best_outgoing.iter_mut().chain(best_incoming.iter_mut()) {
+        indexes.sort_by(|&left, &right| {
+            compare_path_candidates(
+                &candidates[left],
+                &candidates[right],
+                unitigs,
+                mode,
+                graph_fill_pair_span_bonus,
+            )
+        });
+        indexes.truncate(width);
     }
     let mut keep = vec![true; candidates.len()];
     for (idx, candidate) in candidates.iter().enumerate() {
         if candidate.graph_fill {
-            keep[idx] = best_outgoing[candidate.from] == Some(idx)
-                && best_incoming[candidate.to] == Some(idx);
+            keep[idx] = best_outgoing[candidate.from].contains(&idx)
+                && best_incoming[candidate.to].contains(&idx);
         }
     }
     let mut idx = 0_usize;
@@ -11205,30 +11540,6 @@ fn retain_reciprocal_best_graph_fill_candidates(
         idx += 1;
         retain
     });
-}
-
-fn update_best_path_candidate(
-    slot: &mut Option<usize>,
-    idx: usize,
-    candidates: &[PathCandidate],
-    unitigs: &[Unitig],
-    mode: PathMode,
-    graph_fill_pair_span_bonus: usize,
-) {
-    let Some(current) = *slot else {
-        *slot = Some(idx);
-        return;
-    };
-    if compare_path_candidates(
-        &candidates[idx],
-        &candidates[current],
-        unitigs,
-        mode,
-        graph_fill_pair_span_bonus,
-    ) == Ordering::Less
-    {
-        *slot = Some(idx);
-    }
 }
 
 fn graph_fill_pair_rank_bonus(candidate: &PathCandidate, bonus_per_pair: usize) -> usize {
@@ -29538,6 +29849,9 @@ fn infer_component_paths(
             component_of: &components.component_of,
             pair_links,
             max_edges_per_side: config.terminal_extend_edges,
+            paired: config.terminal_extend_paired,
+            paired_min_support: config.terminal_extend_paired_min_support,
+            paired_min_ratio: config.terminal_extend_paired_min_ratio,
         };
         let mut extended_paths = Vec::with_capacity(paths.len());
         for path in paths {
@@ -29548,6 +29862,60 @@ fn infer_component_paths(
                 terminal_extension_edges += extension_edges;
             }
             extended_paths.push(extended_path);
+        }
+        if config.terminal_extend_unitig_seeds {
+            let mut pair_seed_support = HashMap::<usize, u32>::new();
+            for (&(from, to), &support) in pair_links
+                .iter()
+                .filter(|(_, support)| **support >= config.terminal_extend_paired_min_support)
+            {
+                for unitig_id in [from, to] {
+                    let total = pair_seed_support.entry(unitig_id).or_default();
+                    *total = total.saturating_add(support);
+                }
+            }
+            let mut pair_seed_unitigs = pair_seed_support
+                .into_iter()
+                .filter(|(unitig_id, _)| {
+                    adjacency[*unitig_id].len() > 1 || reverse_adjacency[*unitig_id].len() > 1
+                })
+                .collect::<Vec<_>>();
+            pair_seed_unitigs.sort_by(|(left_id, left_support), (right_id, right_support)| {
+                right_support
+                    .cmp(left_support)
+                    .then_with(|| {
+                        unitigs[*right_id]
+                            .seq
+                            .len()
+                            .cmp(&unitigs[*left_id].seq.len())
+                    })
+                    .then_with(|| left_id.cmp(right_id))
+            });
+            pair_seed_unitigs.truncate(config.terminal_extend_unitig_seed_max_paths);
+            let mut seen = extended_paths
+                .iter()
+                .map(|path| path.unitigs.clone())
+                .collect::<HashSet<_>>();
+            for (unitig_id, _) in pair_seed_unitigs {
+                let seed = TranscriptPath {
+                    unitigs: vec![unitig_id],
+                    min_bridge_support: 0,
+                    bridge_support_sum: 0,
+                    graph_fill_edges: 0,
+                };
+                let (extended_path, extension_edges) =
+                    terminal_extend_component_path(seed, extend_context);
+                if extension_edges == 0
+                    || build_path_sequence(&extended_path, unitigs, config.k).len()
+                        < config.min_seed_len
+                    || !seen.insert(extended_path.unitigs.clone())
+                {
+                    continue;
+                }
+                terminal_extended_paths += 1;
+                terminal_extension_edges += extension_edges;
+                extended_paths.push(extended_path);
+            }
         }
         paths = extended_paths;
     }
@@ -32001,6 +32369,9 @@ struct ComponentTerminalExtendContext<'a> {
     component_of: &'a [usize],
     pair_links: &'a HashMap<(usize, usize), u32>,
     max_edges_per_side: usize,
+    paired: bool,
+    paired_min_support: u32,
+    paired_min_ratio: f64,
 }
 
 fn reverse_component_adjacency(
@@ -32039,7 +32410,8 @@ fn terminal_extend_component_path(
 
     for _ in 0..context.max_edges_per_side {
         let first = unitigs[0];
-        let Some(candidate) = unique_terminal_predecessor(first, component_id, &used, context)
+        let Some(candidate) =
+            terminal_predecessor_candidate(first, &unitigs, component_id, &used, context)
         else {
             break;
         };
@@ -32050,7 +32422,9 @@ fn terminal_extend_component_path(
 
     for _ in 0..context.max_edges_per_side {
         let last = *unitigs.last().unwrap();
-        let Some(candidate) = unique_terminal_successor(last, component_id, &used, context) else {
+        let Some(candidate) =
+            terminal_successor_candidate(last, &unitigs, component_id, &used, context)
+        else {
             break;
         };
         unitigs.push(candidate.to);
@@ -32070,60 +32444,93 @@ fn terminal_extend_component_path(
     }
 }
 
-fn unique_terminal_predecessor(
+fn terminal_predecessor_candidate(
     current: usize,
+    path: &[usize],
     component_id: usize,
     used: &HashSet<usize>,
     context: ComponentTerminalExtendContext<'_>,
 ) -> Option<PathCandidate> {
-    unique_terminal_candidate(
+    terminal_candidate(
         context.reverse_adjacency.get(current)?.iter(),
         |candidate| candidate.from,
+        |candidate| {
+            path.iter()
+                .take(64)
+                .filter_map(|&following| context.pair_links.get(&(candidate.from, following)))
+                .copied()
+                .sum()
+        },
         component_id,
         used,
-        context.component_of,
+        context,
     )
 }
 
-fn unique_terminal_successor(
+fn terminal_successor_candidate(
     current: usize,
+    path: &[usize],
     component_id: usize,
     used: &HashSet<usize>,
     context: ComponentTerminalExtendContext<'_>,
 ) -> Option<PathCandidate> {
-    unique_terminal_candidate(
+    terminal_candidate(
         context.adjacency.get(current)?.iter(),
         |candidate| candidate.to,
+        |candidate| {
+            path.iter()
+                .rev()
+                .take(64)
+                .filter_map(|&previous| context.pair_links.get(&(previous, candidate.to)))
+                .copied()
+                .sum()
+        },
         component_id,
         used,
-        context.component_of,
+        context,
     )
 }
 
-fn unique_terminal_candidate<'a, I, F>(
+fn terminal_candidate<'a, I, F, S>(
     candidates: I,
     endpoint: F,
+    pair_support: S,
     component_id: usize,
     used: &HashSet<usize>,
-    component_of: &[usize],
+    context: ComponentTerminalExtendContext<'_>,
 ) -> Option<PathCandidate>
 where
     I: Iterator<Item = &'a PathCandidate>,
     F: Fn(&PathCandidate) -> usize,
+    S: Fn(&PathCandidate) -> u32,
 {
-    let mut matches = candidates.filter(|candidate| {
-        let terminal = endpoint(candidate);
-        !used.contains(&terminal)
-            && component_of
-                .get(terminal)
-                .is_some_and(|&candidate_component| candidate_component == component_id)
-    });
-    let candidate = matches.next()?.clone();
-    if matches.next().is_none() {
-        Some(candidate)
-    } else {
-        None
+    let mut matches = candidates
+        .filter(|candidate| {
+            let terminal = endpoint(candidate);
+            !used.contains(&terminal)
+                && context
+                    .component_of
+                    .get(terminal)
+                    .is_some_and(|&candidate_component| candidate_component == component_id)
+        })
+        .collect::<Vec<_>>();
+    if matches.len() == 1 {
+        return matches.pop().cloned();
     }
+    if matches.is_empty() || !context.paired {
+        return None;
+    }
+    matches.sort_by(|left, right| {
+        pair_support(right)
+            .cmp(&pair_support(left))
+            .then_with(|| right.support.cmp(&left.support))
+            .then_with(|| endpoint(left).cmp(&endpoint(right)))
+    });
+    let winner_support = pair_support(matches[0]);
+    let runner_support = pair_support(matches[1]);
+    let ratio_passes = runner_support == 0
+        || f64::from(winner_support) >= context.paired_min_ratio * f64::from(runner_support);
+    (winner_support >= context.paired_min_support && ratio_passes).then(|| matches[0].clone())
 }
 
 #[derive(Clone, Copy)]
@@ -39037,6 +39444,55 @@ mod tests {
     }
 
     #[test]
+    fn ggcat_unitig_orientation_follows_directed_read_counts() {
+        let k = 5;
+        let transcript = b"ACGTTGCAAGTC";
+        let reverse = dna::revcomp(transcript);
+        let solid = SolidKmers::from_unsorted(
+            transcript
+                .windows(k)
+                .map(|window| (dna::encode_kmer(window).unwrap(), 7))
+                .collect(),
+        );
+
+        assert_eq!(orient_ggcat_unitig(reverse, &solid, k), transcript);
+    }
+
+    #[test]
+    fn ggcat_gfa_reader_ignores_links_and_recovers_coverage() {
+        let k = 5;
+        let transcript = b"ACGTTGCAAGTC";
+        let reverse = dna::revcomp(transcript);
+        let solid = SolidKmers::from_unsorted(
+            transcript
+                .windows(k)
+                .map(|window| (dna::encode_kmer(window).unwrap(), 7))
+                .collect(),
+        );
+        let path = std::env::temp_dir().join(format!(
+            "mintx_ggcat_gfa_test_{}_{}.gfa",
+            std::process::id(),
+            hash64(transcript.len() as u64)
+        ));
+        std::fs::write(
+            &path,
+            format!(
+                "H\tVN:Z:1.0\nS\t0\t{}\nL\t0\t+\t0\t+\t4M\n",
+                std::str::from_utf8(&reverse).unwrap()
+            ),
+        )
+        .unwrap();
+
+        let unitigs = read_ggcat_gfa_unitigs(&path, &solid, k).unwrap();
+
+        std::fs::remove_file(path).ok();
+        assert_eq!(unitigs.len(), 1);
+        assert_eq!(unitigs[0].seq, transcript);
+        assert_eq!(unitigs[0].mean_cov, 7.0);
+        assert_eq!(unitigs[0].kmers, transcript.len() - k + 1);
+    }
+
+    #[test]
     fn gfa_writer_emits_segments() {
         let k = 5;
         let seq = b"ACGTTGCAAGTC";
@@ -43451,6 +43907,24 @@ mod tests {
             false,
             false,
             true,
+            1,
+            0.0,
+            &HashMap::new(),
+            0,
+            0,
+        );
+        let reciprocal_width_two = infer_transcript_paths_with_graph_fill_reciprocal_best(
+            &unitigs,
+            &bridges,
+            2,
+            PathMode::BridgeSpan,
+            1000,
+            0,
+            true,
+            false,
+            false,
+            true,
+            2,
             0.0,
             &HashMap::new(),
             0,
@@ -43459,6 +43933,7 @@ mod tests {
 
         assert_eq!(all.graph_fill_candidate_edges, 2);
         assert_eq!(reciprocal.graph_fill_candidate_edges, 1);
+        assert_eq!(reciprocal_width_two.graph_fill_candidate_edges, 2);
         assert!(reciprocal
             .retained_candidates
             .iter()
@@ -43751,6 +44226,11 @@ mod tests {
                 trim_weak_end_bases: 0,
                 trim_weak_end_max_cov_ratio: 0.55,
                 terminal_extend_edges: 0,
+                terminal_extend_paired: false,
+                terminal_extend_paired_min_support: 1,
+                terminal_extend_paired_min_ratio: 1.5,
+                terminal_extend_unitig_seeds: false,
+                terminal_extend_unitig_seed_max_paths: 256,
                 crossover_paths_per_component: 0,
                 crossover_min_length_fraction: 0.0,
                 crossover_connector_edges: 0,
@@ -43821,6 +44301,9 @@ mod tests {
                 component_of: &components.component_of,
                 pair_links: &pair_links,
                 max_edges_per_side: 4,
+                paired: false,
+                paired_min_support: 1,
+                paired_min_ratio: 1.5,
             },
         );
 
@@ -43858,11 +44341,50 @@ mod tests {
                 component_of: &components.component_of,
                 pair_links: &pair_links,
                 max_edges_per_side: 4,
+                paired: false,
+                paired_min_support: 1,
+                paired_min_ratio: 1.5,
             },
         );
 
         assert_eq!(extension_edges, 0);
         assert_eq!(extended.unitigs, vec![1]);
+    }
+
+    #[test]
+    fn component_terminal_extension_uses_dominant_paired_branch() {
+        let candidates = vec![
+            test_candidate(0, 1, 7, false),
+            test_candidate(1, 2, 7, false),
+            test_candidate(1, 3, 7, false),
+        ];
+        let components = build_candidate_components(4, &candidates);
+        let adjacency = component_adjacency(4, &candidates);
+        let reverse_adjacency = reverse_component_adjacency(4, &adjacency);
+        let pair_links = HashMap::from([((0, 2), 6), ((0, 3), 2)]);
+        let path = TranscriptPath {
+            unitigs: vec![0, 1],
+            min_bridge_support: 7,
+            bridge_support_sum: 7,
+            graph_fill_edges: 0,
+        };
+
+        let (extended, extension_edges) = terminal_extend_component_path(
+            path,
+            ComponentTerminalExtendContext {
+                adjacency: &adjacency,
+                reverse_adjacency: &reverse_adjacency,
+                component_of: &components.component_of,
+                pair_links: &pair_links,
+                max_edges_per_side: 1,
+                paired: true,
+                paired_min_support: 3,
+                paired_min_ratio: 2.0,
+            },
+        );
+
+        assert_eq!(extension_edges, 1);
+        assert_eq!(extended.unitigs, vec![0, 1, 2]);
     }
 
     #[test]
@@ -49930,11 +50452,17 @@ mod tests {
             left: PathBuf::from("left.fq"),
             right: None,
             k,
+            keep_requested_k: false,
             min_count: 1,
+            keep_requested_min_count: false,
             no_continuous_full_adaptive_solid: false,
             min_len: 1,
             min_path_len: 0,
             counter: CounterMode::Bucket,
+            unitig_provider: UnitigProvider::Native,
+            ggcat_bin: PathBuf::from("ggcat"),
+            ggcat_memory_gb: 1.0,
+            ggcat_threads: 1,
             minimizer_len: 3,
             buckets: 1,
             work_dir: temp_dir.clone(),
@@ -49968,6 +50496,7 @@ mod tests {
             no_continuous_full_evidence_rescue: false,
             continuous_full_proper_mate_span_diagnostics_out: None,
             continuous_full_proper_mate_fragment_likelihood: false,
+            continuous_full_proper_mate_outer_fragment_span: false,
             continuous_full_proper_mate_view: Vec::new(),
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
@@ -50069,12 +50598,14 @@ mod tests {
             path_graph_fill_unbridged_endpoints: false,
             path_graph_fill_after_bridge_cover: false,
             path_graph_fill_reciprocal_best: false,
+            path_graph_fill_reciprocal_best_width: 1,
             path_graph_fill_max_coverage_ratio: 0.0,
             path_graph_fill_min_pair_support: 0,
             path_graph_fill_pair_span_bonus: 0,
             junction_min_bridge_support: 3,
             junction_min_len: 0,
             component_paths_per_component: 3,
+            component_paths_per_component_override: None,
             component_beam: 64,
             component_max_edges: 0,
             component_expand_branch_points: 16,
@@ -50118,6 +50649,7 @@ mod tests {
             component_read_terminal_extend: false,
             component_read_terminal_extend_direction: ReadTerminalExtendDirection::Prefix,
             component_read_terminal_extend_select: ReadTerminalExtendSelectMode::Overlap,
+            component_read_terminal_extend_select_override: None,
             component_read_terminal_extend_k: 25,
             component_read_terminal_extend_min_anchor: 35,
             component_read_terminal_extend_max_overlap: 140,
@@ -50256,7 +50788,14 @@ mod tests {
             component_bubble_merge_min_novel_kmers: 20,
             component_bubble_merge_max_patches: 8,
             component_terminal_extend_edges: 0,
+            component_terminal_extend_edges_override: None,
+            component_terminal_extend_paired: false,
+            component_terminal_extend_paired_min_support: 1,
+            component_terminal_extend_paired_min_ratio: 1.5,
+            component_terminal_extend_unitig_seeds: false,
+            component_terminal_extend_unitig_seed_max_paths: 256,
             component_crossover_paths_per_component: 0,
+            component_crossover_paths_per_component_override: None,
             component_crossover_min_length_fraction: 0.0,
             component_crossover_connector_edges: 0,
             component_crossover_connector_min_support: 0,
@@ -50289,11 +50828,17 @@ mod tests {
             left: PathBuf::from("left.fq"),
             right: None,
             k,
+            keep_requested_k: false,
             min_count: 1,
+            keep_requested_min_count: false,
             no_continuous_full_adaptive_solid: false,
             min_len: 1,
             min_path_len: 0,
             counter: CounterMode::Bucket,
+            unitig_provider: UnitigProvider::Native,
+            ggcat_bin: PathBuf::from("ggcat"),
+            ggcat_memory_gb: 1.0,
+            ggcat_threads: 1,
             minimizer_len: 3,
             buckets: 1,
             work_dir: temp_dir.clone(),
@@ -50327,6 +50872,7 @@ mod tests {
             no_continuous_full_evidence_rescue: false,
             continuous_full_proper_mate_span_diagnostics_out: None,
             continuous_full_proper_mate_fragment_likelihood: false,
+            continuous_full_proper_mate_outer_fragment_span: false,
             continuous_full_proper_mate_view: Vec::new(),
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
@@ -50428,12 +50974,14 @@ mod tests {
             path_graph_fill_unbridged_endpoints: false,
             path_graph_fill_after_bridge_cover: false,
             path_graph_fill_reciprocal_best: false,
+            path_graph_fill_reciprocal_best_width: 1,
             path_graph_fill_max_coverage_ratio: 0.0,
             path_graph_fill_min_pair_support: 0,
             path_graph_fill_pair_span_bonus: 0,
             junction_min_bridge_support: 3,
             junction_min_len: 0,
             component_paths_per_component: 3,
+            component_paths_per_component_override: None,
             component_beam: 64,
             component_max_edges: 0,
             component_expand_branch_points: 16,
@@ -50477,6 +51025,7 @@ mod tests {
             component_read_terminal_extend: false,
             component_read_terminal_extend_direction: ReadTerminalExtendDirection::Prefix,
             component_read_terminal_extend_select: ReadTerminalExtendSelectMode::Overlap,
+            component_read_terminal_extend_select_override: None,
             component_read_terminal_extend_k: 25,
             component_read_terminal_extend_min_anchor: 35,
             component_read_terminal_extend_max_overlap: 140,
@@ -50615,7 +51164,14 @@ mod tests {
             component_bubble_merge_min_novel_kmers: 20,
             component_bubble_merge_max_patches: 8,
             component_terminal_extend_edges: 0,
+            component_terminal_extend_edges_override: None,
+            component_terminal_extend_paired: false,
+            component_terminal_extend_paired_min_support: 1,
+            component_terminal_extend_paired_min_ratio: 1.5,
+            component_terminal_extend_unitig_seeds: false,
+            component_terminal_extend_unitig_seed_max_paths: 256,
             component_crossover_paths_per_component: 0,
+            component_crossover_paths_per_component_override: None,
             component_crossover_min_length_fraction: 0.0,
             component_crossover_connector_edges: 0,
             component_crossover_connector_min_support: 0,
@@ -50662,11 +51218,17 @@ mod tests {
             left: PathBuf::from("left.fq"),
             right: None,
             k,
+            keep_requested_k: false,
             min_count: 1,
+            keep_requested_min_count: false,
             no_continuous_full_adaptive_solid: false,
             min_len: 1,
             min_path_len: 0,
             counter: CounterMode::Bucket,
+            unitig_provider: UnitigProvider::Native,
+            ggcat_bin: PathBuf::from("ggcat"),
+            ggcat_memory_gb: 1.0,
+            ggcat_threads: 1,
             minimizer_len: 3,
             buckets: 1,
             work_dir: temp_dir.clone(),
@@ -50700,6 +51262,7 @@ mod tests {
             no_continuous_full_evidence_rescue: false,
             continuous_full_proper_mate_span_diagnostics_out: None,
             continuous_full_proper_mate_fragment_likelihood: false,
+            continuous_full_proper_mate_outer_fragment_span: false,
             continuous_full_proper_mate_view: Vec::new(),
             no_continuous_full_high_error_terminal_extension: false,
             report: None,
@@ -50801,12 +51364,14 @@ mod tests {
             path_graph_fill_unbridged_endpoints: false,
             path_graph_fill_after_bridge_cover: false,
             path_graph_fill_reciprocal_best: false,
+            path_graph_fill_reciprocal_best_width: 1,
             path_graph_fill_max_coverage_ratio: 0.0,
             path_graph_fill_min_pair_support: 0,
             path_graph_fill_pair_span_bonus: 0,
             junction_min_bridge_support: 3,
             junction_min_len: 0,
             component_paths_per_component: 3,
+            component_paths_per_component_override: None,
             component_beam: 64,
             component_max_edges: 0,
             component_expand_branch_points: 16,
@@ -50850,6 +51415,7 @@ mod tests {
             component_read_terminal_extend: false,
             component_read_terminal_extend_direction: ReadTerminalExtendDirection::Prefix,
             component_read_terminal_extend_select: ReadTerminalExtendSelectMode::Overlap,
+            component_read_terminal_extend_select_override: None,
             component_read_terminal_extend_k: 25,
             component_read_terminal_extend_min_anchor: 35,
             component_read_terminal_extend_max_overlap: 140,
@@ -50988,7 +51554,14 @@ mod tests {
             component_bubble_merge_min_novel_kmers: 20,
             component_bubble_merge_max_patches: 8,
             component_terminal_extend_edges: 0,
+            component_terminal_extend_edges_override: None,
+            component_terminal_extend_paired: false,
+            component_terminal_extend_paired_min_support: 1,
+            component_terminal_extend_paired_min_ratio: 1.5,
+            component_terminal_extend_unitig_seeds: false,
+            component_terminal_extend_unitig_seed_max_paths: 256,
             component_crossover_paths_per_component: 0,
+            component_crossover_paths_per_component_override: None,
             component_crossover_min_length_fraction: 0.0,
             component_crossover_connector_edges: 0,
             component_crossover_connector_min_support: 0,
