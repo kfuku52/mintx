@@ -164,6 +164,61 @@ dependencies = [
  "anyhow",
  "clap",
  "flate2",
+ "mintx-v2",
+]
+
+[[package]]
+name = "mintx-cdbg"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mintx-kmer",
+]
+
+[[package]]
+name = "mintx-evidence"
+version = "0.1.0"
+dependencies = [
+ "mintx-cdbg",
+ "mintx-kmer",
+]
+
+[[package]]
+name = "mintx-infer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mintx-cdbg",
+ "mintx-evidence",
+ "mintx-kmer",
+]
+
+[[package]]
+name = "mintx-io"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+]
+
+[[package]]
+name = "mintx-kmer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
+name = "mintx-v2"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "mintx-cdbg",
+ "mintx-evidence",
+ "mintx-infer",
+ "mintx-io",
+ "mintx-kmer",
 ]
 
 [[package]]

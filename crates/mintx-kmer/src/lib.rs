@@ -1,0 +1,1623 @@
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
+use std::fs::{create_dir_all, remove_dir_all, remove_file, File};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::mem::size_of;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{bail, Context, Result};
+
+pub const MAX_K: usize = 63;
+const NARROW_OBSERVATION_BYTES: usize = 9;
+const COMPACT_OBSERVATION_BYTES: usize = 8;
+const WIDE_OBSERVATION_BYTES: usize = 17;
+const AGGREGATE_BYTES: usize = 32;
+const ANCHOR_EVIDENCE_TAG: u8 = 1 << 7;
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Canonical {
+    pub bits: u128,
+    pub forward: bool,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct KmerCount {
+    pub bits: u128,
+    pub count: u32,
+    pub quality_sum: u64,
+    pub anchor_count: u32,
+}
+
+impl KmerCount {
+    pub fn mean_quality(self) -> f64 {
+        self.quality_sum as f64 / self.count.max(1) as f64
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Spectrum {
+    pub entries: Vec<KmerCount>,
+    pub observations: u64,
+    pub invalid_windows: u64,
+    pub temporary_bytes: u64,
+}
+
+impl Spectrum {
+    pub fn find(&self, bits: u128) -> Option<KmerCount> {
+        self.entries
+            .binary_search_by_key(&bits, |entry| entry.bits)
+            .ok()
+            .map(|index| self.entries[index])
+    }
+}
+
+#[derive(Debug)]
+enum ExactKeyTable {
+    Narrow {
+        keys: Vec<u64>,
+        occupied: Vec<u64>,
+        mask: usize,
+    },
+    Wide {
+        keys: Vec<u128>,
+        occupied: Vec<u64>,
+        mask: usize,
+    },
+}
+
+/// Compact exact membership table used during spectral read correction.
+#[derive(Debug)]
+pub struct ExactKmerSet {
+    k: usize,
+    table: ExactKeyTable,
+}
+
+impl ExactKmerSet {
+    pub fn from_spectrum(spectrum: &Spectrum, k: usize) -> Result<Self> {
+        validate_k(k)?;
+        let mut capacity = 8_usize;
+        while capacity.saturating_mul(7) / 10 < spectrum.entries.len() {
+            capacity = capacity
+                .checked_mul(2)
+                .ok_or_else(|| anyhow::anyhow!("exact k-mer membership table is too large"))?;
+        }
+        let occupied = vec![0_u64; capacity.div_ceil(64)];
+        let table = if k <= 32 {
+            let mut keys = vec![0_u64; capacity];
+            let mut occupied = occupied;
+            for entry in &spectrum.entries {
+                insert_narrow(&mut keys, &mut occupied, entry.bits as u64);
+            }
+            ExactKeyTable::Narrow {
+                keys,
+                occupied,
+                mask: capacity - 1,
+            }
+        } else {
+            let mut keys = vec![0_u128; capacity];
+            let mut occupied = occupied;
+            for entry in &spectrum.entries {
+                insert_wide(&mut keys, &mut occupied, entry.bits);
+            }
+            ExactKeyTable::Wide {
+                keys,
+                occupied,
+                mask: capacity - 1,
+            }
+        };
+        Ok(Self { k, table })
+    }
+
+    pub fn contains(&self, bits: u128) -> bool {
+        match &self.table {
+            ExactKeyTable::Narrow {
+                keys,
+                occupied,
+                mask,
+            } => contains_narrow(keys, occupied, *mask, bits as u64),
+            ExactKeyTable::Wide {
+                keys,
+                occupied,
+                mask,
+            } => contains_wide(keys, occupied, *mask, bits),
+        }
+    }
+
+    pub fn memory_bytes(&self) -> usize {
+        match &self.table {
+            ExactKeyTable::Narrow { keys, occupied, .. } => {
+                keys.capacity() * size_of::<u64>() + occupied.capacity() * size_of::<u64>()
+            }
+            ExactKeyTable::Wide { keys, occupied, .. } => {
+                keys.capacity() * size_of::<u128>() + occupied.capacity() * size_of::<u64>()
+            }
+        }
+    }
+
+    pub fn k(&self) -> usize {
+        self.k
+    }
+}
+
+fn insert_narrow(keys: &mut [u64], occupied: &mut [u64], key: u64) {
+    let mask = keys.len() - 1;
+    let mut slot = hash_bits(key as u128) & mask;
+    loop {
+        if !occupied_at(occupied, slot) {
+            keys[slot] = key;
+            set_occupied(occupied, slot);
+            return;
+        }
+        if keys[slot] == key {
+            return;
+        }
+        slot = (slot + 1) & mask;
+    }
+}
+
+fn insert_wide(keys: &mut [u128], occupied: &mut [u64], key: u128) {
+    let mask = keys.len() - 1;
+    let mut slot = hash_bits(key) & mask;
+    loop {
+        if !occupied_at(occupied, slot) {
+            keys[slot] = key;
+            set_occupied(occupied, slot);
+            return;
+        }
+        if keys[slot] == key {
+            return;
+        }
+        slot = (slot + 1) & mask;
+    }
+}
+
+fn contains_narrow(keys: &[u64], occupied: &[u64], mask: usize, key: u64) -> bool {
+    let mut slot = hash_bits(key as u128) & mask;
+    loop {
+        if !occupied_at(occupied, slot) {
+            return false;
+        }
+        if keys[slot] == key {
+            return true;
+        }
+        slot = (slot + 1) & mask;
+    }
+}
+
+fn contains_wide(keys: &[u128], occupied: &[u64], mask: usize, key: u128) -> bool {
+    let mut slot = hash_bits(key) & mask;
+    loop {
+        if !occupied_at(occupied, slot) {
+            return false;
+        }
+        if keys[slot] == key {
+            return true;
+        }
+        slot = (slot + 1) & mask;
+    }
+}
+
+fn hash_bits(bits: u128) -> usize {
+    let mut value = bits as u64 ^ (bits >> 64) as u64;
+    value ^= value >> 30;
+    value = value.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value ^= value >> 27;
+    value = value.wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^= value >> 31;
+    value as usize
+}
+
+fn occupied_at(occupied: &[u64], slot: usize) -> bool {
+    occupied[slot / 64] & (1_u64 << (slot % 64)) != 0
+}
+
+fn set_occupied(occupied: &mut [u64], slot: usize) {
+    occupied[slot / 64] |= 1_u64 << (slot % 64);
+}
+
+/// Correct isolated substitutions only when one alternative uniquely restores
+/// several exact solid k-mers. The original slice is returned unchanged when
+/// the evidence is insufficient or ambiguous.
+pub fn correct_isolated_substitutions(
+    seq: &[u8],
+    solid: &ExactKmerSet,
+    min_gain: usize,
+    min_solid_windows: usize,
+) -> (Vec<u8>, usize) {
+    let k = solid.k();
+    if seq.len() < k || min_gain == 0 || min_solid_windows == 0 {
+        return (seq.to_vec(), 0);
+    }
+    let window_count = seq.len() - k + 1;
+    let mask = bit_mask(k);
+    let mut windows = vec![None; window_count];
+    let mut forward = 0_u128;
+    let mut reverse = 0_u128;
+    let mut valid = 0_usize;
+    for (index, &raw) in seq.iter().enumerate() {
+        let Some(base) = encode_base(raw) else {
+            forward = 0;
+            reverse = 0;
+            valid = 0;
+            continue;
+        };
+        forward = ((forward << 2) | base as u128) & mask;
+        reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
+        valid += 1;
+        if valid >= k {
+            windows[index + 1 - k] = Some((forward, reverse));
+        }
+    }
+    let mut coverage_delta = vec![0_i32; seq.len() + 1];
+    for (start, value) in windows.iter().enumerate() {
+        if value.is_some_and(|(forward, reverse)| solid.contains(forward.min(reverse))) {
+            coverage_delta[start] += 1;
+            coverage_delta[start + k] -= 1;
+        }
+    }
+    let mut coverage = vec![0_usize; seq.len()];
+    let mut active = 0_i32;
+    for (index, value) in coverage.iter_mut().enumerate() {
+        active += coverage_delta[index];
+        *value = active.max(0) as usize;
+    }
+    let mut corrections = Vec::<(usize, u8)>::new();
+    for position in 0..seq.len() {
+        if coverage[position] >= min_solid_windows {
+            continue;
+        }
+        let Some(original) = encode_base(seq[position]) else {
+            continue;
+        };
+        let first_start = position.saturating_add(1).saturating_sub(k);
+        let last_start = position.min(window_count - 1);
+        let original_score = coverage[position];
+        let mut ranked = Vec::with_capacity(3);
+        for alternative in 0_u8..4 {
+            if alternative == original {
+                continue;
+            }
+            let mut score = 0_usize;
+            for start in first_start..=last_start {
+                let Some((window, reverse_window)) = windows[start] else {
+                    continue;
+                };
+                let offset = position - start;
+                let shift = 2 * (k - 1 - offset);
+                let substituted = (window & !(3_u128 << shift)) | ((alternative as u128) << shift);
+                let reverse_shift = 2 * offset;
+                let reverse_substituted = (reverse_window & !(3_u128 << reverse_shift))
+                    | (((alternative ^ 3) as u128) << reverse_shift);
+                score += usize::from(solid.contains(substituted.min(reverse_substituted)));
+            }
+            ranked.push((score, alternative));
+        }
+        ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+        let Some(&(best_score, best_base)) = ranked.first() else {
+            continue;
+        };
+        let runner_up = ranked.get(1).map(|value| value.0).unwrap_or(0);
+        if best_score >= min_solid_windows
+            && best_score >= original_score.saturating_add(min_gain)
+            && best_score > runner_up
+        {
+            corrections.push((position, decode_base(best_base)));
+        }
+    }
+    let mut corrected = seq.to_vec();
+    for &(position, base) in &corrections {
+        corrected[position] = base;
+    }
+    (corrected, corrections.len())
+}
+
+pub fn two_anchor_window_qualities(
+    seq: &[u8],
+    solid: &ExactKmerSet,
+    rescue_quality: u8,
+    max_weak_run: usize,
+) -> (Vec<u8>, usize) {
+    let (qualities, _, rescued) =
+        two_anchor_window_evidence(seq, solid, rescue_quality, max_weak_run);
+    (qualities, rescued)
+}
+
+/// Return per-window quality plus an independent two-anchor evidence mask.
+/// Keeping the mask separate prevents ordinary high base qualities from being
+/// mistaken for graph-context support during low-count rescue.
+pub fn two_anchor_window_evidence(
+    seq: &[u8],
+    solid: &ExactKmerSet,
+    rescue_quality: u8,
+    max_weak_run: usize,
+) -> (Vec<u8>, Vec<bool>, usize) {
+    let k = solid.k();
+    if seq.len() < k {
+        return (Vec::new(), Vec::new(), 0);
+    }
+    let mut is_solid = vec![false; seq.len() - k + 1];
+    for_each_canonical_kmer(seq, k, |start, kmer| {
+        is_solid[start] = solid.contains(kmer.bits);
+    });
+    let mut left = vec![None; is_solid.len()];
+    let mut last = None;
+    for (index, &value) in is_solid.iter().enumerate() {
+        left[index] = last;
+        if value {
+            last = Some(index);
+        }
+    }
+    let mut right = vec![None; is_solid.len()];
+    last = None;
+    for index in (0..is_solid.len()).rev() {
+        right[index] = last;
+        if is_solid[index] {
+            last = Some(index);
+        }
+    }
+    let mut qualities = vec![0_u8; is_solid.len()];
+    let mut anchored = vec![false; is_solid.len()];
+    let mut rescued = 0;
+    for index in 0..is_solid.len() {
+        if is_solid[index] {
+            qualities[index] = rescue_quality.min(60);
+            continue;
+        }
+        if let (Some(left), Some(right)) = (left[index], right[index]) {
+            if right.saturating_sub(left + 1) <= max_weak_run {
+                qualities[index] = rescue_quality.min(60);
+                anchored[index] = true;
+                rescued += 1;
+            }
+        }
+    }
+    (qualities, anchored, rescued)
+}
+
+/// Return the minimum Phred score in every k-mer window.
+///
+/// FASTQ qualities are ASCII+33, matching `ExactBucketCounter::ingest`. FASTA
+/// input receives the same neutral quality 40 used by the regular ingestion
+/// path. Corrected reads can therefore retain their original quality evidence
+/// while stronger correction/anchor evidence is overlaid per window.
+pub fn minimum_window_qualities(seq: &[u8], qual: Option<&[u8]>, k: usize) -> Result<Vec<u8>> {
+    if let Some(qual) = qual {
+        if qual.len() != seq.len() {
+            bail!(
+                "sequence/quality length mismatch: {} != {}",
+                seq.len(),
+                qual.len()
+            );
+        }
+    }
+    if seq.len() < k {
+        return Ok(Vec::new());
+    }
+    let mut output = vec![0_u8; seq.len() - k + 1];
+    let mut minima = VecDeque::<(usize, u8)>::with_capacity(k);
+    for (index, &base) in seq.iter().enumerate() {
+        if encode_base(base).is_none() {
+            minima.clear();
+            continue;
+        }
+        let quality = qual
+            .map(|values| values[index].saturating_sub(33).min(60))
+            .unwrap_or(40);
+        while minima.back().is_some_and(|&(_, value)| value >= quality) {
+            minima.pop_back();
+        }
+        minima.push_back((index, quality));
+        let start = index.saturating_add(1).saturating_sub(k);
+        while minima
+            .front()
+            .is_some_and(|&(position, _)| position < start)
+        {
+            minima.pop_front();
+        }
+        if index + 1 >= k {
+            output[start] = minima.front().map(|value| value.1).unwrap_or(0);
+        }
+    }
+    Ok(output)
+}
+
+#[derive(Debug, Clone)]
+pub struct CountOptions {
+    pub k: usize,
+    pub buckets: usize,
+    pub max_records_in_memory: usize,
+    pub min_count: u32,
+    pub rescue_min_count: u32,
+    pub rescue_min_mean_quality: u8,
+    pub rescue_min_anchor_count: u32,
+    pub work_dir: PathBuf,
+    pub keep_temps: bool,
+    pub threads: usize,
+}
+
+impl Default for CountOptions {
+    fn default() -> Self {
+        Self {
+            k: 31,
+            buckets: 64,
+            max_records_in_memory: 1_000_000,
+            min_count: 2,
+            rescue_min_count: 2,
+            rescue_min_mean_quality: 30,
+            rescue_min_anchor_count: 0,
+            work_dir: PathBuf::from("work/mintx-v2"),
+            keep_temps: false,
+            threads: 1,
+        }
+    }
+}
+
+pub struct ExactBucketCounter {
+    options: CountOptions,
+    run_dir: PathBuf,
+    writers: Vec<BufWriter<File>>,
+    observations: u64,
+    invalid_windows: u64,
+}
+
+impl ExactBucketCounter {
+    pub fn new(options: CountOptions) -> Result<Self> {
+        validate_k(options.k)?;
+        if options.buckets == 0 {
+            bail!("bucket count must be positive");
+        }
+        if options.max_records_in_memory == 0 {
+            bail!("max_records_in_memory must be positive");
+        }
+        if options.threads == 0 {
+            bail!("counting thread count must be positive");
+        }
+        create_dir_all(&options.work_dir).with_context(|| {
+            format!(
+                "failed to create v2 work directory {}",
+                options.work_dir.display()
+            )
+        })?;
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let run_dir = options.work_dir.join(format!(
+            "count-k{}-{}-{nonce}",
+            options.k,
+            std::process::id()
+        ));
+        create_dir_all(&run_dir)?;
+        let mut writers = Vec::with_capacity(options.buckets);
+        for index in 0..options.buckets {
+            writers.push(BufWriter::new(File::create(
+                run_dir.join(format!("bucket-{index:05}.obs")),
+            )?));
+        }
+        Ok(Self {
+            options,
+            run_dir,
+            writers,
+            observations: 0,
+            invalid_windows: 0,
+        })
+    }
+
+    pub fn ingest(&mut self, seq: &[u8], qual: Option<&[u8]>) -> Result<()> {
+        if let Some(qual) = qual {
+            if qual.len() != seq.len() {
+                bail!(
+                    "sequence/quality length mismatch: {} != {}",
+                    seq.len(),
+                    qual.len()
+                );
+            }
+        }
+        let k = self.options.k;
+        if seq.len() < k {
+            return Ok(());
+        }
+        let mask = bit_mask(k);
+        let mut forward = 0_u128;
+        let mut reverse = 0_u128;
+        let mut valid = 0_usize;
+        let mut minima: VecDeque<(usize, u8)> = VecDeque::with_capacity(k);
+        for (index, &raw_base) in seq.iter().enumerate() {
+            let Some(base) = encode_base(raw_base) else {
+                forward = 0;
+                reverse = 0;
+                valid = 0;
+                minima.clear();
+                self.invalid_windows += 1;
+                continue;
+            };
+            forward = ((forward << 2) | base as u128) & mask;
+            reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
+            valid += 1;
+            let quality = qual
+                .map(|values| values[index].saturating_sub(33).min(60))
+                .unwrap_or(40);
+            while minima.back().is_some_and(|&(_, value)| value >= quality) {
+                minima.pop_back();
+            }
+            minima.push_back((index, quality));
+            let window_start = index.saturating_add(1).saturating_sub(k);
+            while minima
+                .front()
+                .is_some_and(|&(position, _)| position < window_start)
+            {
+                minima.pop_front();
+            }
+            if valid < k {
+                continue;
+            }
+            let canonical = forward.min(reverse);
+            let bucket = bucket_index(canonical, self.options.buckets);
+            self.write_observation(bucket, canonical, minima.front().map(|x| x.1).unwrap_or(0))?;
+            self.observations += 1;
+        }
+        Ok(())
+    }
+
+    /// Ingest one explicit Phred-like evidence value per k-mer window.
+    pub fn ingest_window_qualities(&mut self, seq: &[u8], qualities: &[u8]) -> Result<()> {
+        self.ingest_window_evidence(seq, qualities, None)
+    }
+
+    /// Ingest one quality value per k-mer window and optionally tag windows
+    /// whose weak sequence is bracketed by solid anchors. The tag is counted
+    /// independently from base quality during low-count spectrum rescue.
+    pub fn ingest_window_evidence(
+        &mut self,
+        seq: &[u8],
+        qualities: &[u8],
+        anchored: Option<&[bool]>,
+    ) -> Result<()> {
+        self.ingest_window_evidence_excluding(seq, qualities, anchored, None)
+    }
+
+    /// As [`Self::ingest_window_evidence`], but omit k-mers already present in
+    /// an exact set. This supports sparse second-pass counting where the first
+    /// spectrum is retained and only newly rescued sequence is sorted again.
+    pub fn ingest_window_evidence_excluding(
+        &mut self,
+        seq: &[u8],
+        qualities: &[u8],
+        anchored: Option<&[bool]>,
+        exclude: Option<&ExactKmerSet>,
+    ) -> Result<()> {
+        let k = self.options.k;
+        let expected = if seq.len() >= k { seq.len() - k + 1 } else { 0 };
+        if qualities.len() != expected {
+            bail!(
+                "window-quality length mismatch: {} != {}",
+                qualities.len(),
+                expected
+            );
+        }
+        if anchored.is_some_and(|values| values.len() != expected) {
+            bail!("window anchor length mismatch");
+        }
+        if seq.len() < k {
+            return Ok(());
+        }
+        let mask = bit_mask(k);
+        let mut forward = 0_u128;
+        let mut reverse = 0_u128;
+        let mut valid = 0_usize;
+        for (index, &raw_base) in seq.iter().enumerate() {
+            let Some(base) = encode_base(raw_base) else {
+                forward = 0;
+                reverse = 0;
+                valid = 0;
+                self.invalid_windows += 1;
+                continue;
+            };
+            forward = ((forward << 2) | base as u128) & mask;
+            reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
+            valid += 1;
+            if valid < k {
+                continue;
+            }
+            let start = index + 1 - k;
+            let canonical = forward.min(reverse);
+            if exclude.is_some_and(|set| set.contains(canonical)) {
+                continue;
+            }
+            let bucket = bucket_index(canonical, self.options.buckets);
+            let evidence = if anchored.is_some_and(|values| values[start]) {
+                qualities[start].min(60) | ANCHOR_EVIDENCE_TAG
+            } else {
+                qualities[start].min(60)
+            };
+            self.write_observation(bucket, canonical, evidence)?;
+            self.observations += 1;
+        }
+        Ok(())
+    }
+
+    pub fn ingest_excluding(
+        &mut self,
+        seq: &[u8],
+        qual: Option<&[u8]>,
+        exclude: &ExactKmerSet,
+    ) -> Result<()> {
+        let qualities = minimum_window_qualities(seq, qual, self.options.k)?;
+        self.ingest_window_evidence_excluding(seq, &qualities, None, Some(exclude))
+    }
+
+    fn write_observation(&mut self, bucket: usize, bits: u128, quality: u8) -> Result<()> {
+        if self.options.k <= 28 {
+            let packed = ((bits as u64) << 8) | quality as u64;
+            self.writers[bucket].write_all(&packed.to_le_bytes())?;
+            return Ok(());
+        } else if self.options.k <= 32 {
+            self.writers[bucket].write_all(&(bits as u64).to_le_bytes())?;
+        } else {
+            self.writers[bucket].write_all(&bits.to_le_bytes())?;
+        }
+        self.writers[bucket].write_all(&[quality])?;
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<Spectrum> {
+        for writer in &mut self.writers {
+            writer.flush()?;
+        }
+        drop(std::mem::take(&mut self.writers));
+
+        let mut spectrum = Spectrum {
+            observations: self.observations,
+            invalid_windows: self.invalid_windows,
+            ..Spectrum::default()
+        };
+        for bucket in 0..self.options.buckets {
+            let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
+            spectrum.temporary_bytes += path.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+        let workers = self.options.threads.min(self.options.buckets);
+        if workers == 1 {
+            for bucket in 0..self.options.buckets {
+                let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
+                spectrum.entries.extend(finish_bucket(
+                    &self.options,
+                    &self.run_dir,
+                    &path,
+                    bucket,
+                )?);
+            }
+        } else {
+            let next_bucket = AtomicUsize::new(0);
+            thread::scope(|scope| -> Result<()> {
+                let (sender, receiver) = mpsc::channel();
+                for _ in 0..workers {
+                    let sender = sender.clone();
+                    let options = &self.options;
+                    let run_dir = &self.run_dir;
+                    let next_bucket = &next_bucket;
+                    scope.spawn(move || loop {
+                        let bucket = next_bucket.fetch_add(1, Ordering::Relaxed);
+                        if bucket >= options.buckets {
+                            break;
+                        }
+                        let path = run_dir.join(format!("bucket-{bucket:05}.obs"));
+                        let result = finish_bucket(options, run_dir, &path, bucket);
+                        if sender.send(result).is_err() {
+                            break;
+                        }
+                    });
+                }
+                drop(sender);
+                for _ in 0..self.options.buckets {
+                    let entries = receiver
+                        .recv()
+                        .map_err(|_| anyhow::anyhow!("v2 bucket worker stopped unexpectedly"))??;
+                    spectrum.entries.extend(entries);
+                }
+                Ok(())
+            })?;
+        }
+        for bucket in 0..self.options.buckets {
+            let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
+            if !self.options.keep_temps {
+                let _ = remove_file(path);
+            }
+        }
+        spectrum.entries.sort_unstable_by_key(|entry| entry.bits);
+        if !self.options.keep_temps {
+            remove_dir_all(&self.run_dir).with_context(|| {
+                format!(
+                    "failed to remove v2 count directory {}",
+                    self.run_dir.display()
+                )
+            })?;
+        }
+        Ok(spectrum)
+    }
+}
+
+/// Merge two sorted spectra, summing the small number of keys that may occur
+/// in both inputs. Observation counters and temporary-byte accounting are
+/// retained for auditable sparse-recount reports.
+pub fn merge_spectra(mut left: Spectrum, right: Spectrum) -> Spectrum {
+    let mut merged = Vec::with_capacity(left.entries.len() + right.entries.len());
+    let mut left_iter = std::mem::take(&mut left.entries).into_iter().peekable();
+    let mut right_iter = right.entries.into_iter().peekable();
+    while left_iter.peek().is_some() || right_iter.peek().is_some() {
+        match (left_iter.peek(), right_iter.peek()) {
+            (Some(left_entry), Some(right_entry)) if left_entry.bits == right_entry.bits => {
+                let left_entry = left_iter.next().unwrap();
+                let right_entry = right_iter.next().unwrap();
+                merged.push(KmerCount {
+                    bits: left_entry.bits,
+                    count: left_entry.count.saturating_add(right_entry.count),
+                    quality_sum: left_entry
+                        .quality_sum
+                        .saturating_add(right_entry.quality_sum),
+                    anchor_count: left_entry
+                        .anchor_count
+                        .saturating_add(right_entry.anchor_count),
+                });
+            }
+            (Some(left_entry), Some(right_entry)) if left_entry.bits < right_entry.bits => {
+                merged.push(left_iter.next().unwrap());
+            }
+            (Some(_), Some(_)) => merged.push(right_iter.next().unwrap()),
+            (Some(_), None) => merged.push(left_iter.next().unwrap()),
+            (None, Some(_)) => merged.push(right_iter.next().unwrap()),
+            (None, None) => break,
+        }
+    }
+    Spectrum {
+        entries: merged,
+        observations: left.observations,
+        invalid_windows: left.invalid_windows,
+        temporary_bytes: left.temporary_bytes.saturating_add(right.temporary_bytes),
+    }
+}
+
+fn finish_bucket(
+    options: &CountOptions,
+    run_dir: &Path,
+    path: &Path,
+    bucket: usize,
+) -> Result<Vec<KmerCount>> {
+    if options.k <= 28 {
+        return finish_compact_narrow_bucket(options, run_dir, path, bucket);
+    }
+    if options.k <= 32 {
+        return finish_narrow_bucket(options, run_dir, path, bucket);
+    }
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut chunks = Vec::new();
+    loop {
+        let mut observations = Vec::with_capacity(options.max_records_in_memory);
+        for _ in 0..options.max_records_in_memory {
+            match read_observation(&mut reader, false)? {
+                Some(value) => observations.push(value),
+                None => break,
+            }
+        }
+        if observations.is_empty() {
+            break;
+        }
+        observations.sort_unstable_by_key(|value| value.0);
+        let chunk = run_dir.join(format!("bucket-{bucket:05}-chunk-{:05}.agg", chunks.len()));
+        write_aggregated_chunk(&chunk, &observations)?;
+        chunks.push(chunk);
+    }
+    let mut output = Vec::new();
+    merge_chunks(
+        &chunks,
+        &mut output,
+        options.min_count,
+        options.rescue_min_count,
+        options.rescue_min_mean_quality,
+        options.rescue_min_anchor_count,
+    )?;
+    if !options.keep_temps {
+        for chunk in chunks {
+            let _ = remove_file(chunk);
+        }
+    }
+    Ok(output)
+}
+
+fn finish_compact_narrow_bucket(
+    options: &CountOptions,
+    run_dir: &Path,
+    path: &Path,
+    bucket: usize,
+) -> Result<Vec<KmerCount>> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut chunks = Vec::new();
+    loop {
+        let mut observations = Vec::<u64>::with_capacity(options.max_records_in_memory);
+        for _ in 0..options.max_records_in_memory {
+            match read_compact_observation(&mut reader)? {
+                Some(value) => observations.push(value),
+                None => break,
+            }
+        }
+        if observations.is_empty() {
+            break;
+        }
+        observations.sort_unstable();
+        let chunk = run_dir.join(format!("bucket-{bucket:05}-chunk-{:05}.agg", chunks.len()));
+        write_aggregated_compact_chunk(&chunk, &observations)?;
+        chunks.push(chunk);
+    }
+    let mut output = Vec::new();
+    merge_chunks(
+        &chunks,
+        &mut output,
+        options.min_count,
+        options.rescue_min_count,
+        options.rescue_min_mean_quality,
+        options.rescue_min_anchor_count,
+    )?;
+    if !options.keep_temps {
+        for chunk in chunks {
+            let _ = remove_file(chunk);
+        }
+    }
+    Ok(output)
+}
+
+fn read_compact_observation(reader: &mut impl Read) -> Result<Option<u64>> {
+    let mut bytes = [0_u8; COMPACT_OBSERVATION_BYTES];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        let count = reader.read(&mut bytes[filled..])?;
+        if count == 0 {
+            if filled == 0 {
+                return Ok(None);
+            }
+            bail!("truncated compact k-mer observation record");
+        }
+        filled += count;
+    }
+    Ok(Some(u64::from_le_bytes(bytes)))
+}
+
+fn write_aggregated_compact_chunk(path: &Path, observations: &[u64]) -> Result<()> {
+    let mut writer = BufWriter::new(File::create(path)?);
+    let mut index = 0;
+    while index < observations.len() {
+        let bits = observations[index] >> 8;
+        let mut count = 0_u32;
+        let mut quality_sum = 0_u64;
+        let mut anchor_count = 0_u32;
+        while index < observations.len() && observations[index] >> 8 == bits {
+            count = count.saturating_add(1);
+            let (quality, anchored) =
+                decode_observation_evidence((observations[index] & 0xff) as u8);
+            quality_sum = quality_sum.saturating_add(quality as u64);
+            anchor_count = anchor_count.saturating_add(anchored as u32);
+            index += 1;
+        }
+        write_aggregate(
+            &mut writer,
+            KmerCount {
+                bits: bits as u128,
+                count,
+                quality_sum,
+                anchor_count,
+            },
+        )?;
+    }
+    writer.flush()?;
+    Ok(())
+}
+
+fn finish_narrow_bucket(
+    options: &CountOptions,
+    run_dir: &Path,
+    path: &Path,
+    bucket: usize,
+) -> Result<Vec<KmerCount>> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut chunks = Vec::new();
+    loop {
+        let mut observations = Vec::<u128>::with_capacity(options.max_records_in_memory);
+        for _ in 0..options.max_records_in_memory {
+            match read_narrow_observation(&mut reader)? {
+                Some((bits, quality)) => observations.push(((bits as u128) << 8) | quality as u128),
+                None => break,
+            }
+        }
+        if observations.is_empty() {
+            break;
+        }
+        observations.sort_unstable();
+        let chunk = run_dir.join(format!("bucket-{bucket:05}-chunk-{:05}.agg", chunks.len()));
+        write_aggregated_narrow_chunk(&chunk, &observations)?;
+        chunks.push(chunk);
+    }
+    let mut output = Vec::new();
+    merge_chunks(
+        &chunks,
+        &mut output,
+        options.min_count,
+        options.rescue_min_count,
+        options.rescue_min_mean_quality,
+        options.rescue_min_anchor_count,
+    )?;
+    if !options.keep_temps {
+        for chunk in chunks {
+            let _ = remove_file(chunk);
+        }
+    }
+    Ok(output)
+}
+
+fn read_narrow_observation(reader: &mut impl Read) -> Result<Option<(u64, u8)>> {
+    let mut bytes = [0_u8; NARROW_OBSERVATION_BYTES];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        let count = reader.read(&mut bytes[filled..])?;
+        if count == 0 {
+            if filled == 0 {
+                return Ok(None);
+            }
+            bail!("truncated narrow k-mer observation record");
+        }
+        filled += count;
+    }
+    Ok(Some((
+        u64::from_le_bytes(bytes[..8].try_into().unwrap()),
+        bytes[8],
+    )))
+}
+
+fn write_aggregated_narrow_chunk(path: &Path, observations: &[u128]) -> Result<()> {
+    let mut writer = BufWriter::new(File::create(path)?);
+    let mut index = 0;
+    while index < observations.len() {
+        let bits = observations[index] >> 8;
+        let mut count = 0_u32;
+        let mut quality_sum = 0_u64;
+        let mut anchor_count = 0_u32;
+        while index < observations.len() && observations[index] >> 8 == bits {
+            count = count.saturating_add(1);
+            let (quality, anchored) =
+                decode_observation_evidence((observations[index] & 0xff) as u8);
+            quality_sum = quality_sum.saturating_add(quality as u64);
+            anchor_count = anchor_count.saturating_add(anchored as u32);
+            index += 1;
+        }
+        write_aggregate(
+            &mut writer,
+            KmerCount {
+                bits,
+                count,
+                quality_sum,
+                anchor_count,
+            },
+        )?;
+    }
+    writer.flush()?;
+    Ok(())
+}
+
+fn read_observation(reader: &mut impl Read, narrow: bool) -> Result<Option<(u128, u8)>> {
+    let mut bytes = [0_u8; WIDE_OBSERVATION_BYTES];
+    let record_bytes = if narrow {
+        NARROW_OBSERVATION_BYTES
+    } else {
+        WIDE_OBSERVATION_BYTES
+    };
+    let mut filled = 0;
+    while filled < record_bytes {
+        let count = reader.read(&mut bytes[filled..record_bytes])?;
+        if count == 0 {
+            if filled == 0 {
+                return Ok(None);
+            }
+            bail!("truncated k-mer observation record");
+        }
+        filled += count;
+    }
+    if narrow {
+        let bits = u64::from_le_bytes(bytes[..8].try_into().unwrap()) as u128;
+        Ok(Some((bits, bytes[8])))
+    } else {
+        let bits = u128::from_le_bytes(bytes[..16].try_into().unwrap());
+        Ok(Some((bits, bytes[16])))
+    }
+}
+
+fn write_aggregated_chunk(path: &Path, observations: &[(u128, u8)]) -> Result<()> {
+    let mut writer = BufWriter::new(File::create(path)?);
+    let mut index = 0;
+    while index < observations.len() {
+        let bits = observations[index].0;
+        let mut count = 0_u32;
+        let mut quality_sum = 0_u64;
+        let mut anchor_count = 0_u32;
+        while index < observations.len() && observations[index].0 == bits {
+            count = count.saturating_add(1);
+            let (quality, anchored) = decode_observation_evidence(observations[index].1);
+            quality_sum = quality_sum.saturating_add(quality as u64);
+            anchor_count = anchor_count.saturating_add(anchored as u32);
+            index += 1;
+        }
+        write_aggregate(
+            &mut writer,
+            KmerCount {
+                bits,
+                count,
+                quality_sum,
+                anchor_count,
+            },
+        )?;
+    }
+    writer.flush()?;
+    Ok(())
+}
+
+fn merge_chunks(
+    paths: &[PathBuf],
+    output: &mut Vec<KmerCount>,
+    min_count: u32,
+    rescue_min_count: u32,
+    rescue_min_mean_quality: u8,
+    rescue_min_anchor_count: u32,
+) -> Result<()> {
+    let mut readers = paths
+        .iter()
+        .map(|path| File::open(path).map(BufReader::new))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let mut heap: BinaryHeap<Reverse<(u128, usize, u32, u64, u32)>> = BinaryHeap::new();
+    for (index, reader) in readers.iter_mut().enumerate() {
+        if let Some(entry) = read_aggregate(reader)? {
+            heap.push(Reverse((
+                entry.bits,
+                index,
+                entry.count,
+                entry.quality_sum,
+                entry.anchor_count,
+            )));
+        }
+    }
+    while let Some(Reverse((bits, reader_index, count, quality_sum, anchor_count))) = heap.pop() {
+        let mut total_count = count;
+        let mut total_quality = quality_sum;
+        let mut total_anchor_count = anchor_count;
+        if let Some(next) = read_aggregate(&mut readers[reader_index])? {
+            heap.push(Reverse((
+                next.bits,
+                reader_index,
+                next.count,
+                next.quality_sum,
+                next.anchor_count,
+            )));
+        }
+        while heap.peek().is_some_and(|Reverse((next, ..))| *next == bits) {
+            let Reverse((_, next_reader, next_count, next_quality, next_anchor_count)) =
+                heap.pop().unwrap();
+            total_count = total_count.saturating_add(next_count);
+            total_quality = total_quality.saturating_add(next_quality);
+            total_anchor_count = total_anchor_count.saturating_add(next_anchor_count);
+            if let Some(next) = read_aggregate(&mut readers[next_reader])? {
+                heap.push(Reverse((
+                    next.bits,
+                    next_reader,
+                    next.count,
+                    next.quality_sum,
+                    next.anchor_count,
+                )));
+            }
+        }
+        let mean_quality = total_quality as f64 / total_count.max(1) as f64;
+        if total_count >= min_count
+            || (total_count >= rescue_min_count
+                && mean_quality >= rescue_min_mean_quality as f64
+                && total_anchor_count >= rescue_min_anchor_count)
+        {
+            output.push(KmerCount {
+                bits,
+                count: total_count,
+                quality_sum: total_quality,
+                anchor_count: total_anchor_count,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn write_aggregate(writer: &mut impl Write, entry: KmerCount) -> Result<()> {
+    writer.write_all(&entry.bits.to_le_bytes())?;
+    writer.write_all(&entry.count.to_le_bytes())?;
+    writer.write_all(&entry.quality_sum.to_le_bytes())?;
+    writer.write_all(&entry.anchor_count.to_le_bytes())?;
+    Ok(())
+}
+
+fn read_aggregate(reader: &mut impl Read) -> Result<Option<KmerCount>> {
+    let mut bytes = [0_u8; AGGREGATE_BYTES];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        let count = reader.read(&mut bytes[filled..])?;
+        if count == 0 {
+            if filled == 0 {
+                return Ok(None);
+            }
+            bail!("truncated aggregate k-mer record");
+        }
+        filled += count;
+    }
+    let bits = u128::from_le_bytes(bytes[..16].try_into().unwrap());
+    let count = u32::from_le_bytes(bytes[16..20].try_into().unwrap());
+    let quality_sum = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
+    let anchor_count = u32::from_le_bytes(bytes[28..32].try_into().unwrap());
+    Ok(Some(KmerCount {
+        bits,
+        count,
+        quality_sum,
+        anchor_count,
+    }))
+}
+
+fn decode_observation_evidence(raw: u8) -> (u8, bool) {
+    (
+        (raw & !ANCHOR_EVIDENCE_TAG).min(60),
+        raw & ANCHOR_EVIDENCE_TAG != 0,
+    )
+}
+
+pub fn validate_k(k: usize) -> Result<()> {
+    if !(3..=MAX_K).contains(&k) {
+        bail!("k must be between 3 and {MAX_K}, got {k}");
+    }
+    Ok(())
+}
+
+pub fn encode_base(base: u8) -> Option<u8> {
+    match base {
+        b'A' | b'a' => Some(0),
+        b'C' | b'c' => Some(1),
+        b'G' | b'g' => Some(2),
+        b'T' | b't' | b'U' | b'u' => Some(3),
+        _ => None,
+    }
+}
+
+pub fn decode_base(base: u8) -> u8 {
+    b"ACGT"[(base & 3) as usize]
+}
+
+pub fn bit_mask(k: usize) -> u128 {
+    (1_u128 << (2 * k)) - 1
+}
+
+pub fn reverse_complement_bits(mut bits: u128, k: usize) -> u128 {
+    let mut reverse = 0_u128;
+    for _ in 0..k {
+        reverse = (reverse << 2) | ((bits as u8 & 3) ^ 3) as u128;
+        bits >>= 2;
+    }
+    reverse
+}
+
+pub fn canonical_bits(bits: u128, k: usize) -> Canonical {
+    let reverse = reverse_complement_bits(bits, k);
+    if bits <= reverse {
+        Canonical {
+            bits,
+            forward: true,
+        }
+    } else {
+        Canonical {
+            bits: reverse,
+            forward: false,
+        }
+    }
+}
+
+pub fn encode_kmer(seq: &[u8]) -> Option<u128> {
+    let mut bits = 0_u128;
+    for &base in seq {
+        bits = (bits << 2) | encode_base(base)? as u128;
+    }
+    Some(bits)
+}
+
+pub fn decode_kmer(mut bits: u128, k: usize) -> Vec<u8> {
+    let mut seq = vec![b'A'; k];
+    for index in (0..k).rev() {
+        seq[index] = decode_base(bits as u8);
+        bits >>= 2;
+    }
+    seq
+}
+
+pub fn reverse_complement_sequence(seq: &[u8]) -> Vec<u8> {
+    seq.iter()
+        .rev()
+        .map(|&base| match base {
+            b'A' | b'a' => b'T',
+            b'C' | b'c' => b'G',
+            b'G' | b'g' => b'C',
+            b'T' | b't' | b'U' | b'u' => b'A',
+            _ => b'N',
+        })
+        .collect()
+}
+
+pub fn for_each_canonical_kmer<F>(seq: &[u8], k: usize, mut visit: F)
+where
+    F: FnMut(usize, Canonical),
+{
+    if seq.len() < k || k > MAX_K {
+        return;
+    }
+    let mask = bit_mask(k);
+    let mut forward = 0_u128;
+    let mut reverse = 0_u128;
+    let mut valid = 0_usize;
+    for (index, &base) in seq.iter().enumerate() {
+        let Some(base) = encode_base(base) else {
+            forward = 0;
+            reverse = 0;
+            valid = 0;
+            continue;
+        };
+        forward = ((forward << 2) | base as u128) & mask;
+        reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
+        valid += 1;
+        if valid >= k {
+            visit(
+                index + 1 - k,
+                if forward <= reverse {
+                    Canonical {
+                        bits: forward,
+                        forward: true,
+                    }
+                } else {
+                    Canonical {
+                        bits: reverse,
+                        forward: false,
+                    }
+                },
+            );
+        }
+    }
+}
+
+fn bucket_index(bits: u128, buckets: usize) -> usize {
+    let mut value = bits as u64 ^ (bits >> 64) as u64;
+    value ^= value >> 30;
+    value = value.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value ^= value >> 27;
+    value = value.wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^= value >> 31;
+    (value as usize) % buckets
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn wide_kmer_roundtrip_and_canonicalization() {
+        let seq = b"ACGTTGCAACGTTGCAACGTTGCAACGTTGCAACGTTGCAA";
+        let bits = encode_kmer(seq).unwrap();
+        assert_eq!(decode_kmer(bits, seq.len()), seq);
+        let canonical = canonical_bits(bits, seq.len());
+        let reverse = encode_kmer(&reverse_complement_sequence(seq)).unwrap();
+        assert_eq!(canonical.bits, bits.min(reverse));
+    }
+
+    #[test]
+    fn exact_bucket_counter_merges_chunks_and_quality() {
+        let root = std::env::temp_dir().join(format!("mintx-kmer-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut counter = ExactBucketCounter::new(CountOptions {
+            k: 3,
+            buckets: 2,
+            max_records_in_memory: 2,
+            min_count: 2,
+            rescue_min_count: 2,
+            rescue_min_mean_quality: 30,
+            rescue_min_anchor_count: 0,
+            work_dir: root.clone(),
+            keep_temps: false,
+            threads: 2,
+        })
+        .unwrap();
+        counter.ingest(b"AAACAAAC", Some(b"IIIIIIII")).unwrap();
+        let spectrum = counter.finish().unwrap();
+        assert_eq!(
+            spectrum.temporary_bytes,
+            6 * COMPACT_OBSERVATION_BYTES as u64
+        );
+        let aaa = canonical_bits(encode_kmer(b"AAA").unwrap(), 3).bits;
+        let entry = spectrum.find(aaa).unwrap();
+        assert_eq!(entry.count, 2);
+        assert_eq!(entry.mean_quality(), 40.0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn low_count_rescue_can_require_independent_anchor_evidence() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-kmer-anchor-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut counter = ExactBucketCounter::new(CountOptions {
+            k: 3,
+            buckets: 2,
+            max_records_in_memory: 2,
+            min_count: 3,
+            rescue_min_count: 2,
+            rescue_min_mean_quality: 30,
+            rescue_min_anchor_count: 1,
+            work_dir: root.clone(),
+            keep_temps: false,
+            threads: 1,
+        })
+        .unwrap();
+        counter
+            .ingest_window_evidence(b"AAA", &[40], Some(&[true]))
+            .unwrap();
+        counter
+            .ingest_window_evidence(b"AAA", &[40], Some(&[false]))
+            .unwrap();
+        counter
+            .ingest_window_evidence(b"CCC", &[40], Some(&[false]))
+            .unwrap();
+        counter
+            .ingest_window_evidence(b"CCC", &[40], Some(&[false]))
+            .unwrap();
+        let spectrum = counter.finish().unwrap();
+        let aaa = canonical_bits(encode_kmer(b"AAA").unwrap(), 3).bits;
+        let ccc = canonical_bits(encode_kmer(b"CCC").unwrap(), 3).bits;
+        let entry = spectrum.find(aaa).unwrap();
+        assert_eq!(entry.count, 2);
+        assert_eq!(entry.anchor_count, 1);
+        assert!(spectrum.find(ccc).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn spectrum_merge_preserves_order_and_sums_shared_evidence() {
+        let left = Spectrum {
+            entries: vec![
+                KmerCount {
+                    bits: 1,
+                    count: 3,
+                    quality_sum: 90,
+                    anchor_count: 0,
+                },
+                KmerCount {
+                    bits: 3,
+                    count: 4,
+                    quality_sum: 120,
+                    anchor_count: 1,
+                },
+            ],
+            observations: 10,
+            temporary_bytes: 100,
+            ..Spectrum::default()
+        };
+        let right = Spectrum {
+            entries: vec![
+                KmerCount {
+                    bits: 2,
+                    count: 2,
+                    quality_sum: 60,
+                    anchor_count: 1,
+                },
+                KmerCount {
+                    bits: 3,
+                    count: 2,
+                    quality_sum: 60,
+                    anchor_count: 2,
+                },
+            ],
+            temporary_bytes: 50,
+            ..Spectrum::default()
+        };
+        let merged = merge_spectra(left, right);
+        assert_eq!(
+            merged
+                .entries
+                .iter()
+                .map(|entry| entry.bits)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert_eq!(merged.entries[2].count, 6);
+        assert_eq!(merged.entries[2].quality_sum, 180);
+        assert_eq!(merged.entries[2].anchor_count, 3);
+        assert_eq!(merged.observations, 10);
+        assert_eq!(merged.temporary_bytes, 150);
+    }
+
+    #[test]
+    fn wide_counter_uses_wide_observation_records() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-kmer-wide-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut counter = ExactBucketCounter::new(CountOptions {
+            k: 40,
+            buckets: 2,
+            max_records_in_memory: 2,
+            min_count: 1,
+            rescue_min_count: 1,
+            rescue_min_mean_quality: 0,
+            rescue_min_anchor_count: 0,
+            work_dir: root.clone(),
+            keep_temps: false,
+            threads: 2,
+        })
+        .unwrap();
+        let sequence = b"ACGTTGCAACGTTGCAACGTTGCAACGTTGCAACGTTGCAA";
+        counter.ingest(sequence, None).unwrap();
+        let spectrum = counter.finish().unwrap();
+        let observations = (sequence.len() - 40 + 1) as u64;
+        assert_eq!(spectrum.observations, observations);
+        assert_eq!(
+            spectrum.temporary_bytes,
+            observations * WIDE_OBSERVATION_BYTES as u64
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn k29_counter_keeps_the_nine_byte_narrow_record() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-kmer-narrow-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut counter = ExactBucketCounter::new(CountOptions {
+            k: 29,
+            buckets: 2,
+            max_records_in_memory: 2,
+            min_count: 1,
+            rescue_min_count: 1,
+            rescue_min_mean_quality: 0,
+            rescue_min_anchor_count: 0,
+            work_dir: root.clone(),
+            keep_temps: false,
+            threads: 2,
+        })
+        .unwrap();
+        let sequence = b"ACGTTGCAACGTTGCAACGTTGCAACGTTGCAA";
+        counter.ingest(sequence, None).unwrap();
+        let spectrum = counter.finish().unwrap();
+        let observations = (sequence.len() - 29 + 1) as u64;
+        assert_eq!(spectrum.observations, observations);
+        assert_eq!(
+            spectrum.temporary_bytes,
+            observations * NARROW_OBSERVATION_BYTES as u64
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rolling_scan_resets_on_invalid_bases() {
+        let mut found = Vec::new();
+        for_each_canonical_kmer(b"AAANCCC", 3, |pos, kmer| found.push((pos, kmer.bits)));
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].0, 0);
+        assert_eq!(found[1].0, 4);
+    }
+
+    #[test]
+    fn rolling_canonical_matches_direct_encoding() {
+        let seq = b"ACGTTGCAACCTGATCGTAGGCTAACGTTGCAACCTGATCGTAGGCTAACGTTGCAACCTGATCGTAGGCTA";
+        for k in [3, 5, 31, 63] {
+            let mut found = Vec::new();
+            for_each_canonical_kmer(seq, k, |position, canonical| {
+                found.push((position, canonical));
+            });
+            assert_eq!(found.len(), seq.len() - k + 1);
+            for (position, canonical) in found {
+                let direct = canonical_bits(encode_kmer(&seq[position..position + k]).unwrap(), k);
+                assert_eq!(canonical, direct);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_exact_set_handles_zero_and_wide_keys() {
+        for k in [3, 40] {
+            let spectrum = Spectrum {
+                entries: vec![
+                    KmerCount {
+                        bits: 0,
+                        count: 3,
+                        quality_sum: 120,
+                        anchor_count: 0,
+                    },
+                    KmerCount {
+                        bits: 17,
+                        count: 3,
+                        quality_sum: 120,
+                        anchor_count: 0,
+                    },
+                ],
+                ..Spectrum::default()
+            };
+            let set = ExactKmerSet::from_spectrum(&spectrum, k).unwrap();
+            assert!(set.contains(0));
+            assert!(set.contains(17));
+            assert!(!set.contains(19));
+        }
+    }
+
+    #[test]
+    fn spectral_correction_repairs_an_isolated_substitution() {
+        let truth = b"AACCGTTAGGCA";
+        let entries = truth
+            .windows(5)
+            .map(|window| canonical_bits(encode_kmer(window).unwrap(), 5).bits)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|bits| KmerCount {
+                bits,
+                count: 5,
+                quality_sum: 200,
+                anchor_count: 0,
+            })
+            .collect();
+        let spectrum = Spectrum {
+            entries,
+            ..Spectrum::default()
+        };
+        let set = ExactKmerSet::from_spectrum(&spectrum, 5).unwrap();
+        let mut erroneous = truth.to_vec();
+        erroneous[6] = b'A';
+        let (corrected, edits) = correct_isolated_substitutions(&erroneous, &set, 2, 2);
+        assert_eq!(corrected, truth);
+        assert_eq!(edits, 1);
+    }
+
+    #[test]
+    fn two_anchor_mercy_marks_only_the_internal_weak_run() {
+        let seq = b"AAACCGTA";
+        let k = 3;
+        let entries = [
+            canonical_bits(encode_kmer(&seq[..k]).unwrap(), k).bits,
+            canonical_bits(encode_kmer(&seq[seq.len() - k..]).unwrap(), k).bits,
+        ]
+        .into_iter()
+        .map(|bits| KmerCount {
+            bits,
+            count: 5,
+            quality_sum: 200,
+            anchor_count: 0,
+        })
+        .collect();
+        let set = ExactKmerSet::from_spectrum(
+            &Spectrum {
+                entries,
+                ..Spectrum::default()
+            },
+            k,
+        )
+        .unwrap();
+        let (qualities, rescued) = two_anchor_window_qualities(seq, &set, 50, 8);
+        assert_eq!(qualities, vec![50; seq.len() - k + 1]);
+        assert_eq!(rescued, seq.len() - k - 1);
+        let (qualities, rescued) = two_anchor_window_qualities(seq, &set, 50, 2);
+        assert_eq!(qualities, vec![50, 0, 0, 0, 0, 50]);
+        assert_eq!(rescued, 0);
+    }
+
+    #[test]
+    fn minimum_window_qualities_match_fastq_phred_minima() {
+        let qualities = minimum_window_qualities(b"AACCG", Some(b"I?5+I"), 3).unwrap();
+        assert_eq!(qualities, vec![20, 10, 10]);
+        assert_eq!(
+            minimum_window_qualities(b"AACCG", None, 3).unwrap(),
+            vec![40; 3]
+        );
+    }
+}

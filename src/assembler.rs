@@ -32,6 +32,10 @@ const CONTINUOUS_FULL_DEGRADED_EVIDENCE_RESCUE_MIN_RAW_SUPPORT: u32 = 450;
 
 #[derive(Args, Debug, Clone)]
 pub struct AssembleArgs {
+    /// Assembly engine. Legacy remains the default until the v2 acceptance gates pass.
+    #[arg(long, value_enum, default_value_t = AssemblyEngine::Legacy)]
+    pub engine: AssemblyEngine,
+
     /// Left/single-end FASTA/FASTQ file. Gzip is supported when the suffix is .gz.
     #[arg(short = '1', long)]
     pub left: PathBuf,
@@ -40,7 +44,7 @@ pub struct AssembleArgs {
     #[arg(short = '2', long)]
     pub right: Option<PathBuf>,
 
-    /// k-mer length. The current u64 backend supports k <= 31.
+    /// Legacy k-mer length. The current u64 backend supports k <= 31.
     #[arg(short = 'k', long, default_value_t = 25)]
     pub k: usize,
 
@@ -63,6 +67,270 @@ pub struct AssembleArgs {
     /// Minimum output contig length.
     #[arg(short = 'l', long, default_value_t = 200)]
     pub min_len: usize,
+
+    /// v2 k-mer length; defaults to the validated k=27 profile.
+    #[arg(long, default_value_t = 27)]
+    pub v2_k: usize,
+
+    /// v2 minimum output length; defaults to the validated 100-base profile.
+    #[arg(long, default_value_t = 100)]
+    pub v2_min_len: usize,
+
+    /// Enable the real-RNA-validated v2 balanced algorithm profile.
+    #[arg(long)]
+    pub v2_balanced: bool,
+
+    /// v2-specific exact solid k-mer threshold (the quality-aware rescue threshold is separate).
+    #[arg(long, default_value_t = 3)]
+    pub v2_min_count: u32,
+
+    /// v2-specific minimum count eligible for high-quality rescue.
+    #[arg(long, default_value_t = 3)]
+    pub v2_rescue_min_count: u32,
+
+    /// v2 mean Phred threshold for low-count exact k-mer rescue.
+    #[arg(long, default_value_t = 30)]
+    pub v2_rescue_min_mean_quality: u8,
+
+    /// Number of external exact-count buckets used by v2.
+    #[arg(long, default_value_t = 16_384)]
+    pub v2_buckets: usize,
+
+    /// Number of v2 bucket sort/count workers; higher values trade RAM for speed.
+    #[arg(long, default_value_t = 1)]
+    pub v2_threads: usize,
+
+    /// Optional long-read FASTA/FASTQ evidence input for v2. May be repeated.
+    #[arg(long = "long-read")]
+    pub v2_long_reads: Vec<PathBuf>,
+
+    /// Optional prefix for exclusive v2 high/discovery/fragment FASTAs.
+    #[arg(long)]
+    pub v2_tier_prefix: Option<PathBuf>,
+
+    /// Maximum graph hops searched for a unique paired-fragment bridge in v2.
+    #[arg(long, default_value_t = 16)]
+    pub v2_max_pair_bridge_hops: usize,
+
+    /// Maximum internal sequence bases traversed by a v2 paired-fragment bridge.
+    #[arg(long, default_value_t = 1000)]
+    pub v2_max_pair_bridge_bases: usize,
+
+    /// Maximum offset-aware outer fragment span accepted for a v2 pair bridge.
+    #[arg(long, default_value_t = 700)]
+    pub v2_max_pair_fragment_bases: usize,
+
+    /// Maximum low-count k-mers in an attached dead-end v2 graph tip; zero disables pruning.
+    #[arg(long, default_value_t = 16)]
+    pub v2_max_weak_tip_kmers: usize,
+
+    /// Retain only v2 graph edges observed as consecutive k-mers in a read.
+    #[arg(long)]
+    pub v2_observed_edges: bool,
+
+    /// Minimum read/pair support for a v2 phase-constrained branch transition.
+    #[arg(long, default_value_t = 2)]
+    pub v2_dominant_edge_min_support: u32,
+
+    /// Minimum best/runner-up support ratio for a v2 branch transition.
+    #[arg(long, default_value_t = 1.5)]
+    pub v2_dominant_edge_ratio: f64,
+
+    /// Minimum unitig coverage for fallback traversal when read phase is absent; zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub v2_coverage_fallback_min: f32,
+
+    /// Minimum best/runner-up unitig coverage ratio for fallback traversal.
+    #[arg(long, default_value_t = 2.0)]
+    pub v2_coverage_fallback_ratio: f64,
+
+    /// Maximum unitigs in one v2 phase-extended candidate path.
+    #[arg(long, default_value_t = 256)]
+    pub v2_max_extension_unitigs: usize,
+
+    /// Maximum phase-supported path alternatives retained per v2 evidence seed.
+    #[arg(long, default_value_t = 1)]
+    pub v2_max_path_variants: usize,
+
+    /// Preserve complete read/fragment witnesses while extending v2 graph paths.
+    #[arg(long)]
+    pub v2_whole_path_witness: bool,
+
+    /// Lower k used for accumulated proposals and optional validated rescue; 0 disables.
+    #[arg(long, default_value_t = 0)]
+    pub v2_accumulated_low_k: usize,
+
+    /// Minimum low-k unitig coverage for an accumulated v2 gap proposal.
+    #[arg(long, default_value_t = 3.0)]
+    pub v2_accumulated_min_unitig_coverage: f32,
+
+    /// Maximum consecutive novel primary-k windows admitted from one low-k unitig gap.
+    #[arg(long, default_value_t = 16)]
+    pub v2_accumulated_max_novel_run: usize,
+
+    /// Infer a corrected low-k graph and retain only path-validated, well-supported rescue sequences.
+    #[arg(long)]
+    pub v2_multi_k_rescue: bool,
+
+    /// Minimum read support for a v2 low-k rescue sequence.
+    #[arg(long, default_value_t = 8)]
+    pub v2_multi_k_rescue_min_read_support: u32,
+
+    /// Minimum pair support for a v2 low-k rescue sequence.
+    #[arg(long, default_value_t = 4)]
+    pub v2_multi_k_rescue_min_pair_support: u32,
+
+    /// Minimum pair support for applying terminal completion to a v2 low-k rescue; 0 disables.
+    #[arg(long, default_value_t = 0)]
+    pub v2_multi_k_boundary_min_pair_support: u32,
+
+    /// Higher k built from already corrected v2 reads for adaptive cross-k completion; 0 disables.
+    #[arg(long, default_value_t = 0)]
+    pub v2_adaptive_high_k: usize,
+
+    /// Minimum pair support for a v2 adaptive high-k bridge.
+    #[arg(long, default_value_t = 4)]
+    pub v2_adaptive_high_k_min_pair_support: u32,
+
+    /// Select a component-bounded, evidence-risk-filtered set of v2 branch alternatives.
+    #[arg(long)]
+    pub v2_component_flow: bool,
+
+    /// Minimum unitig coverage required along a v2 component-flow alternative.
+    #[arg(long, default_value_t = 1.0)]
+    pub v2_component_flow_min_coverage: f32,
+
+    /// Maximum v2 component-flow paths retained in one graph component.
+    #[arg(long, default_value_t = 16_384)]
+    pub v2_component_flow_max_paths: usize,
+
+    /// Maximum evidence-nondominant joins in a v2 component-flow alternative.
+    #[arg(long, default_value_t = 6)]
+    pub v2_component_flow_max_non_dominant: usize,
+
+    /// Maximum phase-unsupported joins in a v2 component-flow alternative.
+    #[arg(long, default_value_t = 4)]
+    pub v2_component_flow_max_unsupported: usize,
+
+    /// Jointly select v2 alternatives that explain baseline-uncovered fragment paths.
+    #[arg(long)]
+    pub v2_joint_path_cover: bool,
+
+    /// Minimum unique fragment support admitted by v2 joint path cover.
+    #[arg(long, default_value_t = 2)]
+    pub v2_joint_path_cover_min_unique_support: u32,
+
+    /// Drop non-high-tier v2 candidates with effectively zero competitive fragment responsibility.
+    #[arg(long)]
+    pub v2_fragment_competitive_prune: bool,
+
+    /// Minimum normalized EM abundance retained by v2 competitive fragment pruning.
+    #[arg(long, default_value_t = 1e-10)]
+    pub v2_fragment_prune_min_abundance: f64,
+
+    /// Join only reciprocal-unique exact suffix/prefix overlaps in v2 output.
+    #[arg(long)]
+    pub v2_reciprocal_overlap_stitch: bool,
+
+    /// Minimum exact overlap used by reciprocal v2 fragment stitching.
+    #[arg(long, default_value_t = 100)]
+    pub v2_overlap_stitch_min_overlap: usize,
+
+    /// Maximum overlap searched by reciprocal v2 fragment stitching.
+    #[arg(long, default_value_t = 1000)]
+    pub v2_overlap_stitch_max_overlap: usize,
+
+    /// Minimum novel suffix contributed by a reciprocal v2 stitch partner.
+    #[arg(long, default_value_t = 100)]
+    pub v2_overlap_stitch_min_novel: usize,
+
+    /// Correct isolated substitutions against the first-pass solid k-mer set and recount.
+    #[arg(long)]
+    pub v2_spectral_correction: bool,
+
+    /// Disable the validated v2 two-pass correction profile.
+    #[arg(long, conflicts_with = "v2_spectral_correction")]
+    pub v2_no_spectral_correction: bool,
+
+    /// Final k-mer threshold after v2 spectral correction.
+    #[arg(long, default_value_t = 2)]
+    pub v2_corrected_min_count: u32,
+
+    /// Minimum restored solid-window gain required for one base correction.
+    #[arg(long, default_value_t = 2)]
+    pub v2_correction_min_gain: usize,
+
+    /// Minimum solid windows uniquely restored by one base correction.
+    #[arg(long, default_value_t = 2)]
+    pub v2_correction_min_solid_windows: usize,
+
+    /// Maximum weak k-mer run rescued between two solid anchors.
+    #[arg(long, default_value_t = 64)]
+    pub v2_correction_max_weak_run: usize,
+
+    /// Internal evidence quality assigned to two-anchor mercy observations.
+    #[arg(long, default_value_t = 30)]
+    pub v2_correction_anchor_quality: u8,
+
+    /// Minimum mean evidence quality for a low-count corrected k-mer.
+    #[arg(long, default_value_t = 30)]
+    pub v2_correction_rescue_mean_quality: u8,
+
+    /// Minimum two-anchor observations required to rescue a low-count corrected k-mer.
+    #[arg(long, default_value_t = 0)]
+    pub v2_correction_rescue_min_anchor_count: u32,
+
+    /// Recount only newly rescued k-mers during v2 correction (experimental).
+    #[arg(long)]
+    pub v2_sparse_correction_recount: bool,
+
+    /// Disable v2 error-load-adaptive filtering of low-quality count-3/4 k-mers.
+    #[arg(long)]
+    pub v2_no_adaptive_solid: bool,
+
+    /// Corrected-read fraction that activates the v2 adaptive solid threshold.
+    #[arg(long, default_value_t = 0.2)]
+    pub v2_adaptive_solid_correction_rate: f64,
+
+    /// Solid count used when the v2 adaptive error-load threshold activates.
+    #[arg(long, default_value_t = 5)]
+    pub v2_adaptive_solid_min_count: u32,
+
+    /// Minimum confidence written to the v2 primary FASTA; all candidates remain in sidecars.
+    #[arg(long, default_value_t = 0.0)]
+    pub v2_primary_min_confidence: f64,
+
+    /// Minimum read support for non-high-tier v2 candidates in the primary FASTA.
+    #[arg(long, default_value_t = 8)]
+    pub v2_discovery_min_read_support: u32,
+
+    /// Alternative minimum pair support for non-high-tier v2 candidates in the primary FASTA.
+    #[arg(long, default_value_t = 2)]
+    pub v2_discovery_min_pair_support: u32,
+
+    /// Number of read-consensus terminal walking rounds in v2.
+    #[arg(long, default_value_t = 1)]
+    pub v2_terminal_extension_iterations: usize,
+
+    /// Minimum observations required per terminal consensus base.
+    #[arg(long, default_value_t = 2)]
+    pub v2_terminal_extension_min_support: u32,
+
+    /// Minimum best/runner-up ratio for a terminal consensus base.
+    #[arg(long, default_value_t = 3.0)]
+    pub v2_terminal_extension_dominance: f64,
+
+    /// Maximum bases added on one side in each terminal walking round.
+    #[arg(long, default_value_t = 100)]
+    pub v2_terminal_extension_max_bases: usize,
+
+    /// Additional terminal rounds requiring compatible paired-mate geometry.
+    #[arg(long, default_value_t = 0)]
+    pub v2_paired_terminal_extension_rounds: usize,
+
+    /// Minimum sampled exact mate k-mers required near the same transcript end.
+    #[arg(long, default_value_t = 2)]
+    pub v2_paired_terminal_extension_min_mate_kmers: usize,
 
     /// Minimum output length for --paths FASTA. Zero reuses --min-len.
     #[arg(long, default_value_t = 0)]
@@ -1446,6 +1714,14 @@ pub struct AssembleArgs {
     /// Minimum fitted abundance fraction required for residual component extras. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub component_min_fit_abundance_fraction: f64,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum AssemblyEngine {
+    /// Established MinTx implementation and current product default.
+    Legacy,
+    /// Quality-aware external-memory bidirected cDBG implementation.
+    V2,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -3208,6 +3484,9 @@ fn edge_mask(to: u64) -> u8 {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    if args.engine == AssemblyEngine::V2 {
+        return run_v2(&args);
+    }
     let pipeline_start = Instant::now();
     let requested_k = args.k;
     let requested_min_count = args.min_count;
@@ -4088,6 +4367,127 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         stats.graph_unitigs,
         stats.assembled_bases,
         stats.n50
+    );
+    Ok(())
+}
+
+fn run_v2(args: &AssembleArgs) -> Result<()> {
+    if args.profile_only {
+        bail!("--profile-only is not yet supported by --engine v2");
+    }
+    let balanced = args.v2_balanced;
+    let stats = mintx_v2::run(mintx_v2::Config {
+        left: args.left.clone(),
+        right: args.right.clone(),
+        long_reads: args.v2_long_reads.clone(),
+        output: args.output.clone(),
+        report: args.report.clone(),
+        confidence: args.component_confidence.clone(),
+        tier_prefix: args.v2_tier_prefix.clone(),
+        gfa: args.gfa.clone(),
+        work_dir: args.work_dir.clone(),
+        k: args.v2_k,
+        min_len: args.v2_min_len,
+        min_count: args.v2_min_count,
+        rescue_min_count: args.v2_rescue_min_count,
+        rescue_min_mean_quality: args.v2_rescue_min_mean_quality,
+        buckets: if balanced { 64 } else { args.v2_buckets },
+        threads: args.v2_threads,
+        max_bucket_records: args.max_bucket_kmers,
+        keep_temps: args.keep_temps,
+        revcomp_left: args.revcomp_left,
+        revcomp_right: args.revcomp_right,
+        max_pair_bridge_hops: args.v2_max_pair_bridge_hops,
+        max_pair_bridge_bases: args.v2_max_pair_bridge_bases,
+        max_pair_fragment_bases: args.v2_max_pair_fragment_bases,
+        max_weak_tip_kmers: args.v2_max_weak_tip_kmers,
+        observed_edges: args.v2_observed_edges,
+        dominant_edge_min_support: args.v2_dominant_edge_min_support,
+        dominant_edge_ratio: args.v2_dominant_edge_ratio,
+        coverage_fallback_min: args.v2_coverage_fallback_min,
+        coverage_fallback_ratio: args.v2_coverage_fallback_ratio,
+        max_extension_unitigs: args.v2_max_extension_unitigs,
+        max_path_variants: if balanced {
+            4
+        } else {
+            args.v2_max_path_variants
+        },
+        whole_path_witness: balanced || args.v2_whole_path_witness,
+        accumulated_low_k: if balanced {
+            23
+        } else {
+            args.v2_accumulated_low_k
+        },
+        accumulated_min_unitig_coverage: args.v2_accumulated_min_unitig_coverage,
+        accumulated_max_novel_run: args.v2_accumulated_max_novel_run,
+        multi_k_rescue: balanced || args.v2_multi_k_rescue,
+        multi_k_rescue_min_read_support: args.v2_multi_k_rescue_min_read_support,
+        multi_k_rescue_min_pair_support: args.v2_multi_k_rescue_min_pair_support,
+        multi_k_boundary_min_pair_support: if balanced {
+            20
+        } else {
+            args.v2_multi_k_boundary_min_pair_support
+        },
+        adaptive_high_k: args.v2_adaptive_high_k,
+        adaptive_high_k_min_pair_support: args.v2_adaptive_high_k_min_pair_support,
+        component_flow: balanced || args.v2_component_flow,
+        component_flow_min_coverage: args.v2_component_flow_min_coverage,
+        component_flow_max_paths: args.v2_component_flow_max_paths,
+        component_flow_max_non_dominant: args.v2_component_flow_max_non_dominant,
+        component_flow_max_unsupported: args.v2_component_flow_max_unsupported,
+        joint_path_cover: args.v2_joint_path_cover,
+        joint_path_cover_min_unique_support: args.v2_joint_path_cover_min_unique_support,
+        fragment_competitive_prune: balanced || args.v2_fragment_competitive_prune,
+        fragment_prune_min_abundance: args.v2_fragment_prune_min_abundance,
+        reciprocal_overlap_stitch: balanced || args.v2_reciprocal_overlap_stitch,
+        overlap_stitch_min_overlap: args.v2_overlap_stitch_min_overlap,
+        overlap_stitch_max_overlap: args.v2_overlap_stitch_max_overlap,
+        overlap_stitch_min_novel: args.v2_overlap_stitch_min_novel,
+        spectral_correction: args.v2_spectral_correction || !args.v2_no_spectral_correction,
+        corrected_min_count: args.v2_corrected_min_count,
+        correction_min_gain: args.v2_correction_min_gain,
+        correction_min_solid_windows: args.v2_correction_min_solid_windows,
+        correction_max_weak_run: args.v2_correction_max_weak_run,
+        correction_anchor_quality: args.v2_correction_anchor_quality,
+        correction_rescue_mean_quality: args.v2_correction_rescue_mean_quality,
+        correction_rescue_min_anchor_count: args.v2_correction_rescue_min_anchor_count,
+        sparse_correction_recount: args.v2_sparse_correction_recount,
+        adaptive_solid: !args.v2_no_adaptive_solid,
+        adaptive_solid_correction_rate: args.v2_adaptive_solid_correction_rate,
+        adaptive_solid_min_count: args.v2_adaptive_solid_min_count,
+        primary_min_confidence: args.v2_primary_min_confidence,
+        discovery_min_read_support: args.v2_discovery_min_read_support,
+        discovery_min_pair_support: args.v2_discovery_min_pair_support,
+        terminal_extension_iterations: if balanced {
+            1
+        } else {
+            args.v2_terminal_extension_iterations
+        },
+        terminal_extension_min_support: if balanced {
+            1
+        } else {
+            args.v2_terminal_extension_min_support
+        },
+        terminal_extension_dominance: if balanced {
+            1.0
+        } else {
+            args.v2_terminal_extension_dominance
+        },
+        terminal_extension_max_bases: args.v2_terminal_extension_max_bases,
+        paired_terminal_extension_rounds: if balanced && args.right.is_some() {
+            1
+        } else {
+            args.v2_paired_terminal_extension_rounds
+        },
+        paired_terminal_extension_min_mate_kmers: args.v2_paired_terminal_extension_min_mate_kmers,
+    })?;
+    eprintln!(
+        "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
+        stats.input_records,
+        stats.retained_kmers,
+        stats.unitigs,
+        stats.output_records,
+        stats.total_ms as f64 / 1000.0,
     );
     Ok(())
 }
@@ -50449,6 +50849,7 @@ mod tests {
         }
 
         let args = AssembleArgs {
+            engine: AssemblyEngine::Legacy,
             left: PathBuf::from("left.fq"),
             right: None,
             k,
@@ -50457,6 +50858,72 @@ mod tests {
             keep_requested_min_count: false,
             no_continuous_full_adaptive_solid: false,
             min_len: 1,
+            v2_k: 27,
+            v2_min_len: 100,
+            v2_balanced: false,
+            v2_min_count: 2,
+            v2_rescue_min_count: 2,
+            v2_rescue_min_mean_quality: 30,
+            v2_buckets: 2,
+            v2_threads: 1,
+            v2_long_reads: Vec::new(),
+            v2_tier_prefix: None,
+            v2_max_pair_bridge_hops: 6,
+            v2_max_pair_bridge_bases: 1000,
+            v2_max_pair_fragment_bases: 700,
+            v2_max_weak_tip_kmers: 0,
+            v2_observed_edges: false,
+            v2_dominant_edge_min_support: 2,
+            v2_dominant_edge_ratio: 1.5,
+            v2_coverage_fallback_min: 0.0,
+            v2_coverage_fallback_ratio: 2.0,
+            v2_max_extension_unitigs: 256,
+            v2_max_path_variants: 1,
+            v2_whole_path_witness: false,
+            v2_accumulated_low_k: 0,
+            v2_adaptive_high_k: 0,
+            v2_adaptive_high_k_min_pair_support: 4,
+            v2_accumulated_min_unitig_coverage: 3.0,
+            v2_accumulated_max_novel_run: 16,
+            v2_multi_k_rescue: false,
+            v2_multi_k_rescue_min_read_support: 8,
+            v2_multi_k_rescue_min_pair_support: 4,
+            v2_multi_k_boundary_min_pair_support: 0,
+            v2_component_flow: false,
+            v2_component_flow_min_coverage: 1.0,
+            v2_component_flow_max_paths: 64,
+            v2_component_flow_max_non_dominant: 6,
+            v2_component_flow_max_unsupported: 4,
+            v2_joint_path_cover: false,
+            v2_joint_path_cover_min_unique_support: 2,
+            v2_fragment_competitive_prune: false,
+            v2_fragment_prune_min_abundance: 1e-10,
+            v2_reciprocal_overlap_stitch: false,
+            v2_overlap_stitch_min_overlap: 100,
+            v2_overlap_stitch_max_overlap: 1000,
+            v2_overlap_stitch_min_novel: 100,
+            v2_spectral_correction: false,
+            v2_no_spectral_correction: true,
+            v2_corrected_min_count: 2,
+            v2_correction_min_gain: 2,
+            v2_correction_min_solid_windows: 2,
+            v2_correction_max_weak_run: 64,
+            v2_correction_anchor_quality: 60,
+            v2_correction_rescue_mean_quality: 50,
+            v2_correction_rescue_min_anchor_count: 0,
+            v2_sparse_correction_recount: false,
+            v2_no_adaptive_solid: true,
+            v2_adaptive_solid_correction_rate: 0.2,
+            v2_adaptive_solid_min_count: 5,
+            v2_primary_min_confidence: 0.0,
+            v2_discovery_min_read_support: 0,
+            v2_discovery_min_pair_support: 0,
+            v2_terminal_extension_iterations: 1,
+            v2_terminal_extension_min_support: 2,
+            v2_terminal_extension_dominance: 3.0,
+            v2_terminal_extension_max_bases: 100,
+            v2_paired_terminal_extension_rounds: 0,
+            v2_paired_terminal_extension_min_mate_kmers: 2,
             min_path_len: 0,
             counter: CounterMode::Bucket,
             unitig_provider: UnitigProvider::Native,
@@ -50825,6 +51292,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&temp_dir).unwrap();
         let args = AssembleArgs {
+            engine: AssemblyEngine::Legacy,
             left: PathBuf::from("left.fq"),
             right: None,
             k,
@@ -50833,6 +51301,72 @@ mod tests {
             keep_requested_min_count: false,
             no_continuous_full_adaptive_solid: false,
             min_len: 1,
+            v2_k: 27,
+            v2_min_len: 100,
+            v2_balanced: false,
+            v2_min_count: 2,
+            v2_rescue_min_count: 2,
+            v2_rescue_min_mean_quality: 30,
+            v2_buckets: 2,
+            v2_threads: 1,
+            v2_long_reads: Vec::new(),
+            v2_tier_prefix: None,
+            v2_max_pair_bridge_hops: 6,
+            v2_max_pair_bridge_bases: 1000,
+            v2_max_pair_fragment_bases: 700,
+            v2_max_weak_tip_kmers: 0,
+            v2_observed_edges: false,
+            v2_dominant_edge_min_support: 2,
+            v2_dominant_edge_ratio: 1.5,
+            v2_coverage_fallback_min: 0.0,
+            v2_coverage_fallback_ratio: 2.0,
+            v2_max_extension_unitigs: 256,
+            v2_max_path_variants: 1,
+            v2_whole_path_witness: false,
+            v2_accumulated_low_k: 0,
+            v2_adaptive_high_k: 0,
+            v2_adaptive_high_k_min_pair_support: 4,
+            v2_accumulated_min_unitig_coverage: 3.0,
+            v2_accumulated_max_novel_run: 16,
+            v2_multi_k_rescue: false,
+            v2_multi_k_rescue_min_read_support: 8,
+            v2_multi_k_rescue_min_pair_support: 4,
+            v2_multi_k_boundary_min_pair_support: 0,
+            v2_component_flow: false,
+            v2_component_flow_min_coverage: 1.0,
+            v2_component_flow_max_paths: 64,
+            v2_component_flow_max_non_dominant: 6,
+            v2_component_flow_max_unsupported: 4,
+            v2_joint_path_cover: false,
+            v2_joint_path_cover_min_unique_support: 2,
+            v2_fragment_competitive_prune: false,
+            v2_fragment_prune_min_abundance: 1e-10,
+            v2_reciprocal_overlap_stitch: false,
+            v2_overlap_stitch_min_overlap: 100,
+            v2_overlap_stitch_max_overlap: 1000,
+            v2_overlap_stitch_min_novel: 100,
+            v2_spectral_correction: false,
+            v2_no_spectral_correction: true,
+            v2_corrected_min_count: 2,
+            v2_correction_min_gain: 2,
+            v2_correction_min_solid_windows: 2,
+            v2_correction_max_weak_run: 64,
+            v2_correction_anchor_quality: 60,
+            v2_correction_rescue_mean_quality: 50,
+            v2_correction_rescue_min_anchor_count: 0,
+            v2_sparse_correction_recount: false,
+            v2_no_adaptive_solid: true,
+            v2_adaptive_solid_correction_rate: 0.2,
+            v2_adaptive_solid_min_count: 5,
+            v2_primary_min_confidence: 0.0,
+            v2_discovery_min_read_support: 0,
+            v2_discovery_min_pair_support: 0,
+            v2_terminal_extension_iterations: 1,
+            v2_terminal_extension_min_support: 2,
+            v2_terminal_extension_dominance: 3.0,
+            v2_terminal_extension_max_bases: 100,
+            v2_paired_terminal_extension_rounds: 0,
+            v2_paired_terminal_extension_min_mate_kmers: 2,
             min_path_len: 0,
             counter: CounterMode::Bucket,
             unitig_provider: UnitigProvider::Native,
@@ -51215,6 +51749,7 @@ mod tests {
         }
 
         let args = AssembleArgs {
+            engine: AssemblyEngine::Legacy,
             left: PathBuf::from("left.fq"),
             right: None,
             k,
@@ -51223,6 +51758,72 @@ mod tests {
             keep_requested_min_count: false,
             no_continuous_full_adaptive_solid: false,
             min_len: 1,
+            v2_k: 27,
+            v2_min_len: 100,
+            v2_balanced: false,
+            v2_min_count: 2,
+            v2_rescue_min_count: 2,
+            v2_rescue_min_mean_quality: 30,
+            v2_buckets: 2,
+            v2_threads: 1,
+            v2_long_reads: Vec::new(),
+            v2_tier_prefix: None,
+            v2_max_pair_bridge_hops: 6,
+            v2_max_pair_bridge_bases: 1000,
+            v2_max_pair_fragment_bases: 700,
+            v2_max_weak_tip_kmers: 0,
+            v2_observed_edges: false,
+            v2_dominant_edge_min_support: 2,
+            v2_dominant_edge_ratio: 1.5,
+            v2_coverage_fallback_min: 0.0,
+            v2_coverage_fallback_ratio: 2.0,
+            v2_max_extension_unitigs: 256,
+            v2_max_path_variants: 1,
+            v2_whole_path_witness: false,
+            v2_accumulated_low_k: 0,
+            v2_adaptive_high_k: 0,
+            v2_adaptive_high_k_min_pair_support: 4,
+            v2_accumulated_min_unitig_coverage: 3.0,
+            v2_accumulated_max_novel_run: 16,
+            v2_multi_k_rescue: false,
+            v2_multi_k_rescue_min_read_support: 8,
+            v2_multi_k_rescue_min_pair_support: 4,
+            v2_multi_k_boundary_min_pair_support: 0,
+            v2_component_flow: false,
+            v2_component_flow_min_coverage: 1.0,
+            v2_component_flow_max_paths: 64,
+            v2_component_flow_max_non_dominant: 6,
+            v2_component_flow_max_unsupported: 4,
+            v2_joint_path_cover: false,
+            v2_joint_path_cover_min_unique_support: 2,
+            v2_fragment_competitive_prune: false,
+            v2_fragment_prune_min_abundance: 1e-10,
+            v2_reciprocal_overlap_stitch: false,
+            v2_overlap_stitch_min_overlap: 100,
+            v2_overlap_stitch_max_overlap: 1000,
+            v2_overlap_stitch_min_novel: 100,
+            v2_spectral_correction: false,
+            v2_no_spectral_correction: true,
+            v2_corrected_min_count: 2,
+            v2_correction_min_gain: 2,
+            v2_correction_min_solid_windows: 2,
+            v2_correction_max_weak_run: 64,
+            v2_correction_anchor_quality: 60,
+            v2_correction_rescue_mean_quality: 50,
+            v2_correction_rescue_min_anchor_count: 0,
+            v2_sparse_correction_recount: false,
+            v2_no_adaptive_solid: true,
+            v2_adaptive_solid_correction_rate: 0.2,
+            v2_adaptive_solid_min_count: 5,
+            v2_primary_min_confidence: 0.0,
+            v2_discovery_min_read_support: 0,
+            v2_discovery_min_pair_support: 0,
+            v2_terminal_extension_iterations: 1,
+            v2_terminal_extension_min_support: 2,
+            v2_terminal_extension_dominance: 3.0,
+            v2_terminal_extension_max_bases: 100,
+            v2_paired_terminal_extension_rounds: 0,
+            v2_paired_terminal_extension_min_mate_kmers: 2,
             min_path_len: 0,
             counter: CounterMode::Bucket,
             unitig_provider: UnitigProvider::Native,

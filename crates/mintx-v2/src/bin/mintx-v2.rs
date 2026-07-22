@@ -1,0 +1,292 @@
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::Parser;
+
+#[derive(Debug, Parser)]
+#[command(about = "Standalone MinTx v2 transcriptome assembler")]
+struct Args {
+    /// Enable the real-RNA-validated balanced algorithm profile.
+    #[arg(long)]
+    balanced: bool,
+    #[arg(short = '1', long)]
+    left: PathBuf,
+    #[arg(short = '2', long)]
+    right: Option<PathBuf>,
+    #[arg(long = "long-read")]
+    long_reads: Vec<PathBuf>,
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(long)]
+    report: Option<PathBuf>,
+    #[arg(long)]
+    confidence: Option<PathBuf>,
+    #[arg(long)]
+    tier_prefix: Option<PathBuf>,
+    #[arg(long)]
+    gfa: Option<PathBuf>,
+    #[arg(long, default_value = "work/mintx-v2")]
+    work_dir: PathBuf,
+    #[arg(short, long, default_value_t = 27)]
+    k: usize,
+    #[arg(long, default_value_t = 100)]
+    min_len: usize,
+    #[arg(long, default_value_t = 3)]
+    min_count: u32,
+    #[arg(long, default_value_t = 3)]
+    rescue_min_count: u32,
+    #[arg(long, default_value_t = 30)]
+    rescue_min_mean_quality: u8,
+    #[arg(long, default_value_t = 16_384)]
+    buckets: usize,
+    #[arg(long, default_value_t = 1)]
+    threads: usize,
+    #[arg(long, default_value_t = 1_000_000)]
+    max_bucket_records: usize,
+    #[arg(long)]
+    keep_temps: bool,
+    #[arg(long)]
+    revcomp_left: bool,
+    #[arg(long)]
+    revcomp_right: bool,
+    #[arg(long, default_value_t = 16)]
+    max_pair_bridge_hops: usize,
+    #[arg(long, default_value_t = 1000)]
+    max_pair_bridge_bases: usize,
+    #[arg(long, default_value_t = 700)]
+    max_pair_fragment_bases: usize,
+    #[arg(long, default_value_t = 16)]
+    max_weak_tip_kmers: usize,
+    #[arg(long)]
+    observed_edges: bool,
+    #[arg(long, default_value_t = 2)]
+    dominant_edge_min_support: u32,
+    #[arg(long, default_value_t = 1.5)]
+    dominant_edge_ratio: f64,
+    #[arg(long, default_value_t = 0.0)]
+    coverage_fallback_min: f32,
+    #[arg(long, default_value_t = 2.0)]
+    coverage_fallback_ratio: f64,
+    #[arg(long, default_value_t = 256)]
+    max_extension_unitigs: usize,
+    #[arg(long, default_value_t = 1)]
+    max_path_variants: usize,
+    /// Preserve complete read/fragment witnesses while extending graph paths.
+    #[arg(long)]
+    whole_path_witness: bool,
+    /// Lower k used for accumulated proposals and optional validated rescue; 0 disables.
+    #[arg(long, default_value_t = 0)]
+    accumulated_low_k: usize,
+    #[arg(long, default_value_t = 3.0)]
+    accumulated_min_unitig_coverage: f32,
+    #[arg(long, default_value_t = 16)]
+    accumulated_max_novel_run: usize,
+    /// Infer a corrected low-k graph and admit only path-validated, well-supported novel sequences.
+    #[arg(long)]
+    multi_k_rescue: bool,
+    #[arg(long, default_value_t = 8)]
+    multi_k_rescue_min_read_support: u32,
+    #[arg(long, default_value_t = 4)]
+    multi_k_rescue_min_pair_support: u32,
+    /// Minimum pair support for applying terminal completion to a low-k rescue; 0 disables.
+    #[arg(long, default_value_t = 0)]
+    multi_k_boundary_min_pair_support: u32,
+    /// Build a higher-k graph from the already corrected primary reads and admit only adaptive completions; 0 disables.
+    #[arg(long, default_value_t = 0)]
+    adaptive_high_k: usize,
+    #[arg(long, default_value_t = 4)]
+    adaptive_high_k_min_pair_support: u32,
+    /// Select a component-bounded, evidence-risk-filtered set of branch alternatives.
+    #[arg(long)]
+    component_flow: bool,
+    #[arg(long, default_value_t = 1.0)]
+    component_flow_min_coverage: f32,
+    #[arg(long, default_value_t = 16_384)]
+    component_flow_max_paths: usize,
+    #[arg(long, default_value_t = 6)]
+    component_flow_max_non_dominant: usize,
+    #[arg(long, default_value_t = 4)]
+    component_flow_max_unsupported: usize,
+    /// Jointly select alternatives that explain baseline-uncovered fragment paths.
+    #[arg(long)]
+    joint_path_cover: bool,
+    #[arg(long, default_value_t = 2)]
+    joint_path_cover_min_unique_support: u32,
+    /// Drop non-high-tier candidates receiving effectively zero fragment responsibility in EM.
+    #[arg(long)]
+    fragment_competitive_prune: bool,
+    #[arg(long, default_value_t = 1e-10)]
+    fragment_prune_min_abundance: f64,
+    /// Join only reciprocal-unique exact suffix/prefix overlaps.
+    #[arg(long)]
+    reciprocal_overlap_stitch: bool,
+    #[arg(long, default_value_t = 100)]
+    overlap_stitch_min_overlap: usize,
+    #[arg(long, default_value_t = 1000)]
+    overlap_stitch_max_overlap: usize,
+    #[arg(long, default_value_t = 100)]
+    overlap_stitch_min_novel: usize,
+    #[arg(long)]
+    spectral_correction: bool,
+    /// Disable the validated two-pass correction profile.
+    #[arg(long, conflicts_with = "spectral_correction")]
+    no_spectral_correction: bool,
+    #[arg(long, default_value_t = 2)]
+    corrected_min_count: u32,
+    #[arg(long, default_value_t = 2)]
+    correction_min_gain: usize,
+    #[arg(long, default_value_t = 2)]
+    correction_min_solid_windows: usize,
+    #[arg(long, default_value_t = 64)]
+    correction_max_weak_run: usize,
+    /// Evidence score assigned to a weak k-mer window bracketed by solid anchors.
+    #[arg(long, default_value_t = 30)]
+    correction_anchor_quality: u8,
+    /// Minimum mean evidence score used to retain a low-count corrected k-mer.
+    #[arg(long, default_value_t = 30)]
+    correction_rescue_mean_quality: u8,
+    /// Minimum two-anchor observations required to rescue a low-count k-mer.
+    #[arg(long, default_value_t = 0)]
+    correction_rescue_min_anchor_count: u32,
+    /// Recount only newly rescued k-mers during correction (experimental).
+    #[arg(long)]
+    sparse_correction_recount: bool,
+    /// Disable error-load-adaptive filtering of low-quality count-3/4 k-mers.
+    #[arg(long)]
+    no_adaptive_solid: bool,
+    #[arg(long, default_value_t = 0.2)]
+    adaptive_solid_correction_rate: f64,
+    #[arg(long, default_value_t = 5)]
+    adaptive_solid_min_count: u32,
+    #[arg(long, default_value_t = 0.0)]
+    primary_min_confidence: f64,
+    #[arg(long, default_value_t = 8)]
+    discovery_min_read_support: u32,
+    #[arg(long, default_value_t = 2)]
+    discovery_min_pair_support: u32,
+    #[arg(long, default_value_t = 1)]
+    terminal_extension_iterations: usize,
+    #[arg(long, default_value_t = 2)]
+    terminal_extension_min_support: u32,
+    #[arg(long, default_value_t = 3.0)]
+    terminal_extension_dominance: f64,
+    #[arg(long, default_value_t = 100)]
+    terminal_extension_max_bases: usize,
+    /// Additional mate-geometry-validated terminal extension rounds.
+    #[arg(long, default_value_t = 0)]
+    paired_terminal_extension_rounds: usize,
+    #[arg(long, default_value_t = 2)]
+    paired_terminal_extension_min_mate_kmers: usize,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    let balanced = args.balanced;
+    let paired = args.right.is_some();
+    let stats = mintx_v2::run(mintx_v2::Config {
+        left: args.left,
+        right: args.right,
+        long_reads: args.long_reads,
+        output: args.output,
+        report: args.report,
+        confidence: args.confidence,
+        tier_prefix: args.tier_prefix,
+        gfa: args.gfa,
+        work_dir: args.work_dir,
+        k: args.k,
+        min_len: args.min_len,
+        min_count: args.min_count,
+        rescue_min_count: args.rescue_min_count,
+        rescue_min_mean_quality: args.rescue_min_mean_quality,
+        buckets: if balanced { 64 } else { args.buckets },
+        threads: args.threads,
+        max_bucket_records: args.max_bucket_records,
+        keep_temps: args.keep_temps,
+        revcomp_left: args.revcomp_left,
+        revcomp_right: args.revcomp_right,
+        max_pair_bridge_hops: args.max_pair_bridge_hops,
+        max_pair_bridge_bases: args.max_pair_bridge_bases,
+        max_pair_fragment_bases: args.max_pair_fragment_bases,
+        max_weak_tip_kmers: args.max_weak_tip_kmers,
+        observed_edges: args.observed_edges,
+        dominant_edge_min_support: args.dominant_edge_min_support,
+        dominant_edge_ratio: args.dominant_edge_ratio,
+        coverage_fallback_min: args.coverage_fallback_min,
+        coverage_fallback_ratio: args.coverage_fallback_ratio,
+        max_extension_unitigs: args.max_extension_unitigs,
+        max_path_variants: if balanced { 4 } else { args.max_path_variants },
+        whole_path_witness: balanced || args.whole_path_witness,
+        accumulated_low_k: if balanced { 23 } else { args.accumulated_low_k },
+        accumulated_min_unitig_coverage: args.accumulated_min_unitig_coverage,
+        accumulated_max_novel_run: args.accumulated_max_novel_run,
+        multi_k_rescue: balanced || args.multi_k_rescue,
+        multi_k_rescue_min_read_support: args.multi_k_rescue_min_read_support,
+        multi_k_rescue_min_pair_support: args.multi_k_rescue_min_pair_support,
+        multi_k_boundary_min_pair_support: if balanced {
+            20
+        } else {
+            args.multi_k_boundary_min_pair_support
+        },
+        adaptive_high_k: args.adaptive_high_k,
+        adaptive_high_k_min_pair_support: args.adaptive_high_k_min_pair_support,
+        component_flow: balanced || args.component_flow,
+        component_flow_min_coverage: args.component_flow_min_coverage,
+        component_flow_max_paths: args.component_flow_max_paths,
+        component_flow_max_non_dominant: args.component_flow_max_non_dominant,
+        component_flow_max_unsupported: args.component_flow_max_unsupported,
+        joint_path_cover: args.joint_path_cover,
+        joint_path_cover_min_unique_support: args.joint_path_cover_min_unique_support,
+        fragment_competitive_prune: balanced || args.fragment_competitive_prune,
+        fragment_prune_min_abundance: args.fragment_prune_min_abundance,
+        reciprocal_overlap_stitch: balanced || args.reciprocal_overlap_stitch,
+        overlap_stitch_min_overlap: args.overlap_stitch_min_overlap,
+        overlap_stitch_max_overlap: args.overlap_stitch_max_overlap,
+        overlap_stitch_min_novel: args.overlap_stitch_min_novel,
+        spectral_correction: args.spectral_correction || !args.no_spectral_correction,
+        corrected_min_count: args.corrected_min_count,
+        correction_min_gain: args.correction_min_gain,
+        correction_min_solid_windows: args.correction_min_solid_windows,
+        correction_max_weak_run: args.correction_max_weak_run,
+        correction_anchor_quality: args.correction_anchor_quality,
+        correction_rescue_mean_quality: args.correction_rescue_mean_quality,
+        correction_rescue_min_anchor_count: args.correction_rescue_min_anchor_count,
+        sparse_correction_recount: args.sparse_correction_recount,
+        adaptive_solid: !args.no_adaptive_solid,
+        adaptive_solid_correction_rate: args.adaptive_solid_correction_rate,
+        adaptive_solid_min_count: args.adaptive_solid_min_count,
+        primary_min_confidence: args.primary_min_confidence,
+        discovery_min_read_support: args.discovery_min_read_support,
+        discovery_min_pair_support: args.discovery_min_pair_support,
+        terminal_extension_iterations: if balanced {
+            1
+        } else {
+            args.terminal_extension_iterations
+        },
+        terminal_extension_min_support: if balanced {
+            1
+        } else {
+            args.terminal_extension_min_support
+        },
+        terminal_extension_dominance: if balanced {
+            1.0
+        } else {
+            args.terminal_extension_dominance
+        },
+        terminal_extension_max_bases: args.terminal_extension_max_bases,
+        paired_terminal_extension_rounds: if balanced && paired {
+            1
+        } else {
+            args.paired_terminal_extension_rounds
+        },
+        paired_terminal_extension_min_mate_kmers: args.paired_terminal_extension_min_mate_kmers,
+    })?;
+    eprintln!(
+        "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
+        stats.input_records,
+        stats.retained_kmers,
+        stats.unitigs,
+        stats.output_records,
+        stats.total_ms as f64 / 1000.0,
+    );
+    Ok(())
+}

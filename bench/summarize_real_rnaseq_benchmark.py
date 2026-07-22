@@ -10,13 +10,15 @@ import json
 from pathlib import Path
 
 
-ORDER = ["mintx-standard", "mintx-compact", "rnaspades", "rnabloom", "translig"]
+ORDER = [
+    "mintx-v2",
+    "rnaspades",
+    "rnabloom",
+]
 DISPLAY = {
-    "mintx-standard": "MinTx standard",
-    "mintx-compact": "MinTx compact",
+    "mintx-v2": "MinTx v2",
     "rnaspades": "rnaSPAdes",
     "rnabloom": "RNA-Bloom",
-    "translig": "TransLiG",
 }
 
 
@@ -76,6 +78,11 @@ def main() -> int:
             "strict_chimera_candidate_rate": q["strict_chimera_candidate_rate"],
             "ultra_chimera_candidate_sequences": q["ultra_chimera_candidate_sequences"],
             "ultra_chimera_candidate_rate": q["ultra_chimera_candidate_rate"],
+            "remap_proper_pair_rate": q.get("remap_proper_pair_rate", ""),
+            "fragment_explanation_rate": q.get("fragment_explanation_rate", q.get("remap_pair_both_rate", "")),
+            "splice_junction_precision": q.get("splice_junction_precision", ""),
+            "splice_junction_recall": q.get("splice_junction_recall", ""),
+            "expressed_splice_junction_recall": q.get("expressed_splice_junction_recall", ""),
             "remap_mate_rate": q["remap_mate_rate"],
             "remap_pair_any_rate": q["remap_pair_any_rate"],
             "remap_pair_both_rate": q["remap_pair_both_rate"],
@@ -102,7 +109,7 @@ def main() -> int:
                 "busco_lineage": next(iter(lineages)),
                 "busco_full_table_counts": busco_evidence,
                 "checks": [
-                    "five unique completed tools",
+                    "six unique completed tools",
                     "fractions within [0,1]",
                     "BUSCO C equals S plus D",
                     "BUSCO S+D+F+M equals 100% within rounding tolerance",
@@ -158,6 +165,11 @@ def quality_view(row: dict[str, str]) -> dict[str, str]:
         "remap_mate_rate",
         "remap_pair_any_rate",
         "remap_pair_both_rate",
+        "remap_proper_pair_rate",
+        "fragment_explanation_rate",
+        "splice_junction_precision",
+        "splice_junction_recall",
+        "expressed_splice_junction_recall",
         "busco_complete_percent",
         "busco_single_percent",
         "busco_duplicated_percent",
@@ -192,6 +204,11 @@ def validate_row(row: dict[str, str]) -> None:
         "remap_mate_rate",
         "remap_pair_any_rate",
         "remap_pair_both_rate",
+        "remap_proper_pair_rate",
+        "fragment_explanation_rate",
+        "splice_junction_precision",
+        "splice_junction_recall",
+        "expressed_splice_junction_recall",
         "redundant_sequence_fraction",
     )
     for field in fractions:

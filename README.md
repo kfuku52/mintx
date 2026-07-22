@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme-header.png" alt="MinTx — Fast, low-memory transcriptome assembly" width="100%">
+  <img src="docs/assets/readme-header.png" alt="MinTx — de novo transcriptome assembly" width="100%">
 </p>
 
 # MinTx
@@ -7,43 +7,142 @@
 [![CI](https://github.com/kfuku52/mintx/actions/workflows/ci.yml/badge.svg)](https://github.com/kfuku52/mintx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**MinTx** (pronounced **min-tex**) is a de novo short-read transcriptome assembler for RNA-seq data. It is designed for low memory use, fast assembly runs, and auditable sparse transcript reconstruction from compact graph and read-support evidence.
+**MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. Its v2 engine combines exact external k-mer counting, a quality-aware compacted de Bruijn graph, read and mate-pair evidence, conservative multi-k rescue, and auditable transcript selection.
 
-MinTx counts solid k-mers from FASTA/FASTQ input, builds directed de Bruijn unitigs, streams reads and read pairs back over the graph, and can emit transcript-level component paths together with reports that make assembly decisions inspectable.
+> **Project status:** v2 is an active research engine, not yet a production replacement for established assemblers. The CLI still defaults to the legacy engine until the full acceptance suite passes, so v2 must be selected explicitly with `--engine v2`. The examples below use the real-RNA-validated `--v2-balanced` profile.
 
 ## Highlights
 
-- FASTA/FASTQ input, including gzip-compressed reads.
-- In-memory and minimizer-bucketed external k-mer counting.
-- Unitig, component-path, GFA, bridge-support, pair-link, component, and confidence outputs.
-- Optional Swiss-Prot/DIAMOND annotation sidecars that do not change de novo assembly selection.
-- Reproducible simulation, evaluation, and comparison tooling for Trinity, rnaSPAdes, RNA-Bloom, TransLiG, and MinTx.
+- Paired-end or single-end FASTA/FASTQ input, including `.gz` files.
+- Exact, minimizer-bucketed k-mer counting with bounded working storage.
+- FASTQ-quality-aware error correction and low-count k-mer rescue.
+- Bidirected compacted de Bruijn graphs with k up to 63.
+- Read, mate-pair, and optional long-read evidence for path reconstruction.
+- Confidence, graph, tier, and run-report outputs for inspecting assembly decisions.
+- Reproducible synthetic, spike-in, and biological RNA-seq evaluation tooling.
 
 ## Requirements
 
-- Rust toolchain for installing or building `mintx`.
-- Python 3 for the benchmark and evaluation scripts in `bench/`.
-- Optional: DIAMOND for Swiss-Prot evidence, Bowtie2 for read-remap metrics, and external assemblers when using the comparison harness.
+Running MinTx requires a current stable Rust toolchain. Python 3 is needed only for the scripts under `bench/`.
 
-## Install
+Optional benchmark and annotation workflows use tools such as Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity, and TransLiG. They are not required for assembly itself.
 
-Install the latest GitHub version with Cargo:
+## Installation
+
+Install the current GitHub version with Cargo:
 
 ```bash
 cargo install --locked --git https://github.com/kfuku52/mintx.git
 mintx --help
 ```
 
-To build from a local checkout instead:
+To build a local checkout:
 
 ```bash
-cargo build --release
+git clone https://github.com/kfuku52/mintx.git
+cd mintx
+cargo build --locked --release
 target/release/mintx --help
 ```
 
-## Quick Start
+## Quick start: v2 balanced
 
-Create a small paired-end simulation and assemble it:
+For paired-end RNA-seq:
+
+```bash
+mkdir -p work/mintx-v2
+
+mintx assemble \
+  --engine v2 \
+  --v2-balanced \
+  --v2-threads 8 \
+  -1 reads_1.fastq.gz \
+  -2 reads_2.fastq.gz \
+  -o work/mintx-v2/transcripts.fa \
+  --report work/mintx-v2/report.tsv \
+  --component-confidence work/mintx-v2/confidence.tsv \
+  --v2-tier-prefix work/mintx-v2/tier \
+  --work-dir work/mintx-v2/tmp
+```
+
+Use `--v2-threads 1` for the lowest-memory profile. Eight workers are used by the current performance benchmarks. Paired reads are normalized to fragment orientation internally; legacy `--revcomp-right` handling is not normally needed for v2.
+
+Single-end input uses the same command without `-2`. Optional long-read evidence can be supplied by repeating `--long-read reads.fastq.gz`.
+
+Run `mintx assemble --help` for the complete option reference.
+
+## Outputs
+
+| Option | Output |
+|---|---|
+| `-o`, `--output` | Primary transcript FASTA. |
+| `--report` | Run configuration, stage counts, timings, and selected preset values. |
+| `--component-confidence` | Per-transcript tier, confidence, abundance, support, and path-risk fields. |
+| `--v2-tier-prefix PREFIX` | `PREFIX.all.fa`, confidence-tier FASTAs, and conservative `PREFIX.path-validated.fa`. |
+| `--gfa` | Compacted graph in GFA1 format. |
+
+Temporary exact-count buckets are removed after a successful run. Add `--keep-temps` only when debugging.
+
+## How v2 works
+
+The balanced pipeline is deliberately evidence-first:
+
+1. Count canonical k-mers exactly in minimizer-partitioned buckets.
+2. Correct isolated substitutions and adapt the solid threshold only for high-error inputs.
+3. Build and compact a quality-aware bidirected de Bruijn graph.
+4. Thread reads and read pairs back through the graph to constrain ambiguous paths.
+5. Infer sparse component paths, add guarded low-k recovery, and remove paths with effectively zero competitive fragment responsibility.
+6. Apply bounded read-consensus and mate-validated terminal completion, then join only reciprocal-unique exact overlaps.
+
+The current balanced profile uses primary k=27, rescue k=23, minimum output length 100, and one paired boundary-completion round. Low-k rescue candidates require independent read or pair support; only candidates with pair support of at least 20 enter boundary completion. Extensions longer than 100 bases or 25% of the pre-extension record are reverted.
+
+Detailed invariants, rejected experiments, and promotion requirements are documented in the [v2 architecture and completion contract](docs/v2-architecture.md).
+
+## Current biological RNA-seq benchmark
+
+The primary comparison uses 1,000,000 paired reads from Arabidopsis accession DRR016127. Every assembler was evaluated with the same read hashes, TAIR10 cDNA and genome, Ensembl Plants release 63 annotation, and a sample-specific Salmon TPM>=1 set containing 19,691 transcripts. Legacy MinTx is intentionally excluded.
+
+| Assembler | Records | Ref bi90 ↑ | Expr bi90 ↑ | Chimera count / rate ↓ | Splice precision ↑ | Expressed splice recall ↑ | Both mates ↑ | Proper pairs ↑ | Wall s ↓ | Peak RSS GB ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **MinTx v2 balanced** | 66,674 | 582 | 462 | 77 / 0.001155 | 0.7417 | 0.3058 | 0.8801 | 0.8206 | 293.83 | **2.98** |
+| RNA-Bloom 2.0.1 | 15,074 | 599 | 466 | **2 / 0.000133** | 0.5562 | 0.1705 | 0.8648 | 0.8411 | 88.05 | 4.71 |
+| rnaSPAdes 4.3.0 | 26,679 | **776** | **610** | 4 / 0.000150 | **0.7679** | **0.3306** | **0.9146** | **0.8866** | **69.03** | 3.05 |
+
+`bi90` requires both the reference and the assembly record to cover at least 90% of one another, which penalizes partial and fused reconstructions. `Expr bi90` applies that test only to transcripts with TPM>=1. The chimera metric is a conservative multi-locus split-genome-alignment screen, not an absolute biological truth set. Wall time is end-to-end assembly time; peak RSS uses decimal GB.
+
+On this panel, MinTx v2 is close to RNA-Bloom in expressed reciprocal recovery and has higher expressed splice recall, higher both-mate mapping, and lower peak RAM. It remains substantially slower and produces many more split-chimera candidates. rnaSPAdes remains ahead on recovery, pair metrics, chimera count, and speed. The current results therefore do **not** support a general claim that MinTx outperforms established assemblers.
+
+Resource measurements are machine- and dataset-dependent. See [v2 architecture](docs/v2-architecture.md#current-measured-status-2026-07-22) for metric definitions, spike-in results, implementation deltas, and limitations.
+
+## Benchmark policy and entry points
+
+Development is optimized for biological RNA-seq rather than spike-in recovery alone:
+
+- Biological panels measure expressed reciprocal transcript recovery, splice-junction precision and recall, paired-read explanation, redundancy, chimeras, wall time, and peak RAM.
+- SIRV/ERCC data provide structural and abundance regression checks.
+- Synthetic datasets isolate error correction, isoforms, repeats, strand handling, and known path failures.
+- A change is not promoted when a required metric is missing.
+
+Useful entry points:
+
+```bash
+# Build the benchmarked binary.
+cargo build --locked --release
+
+# Inspect the real-RNA-seq assembler runner and evaluator.
+python3 bench/run_real_rnaseq_assemblers.py --help
+python3 bench/evaluate_real_rnaseq_assemblies.py --help
+
+# Prepare and evaluate the public SIRV/ERCC biological run.
+python3 bench/prepare_public_spike_in.py --help
+python3 bench/run_spike_in_benchmark.py --help
+```
+
+The real-RNA runner removes bulky successful intermediates by default and records wall time, peak RSS, retained output size, and input hashes. External assembler installation and complete evaluation examples are described in the [benchmarking documentation](docs/benchmarking.md).
+
+## Synthetic smoke test
+
+Generate a small paired-end dataset, assemble it with v2, and compare it with its known transcript set:
 
 ```bash
 mintx simulate \
@@ -53,109 +152,47 @@ mintx simulate \
   --read-len 100
 
 mintx assemble \
+  --engine v2 \
+  --v2-balanced \
   -1 work/sim_1.fq \
   -2 work/sim_2.fq \
-  --revcomp-right \
-  -k 25 \
-  -m 4 \
-  -l 150 \
-  --primary-output-mode component-paths \
-  -o work/mintx.transcripts.fa \
-  --report work/mintx.report.tsv \
-  --gfa work/mintx.graph.gfa \
-  --bridges work/mintx.bridges.tsv \
-  --pair-links work/mintx.pair_links.tsv \
-  --components work/mintx.components.tsv \
-  --component-paths work/mintx.component_paths.fa \
-  --component-confidence work/mintx.component_confidence.tsv
-```
+  -o work/sim.mintx-v2.fa
 
-Evaluate the assembly against simulated truth:
-
-```bash
 python3 bench/evaluate_sim.py \
   --truth work/sim.transcripts.fa \
-  --assembly work/mintx.transcripts.fa \
-  --out work/mintx.eval.tsv \
-  --per-transcript-out work/mintx.per_transcript.tsv \
-  --per-record-out work/mintx.per_record.tsv \
-  -k 25
+  --assembly work/sim.mintx-v2.fa \
+  --out work/sim.eval.tsv \
+  --per-transcript-out work/sim.per-transcript.tsv \
+  --per-record-out work/sim.per-record.tsv \
+  -k 27
 ```
 
-## Output Modes
+## Optional Swiss-Prot annotation
 
-By default, `mintx assemble -o/--output` writes compact unitigs. For transcript-level FASTA output, use `--primary-output-mode component-paths`; `--component-paths` can also write the same component-path FASTA as a sidecar for existing evaluation workflows.
-
-Common sidecars:
-
-- `--report`: key/value run metrics and selected preset values.
-- `--gfa`: emitted unitig graph in GFA1.
-- `--bridges`: read-threaded unitig-to-unitig support.
-- `--pair-links`: paired-end fragment support between unitigs.
-- `--components`: weak component and graph-structure summary.
-- `--component-confidence`: per-record confidence, abundance-fit, bridge-density, and patch-class fields.
-
-For larger inputs, switch from the default in-memory counter to the bucketed counter:
-
-```bash
-mintx assemble \
-  -1 reads_1.fq.gz \
-  -2 reads_2.fq.gz \
-  --revcomp-right \
-  --counter bucket \
-  --buckets 256 \
-  --minimizer-len 12 \
-  --primary-output-mode component-paths \
-  -o mintx.transcripts.fa \
-  --report mintx.report.tsv
-```
-
-Run `mintx assemble --help` for the full option reference.
-
-## Swiss-Prot Evidence
-
-Swiss-Prot support is opt-in. It prepares a cached Swiss-Prot FASTA and DIAMOND database, then writes BLASTX outfmt6 evidence for the assembly or candidate FASTAs without changing the de novo output.
+Swiss-Prot evidence is a sidecar annotation and never changes de novo transcript selection. Install DIAMOND, prepare the shared database, and annotate any assembly FASTA:
 
 ```bash
 mintx db ensure swissprot --diamond-db
 
-mintx assemble \
-  -1 reads_1.fq.gz \
-  -2 reads_2.fq.gz \
-  --revcomp-right \
-  --primary-output-mode component-paths \
-  -o mintx.transcripts.fa \
-  --report mintx.report.tsv \
-  --swissprot-guide annotate \
-  --swissprot-evidence-out mintx.swissprot.tsv
+mintx swissprot annotate \
+  --query work/mintx-v2/transcripts.fa \
+  --evidence-out work/mintx-v2/swissprot.tsv \
+  --diamond-threads 8
 ```
 
-Use `MINTX_DB_DIR` or `--db-dir` to choose the shared database cache. Use `--no-auto-download-db` for offline runs, or `--swissprot-fasta` to point at an existing FASTA.
+Set `MINTX_DB_DIR` or use `--db-dir` to choose the cache location. Use `--no-auto-download-db` for offline runs or `--swissprot-fasta` for an existing Swiss-Prot FASTA.
 
-## Benchmarking
+## Legacy engine
 
-The comparison harness can run MinTx and any installed external assemblers on the same reads and truth set:
-
-```bash
-python3 bench/compare.py \
-  --left work/sim_1.fq \
-  --right work/sim_2.fq \
-  --truth work/sim.transcripts.fa \
-  --outdir work/compare \
-  --tools mintx \
-  --mintx-bin mintx \
-  --mintx-revcomp-right \
-  --per-record-details
-```
-
-Benchmark summaries track runtime, peak RSS, output footprint, truth recovery, transcript k-mer recovery, precision, chimeric rate, and optional read-remapping metrics.
+The legacy engine remains the CLI default for compatibility and provides additional historical unitig, bridge, pair-link, and component-path outputs. Select it explicitly with `--engine legacy`. It is not included in the current performance table and should not be interpreted as the v2 algorithm.
 
 ## Documentation
 
-- [Design notes](docs/design.md)
-- [Benchmarking plan](docs/benchmarking.md)
-- [Development notes moved from the README](docs/development-notes.md)
-- [Next performance cycle notes](docs/next_performance_cycle.md)
+- [v2 architecture and completion contract](docs/v2-architecture.md)
+- [Benchmarking and evaluation](docs/benchmarking.md)
+- [Legacy design notes](docs/design.md)
+- [Development notes](docs/development-notes.md)
+- [Next performance cycle](docs/next_performance_cycle.md)
 
 ## License
 

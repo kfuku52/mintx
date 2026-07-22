@@ -13,14 +13,19 @@ import argparse
 import collections
 import csv
 import gzip
+import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import time
 from pathlib import Path
 from typing import Iterable, Iterator, TextIO
+
+
+EVALUATION_SCHEMA_VERSION = 2
 
 
 def main() -> int:
@@ -30,6 +35,11 @@ def main() -> int:
     parser.add_argument("--right", required=True, type=Path)
     parser.add_argument("--reference-cdna", required=True, type=Path)
     parser.add_argument("--reference-genome", required=True, type=Path)
+    parser.add_argument(
+        "--reference-gtf",
+        type=Path,
+        help="optional GTF/GFF3 used for annotated splice-junction precision/recall",
+    )
     parser.add_argument("--salmon-quant", type=Path)
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--tools", default="")
@@ -60,11 +70,31 @@ def main() -> int:
     for path in (metrics_dir, logs_dir, work_dir):
         path.mkdir(parents=True, exist_ok=True)
 
+    input_manifest = evaluation_input_manifest(args)
+    evaluation_signature = manifest_signature(input_manifest)
+    (metrics_dir / "evaluation_inputs.json").write_text(
+        json.dumps(
+            {
+                "evaluation_schema_version": EVALUATION_SCHEMA_VERSION,
+                "evaluation_signature": evaluation_signature,
+                "inputs": input_manifest,
+            },
+            indent=2,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+
     reference_transcripts, transcript_to_gene = read_reference_transcripts(
         args.reference_cdna.resolve()
     )
     expressed = read_expressed_transcripts(args.salmon_quant)
-    genome_index = work_dir / "TAIR10.genome.mmi"
+    annotated_junctions, junctions_by_transcript = read_annotated_junctions(
+        args.reference_gtf
+    )
+    genome_digest = str(input_manifest["reference_genome"]["sha256"])
+    genome_index = work_dir / f"genome.{genome_digest[:16]}.mmi"
     if not args.skip_chimera and not genome_index.exists():
         run_checked(
             [args.minimap2, "-d", str(genome_index), str(args.reference_genome.resolve())],
@@ -76,12 +106,24 @@ def main() -> int:
     by_tool = {row["tool"]: row for row in existing if row.get("status") == "ok"}
     rows: list[dict[str, str]] = []
     for tool, assembly in assemblies:
-        if tool in by_tool:
+        assembly_sha256 = sha256_file(assembly)
+        prior = by_tool.get(tool)
+        if prior is not None and cached_row_matches(
+            prior,
+            assembly_sha256=assembly_sha256,
+            evaluation_signature=evaluation_signature,
+        ):
             rows.append(by_tool[tool])
             print(f"[{tool}] already evaluated; skipping", flush=True)
             continue
         print(f"[{tool}] FASTA statistics", flush=True)
-        row: dict[str, str] = {"tool": tool, "status": "running", "assembly": str(assembly)}
+        row: dict[str, str] = {
+            "tool": tool,
+            "status": "running",
+            "assembly": str(assembly),
+            "assembly_sha256": assembly_sha256,
+            "evaluation_signature": evaluation_signature,
+        }
         row.update(fasta_stats(assembly))
         if not args.skip_reference:
             paf = work_dir / f"{tool}.to-cdna.paf"
@@ -131,7 +173,22 @@ def main() -> int:
                 paf,
                 logs_dir / f"{tool}.to-genome.log",
             )
-            row.update(chimera_metrics(paf, int(row["total_sequences"])))
+            row.update(
+                chimera_metrics(
+                    paf,
+                    int(row["total_sequences"]),
+                    metrics_dir / f"{tool}.chimera_candidates.tsv",
+                )
+            )
+            if annotated_junctions:
+                row.update(
+                    splice_junction_metrics(
+                        paf,
+                        annotated_junctions,
+                        junctions_by_transcript,
+                        expressed,
+                    )
+                )
         if not args.skip_remap:
             row.update(
                 paired_remap_metrics(
@@ -168,6 +225,73 @@ def discover_assemblies(directory: Path, selected_text: str) -> list[tuple[str, 
             continue
         result.append((path.stem, path.resolve()))
     return result
+
+
+def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(chunk_size):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def file_manifest(path: Path | None) -> dict[str, object] | None:
+    if path is None:
+        return None
+    resolved = path.resolve()
+    stat = resolved.stat()
+    return {
+        "path": str(resolved),
+        "size": stat.st_size,
+        "sha256": sha256_file(resolved),
+    }
+
+
+def executable_manifest(command: str) -> dict[str, object]:
+    resolved_text = shutil.which(command) or command
+    resolved = Path(resolved_text).resolve()
+    if not resolved.exists():
+        return {"command": command, "path": str(resolved), "missing": True}
+    stat = resolved.stat()
+    return {
+        "command": command,
+        "path": str(resolved),
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+    }
+
+
+def evaluation_input_manifest(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "evaluation_schema_version": EVALUATION_SCHEMA_VERSION,
+        "left": file_manifest(args.left),
+        "right": file_manifest(args.right),
+        "reference_cdna": file_manifest(args.reference_cdna),
+        "reference_genome": file_manifest(args.reference_genome),
+        "reference_gtf": file_manifest(args.reference_gtf),
+        "salmon_quant": file_manifest(args.salmon_quant),
+        "minimap2": executable_manifest(args.minimap2),
+        "bowtie2": executable_manifest(args.bowtie2),
+        "bowtie2_build": executable_manifest(args.bowtie2_build),
+        "skip_remap": bool(args.skip_remap),
+        "skip_reference": bool(args.skip_reference),
+        "skip_chimera": bool(args.skip_chimera),
+    }
+
+
+def manifest_signature(manifest: dict[str, object]) -> str:
+    serialized = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def cached_row_matches(
+    row: dict[str, str], *, assembly_sha256: str, evaluation_signature: str
+) -> bool:
+    return (
+        row.get("status") == "ok"
+        and row.get("assembly_sha256") == assembly_sha256
+        and row.get("evaluation_signature") == evaluation_signature
+    )
 
 
 def open_text(path: Path) -> TextIO:
@@ -288,6 +412,11 @@ def parse_paf(path: Path) -> Iterator[dict[str, int | float | str]]:
                 continue
             block = int(fields[10])
             matches = int(fields[9])
+            tags = {
+                parts[0]: parts[2]
+                for field in fields[12:]
+                if len(parts := field.split(":", 2)) == 3
+            }
             yield {
                 "query": fields[0],
                 "qlen": int(fields[1]),
@@ -302,7 +431,97 @@ def parse_paf(path: Path) -> Iterator[dict[str, int | float | str]]:
                 "block": block,
                 "identity": matches / block if block else 0.0,
                 "mapq": int(fields[11]),
+                "cigar": tags.get("cg", ""),
             }
+
+
+def read_annotated_junctions(
+    path: Path | None,
+) -> tuple[set[tuple[str, int, int]], dict[str, set[tuple[str, int, int]]]]:
+    if path is None:
+        return set(), {}
+    exons: dict[str, list[tuple[str, int, int]]] = collections.defaultdict(list)
+    with open_text(path) as handle:
+        for raw in handle:
+            if not raw.strip() or raw.startswith("#"):
+                continue
+            fields = raw.rstrip("\n").split("\t")
+            if len(fields) != 9 or fields[2].lower() != "exon":
+                continue
+            transcript_ids = annotation_transcript_ids(fields[8])
+            start = int(fields[3]) - 1
+            end = int(fields[4])
+            for transcript_id in transcript_ids:
+                exons[transcript_id].append((fields[0], start, end))
+    by_transcript: dict[str, set[tuple[str, int, int]]] = {}
+    all_junctions: set[tuple[str, int, int]] = set()
+    for transcript_id, intervals in exons.items():
+        ordered = sorted(intervals, key=lambda value: (value[0], value[1], value[2]))
+        junctions = {
+            (left[0], left[2], right[1])
+            for left, right in zip(ordered, ordered[1:])
+            if left[0] == right[0] and left[2] < right[1]
+        }
+        by_transcript[transcript_id] = junctions
+        all_junctions.update(junctions)
+    return all_junctions, by_transcript
+
+
+def annotation_transcript_ids(attributes: str) -> list[str]:
+    match = re.search(r'(?:^|;)\s*transcript_id\s+"([^"]+)"', attributes)
+    if match:
+        return [match.group(1)]
+    values: list[str] = []
+    for field in attributes.split(";"):
+        if field.startswith("Parent="):
+            for value in field.removeprefix("Parent=").split(","):
+                values.append(value.removeprefix("transcript:"))
+    return values
+
+
+def splice_junction_metrics(
+    paf: Path,
+    annotated: set[tuple[str, int, int]],
+    by_transcript: dict[str, set[tuple[str, int, int]]],
+    expressed: set[str],
+) -> dict[str, str]:
+    observed: set[tuple[str, int, int]] = set()
+    for hit in parse_paf(paf):
+        if float(hit["identity"]) < 0.95 or int(hit["mapq"]) < 5:
+            continue
+        cigar = str(hit.get("cigar", ""))
+        if not cigar:
+            continue
+        target_position = int(hit["tstart"])
+        for length_text, operation in re.findall(r"(\d+)([MIDNSHP=X])", cigar):
+            length = int(length_text)
+            if operation == "N":
+                observed.add(
+                    (str(hit["target"]), target_position, target_position + length)
+                )
+            if operation in {"M", "D", "N", "=", "X"}:
+                target_position += length
+    recovered = observed & annotated
+    expressed_annotated = set().union(
+        *(by_transcript.get(transcript, set()) for transcript in expressed)
+    ) if expressed else set()
+    expressed_recovered = observed & expressed_annotated
+    return {
+        "assembly_splice_junctions": str(len(observed)),
+        "annotated_splice_junctions": str(len(annotated)),
+        "annotated_junctions_recovered": str(len(recovered)),
+        "splice_junction_precision": (
+            f"{len(recovered) / len(observed):.8f}" if observed else "0"
+        ),
+        "splice_junction_recall": f"{len(recovered) / len(annotated):.8f}",
+        "expressed_annotated_splice_junctions": str(len(expressed_annotated)),
+        "expressed_junctions_recovered": str(len(expressed_recovered)),
+        "expressed_splice_junction_recall": (
+            f"{len(expressed_recovered) / len(expressed_annotated):.8f}"
+            if expressed_annotated
+            else ""
+        ),
+    }
 
 
 def reference_metrics(
@@ -366,7 +585,11 @@ def reference_metrics(
     }
 
 
-def chimera_metrics(paf: Path, total_sequences: int) -> dict[str, str]:
+def chimera_metrics(
+    paf: Path,
+    total_sequences: int,
+    diagnostics: Path | None = None,
+) -> dict[str, str]:
     by_query: dict[str, list[dict[str, int | float | str]]] = collections.defaultdict(list)
     query_lengths: dict[str, int] = {}
     for hit in parse_paf(paf):
@@ -380,9 +603,9 @@ def chimera_metrics(paf: Path, total_sequences: int) -> dict[str, str]:
         ):
             by_query[str(hit["query"])].append(hit)
 
-    candidates = 0
-    for hits in by_query.values():
-        found = False
+    candidate_rows: list[dict[str, int | float | str]] = []
+    for query, hits in by_query.items():
+        found: tuple[dict[str, int | float | str], dict[str, int | float | str]] | None = None
         for index, left in enumerate(hits):
             for right in hits[index + 1 :]:
                 left_span = int(left["qend"]) - int(left["qstart"])
@@ -400,11 +623,63 @@ def chimera_metrics(paf: Path, total_sequences: int) -> dict[str, str]:
                     or locus_distance(left, right) > 100_000
                 )
                 if incompatible:
-                    found = True
+                    found = (left, right)
                     break
             if found:
                 break
-        candidates += int(found)
+        if found is not None:
+            left, right = found
+            candidate_rows.append(
+                {
+                    "query": query,
+                    "query_length": query_lengths[query],
+                    "left_target": left["target"],
+                    "left_strand": left["strand"],
+                    "left_query_start": left["qstart"],
+                    "left_query_end": left["qend"],
+                    "left_target_start": left["tstart"],
+                    "left_target_end": left["tend"],
+                    "left_identity": f"{float(left['identity']):.8f}",
+                    "left_mapq": left["mapq"],
+                    "right_target": right["target"],
+                    "right_strand": right["strand"],
+                    "right_query_start": right["qstart"],
+                    "right_query_end": right["qend"],
+                    "right_target_start": right["tstart"],
+                    "right_target_end": right["tend"],
+                    "right_identity": f"{float(right['identity']):.8f}",
+                    "right_mapq": right["mapq"],
+                    "locus_distance": locus_distance(left, right),
+                }
+            )
+    if diagnostics is not None:
+        diagnostics.parent.mkdir(parents=True, exist_ok=True)
+        fields = [
+            "query",
+            "query_length",
+            "left_target",
+            "left_strand",
+            "left_query_start",
+            "left_query_end",
+            "left_target_start",
+            "left_target_end",
+            "left_identity",
+            "left_mapq",
+            "right_target",
+            "right_strand",
+            "right_query_start",
+            "right_query_end",
+            "right_target_start",
+            "right_target_end",
+            "right_identity",
+            "right_mapq",
+            "locus_distance",
+        ]
+        with diagnostics.open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
+            writer.writeheader()
+            writer.writerows(candidate_rows)
+    candidates = len(candidate_rows)
     return {
         "genome_aligned_sequences": str(len(query_lengths)),
         "chimera_candidate_sequences": str(candidates),
@@ -462,12 +737,12 @@ def paired_remap_metrics(
             env=tool_env(),
         )
         assert proc.stdout is not None
-        pairs = any_mate = both_mates = mapped_mates = 0
+        pairs = any_mate = both_mates = proper_pairs = mapped_mates = 0
         current_name = ""
         flags: list[int] = []
 
         def finish_pair() -> None:
-            nonlocal pairs, any_mate, both_mates, mapped_mates, flags
+            nonlocal pairs, any_mate, both_mates, proper_pairs, mapped_mates, flags
             if not flags:
                 return
             mapped = [not (flag & 0x4) for flag in flags[:2]]
@@ -477,6 +752,7 @@ def paired_remap_metrics(
             mapped_mates += sum(mapped)
             any_mate += int(any(mapped))
             both_mates += int(all(mapped))
+            proper_pairs += int(all(mapped) and all(flag & 0x2 for flag in flags[:2]))
             flags = []
 
         for line in proc.stdout:
@@ -504,6 +780,8 @@ def paired_remap_metrics(
         "remap_mate_rate": f"{mapped_mates / (2 * pairs):.8f}" if pairs else "0",
         "remap_pair_any_rate": f"{any_mate / pairs:.8f}" if pairs else "0",
         "remap_pair_both_rate": f"{both_mates / pairs:.8f}" if pairs else "0",
+        "remap_proper_pair_rate": f"{proper_pairs / pairs:.8f}" if pairs else "0",
+        "fragment_explanation_rate": f"{both_mates / pairs:.8f}" if pairs else "0",
         "remap_seconds": f"{seconds:.3f}",
     }
 
@@ -555,7 +833,8 @@ def metric_definitions() -> dict[str, object]:
         "bidirectional_90_recall": "Stricter fusion-aware recovery: one >=95%-identity alignment must cover >=90% of both the reference transcript and the assembly sequence.",
         "longest_per_gene": "Each assembly sequence is assigned to its best >=50% reciprocal-quality cDNA alignment; the longest sequence per assigned reference gene is retained for count and N50.",
         "chimera_candidate": "Assembly sequence with two >=95%-identity, MAPQ>=5, mostly non-overlapping query alignments to different chromosomes/strands or loci >100 kb apart.",
-        "remap": "Bowtie2 -k 1 paired mapping; mate, any-mate-pair, and both-mates-pair rates are calculated from primary SAM flags.",
+        "splice_junction": "Distinct introns from >=95%-identity, MAPQ>=5 minimap2 spliced alignments; precision is the annotated fraction and recall is recovery of annotation or TPM>=1-transcript junctions.",
+        "remap": "Bowtie2 -k 1 paired mapping; mate, any-mate-pair, both-mates-pair, SAM proper-pair, and fragment-explanation rates are calculated from primary SAM flags.",
     }
 
 
