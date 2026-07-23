@@ -2791,6 +2791,12 @@ fn read_lock_metadata(path: &Path) -> Result<LockMetadata> {
 }
 
 fn process_alive(pid: u32) -> bool {
+    // `kill` accepts signed PIDs, where 0 and negative values have special
+    // process-group semantics. Lock metadata must only contain an ordinary,
+    // positive process ID.
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
     Command::new("kill")
         .arg("-0")
         .arg(pid.to_string())
@@ -3007,6 +3013,12 @@ mod tests {
         drop(lock);
         assert!(!lock_path.exists());
         std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn process_alive_rejects_special_pid_values() {
+        assert!(!process_alive(0));
+        assert!(!process_alive(u32::MAX));
     }
 
     #[cfg(unix)]
