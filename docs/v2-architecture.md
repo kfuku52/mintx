@@ -422,10 +422,10 @@ The stronger product claim—substantially better than established assemblers—
 made only after the same panels place v2 on a non-dominated recall/chimera/RAM/
 time frontier against every external baseline.
 
-## Current measured status (2026-07-22)
+## Current measured status (2026-07-27)
 
 The fixed primary panel is 1,000,000 paired reads from Arabidopsis DRR016127.
-All three assemblies below were reevaluated by schema-v2
+All five assemblies below were evaluated by schema-v2
 `evaluate_real_rnaseq_assemblies.py` with the same read hashes, TAIR10 cDNA and
 genome, Ensembl Plants release-63 GFF3, and the sample-specific Salmon TPM>=1
 set (19,691 transcripts).  This table intentionally excludes the previous
@@ -436,6 +436,8 @@ MinTx engine.
 | MinTx v2 balanced latest | 66,674 | 582 | 462 | 77 / 0.001155 | 0.7417 | 0.3058 | 0.8801 | 0.8206 | 293.83 | 2.98 |
 | RNA-Bloom 2.0.1 | 15,074 | 599 | 466 | 2 / 0.000133 | 0.5562 | 0.1705 | 0.8648 | 0.8411 | 88.05 | 4.71 |
 | rnaSPAdes 4.3.0 | 26,679 | 776 | 610 | 4 / 0.000150 | 0.7679 | 0.3306 | 0.9146 | 0.8866 | 69.03 | 3.05 |
+| TransLiG 1.3 | 8,479 | 595 | 464 | 51 / 0.006015 | 0.7345 | 0.1889 | 0.8284 | 0.8015 | 655.84 | 2.47 |
+| Trinity 2.15.2 | 21,180 | 755 | 593 | 32 / 0.001511 | 0.7507 | 0.2955 | 0.9025 | 0.8732 | 14,997.84 | 1.92 |
 
 `records` is the number of emitted assembly sequences. `ref bi90` counts
 annotated transcripts for which both reference coverage and assembly-record
@@ -452,13 +454,20 @@ time, and peak RSS is the maximum resident memory in decimal GB.
 The accepted v2 combination is a real improvement over its preceding balanced
 profile: expressed reciprocal-90 recovery rose from 309 to 462, both-mate
 explanation from 0.833396 to 0.880095, proper-pair rate from 0.754406 to
-0.820618, and redundancy fell from 0.130460 to 0.067583. It is now close to
-RNA-Bloom in reciprocal recovery (462 versus 466 expressed transcripts), while
-exceeding RNA-Bloom in both-mate explanation and expressed splice recall and
-using less peak RAM.
-RNA-Bloom remains much faster and substantially cleaner by the current
-split-chimera screen; rnaSPAdes remains ahead in recovery, pair metrics, chimera,
-and speed.  The stronger performance claim is not met.
+0.820618, and redundancy fell from 0.130460 to 0.067583. It is close to
+RNA-Bloom and TransLiG in expressed reciprocal recovery while exceeding both
+in expressed splice recall and both-mate explanation. MinTx is faster than
+TransLiG and Trinity and uses less peak RAM than RNA-Bloom and rnaSPAdes, but
+Trinity has the lowest measured peak RAM and ranks second behind rnaSPAdes in
+reciprocal recovery and pair mapping. rnaSPAdes leads the six higher-is-better
+recovery, splice, and pair fields and is fastest; RNA-Bloom has the lowest
+split-chimera rate. The stronger performance claim is not met.
+
+Resource measurements are machine- and dataset-dependent. Trinity's wall time
+sums the original and checkpoint-resumed active run segments after the bundled
+macOS ParaFly execution ran serially; the resumed phase used an eight-worker
+ParaFly-compatible executor. Its peak RSS is the maximum measured across an
+equivalent preprocessing run and the resumed assembly segment.
 
 The second real-data panel is the complete 1,753,545-pair biological RNA-seq
 run E-MTAB-5522/ERR1898120 (75 bp paired end), containing SIRV E0 and ERCC

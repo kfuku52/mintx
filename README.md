@@ -104,15 +104,17 @@ The primary comparison uses 1,000,000 paired reads from Arabidopsis accession DR
 
 | Assembler | Records | Ref bi90 ↑ | Expr bi90 ↑ | Chimera count / rate ↓ | Splice precision ↑ | Expressed splice recall ↑ | Both mates ↑ | Proper pairs ↑ | Wall s ↓ | Peak RSS GB ↓ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **MinTx v2 balanced** | 66,674 | 582 | 462 | 77 / 0.001155 | 0.7417 | 0.3058 | 0.8801 | 0.8206 | 293.83 | **2.98** |
+| **MinTx v2 balanced** | 66,674 | 582 | 462 | 77 / 0.001155 | 0.7417 | 0.3058 | 0.8801 | 0.8206 | 293.83 | 2.98 |
 | RNA-Bloom 2.0.1 | 15,074 | 599 | 466 | **2 / 0.000133** | 0.5562 | 0.1705 | 0.8648 | 0.8411 | 88.05 | 4.71 |
 | rnaSPAdes 4.3.0 | 26,679 | **776** | **610** | 4 / 0.000150 | **0.7679** | **0.3306** | **0.9146** | **0.8866** | **69.03** | 3.05 |
+| TransLiG 1.3 | 8,479 | 595 | 464 | 51 / 0.006015 | 0.7345 | 0.1889 | 0.8284 | 0.8015 | 655.84 | 2.47 |
+| Trinity 2.15.2 | 21,180 | 755 | 593 | 32 / 0.001511 | 0.7507 | 0.2955 | 0.9025 | 0.8732 | 14,997.84 | **1.92** |
 
 `bi90` requires both the reference and the assembly record to cover at least 90% of one another, which penalizes partial and fused reconstructions. `Expr bi90` applies that test only to transcripts with TPM>=1. The chimera metric is a conservative multi-locus split-genome-alignment screen, not an absolute biological truth set. Wall time is end-to-end assembly time; peak RSS uses decimal GB.
 
-On this panel, MinTx v2 is close to RNA-Bloom in expressed reciprocal recovery and has higher expressed splice recall, higher both-mate mapping, and lower peak RAM. It remains substantially slower and produces many more split-chimera candidates. rnaSPAdes remains ahead on recovery, pair metrics, chimera count, and speed. The current results therefore do **not** support a general claim that MinTx outperforms established assemblers.
+rnaSPAdes leads all six recovery, splice, and paired-mapping quality fields and is also fastest. Trinity ranks second in reciprocal recovery and pair mapping and has the lowest measured peak RAM, but its wall time is much longer. TransLiG uses less RAM than MinTx but trails it on expressed splice recall and pair mapping and has the highest chimera rate. MinTx is faster than Trinity and TransLiG and uses less RAM than RNA-Bloom and rnaSPAdes, but it remains behind rnaSPAdes and Trinity on recovery and pair metrics. The current results therefore do **not** support a general claim that MinTx outperforms established assemblers.
 
-Resource measurements are machine- and dataset-dependent. See [v2 architecture](docs/v2-architecture.md#current-measured-status-2026-07-22) for metric definitions, spike-in results, implementation deltas, and limitations.
+Resource measurements are machine- and dataset-dependent. Trinity's wall time sums the original and checkpoint-resumed active run segments; its peak RSS is the maximum measured across preprocessing and resumed assembly. See [v2 architecture](docs/v2-architecture.md#current-measured-status-2026-07-27) for metric definitions, spike-in results, implementation deltas, and limitations. An [English 4:3 PowerPoint version of the comparison](mintx_latest_performance_comparison_2026-07-27_4x3_en_trinity_translig.pptx) is also available.
 
 ## Benchmark policy and entry points
 
