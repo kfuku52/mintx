@@ -98,6 +98,36 @@ The current balanced profile uses primary k=27, rescue k=23, minimum output leng
 
 Detailed invariants, rejected experiments, and promotion requirements are documented in the [v2 architecture and completion contract](docs/v2-architecture.md).
 
+## Experimental queryable local evidence
+
+Paired v2 runs can optionally build a deterministic on-disk read store and
+query it for exact terminal-continuation witnesses:
+
+```bash
+mintx assemble \
+  --engine v2 \
+  --v2-balanced \
+  -1 reads_1.fastq.gz \
+  -2 reads_2.fastq.gz \
+  -o work/mintx-v2/transcripts.fa \
+  --v2-read-store work/mintx-v2/read-store \
+  --v2-active-regions work/mintx-v2/active-regions.tsv
+```
+
+Without the application flag, this path is observational and disabled by
+default. It does not modify the graph or emitted transcripts; it supplies the
+bounded, mate-closed raw evidence substrate for later local multi-k
+refinement. The store destination must not already exist. See the
+[queryable local-refinement design and measurements](docs/cycle1005_queryable_local_refinement.md).
+
+For controlled experiments, add `--v2-apply-active-regions`. Only terminal
+patches passing the exact sequence, proper-pair, independent-start,
+competition, quality, complexity, and graph-novelty gates can modify primary
+paths. The fixed 100k and 1M real-RNA panels currently produce no certified
+patch, so this flag remains a benchmark/rejection instrument rather than a
+recommended assembly option. See the
+[benchmarkable terminal-refinement result](docs/cycle1006_benchmarkable_terminal_refinement.md).
+
 ## Current biological RNA-seq benchmark
 
 The primary comparison uses 1,000,000 paired reads from Arabidopsis accession DRR016127. Every assembler was evaluated with the same read hashes, TAIR10 cDNA and genome, Ensembl Plants release 63 annotation, and a sample-specific Salmon TPM>=1 set containing 19,691 transcripts. Legacy MinTx is intentionally excluded.

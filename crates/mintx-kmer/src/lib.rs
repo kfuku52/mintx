@@ -259,15 +259,15 @@ pub fn correct_isolated_substitutions(
             coverage_delta[start + k] -= 1;
         }
     }
-    let mut coverage = vec![0_usize; seq.len()];
     let mut active = 0_i32;
-    for (index, value) in coverage.iter_mut().enumerate() {
-        active += coverage_delta[index];
-        *value = active.max(0) as usize;
+    for value in coverage_delta.iter_mut().take(seq.len()) {
+        active += *value;
+        *value = active.max(0);
     }
     let mut corrections = Vec::<(usize, u8)>::new();
     for position in 0..seq.len() {
-        if coverage[position] >= min_solid_windows {
+        let original_score = coverage_delta[position] as usize;
+        if original_score >= min_solid_windows {
             continue;
         }
         let Some(original) = encode_base(seq[position]) else {
@@ -275,15 +275,16 @@ pub fn correct_isolated_substitutions(
         };
         let first_start = position.saturating_add(1).saturating_sub(k);
         let last_start = position.min(window_count - 1);
-        let original_score = coverage[position];
-        let mut ranked = Vec::with_capacity(3);
+        let mut ranked = [(0_usize, 0_u8); 3];
+        let mut ranked_len = 0;
         for alternative in 0_u8..4 {
             if alternative == original {
                 continue;
             }
             let mut score = 0_usize;
-            for start in first_start..=last_start {
-                let Some((window, reverse_window)) = windows[start] else {
+            for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
+                let start = first_start + relative_start;
+                let Some((window, reverse_window)) = *value else {
                     continue;
                 };
                 let offset = position - start;
@@ -294,13 +295,13 @@ pub fn correct_isolated_substitutions(
                     | (((alternative ^ 3) as u128) << reverse_shift);
                 score += usize::from(solid.contains(substituted.min(reverse_substituted)));
             }
-            ranked.push((score, alternative));
+            ranked[ranked_len] = (score, alternative);
+            ranked_len += 1;
         }
+        debug_assert_eq!(ranked_len, ranked.len());
         ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
-        let Some(&(best_score, best_base)) = ranked.first() else {
-            continue;
-        };
-        let runner_up = ranked.get(1).map(|value| value.0).unwrap_or(0);
+        let (best_score, best_base) = ranked[0];
+        let runner_up = ranked[1].0;
         if best_score >= min_solid_windows
             && best_score >= original_score.saturating_add(min_gain)
             && best_score > runner_up
@@ -343,37 +344,28 @@ pub fn two_anchor_window_evidence(
     for_each_canonical_kmer(seq, k, |start, kmer| {
         is_solid[start] = solid.contains(kmer.bits);
     });
-    let mut left = vec![None; is_solid.len()];
-    let mut last = None;
-    for (index, &value) in is_solid.iter().enumerate() {
-        left[index] = last;
-        if value {
-            last = Some(index);
-        }
-    }
-    let mut right = vec![None; is_solid.len()];
-    last = None;
-    for index in (0..is_solid.len()).rev() {
-        right[index] = last;
-        if is_solid[index] {
-            last = Some(index);
-        }
-    }
     let mut qualities = vec![0_u8; is_solid.len()];
     let mut anchored = vec![false; is_solid.len()];
     let mut rescued = 0;
-    for index in 0..is_solid.len() {
-        if is_solid[index] {
-            qualities[index] = rescue_quality.min(60);
+    let rescue_quality = rescue_quality.min(60);
+    let mut previous_solid = None;
+    for (index, &value) in is_solid.iter().enumerate() {
+        if !value {
             continue;
         }
-        if let (Some(left), Some(right)) = (left[index], right[index]) {
-            if right.saturating_sub(left + 1) <= max_weak_run {
-                qualities[index] = rescue_quality.min(60);
-                anchored[index] = true;
-                rescued += 1;
+        qualities[index] = rescue_quality;
+        if let Some(left) = previous_solid {
+            let weak_start = left + 1;
+            let weak_run = index.saturating_sub(weak_start);
+            if weak_run <= max_weak_run {
+                for weak_index in weak_start..index {
+                    qualities[weak_index] = rescue_quality;
+                    anchored[weak_index] = true;
+                }
+                rescued += weak_run;
             }
         }
+        previous_solid = Some(index);
     }
     (qualities, anchored, rescued)
 }
@@ -1301,9 +1293,187 @@ fn bucket_index(bits: u128, buckets: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{collections::BTreeSet, fs};
 
     use super::*;
+
+    fn exact_set_from_sequences(k: usize, sequences: &[&[u8]]) -> ExactKmerSet {
+        let entries = sequences
+            .iter()
+            .flat_map(|sequence| sequence.windows(k))
+            .filter_map(encode_kmer)
+            .map(|bits| canonical_bits(bits, k).bits)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|bits| KmerCount {
+                bits,
+                count: 5,
+                quality_sum: 200,
+                anchor_count: 0,
+            })
+            .collect();
+        ExactKmerSet::from_spectrum(
+            &Spectrum {
+                entries,
+                ..Spectrum::default()
+            },
+            k,
+        )
+        .unwrap()
+    }
+
+    fn exact_set_from_window_starts(sequence: &[u8], k: usize, starts: &[usize]) -> ExactKmerSet {
+        let windows = starts
+            .iter()
+            .map(|&start| &sequence[start..start + k])
+            .collect::<Vec<_>>();
+        exact_set_from_sequences(k, &windows)
+    }
+
+    fn correct_isolated_substitutions_reference(
+        seq: &[u8],
+        solid: &ExactKmerSet,
+        min_gain: usize,
+        min_solid_windows: usize,
+    ) -> (Vec<u8>, usize) {
+        let k = solid.k();
+        if seq.len() < k || min_gain == 0 || min_solid_windows == 0 {
+            return (seq.to_vec(), 0);
+        }
+        let window_count = seq.len() - k + 1;
+        let mask = bit_mask(k);
+        let mut windows = vec![None; window_count];
+        let mut forward = 0_u128;
+        let mut reverse = 0_u128;
+        let mut valid = 0_usize;
+        for (index, &raw) in seq.iter().enumerate() {
+            let Some(base) = encode_base(raw) else {
+                forward = 0;
+                reverse = 0;
+                valid = 0;
+                continue;
+            };
+            forward = ((forward << 2) | base as u128) & mask;
+            reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
+            valid += 1;
+            if valid >= k {
+                windows[index + 1 - k] = Some((forward, reverse));
+            }
+        }
+        let mut coverage_delta = vec![0_i32; seq.len() + 1];
+        for (start, value) in windows.iter().enumerate() {
+            if value.is_some_and(|(forward, reverse)| solid.contains(forward.min(reverse))) {
+                coverage_delta[start] += 1;
+                coverage_delta[start + k] -= 1;
+            }
+        }
+        let mut coverage = vec![0_usize; seq.len()];
+        let mut active = 0_i32;
+        for (index, value) in coverage.iter_mut().enumerate() {
+            active += coverage_delta[index];
+            *value = active.max(0) as usize;
+        }
+        let mut corrections = Vec::<(usize, u8)>::new();
+        for position in 0..seq.len() {
+            if coverage[position] >= min_solid_windows {
+                continue;
+            }
+            let Some(original) = encode_base(seq[position]) else {
+                continue;
+            };
+            let first_start = position.saturating_add(1).saturating_sub(k);
+            let last_start = position.min(window_count - 1);
+            let original_score = coverage[position];
+            let mut ranked = Vec::with_capacity(3);
+            for alternative in 0_u8..4 {
+                if alternative == original {
+                    continue;
+                }
+                let mut score = 0_usize;
+                for (relative_start, value) in windows[first_start..=last_start].iter().enumerate()
+                {
+                    let start = first_start + relative_start;
+                    let Some((window, reverse_window)) = *value else {
+                        continue;
+                    };
+                    let offset = position - start;
+                    let shift = 2 * (k - 1 - offset);
+                    let substituted =
+                        (window & !(3_u128 << shift)) | ((alternative as u128) << shift);
+                    let reverse_shift = 2 * offset;
+                    let reverse_substituted = (reverse_window & !(3_u128 << reverse_shift))
+                        | (((alternative ^ 3) as u128) << reverse_shift);
+                    score += usize::from(solid.contains(substituted.min(reverse_substituted)));
+                }
+                ranked.push((score, alternative));
+            }
+            ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+            let Some(&(best_score, best_base)) = ranked.first() else {
+                continue;
+            };
+            let runner_up = ranked.get(1).map(|value| value.0).unwrap_or(0);
+            if best_score >= min_solid_windows
+                && best_score >= original_score.saturating_add(min_gain)
+                && best_score > runner_up
+            {
+                corrections.push((position, decode_base(best_base)));
+            }
+        }
+        let mut corrected = seq.to_vec();
+        for &(position, base) in &corrections {
+            corrected[position] = base;
+        }
+        (corrected, corrections.len())
+    }
+
+    fn two_anchor_window_evidence_reference(
+        seq: &[u8],
+        solid: &ExactKmerSet,
+        rescue_quality: u8,
+        max_weak_run: usize,
+    ) -> (Vec<u8>, Vec<bool>, usize) {
+        let k = solid.k();
+        if seq.len() < k {
+            return (Vec::new(), Vec::new(), 0);
+        }
+        let mut is_solid = vec![false; seq.len() - k + 1];
+        for_each_canonical_kmer(seq, k, |start, kmer| {
+            is_solid[start] = solid.contains(kmer.bits);
+        });
+        let mut left = vec![None; is_solid.len()];
+        let mut last = None;
+        for (index, &value) in is_solid.iter().enumerate() {
+            left[index] = last;
+            if value {
+                last = Some(index);
+            }
+        }
+        let mut right = vec![None; is_solid.len()];
+        last = None;
+        for index in (0..is_solid.len()).rev() {
+            right[index] = last;
+            if is_solid[index] {
+                last = Some(index);
+            }
+        }
+        let mut qualities = vec![0_u8; is_solid.len()];
+        let mut anchored = vec![false; is_solid.len()];
+        let mut rescued = 0;
+        for index in 0..is_solid.len() {
+            if is_solid[index] {
+                qualities[index] = rescue_quality.min(60);
+                continue;
+            }
+            if let (Some(left), Some(right)) = (left[index], right[index]) {
+                if right.saturating_sub(left + 1) <= max_weak_run {
+                    qualities[index] = rescue_quality.min(60);
+                    anchored[index] = true;
+                    rescued += 1;
+                }
+            }
+        }
+        (qualities, anchored, rescued)
+    }
 
     #[test]
     fn wide_kmer_roundtrip_and_canonicalization() {
@@ -1580,6 +1750,77 @@ mod tests {
     }
 
     #[test]
+    fn correction_hot_path_matches_reference_across_k_and_edge_cases() {
+        let truths: [&[u8]; 3] = [
+            b"AACCGTTAGGCATCGATGCA",
+            b"TTGCAACCTGATCGTAGGCT",
+            b"ACGTACGTGCAATTCGACCA",
+        ];
+        for k in [3, 5] {
+            let set = exact_set_from_sequences(k, &truths);
+            let mut cases = truths
+                .iter()
+                .map(|truth| truth.to_vec())
+                .collect::<Vec<_>>();
+            cases.extend([
+                b"NNNNNNNN".to_vec(),
+                b"NAACCGTTAGGCATCGATGN".to_vec(),
+                b"AA".to_vec(),
+            ]);
+            for truth in truths {
+                for position in 0..truth.len() {
+                    for &alternative in b"ACGTN" {
+                        let mut sequence = truth.to_vec();
+                        sequence[position] = alternative;
+                        cases.push(sequence);
+                    }
+                }
+                let mut multiple_changes = truth.to_vec();
+                multiple_changes[0] = b'N';
+                multiple_changes[truth.len() / 2] = b'A';
+                multiple_changes[truth.len() - 1] = b'C';
+                cases.push(multiple_changes);
+            }
+            for (case_index, sequence) in cases.iter().enumerate() {
+                for min_gain in [0, 1, 2, 4] {
+                    for min_solid_windows in [0, 1, 2, k] {
+                        let expected = correct_isolated_substitutions_reference(
+                            sequence,
+                            &set,
+                            min_gain,
+                            min_solid_windows,
+                        );
+                        let actual = correct_isolated_substitutions(
+                            sequence,
+                            &set,
+                            min_gain,
+                            min_solid_windows,
+                        );
+                        assert_eq!(
+                            actual,
+                            expected,
+                            "k={k}, case={case_index}, min_gain={min_gain}, \
+                             min_solid_windows={min_solid_windows}, sequence={}",
+                            String::from_utf8_lossy(sequence)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn correction_keeps_ambiguous_tied_alternatives_unchanged() {
+        let set = exact_set_from_sequences(3, &[b"CAA", b"GAA"]);
+        let expected = (b"AAA".to_vec(), 0);
+        assert_eq!(
+            correct_isolated_substitutions_reference(b"AAA", &set, 1, 1),
+            expected
+        );
+        assert_eq!(correct_isolated_substitutions(b"AAA", &set, 1, 1), expected);
+    }
+
+    #[test]
     fn two_anchor_mercy_marks_only_the_internal_weak_run() {
         let seq = b"AAACCGTA";
         let k = 3;
@@ -1608,6 +1849,55 @@ mod tests {
         assert_eq!(rescued, seq.len() - k - 1);
         let (qualities, rescued) = two_anchor_window_qualities(seq, &set, 50, 2);
         assert_eq!(qualities, vec![50, 0, 0, 0, 0, 50]);
+        assert_eq!(rescued, 0);
+    }
+
+    #[test]
+    fn two_anchor_hot_path_matches_reference_across_runs_and_invalid_bases() {
+        let scenarios: Vec<(&[u8], usize, Vec<usize>)> = vec![
+            (b"AAACCGTA", 3, vec![0, 5]),
+            (b"CCGAAACTTAGG", 3, vec![3, 7]),
+            (b"AACCGTNACCGTTAGGCA", 3, vec![0, 3, 7, 11, 15]),
+            (b"AACCGTTAGGCACTGGAACCTT", 5, vec![0, 5, 11, 17]),
+            (b"AACCGTTANNNGGCACTGGAACCTT", 5, vec![0, 3, 11, 16, 20]),
+        ];
+        for (scenario, (sequence, k, starts)) in scenarios.iter().enumerate() {
+            let set = exact_set_from_window_starts(sequence, *k, starts);
+            for rescue_quality in [0, 1, 50, 75] {
+                for max_weak_run in [0, 1, 2, 3, 4, 8, usize::MAX] {
+                    let expected = two_anchor_window_evidence_reference(
+                        sequence,
+                        &set,
+                        rescue_quality,
+                        max_weak_run,
+                    );
+                    let actual =
+                        two_anchor_window_evidence(sequence, &set, rescue_quality, max_weak_run);
+                    assert_eq!(
+                        actual, expected,
+                        "scenario={scenario}, k={k}, rescue_quality={rescue_quality}, \
+                         max_weak_run={max_weak_run}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_anchor_leaves_edge_and_too_long_weak_runs_unrescued() {
+        let sequence = b"CCGAAACTTAGG";
+        let set = exact_set_from_window_starts(sequence, 3, &[3, 7]);
+        let (qualities, anchored, rescued) = two_anchor_window_evidence(sequence, &set, 75, 3);
+        assert_eq!(qualities, vec![0, 0, 0, 60, 60, 60, 60, 60, 0, 0]);
+        assert_eq!(
+            anchored,
+            vec![false, false, false, false, true, true, true, false, false, false]
+        );
+        assert_eq!(rescued, 3);
+
+        let (qualities, anchored, rescued) = two_anchor_window_evidence(sequence, &set, 75, 2);
+        assert_eq!(qualities, vec![0, 0, 0, 60, 0, 0, 0, 60, 0, 0]);
+        assert_eq!(anchored, vec![false; 10]);
         assert_eq!(rescued, 0);
     }
 

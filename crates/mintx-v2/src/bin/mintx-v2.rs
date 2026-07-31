@@ -25,6 +25,36 @@ struct Args {
     tier_prefix: Option<PathBuf>,
     #[arg(long)]
     gfa: Option<PathBuf>,
+    /// Optional GFA1 sidecar for the accumulated low-k graph used by multi-k rescue.
+    #[arg(long)]
+    low_k_gfa: Option<PathBuf>,
+    /// Write an observational branch-context evidence-class audit TSV.
+    #[arg(long)]
+    bcec_audit: Option<PathBuf>,
+    /// Insert-span bin width used by --bcec-audit.
+    #[arg(long, default_value_t = 16)]
+    bcec_insert_bin: usize,
+    /// Build a queryable paired-read page store during the initial count scan.
+    #[arg(long)]
+    read_store: Option<PathBuf>,
+    /// Write assembly-native terminal continuation witnesses queried from --read-store.
+    #[arg(long, requires = "read_store")]
+    active_regions: Option<PathBuf>,
+    /// Apply only certified --active-regions terminal patches to primary paths.
+    #[arg(long, requires = "active_regions")]
+    apply_active_regions: bool,
+    /// Canonical closed-syncmer seed length for --read-store.
+    #[arg(long, default_value_t = 21)]
+    read_store_seed_k: usize,
+    /// Internal s-mer length used by the closed-syncmer selector.
+    #[arg(long, default_value_t = 11)]
+    read_store_syncmer_s: usize,
+    /// Approximate uncompressed paired-read bytes per store page.
+    #[arg(long, default_value_t = 1_048_576)]
+    read_store_page_bytes: usize,
+    /// Maximum accepted length of either mate in --read-store.
+    #[arg(long, default_value_t = 100_000)]
+    read_store_max_read_len: usize,
     #[arg(long, default_value = "work/mintx-v2")]
     work_dir: PathBuf,
     #[arg(short, long, default_value_t = 27)]
@@ -192,6 +222,16 @@ fn main() -> Result<()> {
         confidence: args.confidence,
         tier_prefix: args.tier_prefix,
         gfa: args.gfa,
+        low_k_gfa: args.low_k_gfa,
+        bcec_audit: args.bcec_audit,
+        bcec_insert_bin: args.bcec_insert_bin,
+        read_store: args.read_store,
+        active_regions: args.active_regions,
+        apply_active_regions: args.apply_active_regions,
+        read_store_seed_k: args.read_store_seed_k,
+        read_store_syncmer_s: args.read_store_syncmer_s,
+        read_store_page_bytes: args.read_store_page_bytes,
+        read_store_max_read_len: args.read_store_max_read_len,
         work_dir: args.work_dir,
         k: args.k,
         min_len: args.min_len,

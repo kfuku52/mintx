@@ -108,6 +108,46 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub v2_tier_prefix: Option<PathBuf>,
 
+    /// Optional GFA1 sidecar for the accumulated low-k graph used by v2 multi-k rescue.
+    #[arg(long)]
+    pub v2_low_k_gfa: Option<PathBuf>,
+
+    /// Write an observational v2 branch-context evidence-class audit TSV.
+    #[arg(long)]
+    pub v2_bcec_audit: Option<PathBuf>,
+
+    /// Insert-span bin width used by --v2-bcec-audit.
+    #[arg(long, default_value_t = 16)]
+    pub v2_bcec_insert_bin: usize,
+
+    /// Build a queryable paired-read page store during v2 evidence threading.
+    #[arg(long)]
+    pub v2_read_store: Option<PathBuf>,
+
+    /// Write assembly-native terminal continuation witnesses from the v2 read store.
+    #[arg(long, requires = "v2_read_store")]
+    pub v2_active_regions: Option<PathBuf>,
+
+    /// Apply only certified --v2-active-regions terminal patches.
+    #[arg(long, requires = "v2_active_regions")]
+    pub v2_apply_active_regions: bool,
+
+    /// Canonical closed-syncmer seed length for --v2-read-store.
+    #[arg(long, default_value_t = 21)]
+    pub v2_read_store_seed_k: usize,
+
+    /// Internal s-mer length used by the v2 read-store closed-syncmer selector.
+    #[arg(long, default_value_t = 11)]
+    pub v2_read_store_syncmer_s: usize,
+
+    /// Approximate uncompressed paired-read bytes per v2 read-store page.
+    #[arg(long, default_value_t = 1_048_576)]
+    pub v2_read_store_page_bytes: usize,
+
+    /// Maximum accepted length of either mate in --v2-read-store.
+    #[arg(long, default_value_t = 100_000)]
+    pub v2_read_store_max_read_len: usize,
+
     /// Maximum graph hops searched for a unique paired-fragment bridge in v2.
     #[arg(long, default_value_t = 16)]
     pub v2_max_pair_bridge_hops: usize,
@@ -4385,6 +4425,16 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
         confidence: args.component_confidence.clone(),
         tier_prefix: args.v2_tier_prefix.clone(),
         gfa: args.gfa.clone(),
+        low_k_gfa: args.v2_low_k_gfa.clone(),
+        bcec_audit: args.v2_bcec_audit.clone(),
+        bcec_insert_bin: args.v2_bcec_insert_bin,
+        read_store: args.v2_read_store.clone(),
+        active_regions: args.v2_active_regions.clone(),
+        apply_active_regions: args.v2_apply_active_regions,
+        read_store_seed_k: args.v2_read_store_seed_k,
+        read_store_syncmer_s: args.v2_read_store_syncmer_s,
+        read_store_page_bytes: args.v2_read_store_page_bytes,
+        read_store_max_read_len: args.v2_read_store_max_read_len,
         work_dir: args.work_dir.clone(),
         k: args.v2_k,
         min_len: args.v2_min_len,
@@ -50868,6 +50918,16 @@ mod tests {
             v2_threads: 1,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
+            v2_low_k_gfa: None,
+            v2_bcec_audit: None,
+            v2_bcec_insert_bin: 16,
+            v2_read_store: None,
+            v2_active_regions: None,
+            v2_apply_active_regions: false,
+            v2_read_store_seed_k: 21,
+            v2_read_store_syncmer_s: 11,
+            v2_read_store_page_bytes: 1_048_576,
+            v2_read_store_max_read_len: 100_000,
             v2_max_pair_bridge_hops: 6,
             v2_max_pair_bridge_bases: 1000,
             v2_max_pair_fragment_bases: 700,
@@ -51311,6 +51371,16 @@ mod tests {
             v2_threads: 1,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
+            v2_low_k_gfa: None,
+            v2_bcec_audit: None,
+            v2_bcec_insert_bin: 16,
+            v2_read_store: None,
+            v2_active_regions: None,
+            v2_apply_active_regions: false,
+            v2_read_store_seed_k: 21,
+            v2_read_store_syncmer_s: 11,
+            v2_read_store_page_bytes: 1_048_576,
+            v2_read_store_max_read_len: 100_000,
             v2_max_pair_bridge_hops: 6,
             v2_max_pair_bridge_bases: 1000,
             v2_max_pair_fragment_bases: 700,
@@ -51768,6 +51838,16 @@ mod tests {
             v2_threads: 1,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
+            v2_low_k_gfa: None,
+            v2_bcec_audit: None,
+            v2_bcec_insert_bin: 16,
+            v2_read_store: None,
+            v2_active_regions: None,
+            v2_apply_active_regions: false,
+            v2_read_store_seed_k: 21,
+            v2_read_store_syncmer_s: 11,
+            v2_read_store_page_bytes: 1_048_576,
+            v2_read_store_max_read_len: 100_000,
             v2_max_pair_bridge_hops: 6,
             v2_max_pair_bridge_bases: 1000,
             v2_max_pair_fragment_bases: 700,

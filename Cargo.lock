@@ -209,6 +209,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mintx-store"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crc32fast",
+ "mintx-io",
+ "mintx-kmer",
+]
+
+[[package]]
 name = "mintx-v2"
 version = "0.1.0"
 dependencies = [
@@ -219,6 +229,7 @@ dependencies = [
  "mintx-infer",
  "mintx-io",
  "mintx-kmer",
+ "mintx-store",
 ]
 
 [[package]]

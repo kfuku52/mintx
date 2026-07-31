@@ -131,6 +131,15 @@ def main() -> int:
     parser.add_argument("--v2-discovery-min-read-support", type=int, default=8)
     parser.add_argument("--v2-discovery-min-pair-support", type=int, default=2)
     parser.add_argument(
+        "--v2-local-refinement-mode",
+        choices=("off", "audit", "apply"),
+        default="off",
+        help=(
+            "off disables the read store; audit builds the store and active-region "
+            "sidecar; apply also enables certified terminal patch application"
+        ),
+    )
+    parser.add_argument(
         "--v2-spectral-correction",
         dest="v2_spectral_correction",
         action="store_true",
@@ -295,6 +304,7 @@ def main() -> int:
         v2_threads=args.v2_threads,
         v2_discovery_min_read_support=args.v2_discovery_min_read_support,
         v2_discovery_min_pair_support=args.v2_discovery_min_pair_support,
+        v2_local_refinement_mode=args.v2_local_refinement_mode,
         translig_bin=translig_bin,
         standard_label=args.mintx_standard_label,
         v2_label=args.mintx_v2_label,
@@ -434,6 +444,7 @@ def build_specs(
     v2_threads: int,
     v2_discovery_min_read_support: int,
     v2_discovery_min_pair_support: int,
+    v2_local_refinement_mode: str,
     translig_bin: Path | None,
     standard_label: str = "mintx-standard",
     v2_label: str = "mintx-v2",
@@ -526,10 +537,10 @@ def build_specs(
         "--v2-tier-prefix",
         str(out / "mintx-v2"),
     ]
+    v2_command.append(v2_spectral_correction_flag(v2_spectral_correction))
     if v2_spectral_correction:
         v2_command.extend(
             [
-                "--v2-spectral-correction",
                 "--v2-corrected-min-count",
                 str(v2_corrected_min_count),
                 "--v2-correction-min-gain",
@@ -603,6 +614,7 @@ def build_specs(
             v2_component_flow_max_paths,
         )
     )
+    v2_command.extend(v2_local_refinement_flags(v2_local_refinement_mode, out))
     specs[v2_label] = ToolSpec(
         name=v2_label,
         command=v2_command,
@@ -734,6 +746,26 @@ def v2_path_profile_flags(
     ]
     if profile == "balanced":
         flags.insert(0, "--v2-balanced")
+    return flags
+
+
+def v2_spectral_correction_flag(enabled: bool) -> str:
+    return "--v2-spectral-correction" if enabled else "--v2-no-spectral-correction"
+
+
+def v2_local_refinement_flags(mode: str, output: Path) -> list[str]:
+    if mode == "off":
+        return []
+    if mode not in {"audit", "apply"}:
+        raise ValueError(f"unknown v2 local-refinement mode: {mode}")
+    flags = [
+        "--v2-read-store",
+        str(output / "read-store"),
+        "--v2-active-regions",
+        str(output / "active-regions.tsv"),
+    ]
+    if mode == "apply":
+        flags.append("--v2-apply-active-regions")
     return flags
 
 

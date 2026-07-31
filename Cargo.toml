@@ -13,6 +13,7 @@ members = [
     "crates/mintx-cdbg",
     "crates/mintx-evidence",
     "crates/mintx-infer",
+    "crates/mintx-store",
     "crates/mintx-v2",
 ]
 resolver = "2"

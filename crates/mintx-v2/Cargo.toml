@@ -12,3 +12,4 @@ mintx-evidence = { path = "../mintx-evidence" }
 mintx-infer = { path = "../mintx-infer" }
 mintx-io = { path = "../mintx-io" }
 mintx-kmer = { path = "../mintx-kmer" }
+mintx-store = { path = "../mintx-store" }

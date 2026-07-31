@@ -1,0 +1,11 @@
+[package]
+name = "mintx-store"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+anyhow = "1.0"
+crc32fast = "1.5"
+mintx-io = { path = "../mintx-io" }
+mintx-kmer = { path = "../mintx-kmer" }
