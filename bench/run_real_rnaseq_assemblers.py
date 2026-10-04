@@ -132,11 +132,12 @@ def main() -> int:
     parser.add_argument("--v2-discovery-min-pair-support", type=int, default=2)
     parser.add_argument(
         "--v2-local-refinement-mode",
-        choices=("off", "audit", "apply"),
+        choices=("off", "audit", "apply", "graph-audit", "graph-apply"),
         default="off",
         help=(
             "off disables the read store; audit builds the store and active-region "
-            "sidecar; apply also enables certified terminal patch application"
+            "sidecar; apply also enables certified terminal patches; graph-audit "
+            "and graph-apply select bounded two-sided primary graph repair"
         ),
     )
     parser.add_argument(
@@ -756,14 +757,21 @@ def v2_spectral_correction_flag(enabled: bool) -> str:
 def v2_local_refinement_flags(mode: str, output: Path) -> list[str]:
     if mode == "off":
         return []
-    if mode not in {"audit", "apply"}:
+    if mode not in {"audit", "apply", "graph-audit", "graph-apply"}:
         raise ValueError(f"unknown v2 local-refinement mode: {mode}")
     flags = [
         "--v2-read-store",
         str(output / "read-store"),
-        "--v2-active-regions",
-        str(output / "active-regions.tsv"),
     ]
+    if mode.startswith("graph-"):
+        flags.extend([
+            "--v2-local-repair", str(output / "local-repair.tsv"),
+            "--v2-weak-tip-regions", str(output / "weak-tip-regions.tsv"),
+        ])
+        if mode == "graph-apply":
+            flags.append("--v2-apply-local-repair")
+        return flags
+    flags.extend(["--v2-active-regions", str(output / "active-regions.tsv")])
     if mode == "apply":
         flags.append("--v2-apply-active-regions")
     return flags

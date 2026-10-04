@@ -599,10 +599,13 @@ fn inspect_view(
 fn normalized_pair_views(
     pair: &ReadPair,
     revcomp_left: bool,
-    revcomp_right: bool,
+    _revcomp_right: bool,
 ) -> [DirectedPair; 2] {
     let left = directed_record(&pair.left, revcomp_left);
-    let right = directed_record(&pair.right, revcomp_right);
+    // Match primary paired evidence: raw mate 2 is normalized to inward-facing
+    // fragment orientation here, independently of its counting/correction flag.
+    // Applying that flag first would reverse-complement raw FR mate 2 twice.
+    let right = directed_record(&pair.right, false);
     let reverse_left = reverse_directed_read(&left);
     let reverse_right = reverse_directed_read(&right);
     [
@@ -880,26 +883,37 @@ mod tests {
             left: record("p/1", b"AACG", &[1, 2, 3, 4]),
             right: record("p/2", b"TTGC", &[5, 6, 7, 8]),
         };
-        let views = normalized_pair_views(&pair, false, false);
-        assert_eq!(views[0].upstream.seq, b"AACG");
-        assert_eq!(views[0].downstream.seq, b"GCAA");
-        assert_eq!(views[0].downstream.qual.as_deref(), Some(&[8, 7, 6, 5][..]));
-        assert_eq!(views[1].upstream.seq, b"TTGC");
-        assert_eq!(views[1].downstream.seq, b"CGTT");
-        assert_eq!(views[1].downstream.qual.as_deref(), Some(&[4, 3, 2, 1][..]));
+        for revcomp_right in [false, true] {
+            let views = normalized_pair_views(&pair, false, revcomp_right);
+            assert_eq!(views[0].upstream.seq, b"AACG");
+            assert_eq!(views[0].upstream.qual.as_deref(), Some(&[1, 2, 3, 4][..]));
+            assert_eq!(views[0].downstream.seq, b"GCAA");
+            assert_eq!(views[0].downstream.qual.as_deref(), Some(&[8, 7, 6, 5][..]));
+            assert_eq!(views[1].upstream.seq, b"TTGC");
+            assert_eq!(views[1].upstream.qual.as_deref(), Some(&[5, 6, 7, 8][..]));
+            assert_eq!(views[1].downstream.seq, b"CGTT");
+            assert_eq!(views[1].downstream.qual.as_deref(), Some(&[4, 3, 2, 1][..]));
+        }
     }
 
     #[test]
-    fn explicit_input_reverse_complement_is_applied_once() {
+    fn explicit_left_reverse_complement_is_applied_once() {
         let pair = ReadPair {
             pair_id: PairId(0),
             left: record("p/1", b"CGTT", &[4, 3, 2, 1]),
             right: record("p/2", b"TTGC", &[5, 6, 7, 8]),
         };
-        let views = normalized_pair_views(&pair, true, false);
-        assert_eq!(views[0].upstream.seq, b"AACG");
-        assert_eq!(views[0].upstream.qual.as_deref(), Some(&[1, 2, 3, 4][..]));
-        assert_eq!(views[0].downstream.seq, b"GCAA");
+        for revcomp_right in [false, true] {
+            let views = normalized_pair_views(&pair, true, revcomp_right);
+            assert_eq!(views[0].upstream.seq, b"AACG");
+            assert_eq!(views[0].upstream.qual.as_deref(), Some(&[1, 2, 3, 4][..]));
+            assert_eq!(views[0].downstream.seq, b"GCAA");
+            assert_eq!(views[0].downstream.qual.as_deref(), Some(&[8, 7, 6, 5][..]));
+            assert_eq!(views[1].upstream.seq, b"TTGC");
+            assert_eq!(views[1].upstream.qual.as_deref(), Some(&[5, 6, 7, 8][..]));
+            assert_eq!(views[1].downstream.seq, b"CGTT");
+            assert_eq!(views[1].downstream.qual.as_deref(), Some(&[4, 3, 2, 1][..]));
+        }
     }
 
     #[test]
@@ -1005,6 +1019,9 @@ mod tests {
             },
         )
         .unwrap();
+        let left_revcomp_store_path = root.join("left-revcomp-store");
+        let mut left_revcomp_builder =
+            StoreBuilder::create(&left_revcomp_store_path, builder.config().clone()).unwrap();
         let mut downstream = prefix[prefix.len() - 2 * k..].to_vec();
         downstream.extend_from_slice(extension);
         let raw_right = reverse_complement_sequence(&downstream);
@@ -1012,16 +1029,26 @@ mod tests {
             let left = Record {
                 id: format!("pair{pair_index}/1"),
                 seq: prefix[start..start + 20].to_vec(),
-                qual: Some(vec![b'I'; 20]),
+                qual: Some((0..20).map(|offset| b'I' + (offset % 5) as u8).collect()),
             };
             let right = Record {
                 id: format!("pair{pair_index}/2"),
                 seq: raw_right.clone(),
-                qual: Some(vec![b'I'; raw_right.len()]),
+                qual: Some(
+                    (0..raw_right.len())
+                        .map(|offset| b'I' + (offset % 5) as u8)
+                        .collect(),
+                ),
             };
             builder.push_records(&left, &right).unwrap();
+            let mut left_revcomp = left.clone();
+            left_revcomp.reverse_complement_in_place();
+            left_revcomp_builder
+                .push_records(&left_revcomp, &right)
+                .unwrap();
         }
         builder.finish().unwrap();
+        left_revcomp_builder.finish().unwrap();
         let mut store = PairStore::open(&store_path).unwrap();
         let options = ActiveRegionOptions {
             primary_k: k,
@@ -1053,6 +1080,50 @@ mod tests {
         assert_eq!(patches.len(), 1);
         assert_eq!(patches[0].unitig, certified.unitig);
         assert_eq!(patches[0].extension, extension);
+        let mut expected_rows = Vec::new();
+        write_active_region_rows(&mut expected_rows, &rows, false).unwrap();
+        let patch_values = |patches: &[ActiveRegionPatch]| {
+            patches
+                .iter()
+                .map(|patch| (patch.unitig, patch.extension.clone(), patch.pair_support))
+                .collect::<Vec<_>>()
+        };
+        let stats_values = |stats: ActiveRegionStats| {
+            (
+                stats.terminal_regions,
+                stats.queried_regions,
+                stats.candidate_pairs,
+                stats.candidate_pages,
+                stats.exact_outward_pairs,
+                stats.proper_mate_pairs,
+                stats.ambiguous_pairs,
+                stats.witnessed_regions,
+                stats.certified_regions,
+            )
+        };
+        for (path, revcomp_left, revcomp_right) in [
+            (&store_path, false, true),
+            (&left_revcomp_store_path, true, false),
+            (&left_revcomp_store_path, true, true),
+        ] {
+            let mut store = PairStore::open(path).unwrap();
+            let (actual_rows, actual_patches, actual_stats) = audit_terminal_regions(
+                &graph,
+                &placements,
+                &mut store,
+                ActiveRegionOptions {
+                    revcomp_left,
+                    revcomp_right,
+                    ..options
+                },
+            )
+            .unwrap();
+            let mut actual_tsv = Vec::new();
+            write_active_region_rows(&mut actual_tsv, &actual_rows, false).unwrap();
+            assert_eq!(actual_tsv, expected_rows);
+            assert_eq!(patch_values(&actual_patches), patch_values(&patches));
+            assert_eq!(stats_values(actual_stats), stats_values(stats));
+        }
         let mut tsv = Vec::new();
         write_active_region_rows(&mut tsv, &rows, true).unwrap();
         let tsv = String::from_utf8(tsv).unwrap();

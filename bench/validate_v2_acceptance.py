@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -175,6 +176,10 @@ def real_gates(path: Path, baseline_tool: str, candidate_tool: str) -> list[Gate
         for metric, tolerance in (
             ("reference_90_recall", 0.01),
             ("expressed_90_recall", 0.01),
+            ("reference_bidirectional_90_recovered", 0),
+            ("reference_bidirectional_90_recall", 0),
+            ("expressed_bidirectional_90_recovered", 0),
+            ("expressed_bidirectional_90_recall", 0),
             ("remap_proper_pair_rate", 0.01),
             ("fragment_explanation_rate", 0.01),
             ("splice_junction_precision", 0.01),
@@ -198,6 +203,22 @@ def real_gates(path: Path, baseline_tool: str, candidate_tool: str) -> list[Gate
                 relative_tolerance=1.05,
             )
         )
+        # A lower rate obtained by adding fragments must not conceal more
+        # misassembled sequences. Keep the existing rate guard as well.
+        gates.append(
+            upper_row_gate(
+                "real", dataset, metric.replace("_rate", "_sequences"),
+                baseline, candidate, absolute_tolerance=0, relative_tolerance=1,
+            )
+        )
+    for metric in ("reference_transcripts", "expressed_tpm1_transcripts"):
+        baseline_value = number(baseline, metric)
+        candidate_value = number(candidate, metric)
+        gates.append(Gate(
+            "real", dataset, metric, baseline_value, candidate_value,
+            "same positive evaluation population",
+            baseline_value > 0 and candidate_value == baseline_value,
+        ))
     gates.extend(
         ratio_row_gate("real", dataset, metric, baseline, candidate, maximum)
         for metric, maximum in (
@@ -282,6 +303,8 @@ def upper_values(panel: str, dataset: str, metric: str, baseline: float, candida
 def ratio_row_gate(panel: str, dataset: str, metric: str, baseline: dict[str, str], candidate: dict[str, str], maximum: float) -> Gate:
     baseline_value = number(baseline, metric)
     candidate_value = number(candidate, metric)
+    if baseline_value <= 0 or candidate_value <= 0:
+        raise SystemExit(f"{metric!r} measurements must be positive in {dataset}")
     return Gate(panel, dataset, metric, baseline_value, candidate_value, f"<= baseline * {maximum:g}", candidate_value <= baseline_value * maximum)
 
 
@@ -289,14 +312,28 @@ def read_metric_value_table(path: Path) -> dict[str, float]:
     rows = read_rows(path)
     if not rows or "metric" not in rows[0] or "value" not in rows[0]:
         raise SystemExit(f"expected metric/value table: {path}")
-    return {row["metric"]: float(row["value"]) for row in rows}
+    values: dict[str, float] = {}
+    for row in rows:
+        metric = row["metric"].strip()
+        if not metric or metric in values:
+            raise SystemExit(f"empty or duplicate metric {metric!r} in {path}")
+        values[metric] = number(row, "value")
+    return values
 
 
 def index_tools(path: Path) -> dict[str, dict[str, str]]:
     rows = read_rows(path)
     if not rows or "tool" not in rows[0]:
         raise SystemExit(f"expected tool-indexed TSV: {path}")
-    return {row["tool"]: row for row in rows}
+    indexed: dict[str, dict[str, str]] = {}
+    for row in rows:
+        tool = row["tool"].strip()
+        if not tool or tool in indexed:
+            raise SystemExit(f"empty or duplicate tool {tool!r} in {path}")
+        if row.get("status", "ok") != "ok":
+            raise SystemExit(f"incomplete result for tool {tool!r} in {path}")
+        indexed[tool] = row
+    return indexed
 
 
 def require_tool(rows: dict[str, dict[str, str]], tool: str, path: Path) -> dict[str, str]:
@@ -308,14 +345,41 @@ def require_tool(rows: dict[str, dict[str, str]], tool: str, path: Path) -> dict
 def require_metric(values: dict[str, float], metric: str) -> float:
     if metric not in values:
         raise SystemExit(f"missing metric {metric!r}")
-    return values[metric]
+    value = values[metric]
+    if not math.isfinite(value):
+        raise SystemExit(f"non-finite metric {metric!r}")
+    validate_domain(metric, value)
+    return value
 
 
 def number(row: dict[str, str], metric: str) -> float:
     value = row.get(metric, "").strip()
     if not value:
         raise SystemExit(f"missing metric {metric!r} for tool {row.get('tool', '?')}")
-    return float(value)
+    try:
+        result = float(value)
+    except ValueError as error:
+        raise SystemExit(f"invalid metric {metric!r} for tool {row.get('tool', '?')}: {value!r}") from error
+    if not math.isfinite(result):
+        raise SystemExit(f"non-finite metric {metric!r} for tool {row.get('tool', '?')}")
+    validate_domain(metric, result)
+    return result
+
+
+def validate_domain(metric: str, value: float) -> None:
+    if (metric.endswith(("_rate", "_recall", "_precision", "_fraction_mean"))
+            or metric in {"top_decile_overlap_mean", "isoform_switch_auprc", "dtu_reproducibility"}):
+        if not 0 <= value <= 1:
+            raise SystemExit(f"metric {metric!r} must be within [0,1]")
+    elif "spearman" in metric or metric == "gene_de_mcc":
+        if not -1 <= value <= 1:
+            raise SystemExit(f"metric {metric!r} must be within [-1,1]")
+    elif metric.endswith("_percent"):
+        if not 0 <= value <= 100:
+            raise SystemExit(f"metric {metric!r} must be within [0,100]")
+    elif metric.endswith(("_recovered", "_transcripts", "_sequences")):
+        if value < 0 or not float(value).is_integer():
+            raise SystemExit(f"metric {metric!r} must be a nonnegative integer")
 
 
 def read_rows(path: Path) -> list[dict[str, str]]:
@@ -338,6 +402,7 @@ def summarize(gates: list[Gate]) -> dict[str, object]:
     failures = [asdict(gate) for gate in gates if not gate.passed]
     return {
         "status": "pass" if gates and not failures else "fail",
+        "claim_scope": "acceptance_only; passing does not establish held-out SOTA superiority",
         "panels": panels,
         "gates": len(gates),
         "passed": len(gates) - len(failures),
@@ -346,7 +411,7 @@ def summarize(gates: list[Gate]) -> dict[str, object]:
         "policy": {
             "mandatory_evidence": ["synthetic", "spike-in", "real", "abundance"],
             "resource_target": "v2 <= 75% external wall time and <= 60% external peak RAM for every selected external assembler",
-            "quality_policy": "recall/precision/remapping/BUSCO may not materially regress; chimera rates have tight upper guards",
+            "quality_policy": "bidirectional recovery counts/rates may not regress; evaluation populations must match; chimera counts may not increase; other recall/precision/remapping/BUSCO retain their regression guards",
         },
     }
 

@@ -58,6 +58,12 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
         self.assertNotIn("--v2-apply-active-regions", audit)
         apply = runner.v2_local_refinement_flags("apply", output)
         self.assertIn("--v2-apply-active-regions", apply)
+        graph_audit = runner.v2_local_refinement_flags("graph-audit", output)
+        self.assertEqual(flag_value(graph_audit, "--v2-local-repair"), str(output / "local-repair.tsv"))
+        self.assertEqual(flag_value(graph_audit, "--v2-weak-tip-regions"), str(output / "weak-tip-regions.tsv"))
+        self.assertNotIn("--v2-apply-local-repair", graph_audit)
+        self.assertNotIn("--v2-active-regions", graph_audit)
+        self.assertIn("--v2-apply-local-repair", runner.v2_local_refinement_flags("graph-apply", output))
 
     def test_unknown_local_refinement_mode_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

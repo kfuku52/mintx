@@ -48,6 +48,16 @@ pub struct WeakTipPruneStats {
     pub removed_nodes: usize,
 }
 
+/// A bounded copy of a weak tip before pruning changes node indices. The
+/// sequence runs from the dead end toward the retained attachment k-mer.
+#[derive(Debug, Clone)]
+pub struct WeakTipSnapshot {
+    pub sequence: Vec<u8>,
+    pub weak_counts: Vec<u32>,
+    pub weak_mean_qualities: Vec<u8>,
+    pub attachment_count: u32,
+}
+
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
 pub struct ObservedEdgePruneStats {
     pub inferred_oriented_arcs: usize,
@@ -340,6 +350,46 @@ impl BidirectedGraph {
             candidate_tips,
             removed_nodes,
         }
+    }
+
+    /// Snapshot the same weak paths considered by `prune_weak_tips` without
+    /// mutating the graph. Hitting the bound fails instead of returning a
+    /// silently truncated set of competing regions.
+    pub fn snapshot_weak_tips(
+        &self,
+        options: GraphOptions,
+        max_tip_kmers: usize,
+        max_snapshot_bases: usize,
+    ) -> Result<Vec<WeakTipSnapshot>> {
+        let mut snapshots = Vec::new();
+        let mut total_bases = 0_usize;
+        for start in 0..self.nodes.len() * 2 {
+            let weak = self.attached_weak_tip(start, options.trusted_count, max_tip_kmers);
+            if weak.is_empty() {
+                continue;
+            }
+            let mut sequence = decode_kmer(self.oriented_bits(start), self.k);
+            let mut state = start;
+            for _ in 0..weak.len() {
+                let (base, next) = self
+                    .successors(state)
+                    .next()
+                    .expect("a captured weak tip has exactly one successor");
+                sequence.push(decode_base(base));
+                state = next;
+            }
+            total_bases = total_bases.saturating_add(sequence.len());
+            if total_bases > max_snapshot_bases {
+                bail!("weak-tip snapshot base budget exceeded");
+            }
+            snapshots.push(WeakTipSnapshot {
+                sequence,
+                weak_counts: weak.iter().map(|&id| self.nodes[id].count).collect(),
+                weak_mean_qualities: weak.iter().map(|&id| self.nodes[id].mean_quality).collect(),
+                attachment_count: self.nodes[state / 2].count,
+            });
+        }
+        Ok(snapshots)
     }
 
     pub fn retain_observed_edges(&mut self, masks: &[[u8; 2]]) -> ObservedEdgePruneStats {
@@ -652,6 +702,39 @@ impl PackedUnitigStore {
         }
     }
 
+    /// Decode only an oriented sequence interval without materializing the
+    /// complete unitig. This keeps bounded read walks proportional to the
+    /// number of read bases inspected, including on very long unitigs.
+    pub fn sequence_range(
+        &self,
+        id: usize,
+        forward: bool,
+        range: std::ops::Range<usize>,
+    ) -> Result<Vec<u8>> {
+        let unitig = self
+            .unitigs
+            .get(id)
+            .ok_or_else(|| anyhow::anyhow!("invalid unitig for sequence interval"))?;
+        if range.start > range.end || range.end > unitig.len {
+            bail!("invalid oriented unitig sequence interval");
+        }
+        Ok(range
+            .map(|offset| {
+                let oriented_offset = if forward {
+                    offset
+                } else {
+                    unitig.len - 1 - offset
+                };
+                let position = unitig.start_base + oriented_offset;
+                let mut code = ((self.words[position / 32] >> ((position % 32) * 2)) & 3) as u8;
+                if !forward {
+                    code ^= 3;
+                }
+                decode_base(code)
+            })
+            .collect())
+    }
+
     pub fn oriented_start_state(&self, unitig: OrientedUnitig) -> usize {
         if unitig.forward {
             self.unitigs[unitig.id].start_state
@@ -680,17 +763,66 @@ pub struct UnitigGraph {
     predecessors: Vec<Vec<OrientedUnitig>>,
 }
 
+/// A certified terminal connection supplied to graph-native batch insertion.
+/// The sequence includes both shared endpoint k-mers.
+#[derive(Debug, Clone, Copy)]
+pub struct TerminalBridgeSpec<'a> {
+    pub from: OrientedUnitig,
+    pub to: OrientedUnitig,
+    pub sequence: &'a [u8],
+    pub mean_coverage: f32,
+    pub mean_quality: f32,
+}
+
+struct ComponentSets {
+    parent: Vec<usize>,
+    sizes: Vec<usize>,
+}
+
+impl ComponentSets {
+    fn new(count: usize) -> Self {
+        Self {
+            parent: (0..count).collect(),
+            sizes: vec![1; count],
+        }
+    }
+
+    fn root(&mut self, mut node: usize) -> usize {
+        while self.parent[node] != node {
+            self.parent[node] = self.parent[self.parent[node]];
+            node = self.parent[node];
+        }
+        node
+    }
+
+    fn join(&mut self, left: usize, right: usize) -> bool {
+        let mut left = self.root(left);
+        let mut right = self.root(right);
+        if left == right {
+            return false;
+        }
+        if self.sizes[left] < self.sizes[right] {
+            std::mem::swap(&mut left, &mut right);
+        }
+        self.parent[right] = left;
+        self.sizes[left] += self.sizes[right];
+        true
+    }
+}
+
 impl UnitigGraph {
     pub fn build(graph: &BidirectedGraph) -> Result<Self> {
         let store = compact_unitigs(graph)?;
-        let state_count = graph.nodes.len() * 2;
-        let mut starts = vec![Vec::<OrientedUnitig>::new(); state_count];
+        // Only unitig boundaries need a start index. An empty Vec header for
+        // every oriented k-mer previously dominated compaction's peak memory.
+        let mut starts = Vec::with_capacity(store.len() * 2);
         for id in 0..store.len() {
             for forward in [true, false] {
                 let oriented = OrientedUnitig { id, forward };
-                starts[store.oriented_start_state(oriented)].push(oriented);
+                starts.push((store.oriented_start_state(oriented), oriented));
             }
         }
+        starts.sort_unstable_by_key(|&(state, oriented)| (state, oriented_index(oriented)));
         let mut successors = vec![Vec::new(); store.len() * 2];
         let mut predecessors = vec![Vec::new(); store.len() * 2];
         for id in 0..store.len() {
@@ -698,7 +830,11 @@ impl UnitigGraph {
                 let current = OrientedUnitig { id, forward };
                 let current_index = oriented_index(current);
                 let end = store.oriented_end_state(current);
-                for &next in &starts[end] {
+                let first = starts.partition_point(|&(state, _)| state < end);
+                for &(_, next) in starts[first..]
+                    .iter()
+                    .take_while(|&&(state, _)| state == end)
+                {
                     if next == current.reverse() {
                         continue;
                     }
@@ -726,6 +862,138 @@ impl UnitigGraph {
 
     pub fn predecessors(&self, unitig: OrientedUnitig) -> &[OrientedUnitig] {
         &self.predecessors[oriented_index(unitig)]
+    }
+
+    /// Identify weak components while treating reverse views as the same
+    /// unitig. This linear pass avoids per-candidate whole-component searches.
+    pub fn weak_component_ids(&self) -> Vec<usize> {
+        let mut sets = self.component_sets();
+        (0..self.store.len()).map(|id| sets.root(id)).collect()
+    }
+
+    fn component_sets(&self) -> ComponentSets {
+        let mut sets = ComponentSets::new(self.store.len());
+        for id in 0..self.store.len() {
+            for forward in [true, false] {
+                for successor in self.successors(OrientedUnitig { id, forward }) {
+                    sets.join(id, successor.id);
+                }
+            }
+        }
+        sets
+    }
+
+    /// Insert an already certified missing connection between two terminals.
+    /// The bridge includes the source's last and destination's first k-mer;
+    /// therefore normal placement, threading, inference and GFA output can
+    /// consume it. All validation precedes mutation. Certification belongs to
+    /// the caller; this method enforces graph topology and sequence overlap.
+    pub fn append_terminal_bridge(
+        &mut self,
+        from: OrientedUnitig,
+        to: OrientedUnitig,
+        sequence: &[u8],
+        k: usize,
+        mean_coverage: f32,
+        mean_quality: f32,
+    ) -> Result<OrientedUnitig> {
+        Ok(self
+            .append_terminal_bridges(
+                &[TerminalBridgeSpec {
+                    from,
+                    to,
+                    sequence,
+                    mean_coverage,
+                    mean_quality,
+                }],
+                k,
+            )?
+            .remove(0))
+    }
+
+    /// Validate the complete batch before changing any sequence or edge.
+    /// The first repair stage connects different weak components and requires
+    /// the new component connections to form a forest. Same-component bubbles
+    /// and cyclic component phasing require a separate inference method.
+    pub fn append_terminal_bridges(
+        &mut self,
+        bridges: &[TerminalBridgeSpec<'_>],
+        k: usize,
+    ) -> Result<Vec<OrientedUnitig>> {
+        mintx_kmer::validate_k(k)?;
+        let mut sets = self.component_sets();
+        let mut endpoints = HashSet::new();
+        for bridge in bridges {
+            let TerminalBridgeSpec {
+                from,
+                to,
+                sequence,
+                mean_coverage,
+                mean_quality,
+            } = *bridge;
+            if from.id >= self.store.len() || to.id >= self.store.len() || from.id == to.id {
+                bail!("terminal bridge requires two distinct valid unitigs");
+            }
+            if !self.successors(from).is_empty()
+                || !self.predecessors(to).is_empty()
+                || !endpoints.insert(from)
+                || !endpoints.insert(to.reverse())
+            {
+                bail!("terminal bridge endpoints are no longer free or claimed twice");
+            }
+            if sequence.len() <= k
+                || sequence
+                    .iter()
+                    .any(|&base| mintx_kmer::encode_base(base).is_none())
+            {
+                bail!("terminal bridge must contain more than k ACGT bases");
+            }
+            if !mean_coverage.is_finite()
+                || mean_coverage <= 0.0
+                || !mean_quality.is_finite()
+                || !(0.0..=60.0).contains(&mean_quality)
+            {
+                bail!("terminal bridge coverage or quality is invalid");
+            }
+            let source = self.store.sequence(from.id, from.forward);
+            let target = self.store.sequence(to.id, to.forward);
+            if source.len() < k
+                || target.len() < k
+                || sequence[..k] != source[source.len() - k..]
+                || sequence[sequence.len() - k..] != target[..k]
+            {
+                bail!("terminal bridge does not share both endpoint k-mers");
+            }
+            if !sets.join(from.id, to.id) {
+                bail!("terminal bridge would create a component cycle or same-component repair");
+            }
+        }
+        let mut inserted = Vec::with_capacity(bridges.len());
+        for bridge in bridges {
+            let id = self.store.push(
+                bridge.sequence,
+                self.store.oriented_end_state(bridge.from),
+                self.store.oriented_start_state(bridge.to),
+                bridge.mean_coverage,
+                bridge.mean_quality,
+                bridge.sequence.len() - k + 1,
+            )?;
+            self.successors.resize_with(self.store.len() * 2, Vec::new);
+            self.predecessors
+                .resize_with(self.store.len() * 2, Vec::new);
+            let inserted_bridge = OrientedUnitig { id, forward: true };
+            for (left, right) in [
+                (bridge.from, inserted_bridge),
+                (inserted_bridge, bridge.to),
+                (bridge.to.reverse(), inserted_bridge.reverse()),
+                (inserted_bridge.reverse(), bridge.from.reverse()),
+            ] {
+                self.successors[oriented_index(left)].push(right);
+                self.predecessors[oriented_index(right)].push(left);
+            }
+            inserted.push(inserted_bridge);
+        }
+        Ok(inserted)
     }
 
     pub fn materialize_path(&self, path: &[OrientedUnitig], k: usize) -> Result<Vec<u8>> {
@@ -953,6 +1221,214 @@ pub fn spectrum_from_counts(counts: &[(&[u8], u32)], k: usize) -> Spectrum {
 mod tests {
     use super::*;
 
+    #[test]
+    fn sparse_boundary_index_matches_dense_adjacency_on_branch_cycle_and_isolated_graphs() {
+        for k in [3, 5, 7] {
+            let sequences: &[&[u8]] = &[
+                b"AACGCTAGGCTATGCCA",
+                b"AACGCTAACCTATGCCA",
+                b"AAAAAAA",
+                b"TCTCTCTCTCT",
+                b"GGTACACGTTCA",
+            ];
+            let counts = sequences
+                .iter()
+                .flat_map(|sequence| sequence.windows(k))
+                .map(|window| (window, 5))
+                .collect::<Vec<_>>();
+            let dbg = BidirectedGraph::from_spectrum(
+                &spectrum_from_counts(&counts, k),
+                k,
+                GraphOptions::default(),
+            )
+            .unwrap();
+            let graph = UnitigGraph::build(&dbg).unwrap();
+            // Independent dense representation used by the previous build.
+            let mut dense = vec![Vec::new(); dbg.nodes.len() * 2];
+            for id in 0..graph.store.len() {
+                for forward in [true, false] {
+                    let unitig = OrientedUnitig { id, forward };
+                    dense[graph.store.oriented_start_state(unitig)].push(unitig);
+                }
+            }
+            let mut incoming = vec![Vec::new(); graph.store.len() * 2];
+            for id in 0..graph.store.len() {
+                for forward in [true, false] {
+                    let current = OrientedUnitig { id, forward };
+                    let mut expected = dense[graph.store.oriented_end_state(current)]
+                        .iter()
+                        .copied()
+                        .filter(|next| *next != current.reverse())
+                        .collect::<Vec<_>>();
+                    expected.sort_unstable();
+                    expected.dedup();
+                    assert_eq!(graph.successors(current), expected);
+                    for next in expected {
+                        incoming[oriented_index(next)].push(current);
+                    }
+                }
+            }
+            for id in 0..graph.store.len() {
+                for forward in [true, false] {
+                    let current = OrientedUnitig { id, forward };
+                    let expected = &mut incoming[oriented_index(current)];
+                    expected.sort_unstable();
+                    expected.dedup();
+                    assert_eq!(graph.predecessors(current), expected);
+                }
+            }
+        }
+    }
+
+    fn disconnected_bridge_fixture() -> (UnitigGraph, Vec<u8>, OrientedUnitig, OrientedUnitig) {
+        let k = 5;
+        let left = b"AACGCTAGGCTA";
+        let right = b"TGTCCAGTACGA";
+        let mut store = PackedUnitigStore::default();
+        store
+            .push(left, 0, 2, 5.0, 40.0, left.len() - k + 1)
+            .unwrap();
+        store
+            .push(right, 4, 6, 5.0, 40.0, right.len() - k + 1)
+            .unwrap();
+        let graph = UnitigGraph {
+            store,
+            successors: vec![Vec::new(); 4],
+            predecessors: vec![Vec::new(); 4],
+        };
+        let from = OrientedUnitig {
+            id: 0,
+            forward: true,
+        };
+        let to = OrientedUnitig {
+            id: 1,
+            forward: true,
+        };
+        let mut sequence = left[left.len() - k..].to_vec();
+        sequence.extend_from_slice(b"AAG");
+        sequence.extend_from_slice(&right[..k]);
+        (graph, sequence, from, to)
+    }
+
+    #[test]
+    fn appended_terminal_bridge_has_both_orientations_and_normal_path_semantics() {
+        let (mut graph, sequence, from, to) = disconnected_bridge_fixture();
+        let bridge = graph
+            .append_terminal_bridge(from, to, &sequence, 5, 3.0, 40.0)
+            .unwrap();
+        assert_eq!(graph.successors(from), &[bridge]);
+        assert_eq!(graph.successors(bridge), &[to]);
+        assert_eq!(graph.successors(to.reverse()), &[bridge.reverse()]);
+        assert_eq!(graph.successors(bridge.reverse()), &[from.reverse()]);
+        let forward = graph.materialize_path(&[from, bridge, to], 5).unwrap();
+        let backward = graph
+            .materialize_path(&[to.reverse(), bridge.reverse(), from.reverse()], 5)
+            .unwrap();
+        assert_eq!(backward, reverse_complement_sequence(&forward));
+        assert_eq!(
+            graph.store.oriented_start_state(bridge),
+            graph.store.oriented_end_state(from)
+        );
+        assert_eq!(
+            graph.store.oriented_end_state(bridge),
+            graph.store.oriented_start_state(to)
+        );
+    }
+
+    #[test]
+    fn invalid_terminal_bridge_does_not_mutate_graph() {
+        let (mut graph, mut sequence, from, to) = disconnected_bridge_fixture();
+        sequence[0] = b'T';
+        assert!(graph
+            .append_terminal_bridge(from, to, &sequence, 5, 3.0, 40.0)
+            .is_err());
+        assert_eq!(graph.store.len(), 2);
+        assert!(graph.successors(from).is_empty());
+        assert!(graph.predecessors(to).is_empty());
+        let (mut graph, sequence, from, to) = disconnected_bridge_fixture();
+        graph
+            .append_terminal_bridge(from, to, &sequence, 5, 3.0, 40.0)
+            .unwrap();
+        assert!(graph
+            .append_terminal_bridge(from, to, &sequence, 5, 3.0, 40.0)
+            .is_err());
+        assert_eq!(graph.store.len(), 3);
+    }
+
+    #[test]
+    fn terminal_bridge_cycle_is_rejected_before_mutation() {
+        let k = 5;
+        let left = b"AACCGTTAGGCA";
+        let right = b"GGCATTAACCG";
+        let mut store = PackedUnitigStore::default();
+        store
+            .push(left, 0, 2, 5.0, 40.0, left.len() - k + 1)
+            .unwrap();
+        store
+            .push(right, 4, 0, 5.0, 40.0, right.len() - k + 1)
+            .unwrap();
+        let from = OrientedUnitig {
+            id: 0,
+            forward: true,
+        };
+        let to = OrientedUnitig {
+            id: 1,
+            forward: true,
+        };
+        let mut graph = UnitigGraph {
+            store,
+            successors: vec![Vec::new(); 4],
+            predecessors: vec![Vec::new(); 4],
+        };
+        graph.successors[oriented_index(to)].push(from);
+        graph.predecessors[oriented_index(from)].push(to);
+        graph.successors[oriented_index(from.reverse())].push(to.reverse());
+        graph.predecessors[oriented_index(to.reverse())].push(from.reverse());
+        let mut sequence = left[left.len() - k..].to_vec();
+        sequence.extend_from_slice(b"TT");
+        sequence.extend_from_slice(&right[..k]);
+        assert!(graph
+            .append_terminal_bridge(from, to, &sequence, k, 3.0, 40.0)
+            .unwrap_err()
+            .to_string()
+            .contains("cycle"));
+        assert_eq!(graph.store.len(), 2);
+        assert!(graph.successors(from).is_empty());
+    }
+
+    #[test]
+    fn terminal_bridge_batch_rejects_late_conflict_without_partial_mutation() {
+        let (mut graph, sequence, from, to) = disconnected_bridge_fixture();
+        let mut second = graph.store.sequence(to.id, to.forward);
+        second = second[second.len() - 5..].to_vec();
+        second.extend_from_slice(b"CC");
+        second.extend_from_slice(&graph.store.sequence(from.id, from.forward)[..5]);
+        let specs = [
+            TerminalBridgeSpec {
+                from,
+                to,
+                sequence: &sequence,
+                mean_coverage: 3.0,
+                mean_quality: 40.0,
+            },
+            TerminalBridgeSpec {
+                from: to,
+                to: from,
+                sequence: &second,
+                mean_coverage: 3.0,
+                mean_quality: 40.0,
+            },
+        ];
+        assert!(graph
+            .append_terminal_bridges(&specs, 5)
+            .unwrap_err()
+            .to_string()
+            .contains("component cycle"));
+        assert_eq!(graph.store.len(), 2);
+        assert!(graph.successors(from).is_empty());
+        assert!(graph.successors(to).is_empty());
+    }
+
     fn graph_for_sequence(sequence: &[u8], k: usize) -> BidirectedGraph {
         let counts = sequence
             .windows(k)
@@ -1029,6 +1505,41 @@ mod tests {
     }
 
     #[test]
+    fn oriented_sequence_intervals_match_full_decode_and_validate_bounds() {
+        let mut store = PackedUnitigStore::default();
+        store.push(b"AACCG", 0, 2, 4.0, 40.0, 3).unwrap();
+        let sequence = (0..71)
+            .map(|offset| decode_base(((offset * 17 + offset / 5) % 4) as u8))
+            .collect::<Vec<_>>();
+        store.push(&sequence, 4, 6, 4.0, 40.0, 67).unwrap();
+        for id in 0..store.len() {
+            for forward in [true, false] {
+                let expected = store.sequence(id, forward);
+                for range in [
+                    0..0,
+                    0..expected.len(),
+                    expected.len() - 3..expected.len(),
+                    2..5,
+                ] {
+                    assert_eq!(
+                        store.sequence_range(id, forward, range.clone()).unwrap(),
+                        expected[range]
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            store.sequence_range(1, false, 27..39).unwrap(),
+            store.sequence(1, false)[27..39]
+        );
+        assert!(store.sequence_range(2, true, 0..1).is_err());
+        assert!(store.sequence_range(0, true, 0..6).is_err());
+        assert!(store
+            .sequence_range(0, true, std::ops::Range { start: 4, end: 3 })
+            .is_err());
+    }
+
+    #[test]
     fn branch_graph_exposes_oriented_links() {
         let mut counts = Vec::new();
         for seq in [b"AACCGTTA".as_slice(), b"AACCGCTA".as_slice()] {
@@ -1071,8 +1582,28 @@ mod tests {
         let mut graph =
             BidirectedGraph::from_spectrum(&spectrum_from_counts(&counts, k), k, options).unwrap();
         let before = graph.nodes.len();
+        let snapshots = graph.snapshot_weak_tips(options, 16, 1_000).unwrap();
+        assert!(!snapshots.is_empty());
+        assert_eq!(graph.nodes.len(), before);
+        assert!(graph.snapshot_weak_tips(options, 16, 0).is_err());
+        for snapshot in &snapshots {
+            assert_eq!(snapshot.sequence.len(), k + snapshot.weak_counts.len());
+            assert_eq!(
+                snapshot.weak_counts.len(),
+                snapshot.weak_mean_qualities.len()
+            );
+            assert!(snapshot
+                .weak_counts
+                .iter()
+                .all(|&count| count < options.trusted_count));
+            assert!(snapshot.sequence.windows(k).all(|window| {
+                let bits = canonical_bits(mintx_kmer::encode_kmer(window).unwrap(), k).bits;
+                graph.node_index(bits).is_some()
+            }));
+        }
         let stats = graph.prune_weak_tips(options, 16);
         assert!(stats.removed_nodes > 0);
+        assert_eq!(stats.candidate_tips, snapshots.len());
         assert!(graph.nodes.len() < before);
         for kmer in isolated.windows(k) {
             let bits = canonical_bits(mintx_kmer::encode_kmer(kmer).unwrap(), k).bits;

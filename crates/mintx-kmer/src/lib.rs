@@ -675,12 +675,11 @@ impl ExactBucketCounter {
         if workers == 1 {
             for bucket in 0..self.options.buckets {
                 let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
-                spectrum.entries.extend(finish_bucket(
-                    &self.options,
-                    &self.run_dir,
-                    &path,
-                    bucket,
-                )?);
+                let entries = finish_bucket(&self.options, &self.run_dir, &path, bucket)?;
+                // Bucket arrival sizes must not choose a geometric spare capacity
+                // for the full spectrum. Reserve only the actual retained entries.
+                spectrum.entries.reserve_exact(entries.len());
+                spectrum.entries.extend(entries);
             }
         } else {
             let next_bucket = AtomicUsize::new(0);
@@ -708,6 +707,7 @@ impl ExactBucketCounter {
                     let entries = receiver
                         .recv()
                         .map_err(|_| anyhow::anyhow!("v2 bucket worker stopped unexpectedly"))??;
+                    spectrum.entries.reserve_exact(entries.len());
                     spectrum.entries.extend(entries);
                 }
                 Ok(())
@@ -1187,7 +1187,23 @@ pub fn bit_mask(k: usize) -> u128 {
     (1_u128 << (2 * k)) - 1
 }
 
+#[inline]
 pub fn reverse_complement_bits(mut bits: u128, k: usize) -> u128 {
+    if k == 0 {
+        return 0;
+    }
+    if k <= 64 {
+        // Reverse all bits, restore each two-bit base's bit order, complement
+        // A<->T / C<->G, then retain exactly the requested low-k input bases.
+        // Graph traversal calls this for every candidate successor; a loop
+        // over k used to repeat the same bit permutation at each lookup.
+        const EVEN_BITS: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
+        let reversed = bits.reverse_bits();
+        let bases = ((reversed & EVEN_BITS) << 1) | ((reversed >> 1) & EVEN_BITS);
+        return (!bases) >> (128 - 2 * k);
+    }
+    // Preserve the existing public function's behavior for lengths beyond
+    // one encoded word, even though validated assembler k is at most 63.
     let mut reverse = 0_u128;
     for _ in 0..k {
         reverse = (reverse << 2) | ((bits as u8 & 3) ^ 3) as u128;
@@ -1296,6 +1312,39 @@ mod tests {
     use std::{collections::BTreeSet, fs};
 
     use super::*;
+
+    #[test]
+    fn word_reverse_complement_matches_scalar_for_every_width_and_high_bits() {
+        fn reference(mut bits: u128, k: usize) -> u128 {
+            let mut result = 0;
+            for _ in 0..k {
+                result = (result << 2) | ((bits & 3) ^ 3);
+                bits >>= 2;
+            }
+            result
+        }
+        let mut state = 0x5a69_3f27_c813_4b1f_708d_e24b_52b9_168du128;
+        for k in (0..=64).chain([65, 93, 129]) {
+            for _ in 0..512 {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 43;
+                for bits in [state, 0, u128::MAX] {
+                    assert_eq!(
+                        reverse_complement_bits(bits, k),
+                        reference(bits, k),
+                        "k={k}"
+                    );
+                    if (1..64).contains(&k) {
+                        assert_eq!(
+                            reverse_complement_bits(reverse_complement_bits(bits, k), k),
+                            bits & bit_mask(k)
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     fn exact_set_from_sequences(k: usize, sequences: &[&[u8]]) -> ExactKmerSet {
         let entries = sequences
@@ -1489,29 +1538,41 @@ mod tests {
     fn exact_bucket_counter_merges_chunks_and_quality() {
         let root = std::env::temp_dir().join(format!("mintx-kmer-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let mut counter = ExactBucketCounter::new(CountOptions {
-            k: 3,
-            buckets: 2,
-            max_records_in_memory: 2,
-            min_count: 2,
-            rescue_min_count: 2,
-            rescue_min_mean_quality: 30,
-            rescue_min_anchor_count: 0,
-            work_dir: root.clone(),
-            keep_temps: false,
-            threads: 2,
-        })
-        .unwrap();
-        counter.ingest(b"AAACAAAC", Some(b"IIIIIIII")).unwrap();
-        let spectrum = counter.finish().unwrap();
-        assert_eq!(
-            spectrum.temporary_bytes,
-            6 * COMPACT_OBSERVATION_BYTES as u64
-        );
-        let aaa = canonical_bits(encode_kmer(b"AAA").unwrap(), 3).bits;
-        let entry = spectrum.find(aaa).unwrap();
-        assert_eq!(entry.count, 2);
-        assert_eq!(entry.mean_quality(), 40.0);
+        let mut expected = None;
+        for threads in [1, 2] {
+            let mut counter = ExactBucketCounter::new(CountOptions {
+                k: 3,
+                buckets: 2,
+                max_records_in_memory: 2,
+                min_count: 2,
+                rescue_min_count: 2,
+                rescue_min_mean_quality: 30,
+                rescue_min_anchor_count: 0,
+                work_dir: root.join(format!("threads-{threads}")),
+                keep_temps: false,
+                threads,
+            })
+            .unwrap();
+            counter.ingest(b"AAACAAAC", Some(b"IIIIIIII")).unwrap();
+            let spectrum = counter.finish().unwrap();
+            assert_eq!(spectrum.entries.capacity(), spectrum.entries.len());
+            assert_eq!(spectrum.observations, 6);
+            assert_eq!(spectrum.invalid_windows, 0);
+            if let Some(previous) = &expected {
+                assert_eq!(&spectrum.entries, previous);
+            } else {
+                expected = Some(spectrum.entries.clone());
+            }
+
+            assert_eq!(
+                spectrum.temporary_bytes,
+                6 * COMPACT_OBSERVATION_BYTES as u64
+            );
+            let aaa = canonical_bits(encode_kmer(b"AAA").unwrap(), 3).bits;
+            let entry = spectrum.find(aaa).unwrap();
+            assert_eq!(entry.count, 2);
+            assert_eq!(entry.mean_quality(), 40.0);
+        }
         let _ = fs::remove_dir_all(root);
     }
 

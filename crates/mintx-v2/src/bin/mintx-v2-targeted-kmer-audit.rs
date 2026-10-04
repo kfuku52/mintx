@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;
-use mintx_io::Reader;
+use mintx_io::{normalized_pair_id, Reader, Record};
 use mintx_kmer::{encode_base, for_each_canonical_kmer, validate_k};
 
 const SCHEMA_VERSION: usize = 1;
@@ -51,6 +51,17 @@ struct Args {
     /// Two-column summary and metadata TSV.
     #[arg(long)]
     summary_out: PathBuf,
+
+    /// Optional per-position raw k/k+1 counts. Zero-based target coordinates;
+    /// sequence_scope is read from that named attribution TSV column, if present.
+    #[arg(long)]
+    positions_out: Option<PathBuf>,
+
+    /// Add distinct input-pair counts to positions. Requires --right and
+    /// --positions-out; matched normalized IDs are checked. This does not
+    /// establish PCR independence, read placement, or fragment phasing.
+    #[arg(long)]
+    distinct_pair_counts: bool,
 }
 
 #[derive(Debug)]
@@ -59,6 +70,7 @@ struct AttributionTargets {
     rows: u64,
     duplicate_rows: u64,
     header_present: bool,
+    sequence_scopes: HashMap<String, String>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -91,6 +103,15 @@ impl KeyIndex {
     }
 
     fn observe_sequence(&mut self, sequence: &[u8], k: usize) -> (u64, u64) {
+        self.observe_sequence_with_hits(sequence, k, None)
+    }
+
+    fn observe_sequence_with_hits(
+        &mut self,
+        sequence: &[u8],
+        k: usize,
+        mut hits: Option<&mut Vec<usize>>,
+    ) -> (u64, u64) {
         let lookup = &self.lookup;
         let counts = &mut self.counts;
         let mut valid_windows = 0_u64;
@@ -100,6 +121,9 @@ impl KeyIndex {
             if let Some(&index) = lookup.get(&canonical.bits) {
                 counts[index] = counts[index].saturating_add(1);
                 targeted_observations += 1;
+                if let Some(hits) = hits.as_deref_mut() {
+                    hits.push(index);
+                }
             }
         });
         (valid_windows, targeted_observations)
@@ -111,10 +135,26 @@ impl KeyIndex {
 }
 
 #[derive(Debug)]
+struct DistinctPairCounts {
+    kmer_counts: Vec<u64>,
+    transition_counts: Vec<u64>,
+    input_pairs: u64,
+}
+
+fn add_distinct_pair_hits(hits: &mut Vec<usize>, counts: &mut [u64]) {
+    hits.sort_unstable();
+    hits.dedup();
+    for &key in hits.iter() {
+        counts[key] = counts[key].saturating_add(1);
+    }
+}
+
+#[derive(Debug)]
 struct TargetProfile {
     name: String,
     length: usize,
     contains_ambiguous_bases: bool,
+    ambiguous_base_positions: Vec<usize>,
     kmer_windows: Vec<Option<usize>>,
     transition_windows: Vec<Option<usize>>,
 }
@@ -189,17 +229,30 @@ fn main() -> Result<()> {
 
 fn run(args: Args) -> Result<()> {
     validate_args(&args)?;
-    let attribution = read_attribution_targets(&args.attribution_tsv)?;
+    let attribution =
+        read_attribution_targets(&args.attribution_tsv, args.positions_out.is_some())?;
     let (targets, truth_stats) = load_target_sequences(&args.truth, &attribution.names)?;
     let (profiles, mut kmer_index, mut transition_index) = build_target_profiles(targets, args.k);
 
-    let left_stats = scan_reads(&args.left, args.k, &mut kmer_index, &mut transition_index)?;
-    let right_stats = args
-        .right
-        .as_deref()
-        .map(|path| scan_reads(path, args.k, &mut kmer_index, &mut transition_index))
-        .transpose()?
-        .unwrap_or_default();
+    let (left_stats, right_stats, pair_counts) = if args.distinct_pair_counts {
+        let (left, right, pairs) = scan_read_pairs(
+            &args.left,
+            args.right.as_deref().expect("right input was validated"),
+            args.k,
+            &mut kmer_index,
+            &mut transition_index,
+        )?;
+        (left, right, Some(pairs))
+    } else {
+        let left = scan_reads(&args.left, args.k, &mut kmer_index, &mut transition_index)?;
+        let right = args
+            .right
+            .as_deref()
+            .map(|path| scan_reads(path, args.k, &mut kmer_index, &mut transition_index))
+            .transpose()?
+            .unwrap_or_default();
+        (left, right, None)
+    };
     let mut all_read_stats = left_stats;
     all_read_stats.merge(right_stats);
 
@@ -227,11 +280,27 @@ fn run(args: Args) -> Result<()> {
         kmer_index.lookup.len(),
         transition_index.lookup.len(),
         &metrics,
+        pair_counts.as_ref(),
     )?;
+    if let Some(path) = &args.positions_out {
+        write_positions(
+            path,
+            &profiles,
+            &kmer_index,
+            &transition_index,
+            &attribution.sequence_scopes,
+            args.k,
+            args.solid_count,
+            pair_counts.as_ref(),
+        )?;
+    }
     Ok(())
 }
 
 fn validate_args(args: &Args) -> Result<()> {
+    if args.distinct_pair_counts && (args.right.is_none() || args.positions_out.is_none()) {
+        bail!("--distinct-pair-counts requires --right and --positions-out");
+    }
     validate_k(args.k).context("invalid targeted audit k")?;
     let transition_k = args
         .k
@@ -250,10 +319,15 @@ fn validate_args(args: &Args) -> Result<()> {
         ("left-read input", Some(&args.left)),
         ("right-read input", args.right.as_ref()),
     ];
-    for (output_label, output) in [
-        ("detail output", &args.out),
-        ("summary output", &args.summary_out),
-    ] {
+    let outputs = [
+        ("detail output", Some(&args.out)),
+        ("summary output", Some(&args.summary_out)),
+        ("position output", args.positions_out.as_ref()),
+    ];
+    for (output_index, (output_label, output)) in outputs.iter().enumerate() {
+        let Some(output) = output else {
+            continue;
+        };
         for (input_label, input) in inputs {
             let Some(input) = input else {
                 continue;
@@ -266,13 +340,18 @@ fn validate_args(args: &Args) -> Result<()> {
                 );
             }
         }
-    }
-    if paths_alias(&args.out, &args.summary_out)? {
-        bail!(
-            "detail output {} aliases summary output {}",
-            args.out.display(),
-            args.summary_out.display()
-        );
+        for (other_label, other) in outputs.iter().skip(output_index + 1) {
+            let Some(other) = other else {
+                continue;
+            };
+            if paths_alias(output, other)? {
+                bail!(
+                    "{output_label} {} aliases {other_label} {}",
+                    output.display(),
+                    other.display()
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -353,7 +432,7 @@ fn paths_refer_to_same_existing_file(_left: &Path, _right: &Path) -> bool {
     false
 }
 
-fn read_attribution_targets(path: &Path) -> Result<AttributionTargets> {
+fn read_attribution_targets(path: &Path, include_scopes: bool) -> Result<AttributionTargets> {
     let file = File::open(path)
         .with_context(|| format!("failed to open attribution TSV {}", path.display()))?;
     let reader = BufReader::new(file);
@@ -363,6 +442,8 @@ fn read_attribution_targets(path: &Path) -> Result<AttributionTargets> {
     let mut duplicate_rows = 0_u64;
     let mut first_nonempty = true;
     let mut header_present = false;
+    let mut scope_column = None;
+    let mut sequence_scopes = HashMap::new();
     for (line_index, line) in reader.lines().enumerate() {
         let line = line.with_context(|| {
             format!(
@@ -387,7 +468,26 @@ fn read_attribution_targets(path: &Path) -> Result<AttributionTargets> {
                 "transcript" | "target" | "name"
             ) {
                 header_present = true;
+                if include_scopes {
+                    scope_column = line
+                        .split('\t')
+                        .position(|column| column.trim() == "sequence_scope");
+                }
                 continue;
+            }
+        }
+        if let Some(column) = scope_column {
+            let scope = line.split('\t').nth(column).unwrap_or_default().trim();
+            if !scope.is_empty() {
+                if let Some(previous) = sequence_scopes.insert(first.to_string(), scope.to_string())
+                {
+                    if previous != scope {
+                        bail!(
+                            "conflicting sequence_scope for target {first} in {}",
+                            path.display()
+                        );
+                    }
+                }
             }
         }
         if first.is_empty() {
@@ -415,6 +515,7 @@ fn read_attribution_targets(path: &Path) -> Result<AttributionTargets> {
         rows,
         duplicate_rows,
         header_present,
+        sequence_scopes,
     })
 }
 
@@ -488,6 +589,12 @@ fn build_target_profiles(
                     .sequence
                     .iter()
                     .any(|&base| encode_base(base).is_none()),
+                ambiguous_base_positions: target
+                    .sequence
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(position, &base)| encode_base(base).is_none().then_some(position))
+                    .collect(),
                 kmer_windows,
                 transition_windows,
             }
@@ -544,6 +651,115 @@ fn scan_reads(
             .saturating_add(targeted_transitions);
     }
     Ok(stats)
+}
+
+fn scan_read_pairs(
+    left: &Path,
+    right: &Path,
+    k: usize,
+    kmer_index: &mut KeyIndex,
+    transition_index: &mut KeyIndex,
+) -> Result<(ReadScanStats, ReadScanStats, DistinctPairCounts)> {
+    let mut left_reader = Reader::from_path(left)?;
+    let mut right_reader = Reader::from_path(right)?;
+    let mut left_stats = ReadScanStats::default();
+    let mut right_stats = ReadScanStats::default();
+    let mut pairs = DistinctPairCounts {
+        kmer_counts: vec![0; kmer_index.counts.len()],
+        transition_counts: vec![0; transition_index.counts.len()],
+        input_pairs: 0,
+    };
+    // Reuse only the current pair's targeted hit buffers. Occurrences within
+    // either mate and across both mates contribute once to this pair's count.
+    let mut kmer_hits = Vec::new();
+    let mut transition_hits = Vec::new();
+    loop {
+        let records = (left_reader.next_record()?, right_reader.next_record()?);
+        let (left_record, right_record) = match records {
+            (None, None) => break,
+            (Some(left_record), Some(right_record)) => (left_record, right_record),
+            _ => bail!(
+                "paired read files have different record counts after {} matched input pairs",
+                pairs.input_pairs
+            ),
+        };
+        let left_id = normalized_pair_id(&left_record.id);
+        let right_id = normalized_pair_id(&right_record.id);
+        if left_id.is_empty() || left_id != right_id {
+            bail!(
+                "normalized mate IDs differ at input pair {}: {} versus {}",
+                pairs.input_pairs,
+                left_record.id,
+                right_record.id
+            );
+        }
+        kmer_hits.clear();
+        transition_hits.clear();
+        observe_paired_record(
+            &left_record,
+            k,
+            kmer_index,
+            transition_index,
+            &mut kmer_hits,
+            &mut transition_hits,
+            &mut left_stats,
+        );
+        observe_paired_record(
+            &right_record,
+            k,
+            kmer_index,
+            transition_index,
+            &mut kmer_hits,
+            &mut transition_hits,
+            &mut right_stats,
+        );
+        add_distinct_pair_hits(&mut kmer_hits, &mut pairs.kmer_counts);
+        add_distinct_pair_hits(&mut transition_hits, &mut pairs.transition_counts);
+        pairs.input_pairs = pairs.input_pairs.saturating_add(1);
+    }
+    Ok((left_stats, right_stats, pairs))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn observe_paired_record(
+    record: &Record,
+    k: usize,
+    kmer_index: &mut KeyIndex,
+    transition_index: &mut KeyIndex,
+    kmer_hits: &mut Vec<usize>,
+    transition_hits: &mut Vec<usize>,
+    stats: &mut ReadScanStats,
+) {
+    stats.records += 1;
+    stats.bases = stats.bases.saturating_add(record.seq.len() as u64);
+    stats.fastq_records += u64::from(record.qual.is_some());
+    stats.ambiguous_bases = stats.ambiguous_bases.saturating_add(
+        record
+            .seq
+            .iter()
+            .filter(|&&base| encode_base(base).is_none())
+            .count() as u64,
+    );
+    stats.possible_kmer_windows = stats
+        .possible_kmer_windows
+        .saturating_add(possible_windows(record.seq.len(), k) as u64);
+    stats.possible_transition_windows = stats
+        .possible_transition_windows
+        .saturating_add(possible_windows(record.seq.len(), k + 1) as u64);
+    let (valid_kmers, targeted_kmers) =
+        kmer_index.observe_sequence_with_hits(&record.seq, k, Some(kmer_hits));
+    let (valid_transitions, targeted_transitions) =
+        transition_index.observe_sequence_with_hits(&record.seq, k + 1, Some(transition_hits));
+    stats.valid_kmer_windows = stats.valid_kmer_windows.saturating_add(valid_kmers);
+    stats.targeted_kmer_observations = stats
+        .targeted_kmer_observations
+        .saturating_add(targeted_kmers);
+    stats.valid_transition_windows = stats
+        .valid_transition_windows
+        .saturating_add(valid_transitions);
+    stats.targeted_transition_observations = stats
+        .targeted_transition_observations
+        .saturating_add(targeted_transitions);
 }
 
 fn measure_target(
@@ -733,6 +949,101 @@ fn write_detail(path: &Path, metrics: &[TargetMetrics]) -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn write_positions(
+    path: &Path,
+    profiles: &[TargetProfile],
+    kmer_index: &KeyIndex,
+    transition_index: &KeyIndex,
+    sequence_scopes: &HashMap<String, String>,
+    k: usize,
+    solid_count: u64,
+    pair_counts: Option<&DistinctPairCounts>,
+) -> Result<()> {
+    write_atomically(path, "targeted raw position-count TSV", |writer| {
+        write!(writer, "profile_schema_version\ttranscript\tsequence_scope\tread_surface\ttarget_length\tk\tsolid_count\tposition0\tbase_valid\tkmer_state\tkmer_occurrence_count\ttransition_state\ttransition_occurrence_count")?;
+        if pair_counts.is_some() {
+            write!(
+                writer,
+                "\tkmer_distinct_input_pairs\ttransition_distinct_input_pairs"
+            )?;
+        }
+        writeln!(writer, "\tidentifiability")?;
+        let profile_schema = if pair_counts.is_some() { 2 } else { 1 };
+        for profile in profiles {
+            let scope = sequence_scopes
+                .get(&profile.name)
+                .map(String::as_str)
+                .unwrap_or("provided_target_sequence");
+            let scope = sanitize_tsv_value(scope);
+            for position in 0..profile.length {
+                write!(
+                    writer,
+                    "{profile_schema}\t{}\t{}\traw_uncorrected\t{}\t{}\t{}\t{}\t{}",
+                    profile.name,
+                    scope,
+                    profile.length,
+                    k,
+                    solid_count,
+                    position,
+                    u8::from(
+                        profile
+                            .ambiguous_base_positions
+                            .binary_search(&position)
+                            .is_err()
+                    ),
+                )?;
+                write_position_window(writer, profile.kmer_windows.get(position), kmer_index)?;
+                write_position_window(
+                    writer,
+                    profile.transition_windows.get(position),
+                    transition_index,
+                )?;
+                if let Some(pairs) = pair_counts {
+                    write_position_pair_count(
+                        writer,
+                        profile.kmer_windows.get(position),
+                        &pairs.kmer_counts,
+                    )?;
+                    write_position_pair_count(
+                        writer,
+                        profile.transition_windows.get(position),
+                        &pairs.transition_counts,
+                    )?;
+                }
+                writeln!(writer, "\t{IDENTIFIABILITY_SCOPE}")?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn write_position_pair_count(
+    writer: &mut impl Write,
+    window: Option<&Option<usize>>,
+    counts: &[u64],
+) -> Result<()> {
+    if let Some(Some(key)) = window {
+        write!(writer, "\t{}", counts[*key])?;
+    } else {
+        write!(writer, "\tNA")?;
+    }
+    Ok(())
+}
+
+fn write_position_window(
+    writer: &mut impl Write,
+    window: Option<&Option<usize>>,
+    index: &KeyIndex,
+) -> Result<()> {
+    match window {
+        None => write!(writer, "\toutside_target\tNA")?,
+        Some(None) => write!(writer, "\tinvalid_bases\tNA")?,
+        Some(Some(key)) => write!(writer, "\tvalid\t{}", index.count(*key))?,
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn write_summary(
     path_args: &Args,
     attribution: &AttributionTargets,
@@ -743,6 +1054,7 @@ fn write_summary(
     indexed_unique_kmer_keys: usize,
     indexed_unique_transition_keys: usize,
     metrics: &[TargetMetrics],
+    pair_counts: Option<&DistinctPairCounts>,
 ) -> Result<()> {
     let path = &path_args.summary_out;
     write_atomically(path, "targeted k-mer summary TSV", |writer| {
@@ -901,6 +1213,27 @@ fn write_summary(
                     .filter(|metric| metric.classification == classification)
                     .count(),
             )?;
+        }
+        if let Some(pairs) = pair_counts {
+            write_metric(writer, "distinct_input_pair_counts_used", true)?;
+            write_metric(writer, "input_pairs", pairs.input_pairs)?;
+            write_metric(
+                writer,
+                "mate_id_validation",
+                "matched_normalized_ids_and_simultaneous_eof",
+            )?;
+            write_metric(
+                writer,
+                "distinct_input_pair_count_semantics",
+                "each_canonical_target_key_counted_once_per_matched_input_pair_ordinal",
+            )?;
+            write_metric(
+                writer,
+                "distinct_input_pair_identity",
+                "input_pair_ordinal;named_id_uniqueness_and_PCR_independence_not_measured",
+            )?;
+            write_metric(writer, "distinct_input_pair_phasing", "not_measured")?;
+            write_metric(writer, "position_profile_schema_version", 2)?;
         }
         Ok(())
     })
@@ -1099,6 +1432,7 @@ mod tests {
             name: "boundary".into(),
             length: 10,
             contains_ambiguous_bases: false,
+            ambiguous_base_positions: Vec::new(),
             kmer_windows: (0..8).map(Some).collect(),
             transition_windows: (0..7).map(Some).collect(),
         };
@@ -1182,6 +1516,8 @@ mod tests {
             full_threshold: 0.90,
             out: out.clone(),
             summary_out: summary.clone(),
+            positions_out: None,
+            distinct_pair_counts: false,
         })
         .unwrap();
 
@@ -1235,6 +1571,8 @@ mod tests {
             full_threshold,
             out: out.into(),
             summary_out: summary_out.into(),
+            positions_out: None,
+            distinct_pair_counts: false,
         };
         assert!(validate_args(&base(2, 1, 0.9, "out.tsv", "summary.tsv")).is_err());
         assert!(validate_args(&base(63, 1, 0.9, "out.tsv", "summary.tsv")).is_err());
@@ -1245,6 +1583,104 @@ mod tests {
         assert!(validate_args(&base(3, 1, 0.9, "same.tsv", "same.tsv")).is_err());
         assert!(validate_args(&base(3, 1, 0.9, "truth.fa", "summary.tsv")).is_err());
         assert!(validate_args(&base(3, 1, 0.9, "out.tsv", "summary.tsv")).is_ok());
+        for output in [
+            "truth.fa",
+            "attribution.tsv",
+            "left.fq",
+            "out.tsv",
+            "summary.tsv",
+        ] {
+            let mut args = base(3, 1, 0.9, "out.tsv", "summary.tsv");
+            args.positions_out = Some(output.into());
+            assert!(
+                validate_args(&args).is_err(),
+                "position output aliases {output}"
+            );
+        }
+    }
+
+    #[test]
+    fn optional_position_counts_preserve_outputs_and_distinguish_invalid_from_absent() {
+        let root = TestDir::new();
+        let truth = root.join("truth.fa");
+        let attribution = root.join("attribution.tsv");
+        let left = root.join("left.fa");
+        let right = root.join("right.fa");
+        let detail = root.join("detail.tsv");
+        let summary = root.join("summary.tsv");
+        let positions = root.join("positions.tsv");
+        fs::write(
+            &truth,
+            b">repeat\nAAAAAA\n>ambiguous\nAAANAAA\n>absent\nACAC\n",
+        )
+        .unwrap();
+        fs::write(&attribution, b"transcript\tsequence_scope\nrepeat\tcomparator_full\nambiguous\treference_aligned\nabsent\tcomparator_aligned\n").unwrap();
+        fs::write(&left, b">left\nAAAA\n").unwrap();
+        fs::write(&right, b">right\nAAAA\n").unwrap();
+        let args = |positions_out| Args {
+            truth: truth.clone(),
+            attribution_tsv: attribution.clone(),
+            left: left.clone(),
+            right: Some(right.clone()),
+            k: 3,
+            solid_count: 3,
+            full_threshold: 0.9,
+            out: detail.clone(),
+            summary_out: summary.clone(),
+            positions_out,
+            distinct_pair_counts: false,
+        };
+        run(args(None)).unwrap();
+        let original_detail = fs::read(&detail).unwrap();
+        let original_summary = fs::read(&summary).unwrap();
+        run(args(Some(positions.clone()))).unwrap();
+        assert_eq!(fs::read(&detail).unwrap(), original_detail);
+        assert_eq!(fs::read(&summary).unwrap(), original_summary);
+        let rows = read_table(&positions);
+        assert_eq!(rows.len(), 17);
+        assert!(rows
+            .iter()
+            .all(|row| row["read_surface"] == "raw_uncorrected"));
+        let repeat = rows
+            .iter()
+            .filter(|row| row["transcript"] == "repeat")
+            .collect::<Vec<_>>();
+        assert_eq!(repeat[0]["sequence_scope"], "comparator_full");
+        assert_eq!(repeat[0]["kmer_occurrence_count"], "4");
+        assert_eq!(repeat[0]["transition_occurrence_count"], "2");
+        assert_eq!(repeat[3]["kmer_state"], "valid");
+        assert_eq!(repeat[3]["transition_state"], "outside_target");
+        assert_eq!(repeat[4]["kmer_occurrence_count"], "NA");
+        let ambiguous = rows
+            .iter()
+            .filter(|row| row["transcript"] == "ambiguous")
+            .collect::<Vec<_>>();
+        assert_eq!(ambiguous[0]["kmer_occurrence_count"], "4");
+        assert_eq!(ambiguous[1]["kmer_state"], "invalid_bases");
+        assert_eq!(ambiguous[1]["kmer_occurrence_count"], "NA");
+        assert_eq!(ambiguous[3]["base_valid"], "0");
+        assert_eq!(ambiguous[4]["base_valid"], "1");
+        let absent = rows
+            .iter()
+            .find(|row| row["transcript"] == "absent")
+            .unwrap();
+        assert_eq!(absent["kmer_state"], "valid");
+        assert_eq!(absent["kmer_occurrence_count"], "0");
+    }
+
+    #[test]
+    fn scope_conflicts_are_rejected_only_when_position_export_requests_scopes() {
+        let root = TestDir::new();
+        let attribution = root.join("attribution.tsv");
+        fs::write(
+            &attribution,
+            b"transcript\tsequence_scope\nref\treference_full\nref\tcomparator_full\n",
+        )
+        .unwrap();
+        let without_positions = read_attribution_targets(&attribution, false).unwrap();
+        assert_eq!(without_positions.duplicate_rows, 1);
+        assert!(without_positions.sequence_scopes.is_empty());
+        assert!(read_attribution_targets(&attribution, true).is_err());
     }
 
     #[cfg(unix)]
@@ -1272,14 +1708,22 @@ mod tests {
             full_threshold: 0.90,
             out,
             summary_out,
+            positions_out: None,
+            distinct_pair_counts: false,
         };
 
         symlink(&truth, &detail).unwrap();
         assert!(validate_args(&args(detail.clone(), summary.clone())).is_err());
+        let mut position_alias = args(root.join("other-detail.tsv"), summary.clone());
+        position_alias.positions_out = Some(detail.clone());
+        assert!(validate_args(&position_alias).is_err());
         fs::remove_file(&detail).unwrap();
 
         fs::hard_link(&left, &summary).unwrap();
         assert!(validate_args(&args(detail.clone(), summary.clone())).is_err());
+        let mut position_alias = args(detail.clone(), root.join("other-summary.tsv"));
+        position_alias.positions_out = Some(summary.clone());
+        assert!(validate_args(&position_alias).is_err());
         fs::remove_file(&summary).unwrap();
 
         fs::write(&detail, b"detail\n").unwrap();
@@ -1295,6 +1739,151 @@ mod tests {
         let parent_alias = root.join("nested-alias");
         symlink(&nested, &parent_alias).unwrap();
         assert!(validate_args(&args(parent_alias.join("..").join("truth.fa"), summary)).is_err());
+    }
+
+    #[test]
+    fn pair_counts_deduplicate_mates_and_repeated_keys_without_changing_occurrences() {
+        let root = TestDir::new();
+        let truth = root.join("truth.fa");
+        let attribution = root.join("attribution.tsv");
+        let left = root.join("left.fa");
+        let right = root.join("right.fa");
+        let detail = root.join("detail.tsv");
+        let summary = root.join("summary.tsv");
+        let positions = root.join("positions.tsv");
+        fs::write(
+            &truth,
+            b">repeat\nAAAAAA\n>ambiguous\nAAANAAA\n>absent\nACAC\n",
+        )
+        .unwrap();
+        fs::write(&attribution, b"transcript\tsequence_scope\nrepeat\tcomparator_full\nambiguous\tcomparator_full\nabsent\tcomparator_full\n").unwrap();
+        fs::write(&left, b">fragment-a/1\nAAAA\n>fragment-b/1\nAAAAAA\n").unwrap();
+        fs::write(&right, b">fragment-a/2\nAAAA\n>fragment-b/2\nAAAAAA\n").unwrap();
+        let args = |distinct_pair_counts| Args {
+            truth: truth.clone(),
+            attribution_tsv: attribution.clone(),
+            left: left.clone(),
+            right: Some(right.clone()),
+            k: 3,
+            solid_count: 3,
+            full_threshold: 0.9,
+            out: detail.clone(),
+            summary_out: summary.clone(),
+            positions_out: Some(positions.clone()),
+            distinct_pair_counts,
+        };
+        run(args(false)).unwrap();
+        let original_detail = fs::read(&detail).unwrap();
+        let original_positions = read_table(&positions);
+        let original_summary = read_metrics(&summary);
+        run(args(true)).unwrap();
+        assert_eq!(fs::read(&detail).unwrap(), original_detail);
+        let paired_summary = read_metrics(&summary);
+        for (key, value) in original_summary {
+            assert_eq!(paired_summary[&key], value, "original summary metric {key}");
+        }
+        assert_eq!(paired_summary["input_pairs"], "2");
+        let paired_positions = read_table(&positions);
+        assert_eq!(paired_positions.len(), original_positions.len());
+        for (before, after) in original_positions.iter().zip(&paired_positions) {
+            for (key, value) in before {
+                if key != "profile_schema_version" {
+                    assert_eq!(after[key], *value, "original position field {key}");
+                }
+            }
+            assert_eq!(after["profile_schema_version"], "2");
+        }
+        assert_eq!(paired_positions[0]["kmer_occurrence_count"], "12");
+        assert_eq!(paired_positions[0]["transition_occurrence_count"], "8");
+        assert_eq!(paired_positions[0]["kmer_distinct_input_pairs"], "2");
+        assert_eq!(paired_positions[0]["transition_distinct_input_pairs"], "2");
+        let invalid = paired_positions
+            .iter()
+            .find(|row| row["kmer_state"] == "invalid_bases")
+            .unwrap();
+        assert_eq!(invalid["kmer_distinct_input_pairs"], "NA");
+        let absent = paired_positions
+            .iter()
+            .find(|row| row["transcript"] == "absent")
+            .unwrap();
+        assert_eq!(absent["kmer_distinct_input_pairs"], "0");
+    }
+
+    #[test]
+    fn two_mate_occurrences_of_a_transition_are_only_one_input_pair() {
+        let root = TestDir::new();
+        let left = root.join("left.fa");
+        let right = root.join("right.fa");
+        fs::write(&left, b">pair/1\nAAAA\n").unwrap();
+        fs::write(&right, b">pair/2\nTTTT\n").unwrap();
+        let (_, mut kmers, mut transitions) = build_target_profiles(
+            vec![TargetSequence {
+                name: "target".into(),
+                sequence: b"AAAA".to_vec(),
+            }],
+            3,
+        );
+        let (left_stats, right_stats, pairs) =
+            scan_read_pairs(&left, &right, 3, &mut kmers, &mut transitions).unwrap();
+        assert_eq!(
+            (left_stats.records, right_stats.records, pairs.input_pairs),
+            (1, 1, 1)
+        );
+        assert_eq!(transitions.counts, vec![2]);
+        assert_eq!(pairs.transition_counts, vec![1]);
+        assert_eq!(kmers.counts, vec![4]);
+        assert_eq!(pairs.kmer_counts, vec![1]);
+    }
+
+    #[test]
+    fn paired_id_and_eof_failures_preserve_existing_destinations() {
+        let root = TestDir::new();
+        let truth = root.join("truth.fa");
+        let attribution = root.join("attribution.tsv");
+        let left = root.join("left.fa");
+        let right = root.join("right.fa");
+        let detail = root.join("detail.tsv");
+        let summary = root.join("summary.tsv");
+        let positions = root.join("positions.tsv");
+        fs::write(&truth, b">target\nAAAA\n").unwrap();
+        fs::write(&attribution, b"transcript\ntarget\n").unwrap();
+        for path in [&detail, &summary, &positions] {
+            fs::write(path, b"stable\n").unwrap();
+        }
+        let args = || Args {
+            truth: truth.clone(),
+            attribution_tsv: attribution.clone(),
+            left: left.clone(),
+            right: Some(right.clone()),
+            k: 3,
+            solid_count: 2,
+            full_threshold: 0.9,
+            out: detail.clone(),
+            summary_out: summary.clone(),
+            positions_out: Some(positions.clone()),
+            distinct_pair_counts: true,
+        };
+        fs::write(&left, b">left/1\nAAAA\n").unwrap();
+        fs::write(&right, b">different/2\nAAAA\n").unwrap();
+        assert!(run(args())
+            .unwrap_err()
+            .to_string()
+            .contains("normalized mate IDs differ"));
+        fs::write(&left, b">pair/1\nAAAA\n>extra/1\nAAAA\n").unwrap();
+        fs::write(&right, b">pair/2\nAAAA\n").unwrap();
+        assert!(run(args())
+            .unwrap_err()
+            .to_string()
+            .contains("different record counts"));
+        for path in [&detail, &summary, &positions] {
+            assert_eq!(fs::read(path).unwrap(), b"stable\n");
+        }
+        let mut missing_positions = args();
+        missing_positions.positions_out = None;
+        assert!(validate_args(&missing_positions).is_err());
+        let mut missing_right = args();
+        missing_right.right = None;
+        assert!(validate_args(&missing_right).is_err());
     }
 
     #[test]

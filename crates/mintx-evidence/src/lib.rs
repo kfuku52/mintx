@@ -4,6 +4,9 @@ use std::time::Instant;
 use mintx_cdbg::{OrientedUnitig, UnitigGraph};
 use mintx_kmer::for_each_canonical_kmer;
 
+mod thread_gaps;
+pub use thread_gaps::{ThreadGapOptions, ThreadGapResult, ThreadGapStats};
+
 #[derive(Debug, Clone, Copy)]
 struct Placement {
     unitig: usize,

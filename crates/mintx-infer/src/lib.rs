@@ -1,6 +1,9 @@
 use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::iter::FusedIterator;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -134,7 +137,7 @@ pub fn infer(
     let phase_index_started = Instant::now();
     let enable_whole_path =
         options.whole_path_witness && options.component_flow && options.max_path_variants > 1;
-    let phase_index = PhaseIndex::build(evidence, enable_whole_path);
+    let mut phase_index = PhaseIndex::build(evidence, enable_whole_path);
     let local_phase_index = phase_index.without_witnesses();
     let witness_index_nodes = phase_index.witnesses.nodes.len();
     let witness_index_bytes = phase_index.witnesses.memory_bytes();
@@ -143,7 +146,7 @@ pub fn infer(
     let mut candidates = Vec::<Candidate>::new();
     for path in safe_paths(graph) {
         candidates.push(Candidate {
-            path,
+            path: path.into(),
             safe: true,
             evidence_supported: false,
             confidence_base: 2.0,
@@ -180,6 +183,9 @@ pub fn infer(
         0
     };
     let evidence_candidates = evidence_pool.len();
+    // Whole-path witnesses are used only while generating nominations. The
+    // conservative baseline and transition-risk calculations use short support.
+    phase_index.witnesses = WitnessIndex::default();
     let evidence_pool = if options.component_flow && options.max_path_variants > 1 {
         let mut baseline_options = options;
         baseline_options.max_path_variants = 1;
@@ -216,20 +222,16 @@ pub fn infer(
         if candidate.path.is_empty() {
             continue;
         }
-        let sequence = graph.materialize_path(&candidate.path, k)?;
+        let path = candidate.path.into_vec();
+        let sequence = graph.materialize_path(&path, k)?;
         let reverse = reverse_complement_sequence(&sequence);
         let (sequence, path) = if reverse < sequence {
             (
                 reverse,
-                candidate
-                    .path
-                    .iter()
-                    .rev()
-                    .map(|unitig| unitig.reverse())
-                    .collect(),
+                path.iter().rev().map(|unitig| unitig.reverse()).collect(),
             )
         } else {
-            (sequence, candidate.path)
+            (sequence, path)
         };
         let transition_evidence = path_transition_evidence(
             &path,
@@ -272,6 +274,10 @@ pub fn infer(
         .into_values()
         .filter(|transcript| transcript.sequence.len() >= options.min_len)
         .collect::<Vec<_>>();
+    // Materialized transcripts own their paths; EM reads only evidence classes.
+    // Release both owners of the shared short-support map before fitting.
+    drop(local_phase_index);
+    drop(phase_index);
     let abundance_started = Instant::now();
     let equivalence_classes = fit_abundances(&mut transcripts, evidence, options.em_iterations);
     let competitively_pruned_candidates =
@@ -309,13 +315,325 @@ pub fn infer(
 
 #[derive(Debug, Clone)]
 struct Candidate {
-    path: Vec<OrientedUnitig>,
+    path: CandidatePath,
     safe: bool,
     evidence_supported: bool,
     confidence_base: f64,
     read_support: u32,
     pair_support: u32,
     long_support: u32,
+}
+
+const MAX_NARROW_UNITIG_ID: usize = (u32::MAX >> 1) as usize;
+
+// Storage is private to nominated candidates. Seeds, graph walks, evidence and
+// public transcript paths keep their original OrientedUnitig representation.
+#[derive(Clone)]
+enum CandidatePath {
+    Narrow(Vec<u32>),
+    Wide(Vec<OrientedUnitig>),
+}
+
+impl Default for CandidatePath {
+    fn default() -> Self {
+        Self::Narrow(Vec::new())
+    }
+}
+
+impl From<Vec<OrientedUnitig>> for CandidatePath {
+    fn from(path: Vec<OrientedUnitig>) -> Self {
+        if path.iter().any(|unitig| unitig.id > MAX_NARROW_UNITIG_ID) {
+            return Self::Wide(path);
+        }
+        // Allocate a fresh word buffer: retaining spare wide allocation would
+        // defeat the lifetime reduction even when the logical elements shrink.
+        let mut words = Vec::with_capacity(path.len());
+        for unitig in path {
+            words.push(((unitig.id as u32) << 1) | u32::from(unitig.forward));
+        }
+        Self::Narrow(words)
+    }
+}
+
+impl CandidatePath {
+    #[inline]
+    fn decode(word: u32) -> OrientedUnitig {
+        OrientedUnitig {
+            id: (word >> 1) as usize,
+            forward: word & 1 != 0,
+        }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(path) => path.len(),
+            Self::Wide(path) => path.len(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    fn iter(&self) -> CandidatePathIter<'_> {
+        match self {
+            Self::Narrow(path) => CandidatePathIter::Narrow(path.iter()),
+            Self::Wide(path) => CandidatePathIter::Wide(path.iter()),
+        }
+    }
+
+    fn first(&self) -> Option<OrientedUnitig> {
+        self.iter().next()
+    }
+
+    fn into_vec(self) -> Vec<OrientedUnitig> {
+        match self {
+            Self::Wide(path) => path,
+            Self::Narrow(words) => {
+                let mut path = Vec::with_capacity(words.len());
+                for word in words {
+                    path.push(Self::decode(word));
+                }
+                path
+            }
+        }
+    }
+
+    fn reverse_complement(&self) -> Self {
+        match self {
+            Self::Narrow(path) => {
+                let mut reverse = Vec::with_capacity(path.len());
+                reverse.extend(path.iter().rev().map(|word| word ^ 1));
+                Self::Narrow(reverse)
+            }
+            Self::Wide(path) => {
+                Self::Wide(path.iter().rev().map(|unitig| unitig.reverse()).collect())
+            }
+        }
+    }
+
+    fn canonical(self) -> Self {
+        let reverse = self.reverse_complement();
+        match reverse.cmp(&self) {
+            Ordering::Less => reverse,
+            _ => self,
+        }
+    }
+
+    fn span(&self, graph: &UnitigGraph, k: usize) -> usize {
+        let Some(first) = self.first() else {
+            return 0;
+        };
+        graph.store.unitigs[first.id].len
+            + self
+                .iter()
+                .skip(1)
+                .map(|unitig| graph.store.unitigs[unitig.id].len.saturating_sub(k))
+                .sum::<usize>()
+    }
+
+    fn contains_path(&self, needle: &[OrientedUnitig]) -> bool {
+        if needle.is_empty() || needle.len() > self.len() {
+            return false;
+        }
+        let matches = |query: &[OrientedUnitig]| {
+            (0..=self.len() - query.len()).any(|start| {
+                self.iter()
+                    .skip(start)
+                    .take(query.len())
+                    .eq(query.iter().copied())
+            })
+        };
+        if matches(needle) {
+            return true;
+        }
+        let reverse = needle
+            .iter()
+            .rev()
+            .map(|unitig| unitig.reverse())
+            .collect::<Vec<_>>();
+        matches(&reverse)
+    }
+
+    #[cfg(test)]
+    fn ends_with(&self, needle: &[OrientedUnitig]) -> bool {
+        self.len() >= needle.len()
+            && self
+                .iter()
+                .rev()
+                .take(needle.len())
+                .eq(needle.iter().rev().copied())
+    }
+
+    #[cfg(test)]
+    fn retained_heap_bytes(&self) -> usize {
+        match self {
+            Self::Narrow(path) => path.capacity() * std::mem::size_of::<u32>(),
+            Self::Wide(path) => path.capacity() * std::mem::size_of::<OrientedUnitig>(),
+        }
+    }
+}
+
+impl fmt::Debug for CandidatePath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl PartialEq for CandidatePath {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
+    }
+}
+
+impl Eq for CandidatePath {}
+
+impl PartialOrd for CandidatePath {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for CandidatePath {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.iter().cmp(other.iter())
+    }
+}
+
+impl Hash for CandidatePath {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Hash the logical wide sequence, including its length, so narrow and
+        // wide storage keep the original Vec<OrientedUnitig> hash stream.
+        self.len().hash(state);
+        for unitig in self.iter() {
+            unitig.hash(state);
+        }
+    }
+}
+
+#[cfg(test)]
+impl PartialEq<Vec<OrientedUnitig>> for CandidatePath {
+    fn eq(&self, other: &Vec<OrientedUnitig>) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter().copied())
+    }
+}
+
+#[derive(Clone)]
+enum CandidatePathIter<'a> {
+    Narrow(std::slice::Iter<'a, u32>),
+    Wide(std::slice::Iter<'a, OrientedUnitig>),
+}
+
+impl Iterator for CandidatePathIter<'_> {
+    type Item = OrientedUnitig;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Narrow(path) => path.next().map(|&word| CandidatePath::decode(word)),
+            Self::Wide(path) => path.next().copied(),
+        }
+    }
+
+    #[inline]
+    fn nth(&mut self, index: usize) -> Option<Self::Item> {
+        match self {
+            Self::Narrow(path) => path.nth(index).map(|&word| CandidatePath::decode(word)),
+            Self::Wide(path) => path.nth(index).copied(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.len();
+        (len, Some(len))
+    }
+}
+
+impl DoubleEndedIterator for CandidatePathIter<'_> {
+    #[inline]
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Narrow(path) => path.next_back().map(|&word| CandidatePath::decode(word)),
+            Self::Wide(path) => path.next_back().copied(),
+        }
+    }
+
+    #[inline]
+    fn nth_back(&mut self, index: usize) -> Option<Self::Item> {
+        match self {
+            Self::Narrow(path) => path
+                .nth_back(index)
+                .map(|&word| CandidatePath::decode(word)),
+            Self::Wide(path) => path.nth_back(index).copied(),
+        }
+    }
+}
+
+impl ExactSizeIterator for CandidatePathIter<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(path) => path.len(),
+            Self::Wide(path) => path.len(),
+        }
+    }
+}
+
+impl FusedIterator for CandidatePathIter<'_> {}
+
+// Transition ranking reads a bounded short context. This private view avoids
+// unpacking a complete retained candidate while leaving seed Vecs unchanged.
+trait UnitigPathView {
+    fn unitig_len(&self) -> usize;
+    fn unitig_at(&self, index: usize) -> OrientedUnitig;
+}
+
+impl UnitigPathView for CandidatePath {
+    fn unitig_len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn unitig_at(&self, index: usize) -> OrientedUnitig {
+        match self {
+            Self::Narrow(path) => Self::decode(path[index]),
+            Self::Wide(path) => path[index],
+        }
+    }
+}
+
+impl UnitigPathView for [OrientedUnitig] {
+    fn unitig_len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn unitig_at(&self, index: usize) -> OrientedUnitig {
+        self[index]
+    }
+}
+
+impl UnitigPathView for Vec<OrientedUnitig> {
+    fn unitig_len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn unitig_at(&self, index: usize) -> OrientedUnitig {
+        self[index]
+    }
+}
+
+impl<const N: usize> UnitigPathView for [OrientedUnitig; N] {
+    fn unitig_len(&self) -> usize {
+        N
+    }
+
+    #[inline]
+    fn unitig_at(&self, index: usize) -> OrientedUnitig {
+        self[index]
+    }
 }
 
 fn build_evidence_candidates(
@@ -378,7 +696,7 @@ fn build_evidence_candidate_shard(
         );
         for path in paths {
             candidates.push(Candidate {
-                path,
+                path: path.into(),
                 safe: false,
                 evidence_supported: class.pair_support > 0
                     || class.long_support > 0
@@ -458,7 +776,7 @@ fn build_ambiguous_pair_candidates(
                     continue;
                 }
                 candidates.push(Candidate {
-                    path,
+                    path: path.into(),
                     safe: false,
                     evidence_supported: true,
                     confidence_base: evidence_score(0, pair_support, 0),
@@ -634,7 +952,7 @@ fn build_coverage_flow_candidates(
             }
             let read_support = flow.floor().min(u32::MAX as f32) as u32;
             candidates.push(Candidate {
-                path,
+                path: path.into(),
                 safe: false,
                 evidence_supported: read_support >= options.dominant_edge_min_support,
                 confidence_base: evidence_score(read_support, 0, 0),
@@ -695,7 +1013,7 @@ fn select_component_flow_candidates(
             options.dominant_edge_min_support,
             options.dominant_edge_ratio,
         );
-        let span = candidate_span(&candidate.path, graph, k);
+        let span = candidate.path.span(graph, k);
         let support = candidate.read_support as u64
             + 2 * candidate.pair_support as u64
             + 4 * candidate.long_support as u64;
@@ -760,7 +1078,7 @@ fn select_component_flow_candidates(
             if !bottleneck.is_finite() || bottleneck < options.component_flow_min_coverage {
                 continue;
             }
-            let explained_bases = candidate_span(&candidate.path, graph, k);
+            let explained_bases = candidate.path.span(graph, k);
             if explained_bases < options.min_len {
                 continue;
             }
@@ -932,7 +1250,7 @@ fn compatible_paths(
     indices
         .iter()
         .copied()
-        .filter(|&index| contains_path(&candidates[index].path, evidence_path))
+        .filter(|&index| candidates[index].path.contains_path(evidence_path))
         .collect()
 }
 
@@ -1006,7 +1324,7 @@ impl DisjointSets {
 
 fn deduplicate_path_candidates(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
     for candidate in &mut candidates {
-        candidate.path = canonical_path(std::mem::take(&mut candidate.path));
+        candidate.path = std::mem::take(&mut candidate.path).canonical();
     }
     candidates.sort_unstable_by(|left, right| left.path.cmp(&right.path));
     let mut deduplicated = Vec::<Candidate>::with_capacity(candidates.len());
@@ -1561,9 +1879,55 @@ impl PhaseIndex {
     }
 }
 
+/// Most witness states have one successor. Keep that edge in the node rather
+/// than allocating a minimum-capacity Vec for every internal trie state.
+#[derive(Debug, Default)]
+enum WitnessTransitions {
+    #[default]
+    Empty,
+    One([(OrientedUnitig, usize); 1]),
+    Many(Vec<(OrientedUnitig, usize)>),
+}
+
+impl WitnessTransitions {
+    fn as_slice(&self) -> &[(OrientedUnitig, usize)] {
+        match self {
+            Self::Empty => &[],
+            Self::One(edge) => edge,
+            Self::Many(edges) => edges,
+        }
+    }
+
+    fn push(&mut self, edge: (OrientedUnitig, usize)) {
+        match self {
+            Self::Empty => *self = Self::One([edge]),
+            Self::One([first]) => {
+                let mut edges = Vec::with_capacity(2);
+                edges.push(*first);
+                edges.push(edge);
+                *self = Self::Many(edges);
+            }
+            Self::Many(edges) => edges.push(edge),
+        }
+    }
+
+    fn sort(&mut self) {
+        if let Self::Many(edges) = self {
+            edges.sort_unstable_by_key(|entry| entry.0);
+        }
+    }
+
+    fn allocated_bytes(&self) -> usize {
+        match self {
+            Self::Many(edges) => edges.capacity() * size_of::<(OrientedUnitig, usize)>(),
+            Self::Empty | Self::One(_) => 0,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct WitnessNode {
-    transitions: Vec<(OrientedUnitig, usize)>,
+    transitions: WitnessTransitions,
     failure: usize,
     depth: usize,
     support: u64,
@@ -1622,23 +1986,21 @@ impl WitnessIndex {
             return;
         }
         for node in &mut self.nodes {
-            node.transitions.sort_unstable_by_key(|entry| entry.0);
+            node.transitions.sort();
         }
         self.build_transitions.clear();
         self.build_transitions.shrink_to_fit();
-        let root_children = self.nodes[0]
-            .transitions
-            .iter()
-            .map(|entry| entry.1)
-            .collect::<Vec<_>>();
         let mut pending = VecDeque::new();
-        for child in root_children {
+        for index in 0..self.nodes[0].transitions.as_slice().len() {
+            let child = self.nodes[0].transitions.as_slice()[index].1;
             self.nodes[child].failure = 0;
             pending.push_back(child);
         }
         while let Some(parent) = pending.pop_front() {
-            let transitions = self.nodes[parent].transitions.clone();
-            for (token, child) in transitions {
+            // Edges remain immutable after sorting; copy one edge at a time so
+            // failure-link construction does not allocate a Vec per state.
+            for index in 0..self.nodes[parent].transitions.as_slice().len() {
+                let (token, child) = self.nodes[parent].transitions.as_slice()[index];
                 let mut failure = self.nodes[parent].failure;
                 while failure != 0 && self.transition(failure, token).is_none() {
                     failure = self.nodes[failure].failure;
@@ -1709,7 +2071,7 @@ impl WitnessIndex {
     }
 
     fn transition(&self, state: usize, token: OrientedUnitig) -> Option<usize> {
-        let transitions = &self.nodes[state].transitions;
+        let transitions = self.nodes[state].transitions.as_slice();
         transitions
             .binary_search_by_key(&token, |entry| entry.0)
             .ok()
@@ -1721,7 +2083,7 @@ impl WitnessIndex {
             + self
                 .nodes
                 .iter()
-                .map(|node| node.transitions.capacity() * size_of::<(OrientedUnitig, usize)>())
+                .map(|node| node.transitions.allocated_bytes())
                 .sum::<usize>()
     }
 }
@@ -1763,8 +2125,8 @@ struct PathTransitionEvidence {
     unsupported: usize,
 }
 
-fn path_transition_evidence(
-    path: &[OrientedUnitig],
+fn path_transition_evidence<P: UnitigPathView + ?Sized>(
+    path: &P,
     graph: &UnitigGraph,
     phase_index: &PhaseIndex,
     min_support: u32,
@@ -1772,9 +2134,9 @@ fn path_transition_evidence(
 ) -> PathTransitionEvidence {
     let mut result = PathTransitionEvidence::default();
     let mut observed_minimum = u32::MAX;
-    for transition in 0..path.len().saturating_sub(1) {
-        let outgoing = graph.successors(path[transition]);
-        let incoming = graph.predecessors(path[transition + 1]);
+    for transition in 0..path.unitig_len().saturating_sub(1) {
+        let outgoing = graph.successors(path.unitig_at(transition));
+        let incoming = graph.predecessors(path.unitig_at(transition + 1));
         if outgoing.len() <= 1 && incoming.len() <= 1 {
             continue;
         }
@@ -1811,17 +2173,18 @@ fn path_transition_evidence(
     result
 }
 
-fn rank_right_transition(
-    path: &[OrientedUnitig],
+fn rank_right_transition<P: UnitigPathView + ?Sized>(
+    path: &P,
     transition: usize,
     choices: &[OrientedUnitig],
     phase_index: &PhaseIndex,
 ) -> (u32, u32) {
-    let chosen = path[transition + 1];
-    let prefix = &path[..=transition];
-    for context_len in (1..=prefix.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
-        let context = &prefix[prefix.len() - context_len..];
-        let mut query = context.to_vec();
+    let chosen = path.unitig_at(transition + 1);
+    let prefix_len = transition + 1;
+    for context_len in (1..=prefix_len.min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
+        let mut query = (prefix_len - context_len..prefix_len)
+            .map(|index| path.unitig_at(index))
+            .collect::<Vec<_>>();
         query.push(chosen);
         let last = query.len() - 1;
         let mut chosen_support = 0;
@@ -1842,19 +2205,19 @@ fn rank_right_transition(
     (0, 0)
 }
 
-fn rank_left_transition(
-    path: &[OrientedUnitig],
+fn rank_left_transition<P: UnitigPathView + ?Sized>(
+    path: &P,
     transition: usize,
     choices: &[OrientedUnitig],
     phase_index: &PhaseIndex,
 ) -> (u32, u32) {
-    let chosen = path[transition];
-    let suffix = &path[transition + 1..];
-    for context_len in (1..=suffix.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
-        let context = &suffix[..context_len];
-        let mut query = Vec::with_capacity(context.len() + 1);
+    let chosen = path.unitig_at(transition);
+    let suffix_start = transition + 1;
+    let suffix_len = path.unitig_len() - suffix_start;
+    for context_len in (1..=suffix_len.min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
+        let mut query = Vec::with_capacity(context_len + 1);
         query.push(chosen);
-        query.extend_from_slice(context);
+        query.extend((suffix_start..suffix_start + context_len).map(|index| path.unitig_at(index)));
         let mut chosen_support = 0;
         let mut runner_up = 0;
         for &previous in choices {
@@ -2039,6 +2402,963 @@ mod tests {
 
     use super::*;
 
+    fn packing_fixture_paths() -> Vec<Vec<OrientedUnitig>> {
+        let unitig = |id, forward| OrientedUnitig { id, forward };
+        let a = unitig(0, false);
+        let b = unitig(1, true);
+        let boundary = unitig(MAX_NARROW_UNITIG_ID, true);
+        vec![
+            vec![],
+            vec![a],
+            vec![a.reverse()],
+            vec![a, b],
+            vec![a, b.reverse()],
+            vec![b, a, b],
+            vec![a, b, b.reverse(), a.reverse()],
+            vec![boundary.reverse(), boundary],
+            vec![unitig(MAX_NARROW_UNITIG_ID + 1, false), a],
+            vec![unitig(usize::MAX, false), unitig(usize::MAX, true)],
+        ]
+    }
+
+    #[test]
+    fn candidate_path_narrow_packing_discards_wide_spare_allocation() {
+        let mut original = Vec::with_capacity(4096);
+        for id in 0..18 {
+            original.push(OrientedUnitig {
+                id,
+                forward: id % 2 != 0,
+            });
+        }
+        let original_bytes = original.capacity() * std::mem::size_of::<OrientedUnitig>();
+        let expected = original.clone();
+        let packed = CandidatePath::from(original);
+        let CandidatePath::Narrow(words) = &packed else {
+            panic!("ordinary IDs must be narrow")
+        };
+        assert_eq!(words.capacity(), expected.len());
+        assert_eq!(packed.retained_heap_bytes(), expected.len() * 4);
+        assert!(packed.retained_heap_bytes() < original_bytes);
+        assert_eq!(packed.iter().collect::<Vec<_>>(), expected);
+        assert_eq!(format!("{packed:?}"), format!("{expected:?}"));
+        assert_eq!(packed.into_vec(), expected);
+    }
+
+    #[test]
+    fn candidate_path_wide_fallback_preserves_original_buffer_and_large_ids() {
+        let mut original = Vec::with_capacity(17);
+        original.extend([
+            OrientedUnitig {
+                id: 0,
+                forward: false,
+            },
+            OrientedUnitig {
+                id: MAX_NARROW_UNITIG_ID,
+                forward: true,
+            },
+            OrientedUnitig {
+                id: MAX_NARROW_UNITIG_ID + 1,
+                forward: false,
+            },
+            OrientedUnitig {
+                id: usize::MAX,
+                forward: true,
+            },
+        ]);
+        let pointer = original.as_ptr();
+        let capacity = original.capacity();
+        let expected = original.clone();
+        let path = CandidatePath::from(original);
+        let CandidatePath::Wide(wide) = &path else {
+            panic!("out-of-range IDs must be wide")
+        };
+        assert_eq!(wide.as_ptr(), pointer);
+        assert_eq!(wide.capacity(), capacity);
+        assert_eq!(
+            path.retained_heap_bytes(),
+            capacity * std::mem::size_of::<OrientedUnitig>()
+        );
+        assert_eq!(path.iter().collect::<Vec<_>>(), expected);
+        let unpacked = path.into_vec();
+        assert_eq!(unpacked.as_ptr(), pointer);
+        assert_eq!(unpacked.capacity(), capacity);
+        assert_eq!(unpacked, expected);
+    }
+
+    #[test]
+    fn candidate_path_boundary_bits_and_usize_max_roundtrip_without_truncation() {
+        let boundary = vec![
+            OrientedUnitig {
+                id: MAX_NARROW_UNITIG_ID,
+                forward: false,
+            },
+            OrientedUnitig {
+                id: MAX_NARROW_UNITIG_ID,
+                forward: true,
+            },
+        ];
+        let packed = CandidatePath::from(boundary.clone());
+        let CandidatePath::Narrow(words) = &packed else {
+            panic!("boundary ID must fit")
+        };
+        assert_eq!(words, &[u32::MAX - 1, u32::MAX]);
+        assert_eq!(packed.iter().collect::<Vec<_>>(), boundary);
+        for forward in [false, true] {
+            let original = vec![OrientedUnitig {
+                id: usize::MAX,
+                forward,
+            }];
+            let path = CandidatePath::from(original.clone());
+            assert!(matches!(path, CandidatePath::Wide(_)));
+            assert_eq!(path.clone().into_vec(), original);
+            assert_eq!(
+                path.reverse_complement().into_vec()[0],
+                original[0].reverse()
+            );
+        }
+    }
+
+    #[test]
+    fn candidate_path_iterators_match_slice_cursor_and_double_ended_contract() {
+        let original = (0..40)
+            .map(|id| OrientedUnitig {
+                id: id % 7,
+                forward: id % 3 == 0,
+            })
+            .collect::<Vec<_>>();
+        for path in [
+            CandidatePath::from(original.clone()),
+            CandidatePath::Wide(original.clone()),
+        ] {
+            assert_eq!(path.iter().collect::<Vec<_>>(), original);
+            assert_eq!(
+                path.iter().rev().collect::<Vec<_>>(),
+                original.iter().rev().copied().collect::<Vec<_>>()
+            );
+            let mut expected = original.iter().copied();
+            let mut actual = path.iter();
+            assert_eq!(actual.size_hint(), expected.size_hint());
+            assert_eq!(actual.next(), expected.next());
+            assert_eq!(actual.next_back(), expected.next_back());
+            assert_eq!(actual.nth(3), expected.nth(3));
+            assert_eq!(actual.nth_back(2), expected.nth_back(2));
+            assert_eq!(actual.len(), expected.len());
+            assert_eq!(
+                actual.clone().collect::<Vec<_>>(),
+                expected.clone().collect::<Vec<_>>()
+            );
+            assert_eq!(
+                actual.by_ref().collect::<Vec<_>>(),
+                expected.by_ref().collect::<Vec<_>>()
+            );
+            assert_eq!(actual.next(), None);
+            assert_eq!(actual.next_back(), None);
+            assert_eq!(actual.size_hint(), (0, Some(0)));
+        }
+    }
+
+    #[derive(Default)]
+    struct HashWriteTrace(Vec<Vec<u8>>);
+
+    impl Hasher for HashWriteTrace {
+        fn finish(&self) -> u64 {
+            0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            self.0.push(bytes.to_vec());
+        }
+    }
+
+    fn hash_write_trace<T: Hash + ?Sized>(value: &T) -> Vec<Vec<u8>> {
+        let mut state = HashWriteTrace::default();
+        value.hash(&mut state);
+        state.0
+    }
+
+    #[test]
+    fn candidate_path_order_equality_and_hash_stream_match_wide_vec() {
+        let paths = packing_fixture_paths();
+        for original in &paths {
+            let packed = CandidatePath::from(original.clone());
+            let wide = CandidatePath::Wide(original.clone());
+            assert_eq!(packed, wide);
+            assert_eq!(hash_write_trace(&packed), hash_write_trace(original));
+            assert_eq!(hash_write_trace(&wide), hash_write_trace(original));
+            assert_eq!(format!("{packed:?}"), format!("{original:?}"));
+            for other in &paths {
+                let next = CandidatePath::from(other.clone());
+                let next_wide = CandidatePath::Wide(other.clone());
+                assert_eq!(packed.cmp(&next), original.cmp(other));
+                assert_eq!(packed.cmp(&next_wide), original.cmp(other));
+                assert_eq!(wide.cmp(&next), original.cmp(other));
+                assert_eq!(packed == next_wide, original == other);
+            }
+        }
+        let mut keys = HashMap::new();
+        for (index, original) in paths.iter().enumerate() {
+            keys.insert(CandidatePath::from(original.clone()), index);
+        }
+        for (index, original) in paths.iter().enumerate() {
+            assert_eq!(
+                keys.get(&CandidatePath::Wide(original.clone())),
+                Some(&index)
+            );
+        }
+    }
+
+    #[test]
+    fn candidate_path_rc_canonical_and_containment_match_original_vec() {
+        for original in packing_fixture_paths() {
+            let expected_reverse = original
+                .iter()
+                .rev()
+                .map(|u| u.reverse())
+                .collect::<Vec<_>>();
+            let mut needles = packing_fixture_paths();
+            for start in 0..original.len() {
+                for end in start + 1..=original.len() {
+                    needles.push(original[start..end].to_vec());
+                    needles.push(
+                        original[start..end]
+                            .iter()
+                            .rev()
+                            .map(|u| u.reverse())
+                            .collect(),
+                    );
+                }
+            }
+            for path in [
+                CandidatePath::from(original.clone()),
+                CandidatePath::Wide(original.clone()),
+            ] {
+                assert_eq!(path.reverse_complement().into_vec(), expected_reverse);
+                assert_eq!(path.reverse_complement().reverse_complement(), path);
+                assert_eq!(
+                    path.clone().canonical().into_vec(),
+                    canonical_path(original.clone())
+                );
+                for needle in &needles {
+                    assert_eq!(
+                        path.contains_path(needle),
+                        contains_path(&original, needle),
+                        "container {original:?}, query {needle:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn candidate_path_short_context_support_matches_frozen_slice_oracle() {
+        let paths = vec![
+            (0..9)
+                .map(|id| OrientedUnitig {
+                    id: id % 5,
+                    forward: id % 3 == 0,
+                })
+                .collect::<Vec<_>>(),
+            vec![
+                OrientedUnitig {
+                    id: usize::MAX,
+                    forward: true,
+                },
+                OrientedUnitig {
+                    id: MAX_NARROW_UNITIG_ID + 1,
+                    forward: false,
+                },
+            ],
+        ];
+        for original in paths {
+            let mut support = HashMap::new();
+            for transition in 0..original.len() - 1 {
+                for context_len in 1..=(transition + 1).min(MAX_PHASE_CONTEXT_UNITIGS) {
+                    let start = transition + 1 - context_len;
+                    let query = original[start..=transition + 1].to_vec();
+                    if (transition + context_len) % 3 != 0 {
+                        support.insert(query.clone(), (context_len * 3 + transition + 1) as u32);
+                    }
+                    let mut competing = query;
+                    *competing.last_mut().unwrap() = original[transition + 1].reverse();
+                    if (transition + context_len) % 2 == 0 {
+                        support.insert(competing, (context_len + transition + 1) as u32);
+                    }
+                }
+                for context_len in
+                    1..=(original.len() - transition - 1).min(MAX_PHASE_CONTEXT_UNITIGS)
+                {
+                    let query = original[transition..transition + context_len + 1].to_vec();
+                    if (transition + context_len) % 2 == 0 {
+                        support.insert(query.clone(), (context_len * 5 + transition + 1) as u32);
+                    }
+                    let mut competing = query;
+                    competing[0] = original[transition].reverse();
+                    if (transition + context_len) % 3 != 0 {
+                        support.insert(competing, (context_len * 2 + transition + 1) as u32);
+                    }
+                }
+            }
+            support.insert(original.clone(), u32::MAX);
+            let phase = PhaseIndex {
+                support: Arc::new(support),
+                witnesses: WitnessIndex::default(),
+            };
+            for path in [
+                CandidatePath::from(original.clone()),
+                CandidatePath::Wide(original.clone()),
+            ] {
+                for transition in 0..original.len() - 1 {
+                    let right = [original[transition + 1], original[transition + 1].reverse()];
+                    let left = [original[transition], original[transition].reverse()];
+                    assert_eq!(
+                        rank_right_transition(&path, transition, &right, &phase),
+                        frozen_rank_right_transition(&original, transition, &right, &phase)
+                    );
+                    assert_eq!(
+                        rank_left_transition(&path, transition, &left, &phase),
+                        frozen_rank_left_transition(&original, transition, &left, &phase)
+                    );
+                }
+            }
+        }
+    }
+
+    fn packing_graph_fixture() -> UnitigGraph {
+        let sequences: [&[u8]; 3] = [b"AAACCCGGGAAA", b"AAACCCTTTAAA", b"AAACCCGGGTAA"];
+        let mut counts = Vec::new();
+        for sequence in sequences {
+            counts.extend(sequence.windows(5).map(|window| (window, 5)));
+        }
+        let graph = BidirectedGraph::from_spectrum(
+            &spectrum_from_counts(&counts, 5),
+            5,
+            GraphOptions::default(),
+        )
+        .unwrap();
+        UnitigGraph::build(&graph).unwrap()
+    }
+
+    #[test]
+    fn candidate_path_span_and_transition_risk_match_frozen_graph_oracle() {
+        let graph = packing_graph_fixture();
+        let mut paths = vec![vec![]];
+        for id in 0..graph.store.len() {
+            for forward in [false, true] {
+                let start = OrientedUnitig { id, forward };
+                paths.push(vec![start]);
+                for &next in graph.successors(start) {
+                    let mut path = vec![start, next];
+                    for _ in 0..6 {
+                        let Some(&next) = graph.successors(*path.last().unwrap()).first() else {
+                            break;
+                        };
+                        path.push(next);
+                    }
+                    paths.push(path);
+                }
+            }
+        }
+        let mut evidence = EvidenceHypergraph::default();
+        for path in paths.iter().filter(|path| !path.is_empty()) {
+            evidence.add_read(path.clone());
+            evidence.add_read(path.clone());
+        }
+        let phase = PhaseIndex::build(&evidence, true);
+        let mut ambiguous = 0;
+        for original in paths {
+            let expected = frozen_path_transition_evidence(&original, &graph, &phase, 2, 1.5);
+            ambiguous += expected.ambiguous;
+            for path in [
+                CandidatePath::from(original.clone()),
+                CandidatePath::Wide(original.clone()),
+            ] {
+                assert_eq!(path.span(&graph, 5), candidate_span(&original, &graph, 5));
+                assert_eq!(
+                    path_transition_evidence(&path, &graph, &phase, 2, 1.5),
+                    expected
+                );
+                assert_eq!(
+                    graph.materialize_path(&path.into_vec(), 5).unwrap(),
+                    graph.materialize_path(&original, 5).unwrap()
+                );
+            }
+        }
+        assert!(
+            ambiguous > 0,
+            "fixture must exercise branch transition risk"
+        );
+    }
+
+    fn candidate_metadata(
+        path: CandidatePath,
+        safe: bool,
+        read_support: u32,
+        pair_support: u32,
+        long_support: u32,
+    ) -> Candidate {
+        Candidate {
+            path,
+            safe,
+            evidence_supported: read_support > 0 || pair_support > 0 || long_support > 0,
+            confidence_base: evidence_score(read_support, pair_support, long_support),
+            read_support,
+            pair_support,
+            long_support,
+        }
+    }
+
+    #[test]
+    fn candidate_path_mixed_storage_dedup_preserves_metadata_and_canonical_order() {
+        let a = OrientedUnitig {
+            id: 1,
+            forward: true,
+        };
+        let b = OrientedUnitig {
+            id: 0,
+            forward: false,
+        };
+        let large = OrientedUnitig {
+            id: usize::MAX,
+            forward: true,
+        };
+        let mut candidates = vec![
+            candidate_metadata(CandidatePath::from(vec![a, b]), false, u32::MAX - 1, 1, 0),
+            candidate_metadata(
+                CandidatePath::Wide(vec![b.reverse(), a.reverse()]),
+                true,
+                8,
+                2,
+                3,
+            ),
+            candidate_metadata(CandidatePath::from(vec![large]), false, 0, 1, 2),
+            candidate_metadata(CandidatePath::Wide(vec![large.reverse()]), true, 3, 2, 0),
+            candidate_metadata(CandidatePath::default(), false, 1, 0, 0),
+        ];
+        let mut expected = candidates
+            .iter()
+            .map(|c| {
+                (
+                    canonical_path(c.path.iter().collect()),
+                    c.safe,
+                    c.evidence_supported,
+                    c.confidence_base,
+                    c.read_support,
+                    c.pair_support,
+                    c.long_support,
+                )
+            })
+            .collect::<Vec<_>>();
+        expected.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut oracle: Vec<(Vec<OrientedUnitig>, bool, bool, f64, u32, u32, u32)> = Vec::new();
+        for value in expected {
+            if let Some(old) = oracle.last_mut().filter(|old| old.0 == value.0) {
+                old.1 |= value.1;
+                old.2 |= value.2;
+                old.3 = old.3.max(value.3);
+                old.4 = old.4.saturating_add(value.4);
+                old.5 = old.5.saturating_add(value.5);
+                old.6 = old.6.saturating_add(value.6);
+            } else {
+                oracle.push(value);
+            }
+        }
+        let actual = deduplicate_path_candidates(std::mem::take(&mut candidates));
+        let actual = actual
+            .into_iter()
+            .map(|c| {
+                (
+                    c.path.into_vec(),
+                    c.safe,
+                    c.evidence_supported,
+                    c.confidence_base,
+                    c.read_support,
+                    c.pair_support,
+                    c.long_support,
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(actual, oracle);
+        assert!(actual
+            .iter()
+            .any(|c| c.4 == u32::MAX && c.5 == 3 && c.6 == 3));
+    }
+
+    fn inference_signature(
+        result: &InferenceResult,
+    ) -> (
+        Vec<(
+            Vec<OrientedUnitig>,
+            Vec<u8>,
+            &'static str,
+            u64,
+            [u32; 4],
+            [usize; 3],
+            [String; 2],
+        )>,
+        [usize; 11],
+    ) {
+        let transcripts = result
+            .transcripts
+            .iter()
+            .map(|t| {
+                (
+                    t.path.clone(),
+                    t.sequence.clone(),
+                    t.tier.as_str(),
+                    t.confidence.to_bits(),
+                    [
+                        t.read_support,
+                        t.pair_support,
+                        t.long_support,
+                        t.min_ambiguous_transition_support,
+                    ],
+                    [
+                        t.ambiguous_transitions,
+                        t.non_dominant_transitions,
+                        t.unsupported_ambiguous_transitions,
+                    ],
+                    // The frozen v9 writers expose eight decimals in FASTA
+                    // and ten in confidence.tsv. Independent frozen runs can
+                    // differ in raw abundance bits through HashMap/EM order.
+                    [
+                        format!("{:.8}", t.abundance),
+                        format!("{:.10}", t.abundance),
+                    ],
+                )
+            })
+            .collect();
+        let s = result.stats;
+        (
+            transcripts,
+            [
+                s.safe_candidates,
+                s.evidence_candidates,
+                s.ambiguous_pair_candidates,
+                s.coverage_flow_candidates,
+                s.flow_candidates,
+                s.path_candidates,
+                s.deduplicated_candidates,
+                s.equivalence_classes,
+                s.competitively_pruned_candidates,
+                s.witness_index_nodes,
+                s.witness_index_bytes,
+            ],
+        )
+    }
+
+    #[test]
+    fn candidate_path_serial_parallel_match_all_transcript_metadata_and_nontime_stats() {
+        let graph = packing_graph_fixture();
+        let mut evidence = EvidenceHypergraph::default();
+        let mut paths = safe_paths(&graph);
+        for id in 0..graph.store.len() {
+            let start = OrientedUnitig { id, forward: true };
+            for &next in graph.successors(start) {
+                paths.push(vec![start, next]);
+            }
+        }
+        for (index, path) in paths.into_iter().enumerate() {
+            evidence.classes.push(EvidenceClass {
+                path,
+                read_support: (index % 5 + 1) as u32,
+                pair_support: (index % 3) as u32,
+                long_support: (index % 2) as u32,
+            });
+        }
+        for component_flow in [false, true] {
+            let options = InferOptions {
+                min_len: 1,
+                dominant_edge_min_support: 1,
+                max_path_variants: if component_flow { 4 } else { 1 },
+                component_flow,
+                whole_path_witness: component_flow,
+                joint_path_cover: component_flow,
+                component_flow_min_coverage: 1.0,
+                component_flow_max_paths: 32,
+                joint_path_cover_min_unique_support: 1,
+                ..InferOptions::default()
+            };
+            let phase = PhaseIndex::build(&evidence, component_flow);
+            let nominees =
+                build_evidence_candidates(&evidence.classes, &graph, &phase, options).unwrap();
+            assert!(!nominees.is_empty());
+            assert!(nominees
+                .iter()
+                .all(|c| matches!(c.path, CandidatePath::Narrow(_))));
+            assert!(nominees.iter().any(|c| c.long_support > 0));
+            assert!(nominees.iter().any(|c| c.pair_support > 0));
+            let serial = infer(
+                &graph,
+                &evidence,
+                5,
+                InferOptions {
+                    threads: 1,
+                    ..options
+                },
+            )
+            .unwrap();
+            let parallel = infer(
+                &graph,
+                &evidence,
+                5,
+                InferOptions {
+                    threads: 3,
+                    ..options
+                },
+            )
+            .unwrap();
+            let mut abundance_bit_differences = 0;
+            let mut maximum_abundance_ulp_difference = 0_u64;
+            let mut maximum_abundance_absolute_difference = 0.0_f64;
+            for (left, right) in serial.transcripts.iter().zip(&parallel.transcripts) {
+                assert!(left.abundance.is_finite() && right.abundance.is_finite());
+                let a = left.abundance.to_bits();
+                let b = right.abundance.to_bits();
+                abundance_bit_differences += usize::from(a != b);
+                maximum_abundance_ulp_difference =
+                    maximum_abundance_ulp_difference.max(a.abs_diff(b));
+                maximum_abundance_absolute_difference = maximum_abundance_absolute_difference
+                    .max((left.abundance - right.abundance).abs());
+            }
+            println!("PACKING_CONTRACT component_flow={component_flow} abundance_bit_differences={abundance_bit_differences} maximum_ulp_difference={maximum_abundance_ulp_difference} maximum_absolute_difference={maximum_abundance_absolute_difference:e} fasta_abundance_8dp_exact=true confidence_abundance_10dp_exact=true");
+            // Every other metadata field and all non-time stats stay strict.
+            assert_eq!(inference_signature(&serial), inference_signature(&parallel));
+        }
+    }
+
+    fn frozen_path_transition_evidence(
+        path: &[OrientedUnitig],
+        graph: &UnitigGraph,
+        phase_index: &PhaseIndex,
+        min_support: u32,
+        min_ratio: f64,
+    ) -> PathTransitionEvidence {
+        let mut result = PathTransitionEvidence::default();
+        let mut observed_minimum = u32::MAX;
+        for transition in 0..path.len().saturating_sub(1) {
+            let outgoing = graph.successors(path[transition]);
+            let incoming = graph.predecessors(path[transition + 1]);
+            if outgoing.len() <= 1 && incoming.len() <= 1 {
+                continue;
+            }
+            result.ambiguous += 1;
+            let directions = [
+                (outgoing.len() > 1)
+                    .then(|| frozen_rank_right_transition(path, transition, outgoing, phase_index)),
+                (incoming.len() > 1)
+                    .then(|| frozen_rank_left_transition(path, transition, incoming, phase_index)),
+            ];
+            let chosen_support = directions
+                .iter()
+                .flatten()
+                .map(|&(chosen, _)| chosen)
+                .min()
+                .unwrap_or(0);
+            observed_minimum = observed_minimum.min(chosen_support);
+            let unsupported = directions
+                .iter()
+                .flatten()
+                .any(|&(chosen, _)| chosen < min_support);
+            let non_dominant = directions.iter().flatten().any(|&(chosen, runner_up)| {
+                chosen < min_support
+                    || (runner_up > 0 && chosen as f64 / (runner_up as f64) < min_ratio)
+            });
+            result.unsupported += usize::from(unsupported);
+            result.non_dominant += usize::from(non_dominant);
+        }
+        result.min_support = if observed_minimum == u32::MAX {
+            0
+        } else {
+            observed_minimum
+        };
+        result
+    }
+
+    fn frozen_rank_right_transition(
+        path: &[OrientedUnitig],
+        transition: usize,
+        choices: &[OrientedUnitig],
+        phase_index: &PhaseIndex,
+    ) -> (u32, u32) {
+        let chosen = path[transition + 1];
+        let prefix = &path[..=transition];
+        for context_len in (1..=prefix.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
+            let context = &prefix[prefix.len() - context_len..];
+            let mut query = context.to_vec();
+            query.push(chosen);
+            let last = query.len() - 1;
+            let mut chosen_support = 0;
+            let mut runner_up = 0;
+            for &next in choices {
+                query[last] = next;
+                let support = phase_index.support(&query);
+                if next == chosen {
+                    chosen_support = support;
+                } else {
+                    runner_up = runner_up.max(support);
+                }
+            }
+            if chosen_support > 0 || runner_up > 0 {
+                return (chosen_support, runner_up);
+            }
+        }
+        (0, 0)
+    }
+
+    fn frozen_rank_left_transition(
+        path: &[OrientedUnitig],
+        transition: usize,
+        choices: &[OrientedUnitig],
+        phase_index: &PhaseIndex,
+    ) -> (u32, u32) {
+        let chosen = path[transition];
+        let suffix = &path[transition + 1..];
+        for context_len in (1..=suffix.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
+            let context = &suffix[..context_len];
+            let mut query = Vec::with_capacity(context.len() + 1);
+            query.push(chosen);
+            query.extend_from_slice(context);
+            let mut chosen_support = 0;
+            let mut runner_up = 0;
+            for &previous in choices {
+                query[0] = previous;
+                let support = phase_index.support(&query);
+                if previous == chosen {
+                    chosen_support = support;
+                } else {
+                    runner_up = runner_up.max(support);
+                }
+            }
+            if chosen_support > 0 || runner_up > 0 {
+                return (chosen_support, runner_up);
+            }
+        }
+        (0, 0)
+    }
+
+    #[derive(Default)]
+    struct DenseWitnessNode {
+        transitions: Vec<(OrientedUnitig, usize)>,
+        failure: usize,
+        depth: usize,
+        support: u64,
+    }
+
+    // A bounded test oracle derives failure links from complete prefix strings,
+    // independently of the production automaton's fallback-link traversal.
+    struct DenseWitnessOracle {
+        nodes: Vec<DenseWitnessNode>,
+        prefixes: Vec<Vec<OrientedUnitig>>,
+        ids: HashMap<Vec<OrientedUnitig>, usize>,
+    }
+
+    impl Default for DenseWitnessOracle {
+        fn default() -> Self {
+            Self {
+                nodes: vec![DenseWitnessNode::default()],
+                prefixes: vec![Vec::new()],
+                ids: HashMap::from([(Vec::new(), 0)]),
+            }
+        }
+    }
+
+    impl DenseWitnessOracle {
+        fn insert_path(&mut self, path: &[OrientedUnitig], weight: u32) {
+            if weight == 0 {
+                return;
+            }
+            let mut parent = 0;
+            for length in 1..=path.len().min(MAX_WITNESS_CONTEXT_UNITIGS) {
+                let prefix = &path[..length];
+                let child = if let Some(&id) = self.ids.get(prefix) {
+                    id
+                } else {
+                    let id = self.nodes.len();
+                    self.nodes.push(DenseWitnessNode {
+                        depth: length,
+                        ..DenseWitnessNode::default()
+                    });
+                    self.nodes[parent].transitions.push((path[length - 1], id));
+                    self.prefixes.push(prefix.to_vec());
+                    self.ids.insert(prefix.to_vec(), id);
+                    id
+                };
+                self.nodes[child].support =
+                    self.nodes[child].support.saturating_add(u64::from(weight));
+                parent = child;
+            }
+        }
+
+        fn finish(&mut self) {
+            for node in &mut self.nodes {
+                node.transitions.sort_unstable_by_key(|entry| entry.0);
+            }
+            for (id, path) in self.prefixes.iter().enumerate().skip(1) {
+                self.nodes[id].failure = (1..=path.len())
+                    .find_map(|start| self.ids.get(&path[start..]).copied())
+                    .expect("the empty suffix is the root prefix");
+            }
+        }
+
+        fn assert_same(&self, index: &WitnessIndex) {
+            assert_eq!(index.nodes.len(), self.nodes.len());
+            for (id, (actual, expected)) in index.nodes.iter().zip(&self.nodes).enumerate() {
+                assert_eq!(actual.depth, expected.depth, "state {id} depth");
+                assert_eq!(actual.support, expected.support, "state {id} support");
+                assert_eq!(actual.failure, expected.failure, "state {id} failure");
+                assert_eq!(
+                    actual.transitions.as_slice(),
+                    expected.transitions.as_slice(),
+                    "state {id} oriented transitions and child IDs"
+                );
+            }
+        }
+
+        fn rank_extensions(
+            &self,
+            path: &[OrientedUnitig],
+            choices: &[OrientedUnitig],
+            min_support: u32,
+        ) -> Vec<(OrientedUnitig, u32)> {
+            let mut recent =
+                path[path.len().saturating_sub(MAX_WITNESS_CONTEXT_UNITIGS - 1)..].to_vec();
+            let mut ranked = Vec::new();
+            let mut deepest = 2;
+            for &choice in choices {
+                recent.push(choice);
+                let state = (0..=recent.len())
+                    .find_map(|start| self.ids.get(&recent[start..]).copied())
+                    .unwrap();
+                recent.pop();
+                let node = &self.nodes[state];
+                let support = node.support.min(u64::from(u32::MAX)) as u32;
+                if support < min_support || node.depth < deepest {
+                    continue;
+                }
+                if node.depth > deepest {
+                    ranked.clear();
+                    deepest = node.depth;
+                }
+                ranked.push((choice, support));
+            }
+            ranked.sort_unstable_by(|left, right| {
+                right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+            });
+            ranked
+        }
+
+        fn memory_bytes(&self) -> usize {
+            self.nodes.capacity() * size_of::<DenseWitnessNode>()
+                + self
+                    .nodes
+                    .iter()
+                    .map(|node| node.transitions.capacity() * size_of::<(OrientedUnitig, usize)>())
+                    .sum::<usize>()
+        }
+    }
+
+    #[test]
+    fn inline_witness_transitions_match_complete_prefix_oracle() {
+        let tokens = (0..12)
+            .flat_map(|id| [true, false].map(move |forward| OrientedUnitig { id, forward }))
+            .collect::<Vec<_>>();
+        let mut random = 0x7fa2_3811_48b3_921d_u64;
+        let mut next = || {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            random
+        };
+        let mut paths = vec![
+            Vec::new(),
+            tokens.clone(),
+            tokens.iter().rev().copied().collect(),
+        ];
+        for _ in 0..128 {
+            let length = 1 + (next() % 80) as usize;
+            paths.push(
+                (0..length)
+                    .map(|_| tokens[(next() % 24) as usize])
+                    .collect(),
+            );
+        }
+        let mut index = WitnessIndex::default();
+        let mut oracle = DenseWitnessOracle::default();
+        for (i, path) in paths.iter().enumerate() {
+            let weight = [0, 1, 2, 7, u32::MAX][i % 5];
+            for _ in 0..2 {
+                index.insert_path(path, weight);
+                oracle.insert_path(path, weight);
+            }
+        }
+        index.finish();
+        oracle.finish();
+        oracle.assert_same(&index);
+        for path in &paths {
+            for length in [0, 1, 5, 63, 64, path.len()] {
+                let history = &path[..length.min(path.len())];
+                for min_support in [0, 1, 3, u32::MAX] {
+                    assert_eq!(
+                        index.rank_extensions(history.iter().copied(), &tokens, min_support),
+                        oracle.rank_extensions(history, &tokens, min_support),
+                        "forward suffix length {} and floor {min_support}",
+                        history.len()
+                    );
+                    let reverse = history
+                        .iter()
+                        .rev()
+                        .map(|unitig| unitig.reverse())
+                        .collect::<Vec<_>>();
+                    assert_eq!(
+                        index.rank_extensions(reverse.iter().copied(), &tokens, min_support),
+                        oracle.rank_extensions(&reverse, &tokens, min_support)
+                    );
+                }
+            }
+        }
+        assert!(index.build_transitions.is_empty());
+        assert_eq!(index.build_transitions.capacity(), 0);
+    }
+
+    #[test]
+    fn singleton_witness_states_reduce_retained_heap_without_changing_states() {
+        let mut index = WitnessIndex::default();
+        let mut oracle = DenseWitnessOracle::default();
+        for seed in 0..128 {
+            let path = (0..MAX_WITNESS_CONTEXT_UNITIGS)
+                .map(|offset| OrientedUnitig {
+                    id: seed * MAX_WITNESS_CONTEXT_UNITIGS + offset,
+                    forward: seed % 2 == 0,
+                })
+                .collect::<Vec<_>>();
+            index.insert_path(&path, 3);
+            oracle.insert_path(&path, 3);
+        }
+        index.finish();
+        oracle.finish();
+        oracle.assert_same(&index);
+        let expected = index.nodes.capacity() * size_of::<WitnessNode>()
+            + index
+                .nodes
+                .iter()
+                .map(|node| match &node.transitions {
+                    WitnessTransitions::Many(edges) => {
+                        edges.capacity() * size_of::<(OrientedUnitig, usize)>()
+                    }
+                    WitnessTransitions::Empty | WitnessTransitions::One(_) => 0,
+                })
+                .sum::<usize>();
+        assert_eq!(index.memory_bytes(), expected);
+        assert!(index.memory_bytes() < oracle.memory_bytes());
+        assert_eq!(
+            index
+                .nodes
+                .iter()
+                .filter(|node| matches!(node.transitions, WitnessTransitions::One(_)))
+                .count(),
+            128 * (MAX_WITNESS_CONTEXT_UNITIGS - 1)
+        );
+    }
+
     #[test]
     fn linear_graph_emits_one_high_confidence_transcript() {
         let sequence = b"AACCGTTAGGCA";
@@ -2176,7 +3496,7 @@ mod tests {
         let reverse = a.reverse();
         let candidates = vec![
             Candidate {
-                path: vec![a],
+                path: vec![a].into(),
                 safe: false,
                 evidence_supported: true,
                 confidence_base: 2.0,
@@ -2185,7 +3505,7 @@ mod tests {
                 long_support: 0,
             },
             Candidate {
-                path: vec![reverse],
+                path: vec![reverse].into(),
                 safe: true,
                 evidence_supported: false,
                 confidence_base: 4.0,
@@ -2437,8 +3757,8 @@ mod tests {
     fn joint_path_cover_charges_branch_specific_fragment_evidence_once() {
         let unitig = |id| OrientedUnitig { id, forward: true };
         let (a, b, c, d) = (unitig(0), unitig(1), unitig(2), unitig(3));
-        let candidate = |path| Candidate {
-            path,
+        let candidate = |path: Vec<OrientedUnitig>| Candidate {
+            path: path.into(),
             safe: false,
             evidence_supported: true,
             confidence_base: 1.0,
@@ -2516,6 +3836,7 @@ mod tests {
         for candidate in candidates {
             assert!(candidate
                 .path
+                .into_vec()
                 .windows(2)
                 .all(|edge| graph.successors(edge[0]).contains(&edge[1])));
         }

@@ -96,7 +96,7 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 16_384)]
     pub v2_buckets: usize,
 
-    /// Number of v2 bucket sort/count workers; higher values trade RAM for speed.
+    /// v2 worker cap for correction, count, graph, and evidence processing.
     #[arg(long, default_value_t = 1)]
     pub v2_threads: usize,
 
@@ -120,7 +120,7 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 16)]
     pub v2_bcec_insert_bin: usize,
 
-    /// Build a queryable paired-read page store during v2 evidence threading.
+    /// Build a queryable raw paired-read page store during initial v2 count ingest.
     #[arg(long)]
     pub v2_read_store: Option<PathBuf>,
 
@@ -131,6 +131,50 @@ pub struct AssembleArgs {
     /// Apply only certified --v2-active-regions terminal patches.
     #[arg(long, requires = "v2_active_regions")]
     pub v2_apply_active_regions: bool,
+
+    /// Audit bounded two-sided graph gaps using raw reads from --v2-read-store.
+    #[arg(long, requires = "v2_read_store")]
+    pub v2_local_repair: Option<PathBuf>,
+
+    /// Apply certified --v2-local-repair graph bridges before threading and inference.
+    #[arg(long, requires = "v2_local_repair")]
+    pub v2_apply_local_repair: bool,
+
+    /// Local proposal k (default accumulated low-k); primary-k certification is retained.
+    #[arg(long, requires = "v2_local_repair")]
+    pub v2_local_repair_k: Option<usize>,
+
+    /// Maximum retained raw candidate payload bytes (default 128 MiB).
+    #[arg(long, requires = "v2_local_repair")]
+    pub v2_local_repair_max_candidate_bytes: Option<usize>,
+
+    /// Audit raw FR-fragment support at nominated sites in final v2 candidates.
+    #[arg(long, requires = "v2_read_store")]
+    pub v2_fragment_validation: Option<PathBuf>,
+
+    /// Retained raw payload byte bound for --v2-fragment-validation.
+    #[arg(long, requires = "v2_fragment_validation")]
+    pub v2_fragment_validation_max_candidate_bytes: Option<usize>,
+
+    /// Total alignment cell bound for --v2-fragment-validation.
+    #[arg(long, requires = "v2_fragment_validation")]
+    pub v2_fragment_validation_max_alignment_cells: Option<u64>,
+
+    /// Retained context seed index byte bound for --v2-fragment-validation.
+    #[arg(long, requires = "v2_fragment_validation")]
+    pub v2_fragment_validation_max_context_index_bytes: Option<usize>,
+
+    /// Nominated site bound for --v2-fragment-validation.
+    #[arg(long, requires = "v2_fragment_validation")]
+    pub v2_fragment_validation_max_sites: Option<usize>,
+
+    /// Total candidate pair association bound for --v2-fragment-validation.
+    #[arg(long, requires = "v2_fragment_validation")]
+    pub v2_fragment_validation_max_candidate_pair_refs: Option<usize>,
+
+    /// Snapshot bounded primary weak tips immediately before pruning.
+    #[arg(long)]
+    pub v2_weak_tip_regions: Option<PathBuf>,
 
     /// Canonical closed-syncmer seed length for --v2-read-store.
     #[arg(long, default_value_t = 21)]
@@ -187,6 +231,26 @@ pub struct AssembleArgs {
     /// Maximum unitigs in one v2 phase-extended candidate path.
     #[arg(long, default_value_t = 256)]
     pub v2_max_extension_unitigs: usize,
+
+    /// Experimentally resolve exact internal primary read gaps through shared graph k-mers.
+    #[arg(long)]
+    pub v2_resolve_thread_gaps: bool,
+
+    /// Maximum exact graph-walk states per read; requires --v2-resolve-thread-gaps.
+    #[arg(long)]
+    pub v2_thread_gap_max_states: Option<usize>,
+
+    /// Experimentally resolve exact internal gaps in raw low-k short-read rescue evidence.
+    #[arg(long)]
+    pub v2_resolve_low_k_thread_gaps: bool,
+
+    /// Maximum graph-walk states per low-k read; requires --v2-resolve-low-k-thread-gaps.
+    #[arg(long)]
+    pub v2_low_k_thread_gap_max_states: Option<usize>,
+
+    /// Reuse graph-count spectral corrections in primary short-read evidence (experimental).
+    #[arg(long)]
+    pub v2_correct_primary_evidence: bool,
 
     /// Maximum phase-supported path alternatives retained per v2 evidence seed.
     #[arg(long, default_value_t = 1)]
@@ -436,7 +500,8 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub revcomp_left: bool,
 
-    /// Reverse-complement right reads before k-mer counting/threading.
+    /// Reverse-complement right reads before counting (and legacy threading).
+    /// V2 paired evidence automatically normalizes raw R2 to FR orientation.
     #[arg(long)]
     pub revcomp_right: bool,
 
@@ -3524,6 +3589,11 @@ fn edge_mask(to: u64) -> u8 {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    if (args.v2_resolve_low_k_thread_gaps || args.v2_low_k_thread_gap_max_states.is_some())
+        && args.engine != AssemblyEngine::V2
+    {
+        bail!("low-k thread-gap options require --engine v2");
+    }
     if args.engine == AssemblyEngine::V2 {
         return run_v2(&args);
     }
@@ -4416,121 +4486,150 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
         bail!("--profile-only is not yet supported by --engine v2");
     }
     let balanced = args.v2_balanced;
-    let stats = mintx_v2::run(mintx_v2::Config {
-        left: args.left.clone(),
-        right: args.right.clone(),
-        long_reads: args.v2_long_reads.clone(),
-        output: args.output.clone(),
-        report: args.report.clone(),
-        confidence: args.component_confidence.clone(),
-        tier_prefix: args.v2_tier_prefix.clone(),
-        gfa: args.gfa.clone(),
-        low_k_gfa: args.v2_low_k_gfa.clone(),
-        bcec_audit: args.v2_bcec_audit.clone(),
-        bcec_insert_bin: args.v2_bcec_insert_bin,
-        read_store: args.v2_read_store.clone(),
-        active_regions: args.v2_active_regions.clone(),
-        apply_active_regions: args.v2_apply_active_regions,
-        read_store_seed_k: args.v2_read_store_seed_k,
-        read_store_syncmer_s: args.v2_read_store_syncmer_s,
-        read_store_page_bytes: args.v2_read_store_page_bytes,
-        read_store_max_read_len: args.v2_read_store_max_read_len,
-        work_dir: args.work_dir.clone(),
-        k: args.v2_k,
-        min_len: args.v2_min_len,
-        min_count: args.v2_min_count,
-        rescue_min_count: args.v2_rescue_min_count,
-        rescue_min_mean_quality: args.v2_rescue_min_mean_quality,
-        buckets: if balanced { 64 } else { args.v2_buckets },
-        threads: args.v2_threads,
-        max_bucket_records: args.max_bucket_kmers,
-        keep_temps: args.keep_temps,
-        revcomp_left: args.revcomp_left,
-        revcomp_right: args.revcomp_right,
-        max_pair_bridge_hops: args.v2_max_pair_bridge_hops,
-        max_pair_bridge_bases: args.v2_max_pair_bridge_bases,
-        max_pair_fragment_bases: args.v2_max_pair_fragment_bases,
-        max_weak_tip_kmers: args.v2_max_weak_tip_kmers,
-        observed_edges: args.v2_observed_edges,
-        dominant_edge_min_support: args.v2_dominant_edge_min_support,
-        dominant_edge_ratio: args.v2_dominant_edge_ratio,
-        coverage_fallback_min: args.v2_coverage_fallback_min,
-        coverage_fallback_ratio: args.v2_coverage_fallback_ratio,
-        max_extension_unitigs: args.v2_max_extension_unitigs,
-        max_path_variants: if balanced {
-            4
-        } else {
-            args.v2_max_path_variants
+    let stats = mintx_v2::run_with_low_k_threading_refinements(
+        mintx_v2::Config {
+            left: args.left.clone(),
+            right: args.right.clone(),
+            long_reads: args.v2_long_reads.clone(),
+            output: args.output.clone(),
+            report: args.report.clone(),
+            confidence: args.component_confidence.clone(),
+            tier_prefix: args.v2_tier_prefix.clone(),
+            gfa: args.gfa.clone(),
+            low_k_gfa: args.v2_low_k_gfa.clone(),
+            bcec_audit: args.v2_bcec_audit.clone(),
+            bcec_insert_bin: args.v2_bcec_insert_bin,
+            read_store: args.v2_read_store.clone(),
+            active_regions: args.v2_active_regions.clone(),
+            apply_active_regions: args.v2_apply_active_regions,
+            read_store_seed_k: args.v2_read_store_seed_k,
+            read_store_syncmer_s: args.v2_read_store_syncmer_s,
+            read_store_page_bytes: args.v2_read_store_page_bytes,
+            read_store_max_read_len: args.v2_read_store_max_read_len,
+            work_dir: args.work_dir.clone(),
+            k: args.v2_k,
+            min_len: args.v2_min_len,
+            min_count: args.v2_min_count,
+            rescue_min_count: args.v2_rescue_min_count,
+            rescue_min_mean_quality: args.v2_rescue_min_mean_quality,
+            buckets: if balanced { 64 } else { args.v2_buckets },
+            threads: args.v2_threads,
+            max_bucket_records: args.max_bucket_kmers,
+            keep_temps: args.keep_temps,
+            revcomp_left: args.revcomp_left,
+            revcomp_right: args.revcomp_right,
+            max_pair_bridge_hops: args.v2_max_pair_bridge_hops,
+            max_pair_bridge_bases: args.v2_max_pair_bridge_bases,
+            max_pair_fragment_bases: args.v2_max_pair_fragment_bases,
+            max_weak_tip_kmers: args.v2_max_weak_tip_kmers,
+            observed_edges: args.v2_observed_edges,
+            dominant_edge_min_support: args.v2_dominant_edge_min_support,
+            dominant_edge_ratio: args.v2_dominant_edge_ratio,
+            coverage_fallback_min: args.v2_coverage_fallback_min,
+            coverage_fallback_ratio: args.v2_coverage_fallback_ratio,
+            max_extension_unitigs: args.v2_max_extension_unitigs,
+            max_path_variants: if balanced {
+                4
+            } else {
+                args.v2_max_path_variants
+            },
+            whole_path_witness: balanced || args.v2_whole_path_witness,
+            accumulated_low_k: if balanced {
+                23
+            } else {
+                args.v2_accumulated_low_k
+            },
+            accumulated_min_unitig_coverage: args.v2_accumulated_min_unitig_coverage,
+            accumulated_max_novel_run: args.v2_accumulated_max_novel_run,
+            multi_k_rescue: balanced || args.v2_multi_k_rescue,
+            multi_k_rescue_min_read_support: args.v2_multi_k_rescue_min_read_support,
+            multi_k_rescue_min_pair_support: args.v2_multi_k_rescue_min_pair_support,
+            multi_k_boundary_min_pair_support: if balanced {
+                20
+            } else {
+                args.v2_multi_k_boundary_min_pair_support
+            },
+            adaptive_high_k: args.v2_adaptive_high_k,
+            adaptive_high_k_min_pair_support: args.v2_adaptive_high_k_min_pair_support,
+            component_flow: balanced || args.v2_component_flow,
+            component_flow_min_coverage: args.v2_component_flow_min_coverage,
+            component_flow_max_paths: args.v2_component_flow_max_paths,
+            component_flow_max_non_dominant: args.v2_component_flow_max_non_dominant,
+            component_flow_max_unsupported: args.v2_component_flow_max_unsupported,
+            joint_path_cover: args.v2_joint_path_cover,
+            joint_path_cover_min_unique_support: args.v2_joint_path_cover_min_unique_support,
+            fragment_competitive_prune: balanced || args.v2_fragment_competitive_prune,
+            fragment_prune_min_abundance: args.v2_fragment_prune_min_abundance,
+            reciprocal_overlap_stitch: balanced || args.v2_reciprocal_overlap_stitch,
+            overlap_stitch_min_overlap: args.v2_overlap_stitch_min_overlap,
+            overlap_stitch_max_overlap: args.v2_overlap_stitch_max_overlap,
+            overlap_stitch_min_novel: args.v2_overlap_stitch_min_novel,
+            spectral_correction: args.v2_spectral_correction || !args.v2_no_spectral_correction,
+            corrected_min_count: args.v2_corrected_min_count,
+            correction_min_gain: args.v2_correction_min_gain,
+            correction_min_solid_windows: args.v2_correction_min_solid_windows,
+            correction_max_weak_run: args.v2_correction_max_weak_run,
+            correction_anchor_quality: args.v2_correction_anchor_quality,
+            correction_rescue_mean_quality: args.v2_correction_rescue_mean_quality,
+            correction_rescue_min_anchor_count: args.v2_correction_rescue_min_anchor_count,
+            sparse_correction_recount: args.v2_sparse_correction_recount,
+            adaptive_solid: !args.v2_no_adaptive_solid,
+            adaptive_solid_correction_rate: args.v2_adaptive_solid_correction_rate,
+            adaptive_solid_min_count: args.v2_adaptive_solid_min_count,
+            primary_min_confidence: args.v2_primary_min_confidence,
+            discovery_min_read_support: args.v2_discovery_min_read_support,
+            discovery_min_pair_support: args.v2_discovery_min_pair_support,
+            terminal_extension_iterations: if balanced {
+                1
+            } else {
+                args.v2_terminal_extension_iterations
+            },
+            terminal_extension_min_support: if balanced {
+                1
+            } else {
+                args.v2_terminal_extension_min_support
+            },
+            terminal_extension_dominance: if balanced {
+                1.0
+            } else {
+                args.v2_terminal_extension_dominance
+            },
+            terminal_extension_max_bases: args.v2_terminal_extension_max_bases,
+            paired_terminal_extension_rounds: if balanced && args.right.is_some() {
+                1
+            } else {
+                args.v2_paired_terminal_extension_rounds
+            },
+            paired_terminal_extension_min_mate_kmers: args
+                .v2_paired_terminal_extension_min_mate_kmers,
         },
-        whole_path_witness: balanced || args.v2_whole_path_witness,
-        accumulated_low_k: if balanced {
-            23
-        } else {
-            args.v2_accumulated_low_k
+        mintx_v2::LocalRepairConfig {
+            audit: args.v2_local_repair.clone(),
+            apply: args.v2_apply_local_repair,
+            weak_tip_regions: args.v2_weak_tip_regions.clone(),
+            proposal_k: args.v2_local_repair_k,
+            max_candidate_bytes: args.v2_local_repair_max_candidate_bytes,
         },
-        accumulated_min_unitig_coverage: args.v2_accumulated_min_unitig_coverage,
-        accumulated_max_novel_run: args.v2_accumulated_max_novel_run,
-        multi_k_rescue: balanced || args.v2_multi_k_rescue,
-        multi_k_rescue_min_read_support: args.v2_multi_k_rescue_min_read_support,
-        multi_k_rescue_min_pair_support: args.v2_multi_k_rescue_min_pair_support,
-        multi_k_boundary_min_pair_support: if balanced {
-            20
-        } else {
-            args.v2_multi_k_boundary_min_pair_support
+        mintx_v2::FragmentValidationConfig {
+            audit: args.v2_fragment_validation.clone(),
+            max_candidate_bytes: args.v2_fragment_validation_max_candidate_bytes,
+            max_alignment_cells: args.v2_fragment_validation_max_alignment_cells,
+            max_context_index_bytes: args.v2_fragment_validation_max_context_index_bytes,
+            max_sites: args.v2_fragment_validation_max_sites,
+            max_candidate_pair_refs: args.v2_fragment_validation_max_candidate_pair_refs,
         },
-        adaptive_high_k: args.v2_adaptive_high_k,
-        adaptive_high_k_min_pair_support: args.v2_adaptive_high_k_min_pair_support,
-        component_flow: balanced || args.v2_component_flow,
-        component_flow_min_coverage: args.v2_component_flow_min_coverage,
-        component_flow_max_paths: args.v2_component_flow_max_paths,
-        component_flow_max_non_dominant: args.v2_component_flow_max_non_dominant,
-        component_flow_max_unsupported: args.v2_component_flow_max_unsupported,
-        joint_path_cover: args.v2_joint_path_cover,
-        joint_path_cover_min_unique_support: args.v2_joint_path_cover_min_unique_support,
-        fragment_competitive_prune: balanced || args.v2_fragment_competitive_prune,
-        fragment_prune_min_abundance: args.v2_fragment_prune_min_abundance,
-        reciprocal_overlap_stitch: balanced || args.v2_reciprocal_overlap_stitch,
-        overlap_stitch_min_overlap: args.v2_overlap_stitch_min_overlap,
-        overlap_stitch_max_overlap: args.v2_overlap_stitch_max_overlap,
-        overlap_stitch_min_novel: args.v2_overlap_stitch_min_novel,
-        spectral_correction: args.v2_spectral_correction || !args.v2_no_spectral_correction,
-        corrected_min_count: args.v2_corrected_min_count,
-        correction_min_gain: args.v2_correction_min_gain,
-        correction_min_solid_windows: args.v2_correction_min_solid_windows,
-        correction_max_weak_run: args.v2_correction_max_weak_run,
-        correction_anchor_quality: args.v2_correction_anchor_quality,
-        correction_rescue_mean_quality: args.v2_correction_rescue_mean_quality,
-        correction_rescue_min_anchor_count: args.v2_correction_rescue_min_anchor_count,
-        sparse_correction_recount: args.v2_sparse_correction_recount,
-        adaptive_solid: !args.v2_no_adaptive_solid,
-        adaptive_solid_correction_rate: args.v2_adaptive_solid_correction_rate,
-        adaptive_solid_min_count: args.v2_adaptive_solid_min_count,
-        primary_min_confidence: args.v2_primary_min_confidence,
-        discovery_min_read_support: args.v2_discovery_min_read_support,
-        discovery_min_pair_support: args.v2_discovery_min_pair_support,
-        terminal_extension_iterations: if balanced {
-            1
-        } else {
-            args.v2_terminal_extension_iterations
+        mintx_v2::ThreadGapConfig {
+            resolve_primary: args.v2_resolve_thread_gaps,
+            max_walk_states: args.v2_thread_gap_max_states,
         },
-        terminal_extension_min_support: if balanced {
-            1
-        } else {
-            args.v2_terminal_extension_min_support
+        mintx_v2::PrimaryEvidenceCorrectionConfig {
+            apply: args.v2_correct_primary_evidence,
         },
-        terminal_extension_dominance: if balanced {
-            1.0
-        } else {
-            args.v2_terminal_extension_dominance
+        mintx_v2::LowKThreadGapConfig {
+            resolve: args.v2_resolve_low_k_thread_gaps,
+            max_walk_states: args.v2_low_k_thread_gap_max_states,
         },
-        terminal_extension_max_bases: args.v2_terminal_extension_max_bases,
-        paired_terminal_extension_rounds: if balanced && args.right.is_some() {
-            1
-        } else {
-            args.v2_paired_terminal_extension_rounds
-        },
-        paired_terminal_extension_min_mate_kmers: args.v2_paired_terminal_extension_min_mate_kmers,
-    })?;
+    )?;
     eprintln!(
         "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
         stats.input_records,
@@ -35809,6 +35908,61 @@ fn write_pair_links(
 mod tests {
     use super::*;
 
+    #[test]
+    fn low_k_thread_gap_main_cli_is_independent_and_rejects_legacy_before_io() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let off = <TestCli as clap::Parser>::try_parse_from([
+                    "test", "-1", "reads.fq", "-o", "out.fa",
+                ])
+                .unwrap()
+                .args;
+                assert!(!off.v2_resolve_low_k_thread_gaps);
+                assert!(off.v2_low_k_thread_gap_max_states.is_none());
+                let on = <TestCli as clap::Parser>::try_parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-o",
+                    "out.fa",
+                    "--engine",
+                    "v2",
+                    "--v2-resolve-low-k-thread-gaps",
+                    "--v2-low-k-thread-gap-max-states",
+                    "37",
+                ])
+                .unwrap()
+                .args;
+                assert!(on.v2_resolve_low_k_thread_gaps);
+                assert_eq!(on.v2_low_k_thread_gap_max_states, Some(37));
+                assert!(!on.v2_resolve_thread_gaps);
+                assert!(!on.v2_correct_primary_evidence);
+                let legacy = <TestCli as clap::Parser>::try_parse_from([
+                    "test",
+                    "-1",
+                    "does-not-exist-low-gap-input.fq",
+                    "-o",
+                    "does-not-create-low-gap-output.fa",
+                    "--v2-resolve-low-k-thread-gaps",
+                ])
+                .unwrap()
+                .args;
+                assert!(run(legacy)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("require --engine v2"));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     fn test_unitig(mean_cov: f64) -> Unitig {
         Unitig {
             seq: b"AAA".to_vec(),
@@ -50924,6 +51078,17 @@ mod tests {
             v2_read_store: None,
             v2_active_regions: None,
             v2_apply_active_regions: false,
+            v2_local_repair: None,
+            v2_apply_local_repair: false,
+            v2_local_repair_k: None,
+            v2_local_repair_max_candidate_bytes: None,
+            v2_fragment_validation: None,
+            v2_fragment_validation_max_candidate_bytes: None,
+            v2_fragment_validation_max_alignment_cells: None,
+            v2_fragment_validation_max_context_index_bytes: None,
+            v2_fragment_validation_max_sites: None,
+            v2_fragment_validation_max_candidate_pair_refs: None,
+            v2_weak_tip_regions: None,
             v2_read_store_seed_k: 21,
             v2_read_store_syncmer_s: 11,
             v2_read_store_page_bytes: 1_048_576,
@@ -50938,6 +51103,11 @@ mod tests {
             v2_coverage_fallback_min: 0.0,
             v2_coverage_fallback_ratio: 2.0,
             v2_max_extension_unitigs: 256,
+            v2_resolve_thread_gaps: false,
+            v2_thread_gap_max_states: None,
+            v2_resolve_low_k_thread_gaps: false,
+            v2_low_k_thread_gap_max_states: None,
+            v2_correct_primary_evidence: false,
             v2_max_path_variants: 1,
             v2_whole_path_witness: false,
             v2_accumulated_low_k: 0,
@@ -51377,6 +51547,17 @@ mod tests {
             v2_read_store: None,
             v2_active_regions: None,
             v2_apply_active_regions: false,
+            v2_local_repair: None,
+            v2_apply_local_repair: false,
+            v2_local_repair_k: None,
+            v2_local_repair_max_candidate_bytes: None,
+            v2_fragment_validation: None,
+            v2_fragment_validation_max_candidate_bytes: None,
+            v2_fragment_validation_max_alignment_cells: None,
+            v2_fragment_validation_max_context_index_bytes: None,
+            v2_fragment_validation_max_sites: None,
+            v2_fragment_validation_max_candidate_pair_refs: None,
+            v2_weak_tip_regions: None,
             v2_read_store_seed_k: 21,
             v2_read_store_syncmer_s: 11,
             v2_read_store_page_bytes: 1_048_576,
@@ -51391,6 +51572,11 @@ mod tests {
             v2_coverage_fallback_min: 0.0,
             v2_coverage_fallback_ratio: 2.0,
             v2_max_extension_unitigs: 256,
+            v2_resolve_thread_gaps: false,
+            v2_thread_gap_max_states: None,
+            v2_resolve_low_k_thread_gaps: false,
+            v2_low_k_thread_gap_max_states: None,
+            v2_correct_primary_evidence: false,
             v2_max_path_variants: 1,
             v2_whole_path_witness: false,
             v2_accumulated_low_k: 0,
@@ -51844,6 +52030,17 @@ mod tests {
             v2_read_store: None,
             v2_active_regions: None,
             v2_apply_active_regions: false,
+            v2_local_repair: None,
+            v2_apply_local_repair: false,
+            v2_local_repair_k: None,
+            v2_local_repair_max_candidate_bytes: None,
+            v2_fragment_validation: None,
+            v2_fragment_validation_max_candidate_bytes: None,
+            v2_fragment_validation_max_alignment_cells: None,
+            v2_fragment_validation_max_context_index_bytes: None,
+            v2_fragment_validation_max_sites: None,
+            v2_fragment_validation_max_candidate_pair_refs: None,
+            v2_weak_tip_regions: None,
             v2_read_store_seed_k: 21,
             v2_read_store_syncmer_s: 11,
             v2_read_store_page_bytes: 1_048_576,
@@ -51858,6 +52055,11 @@ mod tests {
             v2_coverage_fallback_min: 0.0,
             v2_coverage_fallback_ratio: 2.0,
             v2_max_extension_unitigs: 256,
+            v2_resolve_thread_gaps: false,
+            v2_thread_gap_max_states: None,
+            v2_resolve_low_k_thread_gaps: false,
+            v2_low_k_thread_gap_max_states: None,
+            v2_correct_primary_evidence: false,
             v2_max_path_variants: 1,
             v2_whole_path_witness: false,
             v2_accumulated_low_k: 0,

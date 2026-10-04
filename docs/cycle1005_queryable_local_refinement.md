@@ -88,7 +88,8 @@ tip and optional observed-edge pruning. For every oriented terminal it:
 3. intersects two distinct terminal closed-syncmer postings;
 4. verifies every candidate in base space;
 5. normalizes raw pairs into only the two valid directed fragment views,
-   `(L, RC(R))` and `(R, RC(L))`, after applying explicit input RC flags once;
+   `(L', RC(R))` and `(R, RC(L'))`, where `L'` applies the explicit left-input
+   RC flag once and `R` is the stored raw right mate;
 6. requires a carrier read whose last uniquely placed graph k-mer is exactly
    the terminal k-mer and which has at least one primary-k overhang;
 7. requires its mate to occur uniquely upstream in the same unique corridor
@@ -99,6 +100,11 @@ tip and optional observed-edge pruning. For every oriented terminal it:
    consensus, no substantial competing patch, high-quality extension bases,
    no low-complexity extension, and no extension k-mer already present
    elsewhere in the graph.
+
+This orientation contract matches primary v2 paired evidence. The right-input
+RC flag affects counting and correction; paired FR geometry automatically
+normalizes raw mate 2, so the audit does not apply that flag a second time.
+The store retains both raw records without either orientation transformation.
 
 Rows are deterministic and include unresolved, witnessed-but-uncertified, and
 `certified_active` outcomes. The TSV declares:

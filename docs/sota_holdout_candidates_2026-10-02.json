@@ -1,0 +1,265 @@
+{
+  "status": "metadata_only_not_frozen",
+  "sota_established": false,
+  "checked_on": "2026-10-02",
+  "source_paper": "https://www.nature.com/articles/s41467-026-72171-8",
+  "claim_scope": "quality_preserving_resource_superiority_on_declared_panel",
+  "compressed_fastq_bytes": 19393929113,
+  "compressed_fastq_decimal_gb": 19.393929113,
+  "compressed_fastq_gib": 18.062003993429244,
+  "comparators": [
+    "rnaspades",
+    "rnabloom",
+    "trinity",
+    "translig"
+  ],
+  "panel_specification_proposal": {
+    "minimum_independent_samples": 6,
+    "minimum_species": 3,
+    "minimum_samples_per_organism_group": {
+      "plant": 2,
+      "human": 2,
+      "other_animal": 2
+    },
+    "minimum_read_lengths": 2,
+    "minimum_strand_protocols": 2,
+    "minimum_full_depth_samples": 1,
+    "required_synthetic_conditions": [
+      "substitution",
+      "indel",
+      "uneven_coverage",
+      "shared_exon",
+      "paralog",
+      "pcr_duplicates",
+      "true_terminal",
+      "one_sided_gap",
+      "two_sided_gap",
+      "ambiguous_phase"
+    ],
+    "required_spike_truth_kinds": [
+      "SIRV",
+      "ERCC"
+    ]
+  },
+  "required_before_freeze": [
+    "Verify unused biological samples against the complete development ledger.",
+    "Verify strand protocol and actual paired read-length distribution from original study/library metadata and raw QC.",
+    "Choose a full-depth case and reserve sufficient download, assembly scratch, index, and output disk.",
+    "Pin reference genome, annotation, expressed-population procedure, tool versions/binaries/configuration and environment.",
+    "Freeze the candidate binary/configuration and panel before quality or assembly outcomes are inspected."
+  ],
+  "runtime_status": "unmeasured; current 1M measurements cannot establish full-depth runtimes",
+  "budget_note": "A six-sample five-tool three-repeat design contains 90 assembly runs, excluding evaluations and larger depth cases.",
+  "samples": [
+    {
+      "sample_id": "SRR33339778",
+      "biological_sample_id": "SAMN48179641",
+      "accessions": [
+        "SRR33339778"
+      ],
+      "species": "Arabidopsis thaliana",
+      "tax_id": 3702,
+      "organism_group": "plant",
+      "sample_title": "gh3.10 jar1-11 flowers, rep2",
+      "study_accession": "PRJNA1256384",
+      "library_layout": "PAIRED",
+      "library_strategy": "RNA-Seq",
+      "library_selection": "cDNA",
+      "instrument_model": "Illumina NovaSeq 6000",
+      "ena_reported_read_count": 37598149,
+      "ena_base_count": 11279444700,
+      "read_length": null,
+      "strand_protocol": null,
+      "depth": null,
+      "metadata_url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR33339778&result=read_run&fields=run_accession,study_accession,sample_accession,secondary_sample_accession,scientific_name,tax_id,library_layout,library_strategy,library_selection,instrument_model,read_count,base_count,fastq_ftp,fastq_md5,fastq_bytes,sample_title&format=json",
+      "fastq": [
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR333/078/SRR33339778/SRR33339778_1.fastq.gz",
+          "md5": "da6ac86bf79b76bd4d9e6f728a0e38de",
+          "bytes": 2180953922
+        },
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR333/078/SRR33339778/SRR33339778_2.fastq.gz",
+          "md5": "5df0964ce6a3804d9f5f695f0337fdd9",
+          "bytes": 2180376681
+        }
+      ],
+      "retrieval_status": "not_downloaded"
+    },
+    {
+      "sample_id": "SRR30855151",
+      "biological_sample_id": "SAMN44012920",
+      "accessions": [
+        "SRR30855151"
+      ],
+      "species": "Arabidopsis thaliana",
+      "tax_id": 3702,
+      "organism_group": "plant",
+      "sample_title": "6h_mock_biorep3",
+      "study_accession": "PRJNA1167753",
+      "library_layout": "PAIRED",
+      "library_strategy": "RNA-Seq",
+      "library_selection": "cDNA",
+      "instrument_model": "Illumina NovaSeq 6000",
+      "ena_reported_read_count": 27902290,
+      "ena_base_count": 8189995720,
+      "read_length": null,
+      "strand_protocol": null,
+      "depth": null,
+      "metadata_url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR30855151&result=read_run&fields=run_accession,study_accession,sample_accession,secondary_sample_accession,scientific_name,tax_id,library_layout,library_strategy,library_selection,instrument_model,read_count,base_count,fastq_ftp,fastq_md5,fastq_bytes,sample_title&format=json",
+      "fastq": [
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR308/051/SRR30855151/SRR30855151_1.fastq.gz",
+          "md5": "c8a0471add7aa664712492d3b52cf605",
+          "bytes": 1768676996
+        },
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR308/051/SRR30855151/SRR30855151_2.fastq.gz",
+          "md5": "074002c03934bbb808519208b8aeb49c",
+          "bytes": 1841496933
+        }
+      ],
+      "retrieval_status": "not_downloaded"
+    },
+    {
+      "sample_id": "SRR32139880",
+      "biological_sample_id": "SAMN46428570",
+      "accessions": [
+        "SRR32139880"
+      ],
+      "species": "Homo sapiens",
+      "tax_id": 9606,
+      "organism_group": "human",
+      "sample_title": "SKMEL5-NT3",
+      "study_accession": "PRJNA1216248",
+      "library_layout": "PAIRED",
+      "library_strategy": "RNA-Seq",
+      "library_selection": "cDNA",
+      "instrument_model": "Illumina NovaSeq 6000",
+      "ena_reported_read_count": 25923406,
+      "ena_base_count": 7777021800,
+      "read_length": null,
+      "strand_protocol": null,
+      "depth": null,
+      "metadata_url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR32139880&result=read_run&fields=run_accession,study_accession,sample_accession,secondary_sample_accession,scientific_name,tax_id,library_layout,library_strategy,library_selection,instrument_model,read_count,base_count,fastq_ftp,fastq_md5,fastq_bytes,sample_title&format=json",
+      "fastq": [
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR321/080/SRR32139880/SRR32139880_1.fastq.gz",
+          "md5": "c380c566ba99322934df49d578715beb",
+          "bytes": 1715721483
+        },
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR321/080/SRR32139880/SRR32139880_2.fastq.gz",
+          "md5": "4025d8dbf3d4a46e6c4b5383a39123d3",
+          "bytes": 1733852826
+        }
+      ],
+      "retrieval_status": "not_downloaded"
+    },
+    {
+      "sample_id": "SRR7741229",
+      "biological_sample_id": "SAMN09882485",
+      "accessions": [
+        "SRR7741229"
+      ],
+      "species": "Homo sapiens",
+      "tax_id": 9606,
+      "organism_group": "human",
+      "sample_title": "MDA_Lung_Rep1",
+      "study_accession": "PRJNA487361",
+      "library_layout": "PAIRED",
+      "library_strategy": "RNA-Seq",
+      "library_selection": "cDNA",
+      "instrument_model": "Illumina HiSeq 2000",
+      "ena_reported_read_count": 40450715,
+      "ena_base_count": 4125972930,
+      "read_length": null,
+      "strand_protocol": null,
+      "depth": null,
+      "metadata_url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR7741229&result=read_run&fields=run_accession,study_accession,sample_accession,secondary_sample_accession,scientific_name,tax_id,library_layout,library_strategy,library_selection,instrument_model,read_count,base_count,fastq_ftp,fastq_md5,fastq_bytes,sample_title&format=json",
+      "fastq": [
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR774/009/SRR7741229/SRR7741229_1.fastq.gz",
+          "md5": "78c8d3e6885c3a35b3919158af573b78",
+          "bytes": 1181231814
+        },
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR774/009/SRR7741229/SRR7741229_2.fastq.gz",
+          "md5": "3fd4010d6dbe3c161150027f00185806",
+          "bytes": 1268834761
+        }
+      ],
+      "retrieval_status": "not_downloaded"
+    },
+    {
+      "sample_id": "SRR32903297",
+      "biological_sample_id": "SAMN47621491",
+      "accessions": [
+        "SRR32903297"
+      ],
+      "species": "Mus musculus",
+      "tax_id": 10090,
+      "organism_group": "other_animal",
+      "sample_title": "Female, Young, B6, APP-PSEN1-Tardbp-Apoe, Het, rep1",
+      "study_accession": "PRJNA1243442",
+      "library_layout": "PAIRED",
+      "library_strategy": "RNA-Seq",
+      "library_selection": "PolyA",
+      "instrument_model": "Illumina NovaSeq X Plus",
+      "ena_reported_read_count": 28330319,
+      "ena_base_count": 8499095700,
+      "read_length": null,
+      "strand_protocol": null,
+      "depth": null,
+      "metadata_url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR32903297&result=read_run&fields=run_accession,study_accession,sample_accession,secondary_sample_accession,scientific_name,tax_id,library_layout,library_strategy,library_selection,instrument_model,read_count,base_count,fastq_ftp,fastq_md5,fastq_bytes,sample_title&format=json",
+      "fastq": [
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR329/097/SRR32903297/SRR32903297_1.fastq.gz",
+          "md5": "9b66bc91501d847079925089d81902fb",
+          "bytes": 1553576367
+        },
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR329/097/SRR32903297/SRR32903297_2.fastq.gz",
+          "md5": "a4a5e9e7c5dfb33fe9fc9067e5940ddb",
+          "bytes": 1588486291
+        }
+      ],
+      "retrieval_status": "not_downloaded"
+    },
+    {
+      "sample_id": "SRR31588239",
+      "biological_sample_id": "SAMN45147613",
+      "accessions": [
+        "SRR31588239"
+      ],
+      "species": "Mus musculus",
+      "tax_id": 10090,
+      "organism_group": "other_animal",
+      "sample_title": "Stroma, replicate 2",
+      "study_accession": "PRJNA1193574",
+      "library_layout": "PAIRED",
+      "library_strategy": "RNA-Seq",
+      "library_selection": "cDNA",
+      "instrument_model": "Illumina NovaSeq X Plus",
+      "ena_reported_read_count": 40950228,
+      "ena_base_count": 4095022800,
+      "read_length": null,
+      "strand_protocol": null,
+      "depth": null,
+      "metadata_url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR31588239&result=read_run&fields=run_accession,study_accession,sample_accession,secondary_sample_accession,scientific_name,tax_id,library_layout,library_strategy,library_selection,instrument_model,read_count,base_count,fastq_ftp,fastq_md5,fastq_bytes,sample_title&format=json",
+      "fastq": [
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR315/039/SRR31588239/SRR31588239_1.fastq.gz",
+          "md5": "73a88760524d090eaadcf4456e3fed92",
+          "bytes": 1196849245
+        },
+        {
+          "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR315/039/SRR31588239/SRR31588239_2.fastq.gz",
+          "md5": "fdc688ecb39c31fa26972d69793fa423",
+          "bytes": 1183871794
+        }
+      ],
+      "retrieval_status": "not_downloaded"
+    }
+  ]
+}

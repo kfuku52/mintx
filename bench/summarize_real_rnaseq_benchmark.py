@@ -7,6 +7,7 @@ import argparse
 import collections
 import csv
 import json
+import math
 from pathlib import Path
 
 
@@ -19,41 +20,48 @@ DISPLAY = {
     "mintx-v2": "MinTx v2",
     "rnaspades": "rnaSPAdes",
     "rnabloom": "RNA-Bloom",
+    "trinity": "Trinity",
+    "translig": "TransLiG",
 }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True, type=Path)
-    args = parser.parse_args()
+    parser.add_argument("--tool", action="append", default=[], help="repeat for the complete comparison tool set")
+    args = parser.parse_args(argv)
+    tools = args.tool or ORDER
+    if len(tools) != len(set(tools)) or any(not tool.strip() for tool in tools):
+        raise SystemExit("tool list must contain unique nonempty names")
     root = args.root.resolve()
     metrics = root / "metrics"
     resources = index_rows(read_rows(metrics / "assembler_resources.tsv"))
     quality = index_rows(read_rows(metrics / "assembly_quality.tsv"))
     busco = index_rows(read_rows(metrics / "busco.tsv"))
     missing = {
-        "resources": [tool for tool in ORDER if tool not in resources],
-        "quality": [tool for tool in ORDER if tool not in quality],
-        "busco": [tool for tool in ORDER if tool not in busco],
+        "resources": [tool for tool in tools if tool not in resources],
+        "quality": [tool for tool in tools if tool not in quality],
+        "busco": [tool for tool in tools if tool not in busco],
     }
     if any(missing.values()):
         raise SystemExit(f"incomplete benchmark inputs: {missing}")
-    busco_n = {busco[tool]["busco_n"] for tool in ORDER}
-    lineages = {busco[tool]["lineage"] for tool in ORDER}
+    quality_signature = validate_quality_signatures([quality[tool] for tool in tools])
+    busco_n = {busco[tool]["busco_n"] for tool in tools}
+    lineages = {busco[tool]["lineage"] for tool in tools}
     if len(busco_n) != 1 or len(lineages) != 1:
         raise SystemExit(f"BUSCO settings differ: n={busco_n}, lineages={lineages}")
     busco_evidence = {
-        tool: validate_busco_evidence(root, tool, busco[tool]) for tool in ORDER
+        tool: validate_busco_evidence(root, tool, busco[tool]) for tool in tools
     }
 
     rows = []
-    for tool in ORDER:
+    for tool in tools:
         r = resources[tool]
         q = quality[tool]
         b = busco[tool]
         row = {
             "tool": tool,
-            "display_name": DISPLAY[tool],
+            "display_name": DISPLAY.get(tool, tool),
             "status": "ok" if r["status"] == q["status"] == b["status"] == "ok" else "failed",
             "assembly_seconds": r["seconds"],
             "peak_ram_gib": f"{int(r['peak_rss_bytes']) / 2**30:.6f}",
@@ -69,9 +77,14 @@ def main() -> int:
             "longest_per_gene_n50": q["longest_per_gene_n50"],
             "reference_90_recovered": q["reference_90_recovered"],
             "reference_90_recall": q["reference_90_recall"],
+            "reference_transcripts": q.get("reference_transcripts", ""),
+            "reference_bidirectional_90_recovered": q.get("reference_bidirectional_90_recovered", ""),
+            "reference_bidirectional_90_recall": q.get("reference_bidirectional_90_recall", ""),
             "expressed_tpm1_transcripts": q["expressed_tpm1_transcripts"],
             "expressed_90_recovered": q["expressed_90_recovered"],
             "expressed_90_recall": q["expressed_90_recall"],
+            "expressed_bidirectional_90_recovered": q.get("expressed_bidirectional_90_recovered", ""),
+            "expressed_bidirectional_90_recall": q.get("expressed_bidirectional_90_recall", ""),
             "chimera_candidate_sequences": q["chimera_candidate_sequences"],
             "chimera_candidate_rate": q["chimera_candidate_rate"],
             "strict_chimera_candidate_sequences": q["strict_chimera_candidate_sequences"],
@@ -94,6 +107,7 @@ def main() -> int:
             "busco_n": b["busco_n"],
             "busco_lineage": b["lineage"],
             "version": r["version"],
+            "evaluation_signature": q.get("evaluation_signature", ""),
         }
         validate_row(row)
         rows.append(row)
@@ -104,12 +118,13 @@ def main() -> int:
         json.dumps(
             {
                 "status": "passed",
-                "tools": ORDER,
+                "tools": tools,
                 "busco_n": next(iter(busco_n)),
                 "busco_lineage": next(iter(lineages)),
+                "quality_evaluation_signature": quality_signature,
                 "busco_full_table_counts": busco_evidence,
                 "checks": [
-                    "six unique completed tools",
+                    f"{len(tools)} unique completed tools",
                     "fractions within [0,1]",
                     "BUSCO C equals S plus D",
                     "BUSCO S+D+F+M equals 100% within rounding tolerance",
@@ -153,9 +168,14 @@ def quality_view(row: dict[str, str]) -> dict[str, str]:
         "display_name",
         "reference_90_recovered",
         "reference_90_recall",
+        "reference_transcripts",
+        "reference_bidirectional_90_recovered",
+        "reference_bidirectional_90_recall",
         "expressed_tpm1_transcripts",
         "expressed_90_recovered",
         "expressed_90_recall",
+        "expressed_bidirectional_90_recovered",
+        "expressed_bidirectional_90_recall",
         "chimera_candidate_sequences",
         "chimera_candidate_rate",
         "strict_chimera_candidate_sequences",
@@ -193,7 +213,7 @@ def validate_row(row: dict[str, str]) -> None:
         "busco_n",
     )
     for field in positive:
-        if float(row[field]) <= 0:
+        if not math.isfinite(float(row[field])) or float(row[field]) <= 0:
             raise SystemExit(f"{row['tool']} has invalid {field}: {row[field]}")
     fractions = (
         "reference_90_recall",
@@ -215,6 +235,33 @@ def validate_row(row: dict[str, str]) -> None:
         value = float(row[field])
         if not 0 <= value <= 1:
             raise SystemExit(f"{row['tool']} has out-of-range {field}: {value}")
+    for prefix, population in (
+        ("reference", "reference_transcripts"),
+        ("expressed", "expressed_tpm1_transcripts"),
+    ):
+        count = f"{prefix}_bidirectional_90_recovered"
+        recall = f"{prefix}_bidirectional_90_recall"
+        # Historical summaries remain readable; the acceptance validator
+        # requires these fields when comparing a newly promoted candidate.
+        if not any(row.get(field, "") for field in (count, recall)):
+            continue
+        if not all(row.get(field, "") for field in (count, recall, population)):
+            raise SystemExit(f"{row['tool']} has incomplete bidirectional recovery fields")
+        denominator = float(row[population])
+        recovered = float(row[count])
+        rate = float(row[recall])
+        if not (math.isfinite(denominator) and math.isfinite(recovered)
+                and denominator > 0 and denominator.is_integer()
+                and recovered.is_integer() and 0 <= recovered <= denominator
+                and 0 <= rate <= 1 and abs(rate - recovered / denominator) <= 1e-8):
+            raise SystemExit(f"{row['tool']} has inconsistent {prefix} bidirectional recovery")
+    for field in (
+        "busco_complete_percent", "busco_single_percent", "busco_duplicated_percent",
+        "busco_fragmented_percent", "busco_missing_percent",
+    ):
+        value = float(row[field])
+        if not math.isfinite(value) or not 0 <= value <= 100:
+            raise SystemExit(f"{row['tool']} has out-of-range {field}: {value}")
     busco_total = sum(float(row[field]) for field in (
         "busco_single_percent",
         "busco_duplicated_percent",
@@ -231,6 +278,15 @@ def validate_row(row: dict[str, str]) -> None:
             f"{row['tool']} BUSCO C != S + D: "
             f"{row['busco_complete_percent']} != {complete_parts}"
         )
+
+
+def validate_quality_signatures(rows: list[dict[str, str]]) -> str | None:
+    signatures = {row.get("evaluation_signature", "") for row in rows}
+    if signatures == {""}:
+        return None  # historical quality tables have no input signature
+    if len(signatures) != 1 or "" in signatures:
+        raise SystemExit("assembly quality evaluations use different or missing input signatures")
+    return next(iter(signatures))
 
 
 def validate_busco_evidence(
@@ -268,6 +324,9 @@ def validate_busco_evidence(
 
 
 def index_rows(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+    names = [row.get("tool", "") for row in rows]
+    if len(names) != len(set(names)) or any(not name.strip() for name in names):
+        raise SystemExit("benchmark table has empty or duplicate tool names")
     return {row["tool"]: row for row in rows if row.get("status") == "ok"}
 
 

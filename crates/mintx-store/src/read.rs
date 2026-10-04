@@ -162,6 +162,24 @@ impl PairStore {
         self.manifest.postings
     }
 
+    /// Return posting cardinality without decoding any pair IDs. Batched
+    /// callers can prefetch seed metadata first and reject excessive scans.
+    pub fn seed_posting_count(&mut self, seed: SeedKey) -> Result<Option<u64>> {
+        Ok(self.find_seed(seed.bits())?.map(|entry| entry.count))
+    }
+
+    /// Report a page's checked encoded size before allocating its payload.
+    /// This lets exploratory callers enforce a bound smaller than the store's
+    /// configured page target, without changing the persisted format.
+    pub fn page_payload_bytes(&self, page_id: PageId) -> Result<usize> {
+        let index = usize::try_from(page_id.0).context("page ID exceeds this platform")?;
+        let meta = self
+            .page_meta
+            .get(index)
+            .ok_or_else(|| anyhow::anyhow!("page ID {} is out of range", page_id.0))?;
+        usize::try_from(meta.payload_len).context("page payload exceeds this platform")
+    }
+
     /// Resolve a bounded set of seed-index entries with one sequential scan.
     ///
     /// Later queries for these exact keys avoid per-key binary-search seeks.

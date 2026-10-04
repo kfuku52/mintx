@@ -1,4 +1,7 @@
 mod active_regions;
+mod correction;
+mod fragment_validation;
+mod local_repair;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{create_dir_all, remove_file, rename, File, OpenOptions};
@@ -17,14 +20,14 @@ use mintx_cdbg::{
 };
 use mintx_evidence::{
     BcecAuditConfig, BcecAuditSummary, BcecClassStats, EvidenceHypergraph, PlacementIndex,
-    ThreadedRead,
+    ThreadGapOptions, ThreadGapStats, ThreadedRead,
 };
 use mintx_infer::{infer, ConfidenceTier, InferOptions, InferenceResult, Transcript};
 use mintx_io::{normalized_pair_id, Reader, Record};
 use mintx_kmer::{
     correct_isolated_substitutions, for_each_canonical_kmer, merge_spectra,
-    minimum_window_qualities, reverse_complement_sequence, two_anchor_window_evidence,
-    CountOptions, ExactBucketCounter, ExactKmerSet, KmerCount, Spectrum,
+    reverse_complement_sequence, CountOptions, ExactBucketCounter, ExactKmerSet, KmerCount,
+    Spectrum,
 };
 use mintx_store::{
     BuildStats as ReadStoreBuildStats, ClosedSyncmerConfig, PairStore, StoreBuilder, StoreConfig,
@@ -356,11 +359,11 @@ pub struct RunStats {
     /// Audit observation plus finalization time. Observation is cumulative
     /// worker time when pair threading is parallel.
     pub bcec_audit_ms: u128,
-    /// Time spent serializing read-store observations in the primary evidence
-    /// reader loop. This is nested within `evidence_ms`.
+    /// Time spent serializing raw pairs during initial count ingest.
+    /// This is nested within `count_initial_ingest_ms`.
     pub read_store_observe_ms: u128,
     /// Time spent sorting postings and atomically publishing the store. This
-    /// is nested within `evidence_ms`.
+    /// is nested within `count_ms`.
     pub read_store_finalize_ms: u128,
     pub read_store_ms: u128,
     pub active_region_ms: u128,
@@ -376,7 +379,197 @@ pub struct RunStats {
 }
 
 pub fn run(config: Config) -> Result<RunStats> {
+    run_with_local_repair(config, LocalRepairConfig::default())
+}
+
+/// Opt-in local diagnostics and graph repair. Keeping these options separate
+/// preserves existing callers that construct `Config` directly.
+#[derive(Debug, Default, Clone)]
+pub struct LocalRepairConfig {
+    pub audit: Option<PathBuf>,
+    pub apply: bool,
+    pub weak_tip_regions: Option<PathBuf>,
+    /// Local proposal k; certification still uses the primary graph k.
+    pub proposal_k: Option<usize>,
+    /// Retained raw-pair payload bound; defaults to 128 MiB.
+    pub max_candidate_bytes: Option<usize>,
+}
+
+/// Opt-in raw-fragment diagnostics for nominated sites in final candidates.
+#[derive(Debug, Default, Clone)]
+pub struct FragmentValidationConfig {
+    pub audit: Option<PathBuf>,
+    pub max_candidate_bytes: Option<usize>,
+    pub max_alignment_cells: Option<u64>,
+    pub max_context_index_bytes: Option<usize>,
+    pub max_sites: Option<usize>,
+    pub max_candidate_pair_refs: Option<usize>,
+}
+
+/// Resolve only exact internal gaps between primary unique read anchors.
+/// These experimental options do not change the public `Config` shape.
+#[derive(Debug, Default, Clone)]
+pub struct ThreadGapConfig {
+    pub resolve_primary: bool,
+    pub max_walk_states: Option<usize>,
+}
+
+/// Reuse the graph-count correction model for primary short-read evidence.
+/// Raw stores and final-fragment audits continue to use the original reads.
+#[derive(Debug, Default, Clone)]
+pub struct PrimaryEvidenceCorrectionConfig {
+    pub apply: bool,
+}
+
+/// Resolve exact internal gaps only in low-k short-read rescue evidence.
+/// This uses the raw read view and never supplies a correction overlay.
+#[derive(Debug, Default, Clone)]
+pub struct LowKThreadGapConfig {
+    pub resolve: bool,
+    pub max_walk_states: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct PrimaryEvidenceCorrectionModel<'a> {
+    solid: &'a ExactKmerSet,
+    min_gain: usize,
+    min_solid_windows: usize,
+    reverse_right_for_count: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PrimaryEvidenceCorrectionRun {
+    reads: u64,
+    bases: u64,
+    corrected_reads: u64,
+    corrected_bases: u64,
+}
+
+impl PrimaryEvidenceCorrectionRun {
+    fn merge(&mut self, other: Self) {
+        self.reads = self.reads.saturating_add(other.reads);
+        self.bases = self.bases.saturating_add(other.bases);
+        self.corrected_reads = self.corrected_reads.saturating_add(other.corrected_reads);
+        self.corrected_bases = self.corrected_bases.saturating_add(other.corrected_bases);
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ThreadGapRun {
+    reads: usize,
+    reads_with_resolved_gap: usize,
+    reads_with_increased_span: usize,
+    reads_with_decreased_span: usize,
+    stats: ThreadGapStats,
+}
+
+impl ThreadGapRun {
+    fn merge(&mut self, other: Self) {
+        self.reads = self.reads.saturating_add(other.reads);
+        self.reads_with_resolved_gap = self
+            .reads_with_resolved_gap
+            .saturating_add(other.reads_with_resolved_gap);
+        self.reads_with_increased_span = self
+            .reads_with_increased_span
+            .saturating_add(other.reads_with_increased_span);
+        self.reads_with_decreased_span = self
+            .reads_with_decreased_span
+            .saturating_add(other.reads_with_decreased_span);
+        self.stats.merge(other.stats);
+    }
+}
+
+#[derive(Default)]
+struct FragmentValidationRun {
+    stats: Option<fragment_validation::FragmentValidationStats>,
+    audit_ms: u128,
+}
+
+#[derive(Debug, Default)]
+struct LocalRepairRun {
+    stats: local_repair::LocalRepairStats,
+    applied: usize,
+    audit_ms: u128,
+    apply_ms: u128,
+    weak_tip_regions: usize,
+    weak_tip_snapshot_ms: u128,
+}
+
+pub fn run_with_local_repair(config: Config, repair: LocalRepairConfig) -> Result<RunStats> {
+    run_with_refinements(config, repair, FragmentValidationConfig::default())
+}
+
+pub fn run_with_refinements(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+) -> Result<RunStats> {
+    run_with_threading_refinements(
+        config,
+        repair,
+        fragment_validation,
+        ThreadGapConfig::default(),
+    )
+}
+
+/// Opt-in primary read-gap resolution. Existing run entrypoints remain unchanged.
+pub fn run_with_threading_refinements(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+    threading: ThreadGapConfig,
+) -> Result<RunStats> {
+    run_with_primary_evidence_refinements(
+        config,
+        repair,
+        fragment_validation,
+        threading,
+        PrimaryEvidenceCorrectionConfig::default(),
+    )
+}
+
+/// Experimental correction of the primary evidence view, independent of gap
+/// resolution. Existing entrypoints retain raw evidence and their signatures.
+pub fn run_with_primary_evidence_refinements(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+    threading: ThreadGapConfig,
+    primary_evidence: PrimaryEvidenceCorrectionConfig,
+) -> Result<RunStats> {
+    run_with_low_k_threading_refinements(
+        config,
+        repair,
+        fragment_validation,
+        threading,
+        primary_evidence,
+        LowKThreadGapConfig::default(),
+    )
+}
+
+/// Independent opt-in exact low-k short-read gap resolution. Existing run
+/// entrypoints keep legacy low-k threading and their public signatures.
+pub fn run_with_low_k_threading_refinements(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+    threading: ThreadGapConfig,
+    primary_evidence: PrimaryEvidenceCorrectionConfig,
+    low_k_threading: LowKThreadGapConfig,
+) -> Result<RunStats> {
     config.validate()?;
+    validate_local_repair_config(&config, &repair)?;
+    validate_fragment_validation_config(&config, &repair, &fragment_validation)?;
+    let thread_gap_options = validate_thread_gap_config(&threading)?;
+    let low_k_thread_gap_options = validate_low_k_thread_gap_config(&config, &low_k_threading)?;
+    if primary_evidence.apply && !config.spectral_correction {
+        bail!("primary evidence correction requires the graph-count spectral correction model");
+    }
+    let mut thread_gap_run = ThreadGapRun::default();
+    let mut low_k_thread_gap_run = ThreadGapRun::default();
+    let mut primary_evidence_run = PrimaryEvidenceCorrectionRun::default();
+    let mut repair_run = LocalRepairRun::default();
+    let mut fragment_run = FragmentValidationRun::default();
     let started = Instant::now();
     let count_started = Instant::now();
     let mut counter = ExactBucketCounter::new(CountOptions {
@@ -410,26 +603,48 @@ pub fn run(config: Config) -> Result<RunStats> {
     let mut input_records = 0_u64;
     let mut input_bases = 0_u64;
     let mut quality_bases = 0_u64;
+    let mut read_store_builder = config
+        .read_store
+        .as_ref()
+        .map(|path| StoreBuilder::create(path, read_store_config(&config)))
+        .transpose()?;
+    let mut read_store_observe_ns = 0_u128;
     let count_initial_ingest_started = Instant::now();
-    ingest_path(
-        &config.left,
-        config.revcomp_left,
-        &mut counter,
-        accumulated_counter.as_mut(),
-        &mut input_records,
-        &mut input_bases,
-        &mut quality_bases,
-    )?;
-    if let Some(right) = &config.right {
-        ingest_path(
-            right,
+    if let Some(builder) = read_store_builder.as_mut() {
+        ingest_paired_paths_with_store(
+            &config.left,
+            config.right.as_ref().expect("validated paired read store"),
+            config.revcomp_left,
             config.revcomp_right,
             &mut counter,
             accumulated_counter.as_mut(),
             &mut input_records,
             &mut input_bases,
             &mut quality_bases,
+            builder,
+            &mut read_store_observe_ns,
         )?;
+    } else {
+        ingest_path(
+            &config.left,
+            config.revcomp_left,
+            &mut counter,
+            accumulated_counter.as_mut(),
+            &mut input_records,
+            &mut input_bases,
+            &mut quality_bases,
+        )?;
+        if let Some(right) = &config.right {
+            ingest_path(
+                right,
+                config.revcomp_right,
+                &mut counter,
+                accumulated_counter.as_mut(),
+                &mut input_records,
+                &mut input_bases,
+                &mut quality_bases,
+            )?;
+        }
     }
     for path in &config.long_reads {
         ingest_path(
@@ -443,6 +658,20 @@ pub fn run(config: Config) -> Result<RunStats> {
         )?;
     }
     let count_initial_ingest_ms = count_initial_ingest_started.elapsed().as_millis();
+    // Publish the raw store before correction or graph pruning. Its stable
+    // input-order pair IDs and immutable records are then available to repair.
+    let read_store_finalize_started = Instant::now();
+    let read_store_build_stats: ReadStoreBuildStats = read_store_builder
+        .map(StoreBuilder::finish)
+        .transpose()?
+        .unwrap_or_default();
+    let read_store_finalize_ms = if config.read_store.is_some() {
+        read_store_finalize_started.elapsed().as_millis()
+    } else {
+        0
+    };
+    let read_store_observe_ms = read_store_observe_ns / 1_000_000;
+    let read_store_ms = read_store_observe_ms.saturating_add(read_store_finalize_ms);
     let count_initial_finish_started = Instant::now();
     let mut spectrum = counter.finish()?;
     let mut accumulated_spectrum = accumulated_counter
@@ -493,6 +722,11 @@ pub fn run(config: Config) -> Result<RunStats> {
     }
     if config.spectral_correction {
         let mut solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
+        release_initial_correction_entries(
+            &mut spectrum,
+            config.adaptive_solid,
+            config.sparse_correction_recount,
+        );
         let mut pass = run_correction_pass(&config, &solid, config.min_count)?;
         count_primary_correction_ingest_ms =
             count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
@@ -546,7 +780,7 @@ pub fn run(config: Config) -> Result<RunStats> {
         } else {
             spectrum = pass.spectrum;
         }
-        if config.observed_edges {
+        if config.observed_edges || primary_evidence.apply {
             correction_solid = Some(solid);
         }
     }
@@ -597,16 +831,6 @@ pub fn run(config: Config) -> Result<RunStats> {
         spectrum = merge_spectra(spectrum, proposals);
     }
     let graph_accumulated_proposal_ms = graph_accumulated_proposal_started.elapsed().as_millis();
-    let multi_k_rescue_started = Instant::now();
-    let low_k_rescue = low_unitig_graph
-        .as_ref()
-        .map(|graph| build_low_k_rescue(&config, graph, config.accumulated_low_k))
-        .transpose()?;
-    if let (Some(path), Some(graph)) = (&config.low_k_gfa, low_unitig_graph.as_ref()) {
-        write_gfa_atomic(path, graph, config.accumulated_low_k)?;
-    }
-    drop(low_unitig_graph);
-    let multi_k_rescue_ms = multi_k_rescue_started.elapsed().as_millis();
     let adaptive_high_started = Instant::now();
     let adaptive_high_build = adaptive_high_spectrum
         .take()
@@ -625,6 +849,16 @@ pub fn run(config: Config) -> Result<RunStats> {
         config.threads,
     )?;
     let graph_primary_dbg_ms = graph_primary_dbg_started.elapsed().as_millis();
+    if let Some(path) = &repair.weak_tip_regions {
+        let snapshot_started = Instant::now();
+        let snapshots =
+            graph.snapshot_weak_tips(graph_options, config.max_weak_tip_kmers, 8 * 1024 * 1024)?;
+        repair_run.weak_tip_regions = snapshots.len();
+        write_diagnostic_atomic(path, "weak-tip-regions", |writer| {
+            local_repair::write_weak_tip_snapshots(writer, &snapshots)
+        })?;
+        repair_run.weak_tip_snapshot_ms = snapshot_started.elapsed().as_millis();
+    }
     let graph_weak_tip_started = Instant::now();
     let weak_tip_stats = graph.prune_weak_tips(graph_options, config.max_weak_tip_kmers);
     let graph_weak_tip_ms = graph_weak_tip_started.elapsed().as_millis();
@@ -657,9 +891,11 @@ pub fn run(config: Config) -> Result<RunStats> {
         observed_edge_stats = graph.retain_observed_edges(&observed.into_masks());
         observed_edge_ms = edge_started.elapsed().as_millis();
     }
-    drop(correction_solid);
+    if !primary_evidence.apply {
+        drop(correction_solid.take());
+    }
     let graph_unitig_started = Instant::now();
-    let unitig_graph = UnitigGraph::build(&graph)?;
+    let mut unitig_graph = UnitigGraph::build(&graph)?;
     let graph_unitig_ms = graph_unitig_started.elapsed().as_millis();
     let graph_nodes = graph.nodes.len();
     let graph_index_bytes = graph.lookup_index_bytes();
@@ -667,6 +903,28 @@ pub fn run(config: Config) -> Result<RunStats> {
     // alive through placement/inference used to stack the largest pipeline
     // representations at peak RSS.
     drop(graph);
+    // Low-k inference is independent of the primary spectrum. Finish compacting
+    // the primary graph first so count entries and the DBG do not remain live
+    // throughout low-k candidate generation, selection, and abundance fitting.
+    let multi_k_rescue_started = Instant::now();
+    let low_k_rescue = low_unitig_graph
+        .as_ref()
+        .map(|graph| {
+            build_low_k_rescue(
+                &config,
+                graph,
+                config.accumulated_low_k,
+                low_k_thread_gap_options,
+                &mut low_k_thread_gap_run,
+                RescueTerminalPolicy::LowKMerge,
+            )
+        })
+        .transpose()?;
+    if let (Some(path), Some(graph)) = (&config.low_k_gfa, low_unitig_graph.as_ref()) {
+        write_gfa_atomic(path, graph, config.accumulated_low_k)?;
+    }
+    drop(low_unitig_graph);
+    let multi_k_rescue_ms = multi_k_rescue_started.elapsed().as_millis();
     let graph_ms = graph_started.elapsed().as_millis();
     let graph_other_ms = [
         graph_accumulated_proposal_ms,
@@ -681,22 +939,90 @@ pub fn run(config: Config) -> Result<RunStats> {
     .fold(graph_ms, |remaining, phase| remaining.saturating_sub(phase));
 
     let evidence_started = Instant::now();
-    let placement_index = PlacementIndex::build(&unitig_graph, config.k);
+    let mut placement_index = PlacementIndex::build(&unitig_graph, config.k);
+    let repair_started = Instant::now();
+    if let Some(path) = &repair.audit {
+        let mut store = PairStore::open(
+            config
+                .read_store
+                .as_ref()
+                .expect("validated local-repair store"),
+        )?;
+        let (rows, patches, stats) = local_repair::audit_terminal_bridges(
+            &unitig_graph,
+            &placement_index,
+            &mut store,
+            local_repair::LocalRepairOptions {
+                primary_k: config.k,
+                local_k: repair
+                    .proposal_k
+                    .unwrap_or(if config.accumulated_low_k > 0 {
+                        config.accumulated_low_k
+                    } else {
+                        config.k
+                    }),
+                max_context_bases: config.max_pair_fragment_bases,
+                max_bridge_bases: config
+                    .terminal_extension_max_bases
+                    .saturating_add(2 * config.k),
+                max_fragment_bases: config.max_pair_fragment_bases,
+                max_candidate_pairs: 1_000,
+                max_candidate_pages: 256,
+                max_total_candidate_pair_refs: ACTIVE_REGION_MAX_TOTAL_CANDIDATE_PAIR_REFS,
+                max_total_candidate_bytes: repair.max_candidate_bytes.unwrap_or(128 * 1024 * 1024),
+                max_seed_posting_scan_entries: 64_000,
+                max_local_nodes: 10_000,
+                max_local_walk_states: 20_000,
+                max_targets: 8,
+                min_pair_support: (config.terminal_extension_min_support as usize).max(3),
+                min_transition_support: 2,
+                min_start_bins: 2,
+                start_bin_width: 16,
+                min_mean_quality: config.rescue_min_mean_quality,
+                revcomp_left: config.revcomp_left,
+                revcomp_right: config.revcomp_right,
+            },
+        )?;
+        write_diagnostic_atomic(path, "local-repair", |writer| {
+            local_repair::write_local_repair_rows(writer, &rows, repair.apply)
+        })?;
+        repair_run.stats = stats;
+        repair_run.audit_ms = repair_started.elapsed().as_millis();
+        if repair.apply && !patches.is_empty() {
+            let apply_started = Instant::now();
+            repair_run.applied =
+                local_repair::apply_terminal_bridges(&mut unitig_graph, config.k, &patches)?;
+            // Rebuild all placements before the first read threading. Evidence
+            // and inference therefore consume the actual repaired topology.
+            drop(placement_index);
+            placement_index = PlacementIndex::build(&unitig_graph, config.k);
+            repair_run.apply_ms = apply_started.elapsed().as_millis();
+        }
+    }
+    let repair_elapsed_ms = if repair.audit.is_some() {
+        repair_started.elapsed().as_millis()
+    } else {
+        0
+    };
     let mut evidence = EvidenceHypergraph::default();
-    let mut read_store_builder = config
-        .read_store
-        .as_ref()
-        .map(|path| StoreBuilder::create(path, read_store_config(&config)))
-        .transpose()?;
-    let mut read_store_observe_ns = 0_u128;
     if config.bcec_audit.is_some() {
         evidence.enable_bcec_audit(BcecAuditConfig {
             insert_bin_width: config.bcec_insert_bin,
         });
     }
     evidence.capture_ambiguous_pair_links = config.component_flow && config.max_path_variants > 1;
+    let primary_evidence_model = primary_evidence
+        .apply
+        .then(|| PrimaryEvidenceCorrectionModel {
+            solid: correction_solid
+                .as_ref()
+                .expect("validated spectral correction retains the graph-count model"),
+            min_gain: config.correction_min_gain,
+            min_solid_windows: config.correction_min_solid_windows,
+            reverse_right_for_count: config.revcomp_right,
+        });
     if let Some(right) = &config.right {
-        thread_pairs_with_store(
+        thread_pairs_with_store_models(
             &config.left,
             right,
             config.revcomp_left,
@@ -709,19 +1035,30 @@ pub fn run(config: Config) -> Result<RunStats> {
             config.max_pair_fragment_bases,
             config.threads,
             &mut evidence,
-            read_store_builder.as_mut(),
-            &mut read_store_observe_ns,
+            None,
+            &mut 0,
+            thread_gap_options,
+            &mut thread_gap_run,
+            primary_evidence_model,
+            &mut primary_evidence_run,
         )?;
     } else {
-        thread_single_path(
+        thread_single_path_models(
             &config.left,
             config.revcomp_left,
             &placement_index,
             &unitig_graph,
             false,
             &mut evidence,
+            thread_gap_options,
+            &mut thread_gap_run,
+            primary_evidence_model,
+            &mut primary_evidence_run,
         )?;
     }
+    // Keep the immutable count model only through short-read replay. It is not
+    // needed by long-read evidence, inference, or raw-fragment validation.
+    drop(correction_solid);
     for path in &config.long_reads {
         thread_single_path(
             path,
@@ -732,19 +1069,10 @@ pub fn run(config: Config) -> Result<RunStats> {
             &mut evidence,
         )?;
     }
-    let read_store_finalize_started = Instant::now();
-    let read_store_build_stats: ReadStoreBuildStats = read_store_builder
-        .map(StoreBuilder::finish)
-        .transpose()?
-        .unwrap_or_default();
-    let read_store_finalize_ms = if config.read_store.is_some() {
-        read_store_finalize_started.elapsed().as_millis()
-    } else {
-        0
-    };
-    let read_store_observe_ms = read_store_observe_ns / 1_000_000;
-    let read_store_ms = read_store_observe_ms.saturating_add(read_store_finalize_ms);
-    let evidence_ms = evidence_started.elapsed().as_millis();
+    let evidence_ms = evidence_started
+        .elapsed()
+        .as_millis()
+        .saturating_sub(repair_elapsed_ms);
 
     let active_region_started = Instant::now();
     let (active_region_stats, active_region_patches) = if let Some(path) = &config.active_regions {
@@ -925,6 +1253,56 @@ pub fn run(config: Config) -> Result<RunStats> {
     let adaptive_high_merge_ms = adaptive_high_merge_started.elapsed().as_millis();
     let inference_ms = inference_started.elapsed().as_millis();
 
+    if let Some(path) = &fragment_validation.audit {
+        let audit_started = Instant::now();
+        let placements = PlacementIndex::build(&unitig_graph, config.k);
+        let mut store = PairStore::open(
+            config
+                .read_store
+                .as_ref()
+                .expect("validated fragment store"),
+        )?;
+        let mut options = fragment_validation::FragmentValidationOptions {
+            primary_k: config.k,
+            flank_bases: 2 * config.k,
+            nomination_stride: config.k,
+            max_fragment_bases: config.max_pair_fragment_bases,
+            min_pair_support: (config.terminal_extension_min_support as usize).max(3),
+            min_mean_quality: config.rescue_min_mean_quality,
+            revcomp_left: config.revcomp_left,
+            revcomp_right: config.revcomp_right,
+            ..Default::default()
+        };
+        if let Some(bytes) = fragment_validation.max_candidate_bytes {
+            options.max_total_decoded_bytes = bytes;
+        }
+        if let Some(cells) = fragment_validation.max_alignment_cells {
+            options.max_total_alignment_cells = usize::try_from(cells)
+                .context("fragment alignment cell budget exceeds this platform")?;
+        }
+        if let Some(bytes) = fragment_validation.max_context_index_bytes {
+            options.max_total_context_index_bytes = bytes;
+        }
+        if let Some(sites) = fragment_validation.max_sites {
+            options.max_sites = sites;
+        }
+        if let Some(refs) = fragment_validation.max_candidate_pair_refs {
+            options.max_total_candidate_pair_refs = refs;
+        }
+        let (rows, summary) = fragment_validation::audit_candidate_fragments(
+            &unitig_graph,
+            &placements,
+            &mut store,
+            &inference.transcripts,
+            options,
+        )?;
+        write_diagnostic_atomic(path, "fragment-validation", |writer| {
+            fragment_validation::write_fragment_validation_rows(writer, &rows)
+        })?;
+        fragment_run.stats = Some(summary);
+        fragment_run.audit_ms = audit_started.elapsed().as_millis();
+    }
+
     write_fasta_atomic(&config.output, &inference, &config)?;
     if let Some(path) = &config.confidence {
         write_confidence(path, &inference)?;
@@ -1072,6 +1450,15 @@ pub fn run(config: Config) -> Result<RunStats> {
             &inference,
             placement_unique_kmers,
             temporary_bytes,
+            &repair,
+            &repair_run,
+            &fragment_validation,
+            &fragment_run,
+            thread_gap_options,
+            &thread_gap_run,
+            primary_evidence.apply.then_some(&primary_evidence_run),
+            low_k_thread_gap_options,
+            &low_k_thread_gap_run,
         )?;
         stats.total_ms = started.elapsed().as_millis();
     }
@@ -1182,6 +1569,9 @@ fn build_accumulated_low_k_proposals(
     )?;
     low_graph.prune_weak_tips(graph_options, max_weak_tip_kmers);
     let low_unitigs = UnitigGraph::build(&low_graph)?;
+    // UnitigGraph owns the compacted sequences and adjacency. Release the
+    // per-k-mer graph before allocating primary-key and proposal collections.
+    drop(low_graph);
     let primary_set = ExactKmerSet::from_spectrum(primary, primary_k)?;
     let (mut proposals, gap_runs) = propose_primary_kmers_from_low_unitigs(
         &primary_set,
@@ -1224,38 +1614,64 @@ fn build_accumulated_low_k_proposals(
     ))
 }
 
-fn build_low_k_rescue(config: &Config, graph: &UnitigGraph, k: usize) -> Result<LowKRescueBuild> {
-    let placement_index = PlacementIndex::build(graph, k);
-    let mut evidence = EvidenceHypergraph::default();
-    evidence.capture_ambiguous_pair_links = config.component_flow && config.max_path_variants > 1;
-    if let Some(right) = &config.right {
-        thread_pairs(
-            &config.left,
-            right,
-            config.revcomp_left,
-            config.revcomp_right,
-            &placement_index,
-            graph,
-            k,
-            config.max_pair_bridge_hops,
-            config.max_pair_bridge_bases,
-            config.max_pair_fragment_bases,
-            config.threads,
-            &mut evidence,
-        )?;
-    } else {
-        thread_single_path(
-            &config.left,
-            config.revcomp_left,
-            &placement_index,
-            graph,
-            false,
-            &mut evidence,
-        )?;
+#[derive(Debug, Clone, Copy)]
+enum RescueTerminalPolicy {
+    LowKMerge,
+    All,
+}
+
+// Match the original per-iteration addition, including floating-point rounding.
+// Unknown confidence contracts remain eligible rather than being pruned.
+fn terminal_confidence_upper(confidence: f64, iterations: usize) -> Option<f64> {
+    if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+        return None;
     }
-    for path in &config.long_reads {
-        thread_single_path(path, false, &placement_index, graph, true, &mut evidence)?;
+    let mut upper = confidence;
+    for _ in 0..iterations.min(64) {
+        upper = (upper + 0.02).min(1.0);
+        if upper == 1.0 {
+            return Some(upper);
+        }
     }
+    Some(if iterations > 64 { 1.0 } else { upper })
+}
+
+// Ordinary terminal extension can only change sequence and confidence. Keep
+// all vector slots so boundary partition, ordering and dedup remain intact.
+fn low_k_terminal_may_merge(transcript: &Transcript, config: &Config, iterations: usize) -> bool {
+    if transcript.unsupported_ambiguous_transitions != 0 {
+        return false;
+    }
+    let low_support = (config.multi_k_rescue_min_read_support > 0
+        && transcript.read_support >= config.multi_k_rescue_min_read_support)
+        || (config.multi_k_rescue_min_pair_support > 0
+            && transcript.pair_support >= config.multi_k_rescue_min_pair_support);
+    if !low_support {
+        return false;
+    }
+    let primary_support = transcript.tier == ConfidenceTier::High
+        || (config.discovery_min_read_support == 0 && config.discovery_min_pair_support == 0)
+        || (config.discovery_min_read_support > 0
+            && transcript.read_support >= config.discovery_min_read_support)
+        || (config.discovery_min_pair_support > 0
+            && transcript.pair_support >= config.discovery_min_pair_support);
+    if !primary_support {
+        return false;
+    }
+    terminal_confidence_upper(transcript.confidence, iterations)
+        .is_none_or(|upper| !(upper < config.primary_min_confidence))
+}
+
+fn build_low_k_rescue(
+    config: &Config,
+    graph: &UnitigGraph,
+    k: usize,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+    terminal_policy: RescueTerminalPolicy,
+) -> Result<LowKRescueBuild> {
+    let evidence =
+        thread_low_k_rescue_evidence(config, graph, k, thread_gap_options, thread_gap_run)?;
     let evidence_classes = evidence.classes.len();
     let mut inference = infer(
         graph,
@@ -1287,20 +1703,101 @@ fn build_low_k_rescue(config: &Config, graph: &UnitigGraph, k: usize) -> Result<
             ..InferOptions::default()
         },
     )?;
+    let selected = matches!(terminal_policy, RescueTerminalPolicy::LowKMerge).then(|| {
+        inference
+            .transcripts
+            .iter()
+            .map(|transcript| {
+                low_k_terminal_may_merge(transcript, config, config.terminal_extension_iterations)
+            })
+            .collect::<Vec<_>>()
+    });
     let mut low_config = config.clone();
     low_config.k = k;
-    extend_transcript_terminals(
+    extend_transcript_terminals_selected(
         &mut inference,
         &low_config,
         config.terminal_extension_iterations,
         config.terminal_extension_min_support,
         config.terminal_extension_dominance,
         config.terminal_extension_max_bases,
+        selected.as_deref(),
     )?;
     Ok(LowKRescueBuild {
         inference,
         evidence_classes,
     })
+}
+
+fn thread_low_k_rescue_evidence(
+    config: &Config,
+    graph: &UnitigGraph,
+    k: usize,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+) -> Result<EvidenceHypergraph> {
+    let placement_index = PlacementIndex::build(graph, k);
+    let mut evidence = EvidenceHypergraph::default();
+    evidence.capture_ambiguous_pair_links = config.component_flow && config.max_path_variants > 1;
+    if let Some(right) = &config.right {
+        if let Some(options) = thread_gap_options {
+            thread_pairs_with_store_models(
+                &config.left,
+                right,
+                config.revcomp_left,
+                config.revcomp_right,
+                &placement_index,
+                graph,
+                k,
+                config.max_pair_bridge_hops,
+                config.max_pair_bridge_bases,
+                config.max_pair_fragment_bases,
+                config.threads,
+                &mut evidence,
+                None,
+                &mut 0,
+                Some(options),
+                thread_gap_run,
+                None,
+                &mut PrimaryEvidenceCorrectionRun::default(),
+            )?;
+        } else {
+            thread_pairs(
+                &config.left,
+                right,
+                config.revcomp_left,
+                config.revcomp_right,
+                &placement_index,
+                graph,
+                k,
+                config.max_pair_bridge_hops,
+                config.max_pair_bridge_bases,
+                config.max_pair_fragment_bases,
+                config.threads,
+                &mut evidence,
+            )?;
+        }
+    } else {
+        thread_single_path_models(
+            &config.left,
+            config.revcomp_left,
+            &placement_index,
+            graph,
+            false,
+            &mut evidence,
+            thread_gap_options,
+            thread_gap_run,
+            None,
+            &mut PrimaryEvidenceCorrectionRun::default(),
+        )?;
+    }
+    for path in &config.long_reads {
+        thread_single_path(path, false, &placement_index, graph, true, &mut evidence)?;
+    }
+    // Low-k inference consumes compact evidence, so its placement table can
+    // be released before candidate generation and terminal completion.
+    drop(placement_index);
+    Ok(evidence)
 }
 
 fn build_adaptive_high_k(
@@ -1319,7 +1816,14 @@ fn build_adaptive_high_k(
     graph.prune_weak_tips(graph_options, config.max_weak_tip_kmers);
     let unitig_graph = UnitigGraph::build(&graph)?;
     let unitigs = unitig_graph.store.len();
-    let rescue = build_low_k_rescue(config, &unitig_graph, k)?;
+    let rescue = build_low_k_rescue(
+        config,
+        &unitig_graph,
+        k,
+        None,
+        &mut ThreadGapRun::default(),
+        RescueTerminalPolicy::All,
+    )?;
     Ok(AdaptiveHighKBuild {
         inference: rescue.inference,
         kmers,
@@ -1948,9 +2452,20 @@ struct TerminalEndIndex {
 
 impl TerminalEndIndex {
     fn build(inference: &InferenceResult, k: usize) -> Self {
-        let mut raw = Vec::<(u128, IndexedEnd)>::with_capacity(inference.transcripts.len() * 2);
+        Self::build_selected(inference, k, None)
+    }
+
+    fn build_selected(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) -> Self {
+        let targets = match selected {
+            Some(mask) => {
+                assert_eq!(mask.len(), inference.transcripts.len());
+                mask.iter().filter(|&&keep| keep).count()
+            }
+            None => inference.transcripts.len(),
+        };
+        let mut raw = Vec::<(u128, IndexedEnd)>::with_capacity(targets * 2);
         for (transcript, value) in inference.transcripts.iter().enumerate() {
-            if value.sequence.len() < k {
+            if selected.is_some_and(|mask| !mask[transcript]) || value.sequence.len() < k {
                 continue;
             }
             raw.push((
@@ -2041,10 +2556,30 @@ fn extend_transcript_terminals(
     min_dominance: f64,
     max_extension: usize,
 ) -> Result<TerminalExtensionStats> {
+    extend_transcript_terminals_selected(
+        inference,
+        config,
+        iterations,
+        min_support,
+        min_dominance,
+        max_extension,
+        None,
+    )
+}
+
+fn extend_transcript_terminals_selected(
+    inference: &mut InferenceResult,
+    config: &Config,
+    iterations: usize,
+    min_support: u32,
+    min_dominance: f64,
+    max_extension: usize,
+    selected: Option<&[bool]>,
+) -> Result<TerminalExtensionStats> {
     let mut stats = TerminalExtensionStats::default();
     let mut extended = HashSet::new();
     for _ in 0..iterations {
-        let end_index = TerminalEndIndex::build(inference, config.k);
+        let end_index = TerminalEndIndex::build_selected(inference, config.k, selected);
         let mut consensus = vec![EndConsensus::default(); inference.transcripts.len()];
         let mut paths = vec![config.left.clone()];
         if let Some(right) = &config.right {
@@ -2071,6 +2606,9 @@ fn extend_transcript_terminals(
             .zip(consensus.into_iter())
             .enumerate()
         {
+            if selected.is_some_and(|mask| !mask[index]) {
+                continue;
+            }
             let prefix = consensus_sequence(&evidence.prefix, min_support, min_dominance, true);
             let suffix = consensus_sequence(&evidence.suffix, min_support, min_dominance, false);
             if prefix.is_empty() && suffix.is_empty() {
@@ -2525,6 +3063,19 @@ fn choose_effective_min_count(
     }
 }
 
+fn release_initial_correction_entries(
+    spectrum: &mut Spectrum,
+    adaptive_solid: bool,
+    sparse_recount: bool,
+) {
+    // Retry filtering and sparse recount still consume the original counts.
+    // In the ordinary full recount, the exact membership index owns every key
+    // needed by correction and the replacement spectrum is built independently.
+    if !adaptive_solid && !sparse_recount {
+        spectrum.entries = Vec::new();
+    }
+}
+
 fn run_correction_pass(
     config: &Config,
     solid: &ExactKmerSet,
@@ -2560,36 +3111,26 @@ fn run_correction_pass(
     } else {
         None
     };
-    let mut corrected_reads = 0_u64;
-    let mut corrected_bases = 0_u64;
-    let mut mercy_reads = 0_u64;
     let ingest_started = Instant::now();
-    ingest_corrected_path(
-        &config.left,
-        config.revcomp_left,
+    let mut paths = vec![(config.left.clone(), config.revcomp_left)];
+    if let Some(right) = &config.right {
+        paths.push((right.clone(), config.revcomp_right));
+    }
+    let correction_stats = correction::ingest_paths(
+        &paths,
+        config.threads,
+        correction::CorrectionOptions {
+            k: config.k,
+            min_gain: config.correction_min_gain,
+            min_solid_windows: config.correction_min_solid_windows,
+            anchor_quality: config.correction_anchor_quality,
+            max_weak_run: config.correction_max_weak_run,
+        },
         solid,
-        config,
         &mut counter,
-        &mut corrected_reads,
-        &mut corrected_bases,
-        &mut mercy_reads,
         config.sparse_correction_recount.then_some(solid),
         adaptive_high_counter.as_mut(),
     )?;
-    if let Some(right) = &config.right {
-        ingest_corrected_path(
-            right,
-            config.revcomp_right,
-            solid,
-            config,
-            &mut counter,
-            &mut corrected_reads,
-            &mut corrected_bases,
-            &mut mercy_reads,
-            config.sparse_correction_recount.then_some(solid),
-            adaptive_high_counter.as_mut(),
-        )?;
-    }
     for path in &config.long_reads {
         if config.sparse_correction_recount {
             ingest_path_without_stats_excluding(path, false, solid, &mut counter)?;
@@ -2610,9 +3151,9 @@ fn run_correction_pass(
     Ok(CorrectionPass {
         spectrum,
         adaptive_high_spectrum,
-        corrected_reads,
-        corrected_bases,
-        mercy_reads,
+        corrected_reads: correction_stats.corrected_reads,
+        corrected_bases: correction_stats.corrected_bases,
+        mercy_reads: correction_stats.anchored_reads,
         ingest_ms,
         finish_ms,
     })
@@ -2628,18 +3169,90 @@ fn ingest_path(
     quality_bases: &mut u64,
 ) -> Result<()> {
     let mut reader = Reader::from_path(path)?;
-    while let Some(mut record) = reader.next_record()? {
-        if reverse {
-            record.reverse_complement_in_place();
-        }
-        *records += 1;
-        *bases += record.seq.len() as u64;
-        if record.qual.is_some() {
-            *quality_bases += record.seq.len() as u64;
-        }
+    while let Some(record) = reader.next_record()? {
+        ingest_record(
+            record,
+            reverse,
+            counter,
+            accumulated_counter.as_deref_mut(),
+            records,
+            bases,
+            quality_bases,
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ingest_record(
+    mut record: Record,
+    reverse: bool,
+    counter: &mut ExactBucketCounter,
+    accumulated_counter: Option<&mut ExactBucketCounter>,
+    records: &mut u64,
+    bases: &mut u64,
+    quality_bases: &mut u64,
+) -> Result<()> {
+    if reverse {
+        record.reverse_complement_in_place();
+    }
+    *records += 1;
+    *bases += record.seq.len() as u64;
+    if record.qual.is_some() {
+        *quality_bases += record.seq.len() as u64;
+    }
+    counter.ingest(&record.seq, record.qual.as_deref())?;
+    if let Some(counter) = accumulated_counter {
         counter.ingest(&record.seq, record.qual.as_deref())?;
-        if let Some(counter) = accumulated_counter.as_deref_mut() {
-            counter.ingest(&record.seq, record.qual.as_deref())?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ingest_paired_paths_with_store(
+    left_path: &Path,
+    right_path: &Path,
+    reverse_left: bool,
+    reverse_right: bool,
+    counter: &mut ExactBucketCounter,
+    mut accumulated_counter: Option<&mut ExactBucketCounter>,
+    records: &mut u64,
+    bases: &mut u64,
+    quality_bases: &mut u64,
+    builder: &mut StoreBuilder,
+    store_observe_ns: &mut u128,
+) -> Result<()> {
+    let mut left_reader = Reader::from_path(left_path)?;
+    let mut right_reader = Reader::from_path(right_path)?;
+    let mut pair_index = 0;
+    loop {
+        let pair = (left_reader.next_record()?, right_reader.next_record()?);
+        let (left, right) = match pair {
+            (None, None) => break,
+            (Some(left), Some(right)) => (left, right),
+            _ => bail!("paired FASTQ files contain a different number of records"),
+        };
+        pair_index += 1;
+        if normalized_pair_id(&left.id) != normalized_pair_id(&right.id) {
+            bail!(
+                "paired record IDs differ at pair {pair_index}: {} != {}",
+                left.id,
+                right.id
+            );
+        }
+        let observed = Instant::now();
+        builder.push_records(&left, &right)?;
+        *store_observe_ns = store_observe_ns.saturating_add(observed.elapsed().as_nanos());
+        for (record, reverse) in [(left, reverse_left), (right, reverse_right)] {
+            ingest_record(
+                record,
+                reverse,
+                counter,
+                accumulated_counter.as_deref_mut(),
+                records,
+                bases,
+                quality_bases,
+            )?;
         }
     }
     Ok(())
@@ -2672,60 +3285,6 @@ fn ingest_path_without_stats_excluding(
             record.reverse_complement_in_place();
         }
         counter.ingest_excluding(&record.seq, record.qual.as_deref(), solid)?;
-    }
-    Ok(())
-}
-
-fn ingest_corrected_path(
-    path: &Path,
-    reverse: bool,
-    solid: &ExactKmerSet,
-    config: &Config,
-    counter: &mut ExactBucketCounter,
-    corrected_reads: &mut u64,
-    corrected_bases: &mut u64,
-    anchored_reads: &mut u64,
-    exclude: Option<&ExactKmerSet>,
-    mut adaptive_high_counter: Option<&mut ExactBucketCounter>,
-) -> Result<()> {
-    let mut reader = Reader::from_path(path)?;
-    while let Some(mut record) = reader.next_record()? {
-        if reverse {
-            record.reverse_complement_in_place();
-        }
-        let (corrected, edits) = correct_isolated_substitutions(
-            &record.seq,
-            solid,
-            config.correction_min_gain,
-            config.correction_min_solid_windows,
-        );
-        if edits > 0 {
-            *corrected_reads += 1;
-            *corrected_bases += edits as u64;
-        }
-        let original_window_qualities =
-            minimum_window_qualities(&record.seq, record.qual.as_deref(), config.k)?;
-        let (mut window_qualities, anchored_windows, rescued_windows) = two_anchor_window_evidence(
-            &corrected,
-            solid,
-            config.correction_anchor_quality,
-            config.correction_max_weak_run,
-        );
-        for (quality, original) in window_qualities.iter_mut().zip(original_window_qualities) {
-            *quality = (*quality).max(original);
-        }
-        if rescued_windows > 0 {
-            *anchored_reads += 1;
-        }
-        counter.ingest_window_evidence_excluding(
-            &corrected,
-            &window_qualities,
-            Some(&anchored_windows),
-            exclude,
-        )?;
-        if let Some(high_counter) = adaptive_high_counter.as_deref_mut() {
-            high_counter.ingest(&corrected, record.qual.as_deref())?;
-        }
     }
     Ok(())
 }
@@ -2805,11 +3364,93 @@ fn thread_pairs_with_store(
     max_fragment_bases: usize,
     threads: usize,
     evidence: &mut EvidenceHypergraph,
-    mut store_builder: Option<&mut StoreBuilder>,
+    store_builder: Option<&mut StoreBuilder>,
     store_observe_ns: &mut u128,
 ) -> Result<()> {
+    thread_pairs_with_store_refinements(
+        left_path,
+        right_path,
+        reverse_left,
+        _reverse_right,
+        index,
+        graph,
+        k,
+        max_bridge_hops,
+        max_bridge_bases,
+        max_fragment_bases,
+        threads,
+        evidence,
+        store_builder,
+        store_observe_ns,
+        None,
+        &mut ThreadGapRun::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn thread_pairs_with_store_refinements(
+    left_path: &Path,
+    right_path: &Path,
+    reverse_left: bool,
+    reverse_right: bool,
+    index: &PlacementIndex,
+    graph: &UnitigGraph,
+    k: usize,
+    max_bridge_hops: usize,
+    max_bridge_bases: usize,
+    max_fragment_bases: usize,
+    threads: usize,
+    evidence: &mut EvidenceHypergraph,
+    store_builder: Option<&mut StoreBuilder>,
+    store_observe_ns: &mut u128,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+) -> Result<()> {
+    thread_pairs_with_store_models(
+        left_path,
+        right_path,
+        reverse_left,
+        reverse_right,
+        index,
+        graph,
+        k,
+        max_bridge_hops,
+        max_bridge_bases,
+        max_fragment_bases,
+        threads,
+        evidence,
+        store_builder,
+        store_observe_ns,
+        thread_gap_options,
+        thread_gap_run,
+        None,
+        &mut PrimaryEvidenceCorrectionRun::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn thread_pairs_with_store_models(
+    left_path: &Path,
+    right_path: &Path,
+    reverse_left: bool,
+    _reverse_right: bool,
+    index: &PlacementIndex,
+    graph: &UnitigGraph,
+    k: usize,
+    max_bridge_hops: usize,
+    max_bridge_bases: usize,
+    max_fragment_bases: usize,
+    threads: usize,
+    evidence: &mut EvidenceHypergraph,
+    mut store_builder: Option<&mut StoreBuilder>,
+    store_observe_ns: &mut u128,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+    correction_model: Option<PrimaryEvidenceCorrectionModel<'_>>,
+    correction_run: &mut PrimaryEvidenceCorrectionRun,
+) -> Result<()> {
     if threads <= 1 {
-        return thread_pairs_serial(
+        return thread_pairs_serial_with_model(
             left_path,
             right_path,
             reverse_left,
@@ -2822,6 +3463,10 @@ fn thread_pairs_with_store(
             evidence,
             store_builder,
             store_observe_ns,
+            thread_gap_options,
+            thread_gap_run,
+            correction_model,
+            correction_run,
         );
     }
     let mut left_reader = Reader::from_path(left_path)?;
@@ -2836,32 +3481,42 @@ fn thread_pairs_with_store(
         for _ in 0..threads {
             let (sender, receiver) = std::sync::mpsc::sync_channel::<Vec<(Record, Record)>>(2);
             senders.push(sender);
-            workers.push(scope.spawn(move || -> Result<EvidenceHypergraph> {
-                let mut local = EvidenceHypergraph::default();
-                local.capture_ambiguous_pair_links = capture_ambiguous_pair_links;
-                if let Some(config) = bcec_audit_config {
-                    local.enable_bcec_audit(config);
-                }
-                for batch in receiver {
-                    for (mut left, right) in batch {
-                        if reverse_left {
-                            left.reverse_complement_in_place();
-                        }
-                        thread_pair_records(
-                            left,
-                            right,
-                            index,
-                            graph,
-                            k,
-                            max_bridge_hops,
-                            max_bridge_bases,
-                            max_fragment_bases,
-                            &mut local,
-                        );
+            workers.push(
+                scope.spawn(move || -> Result<(EvidenceHypergraph, ThreadGapRun, PrimaryEvidenceCorrectionRun)> {
+                    let mut local = EvidenceHypergraph::default();
+                    let mut local_gaps = ThreadGapRun::default();
+                    let mut local_corrections = PrimaryEvidenceCorrectionRun::default();
+                    local.capture_ambiguous_pair_links = capture_ambiguous_pair_links;
+                    if let Some(config) = bcec_audit_config {
+                        local.enable_bcec_audit(config);
                     }
-                }
-                Ok(local)
-            }));
+                    for batch in receiver {
+                        for (mut left, mut right) in batch {
+                            if reverse_left {
+                                left.reverse_complement_in_place();
+                            }
+                            if let Some(model) = correction_model {
+                                correct_primary_evidence_record(&mut left, model, false, &mut local_corrections);
+                                correct_primary_evidence_record(&mut right, model, model.reverse_right_for_count, &mut local_corrections);
+                            }
+                            thread_pair_records(
+                                left,
+                                right,
+                                index,
+                                graph,
+                                k,
+                                max_bridge_hops,
+                                max_bridge_bases,
+                                max_fragment_bases,
+                                &mut local,
+                                thread_gap_options,
+                                &mut local_gaps,
+                            );
+                        }
+                    }
+                    Ok((local, local_gaps, local_corrections))
+                }),
+            );
         }
 
         let mut batch = Vec::with_capacity(BATCH_PAIRS);
@@ -2907,18 +3562,20 @@ fn thread_pairs_with_store(
         }
         drop(senders);
         for worker in workers {
-            let local = match worker.join() {
+            let (local, local_gaps, local_corrections) = match worker.join() {
                 Ok(result) => result?,
                 Err(_) => bail!("v2 evidence worker panicked"),
             };
             evidence.merge(local);
+            thread_gap_run.merge(local_gaps);
+            correction_run.merge(local_corrections);
         }
         Ok(())
     })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn thread_pairs_serial(
+fn thread_pairs_serial_with_model(
     left_path: &Path,
     right_path: &Path,
     reverse_left: bool,
@@ -2931,6 +3588,10 @@ fn thread_pairs_serial(
     evidence: &mut EvidenceHypergraph,
     mut store_builder: Option<&mut StoreBuilder>,
     store_observe_ns: &mut u128,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+    correction_model: Option<PrimaryEvidenceCorrectionModel<'_>>,
+    correction_run: &mut PrimaryEvidenceCorrectionRun,
 ) -> Result<()> {
     let mut left_reader = Reader::from_path(left_path)?;
     let mut right_reader = Reader::from_path(right_path)?;
@@ -2943,7 +3604,7 @@ fn thread_pairs_serial(
             (Some(_), None) | (None, Some(_)) => {
                 bail!("paired FASTQ files contain a different number of records")
             }
-            (Some(mut left), Some(right)) => {
+            (Some(mut left), Some(mut right)) => {
                 pair_index += 1;
                 if normalized_pair_id(&left.id) != normalized_pair_id(&right.id) {
                     bail!(
@@ -2961,6 +3622,15 @@ fn thread_pairs_serial(
                 if reverse_left {
                     left.reverse_complement_in_place();
                 }
+                if let Some(model) = correction_model {
+                    correct_primary_evidence_record(&mut left, model, false, correction_run);
+                    correct_primary_evidence_record(
+                        &mut right,
+                        model,
+                        model.reverse_right_for_count,
+                        correction_run,
+                    );
+                }
                 thread_pair_records(
                     left,
                     right,
@@ -2971,11 +3641,40 @@ fn thread_pairs_serial(
                     max_bridge_bases,
                     max_fragment_bases,
                     evidence,
+                    thread_gap_options,
+                    thread_gap_run,
                 );
             }
         }
     }
     Ok(())
+}
+
+fn correct_primary_evidence_record(
+    record: &mut Record,
+    model: PrimaryEvidenceCorrectionModel<'_>,
+    reverse_for_count: bool,
+    run: &mut PrimaryEvidenceCorrectionRun,
+) {
+    // Mirror the count pass's orientation, then restore the caller's read view.
+    // Mate-2's fragment-orientation reversal still happens once in threading.
+    if reverse_for_count {
+        record.reverse_complement_in_place();
+    }
+    let (sequence, edits) = correct_isolated_substitutions(
+        &record.seq,
+        model.solid,
+        model.min_gain,
+        model.min_solid_windows,
+    );
+    record.seq = sequence;
+    if reverse_for_count {
+        record.reverse_complement_in_place();
+    }
+    run.reads = run.reads.saturating_add(1);
+    run.bases = run.bases.saturating_add(record.seq.len() as u64);
+    run.corrected_reads = run.corrected_reads.saturating_add(u64::from(edits > 0));
+    run.corrected_bases = run.corrected_bases.saturating_add(edits as u64);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2989,13 +3688,20 @@ fn thread_pair_records(
     max_bridge_bases: usize,
     max_fragment_bases: usize,
     evidence: &mut EvidenceHypergraph,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
 ) {
-    let left_path = index.thread_with_offsets(&left.seq, graph);
+    let left_path =
+        thread_read_with_refinements(&left.seq, index, graph, thread_gap_options, thread_gap_run);
     // Mate 2 in an inward-facing paired-end library traverses the fragment in
     // the opposite direction. Canonical k-mers hide that fact during lookup,
     // so restore fragment orientation before recording pair links and
     // attempting a graph bridge.
-    let right_path = reverse_threaded_read(index.thread_with_offsets(&right.seq, graph), graph, k);
+    let right_path = reverse_threaded_read(
+        thread_read_with_refinements(&right.seq, index, graph, thread_gap_options, thread_gap_run),
+        graph,
+        k,
+    );
     evidence.add_pair(
         left_path,
         right_path,
@@ -3050,12 +3756,91 @@ fn thread_single_path(
     long_read: bool,
     evidence: &mut EvidenceHypergraph,
 ) -> Result<()> {
+    thread_single_path_refinements(
+        path,
+        reverse,
+        index,
+        graph,
+        long_read,
+        evidence,
+        None,
+        &mut ThreadGapRun::default(),
+    )
+}
+
+fn thread_read_with_refinements(
+    sequence: &[u8],
+    index: &PlacementIndex,
+    graph: &UnitigGraph,
+    options: Option<ThreadGapOptions>,
+    run: &mut ThreadGapRun,
+) -> ThreadedRead {
+    let Some(options) = options else {
+        return index.thread_with_offsets(sequence, graph);
+    };
+    let result = index.thread_with_offsets_resolving_gaps(sequence, graph, options);
+    run.reads = run.reads.saturating_add(1);
+    run.reads_with_resolved_gap = run
+        .reads_with_resolved_gap
+        .saturating_add(usize::from(result.stats.resolved_gaps > 0));
+    run.reads_with_increased_span = run.reads_with_increased_span.saturating_add(usize::from(
+        result.stats.refined_read_bases > result.stats.legacy_read_bases,
+    ));
+    run.reads_with_decreased_span = run.reads_with_decreased_span.saturating_add(usize::from(
+        result.stats.refined_read_bases < result.stats.legacy_read_bases,
+    ));
+    run.stats.merge(result.stats);
+    result.threaded
+}
+
+#[allow(clippy::too_many_arguments)]
+fn thread_single_path_refinements(
+    path: &Path,
+    reverse: bool,
+    index: &PlacementIndex,
+    graph: &UnitigGraph,
+    long_read: bool,
+    evidence: &mut EvidenceHypergraph,
+    options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+) -> Result<()> {
+    thread_single_path_models(
+        path,
+        reverse,
+        index,
+        graph,
+        long_read,
+        evidence,
+        options,
+        thread_gap_run,
+        None,
+        &mut PrimaryEvidenceCorrectionRun::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn thread_single_path_models(
+    path: &Path,
+    reverse: bool,
+    index: &PlacementIndex,
+    graph: &UnitigGraph,
+    long_read: bool,
+    evidence: &mut EvidenceHypergraph,
+    options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+    correction_model: Option<PrimaryEvidenceCorrectionModel<'_>>,
+    correction_run: &mut PrimaryEvidenceCorrectionRun,
+) -> Result<()> {
     let mut reader = Reader::from_path(path)?;
     while let Some(mut record) = reader.next_record()? {
         if reverse {
             record.reverse_complement_in_place();
         }
-        let path = index.thread(&record.seq, graph);
+        if let Some(model) = correction_model {
+            correct_primary_evidence_record(&mut record, model, false, correction_run);
+        }
+        let path =
+            thread_read_with_refinements(&record.seq, index, graph, options, thread_gap_run).path;
         if long_read {
             evidence.add_long_read(path);
         } else {
@@ -3257,6 +4042,25 @@ fn write_active_regions_atomic(
     Ok(())
 }
 
+fn write_diagnostic_atomic(
+    path: &Path,
+    suffix: &str,
+    write_rows: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    ensure_parent(path)?;
+    let (temporary, file) = create_new_temporary_file(path, suffix, "local graph diagnostic")?;
+    let mut temporary_guard = TemporaryPathGuard::new(temporary);
+    let mut writer = BufWriter::new(file);
+    write_rows(&mut writer)?;
+    writer.flush()?;
+    writer.get_ref().sync_all()?;
+    drop(writer);
+    rename(temporary_guard.path(), path)
+        .with_context(|| format!("failed to publish diagnostic {}", path.display()))?;
+    temporary_guard.commit();
+    Ok(())
+}
+
 fn write_bcec_audit(path: &Path, summary: &BcecAuditSummary) -> Result<()> {
     ensure_parent(path)?;
     let (temporary, file) = create_new_temporary_file(path, "bcec", "BCEC audit")?;
@@ -3446,6 +4250,15 @@ fn write_report(
     inference: &InferenceResult,
     unique_index_kmers: usize,
     temporary_bytes: u64,
+    repair: &LocalRepairConfig,
+    repair_run: &LocalRepairRun,
+    fragment_validation: &FragmentValidationConfig,
+    fragment_run: &FragmentValidationRun,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &ThreadGapRun,
+    primary_evidence_run: Option<&PrimaryEvidenceCorrectionRun>,
+    low_k_thread_gap_options: Option<ThreadGapOptions>,
+    low_k_thread_gap_run: &ThreadGapRun,
 ) -> Result<()> {
     ensure_parent(path)?;
     let mut writer = BufWriter::new(File::create(path)?);
@@ -3484,11 +4297,11 @@ fn write_report(
     )?;
     writeln!(writer, "read_store_postings\t{}", stats.read_store_postings)?;
     writeln!(writer, "read_store_bytes\t{}", stats.read_store_bytes)?;
-    writeln!(
-        writer,
-        "read_store_observe_nested_in_evidence\t{}",
-        config.read_store.is_some()
-    )?;
+    writeln!(writer, "read_store_observe_nested_in_evidence\t{}", false)?;
+    if config.read_store.is_some() {
+        writeln!(writer, "read_store_build_phase\tinitial_count_ingest")?;
+        writeln!(writer, "read_store_observe_nested_in_count\ttrue")?;
+    }
     writeln!(
         writer,
         "active_regions\t{}",
@@ -4255,6 +5068,522 @@ fn write_report(
         stats.adaptive_high_merge_ms
     )?;
     writeln!(writer, "total_ms\t{}", stats.total_ms)?;
+    if repair.audit.is_some() {
+        let local = &repair_run.stats;
+        writeln!(
+            writer,
+            "local_repair_proposal_k\t{}",
+            repair
+                .proposal_k
+                .unwrap_or(if config.accumulated_low_k > 0 {
+                    config.accumulated_low_k
+                } else {
+                    config.k
+                })
+        )?;
+        writeln!(
+            writer,
+            "local_repair_max_candidate_bytes\t{}",
+            repair.max_candidate_bytes.unwrap_or(128 * 1024 * 1024)
+        )?;
+        writeln!(
+            writer,
+            "local_repair_schema_version\t{}",
+            local_repair::LOCAL_REPAIR_SCHEMA_VERSION
+        )?;
+        writeln!(
+            writer,
+            "local_repair_mode\t{}",
+            if repair.apply { "apply" } else { "audit" }
+        )?;
+        writeln!(writer, "local_repair_stage\tbefore_first_primary_threading")?;
+        writeln!(
+            writer,
+            "local_repair_terminal_regions\t{}",
+            local.terminal_regions
+        )?;
+        writeln!(
+            writer,
+            "local_repair_unique_context_regions\t{}",
+            local.unique_context_regions
+        )?;
+        writeln!(
+            writer,
+            "local_repair_queried_regions\t{}",
+            local.queried_regions
+        )?;
+        writeln!(
+            writer,
+            "local_repair_candidate_pair_refs\t{}",
+            local.candidate_pair_refs
+        )?;
+        writeln!(
+            writer,
+            "local_repair_retained_candidate_bytes\t{}",
+            local.retained_candidate_bytes
+        )?;
+        writeln!(
+            writer,
+            "local_repair_seed_posting_scan_upper_bound\t{}",
+            local.seed_posting_scan_upper_bound
+        )?;
+        writeln!(
+            writer,
+            "local_repair_decoded_pages\t{}",
+            local.decoded_pages
+        )?;
+        writeln!(writer, "local_repair_local_paths\t{}", local.local_paths)?;
+        writeln!(
+            writer,
+            "local_repair_certified_bridges\t{}",
+            local.certified_bridges
+        )?;
+        writeln!(
+            writer,
+            "local_repair_applied_bridges\t{}",
+            repair_run.applied
+        )?;
+        writeln!(
+            writer,
+            "local_repair_budget_exceeded_regions\t{}",
+            local.budget_exceeded_regions
+        )?;
+        writeln!(
+            writer,
+            "local_repair_ambiguous_regions\t{}",
+            local.ambiguous_regions
+        )?;
+        writeln!(writer, "local_repair_audit_ms\t{}", repair_run.audit_ms)?;
+        writeln!(writer, "local_repair_apply_ms\t{}", repair_run.apply_ms)?;
+        writeln!(writer, "local_repair_timing_nested_in_evidence\tfalse")?;
+    }
+    if fragment_validation.audit.is_some() {
+        writeln!(writer, "fragment_validation_mode\taudit")?;
+        writeln!(
+            writer,
+            "fragment_validation_stage\tafter_final_candidate_sequence_changes"
+        )?;
+        writeln!(writer, "fragment_validation_ms\t{}", fragment_run.audit_ms)?;
+        writeln!(
+            writer,
+            "fragment_validation_timing_nested_in_inference\tfalse"
+        )?;
+        fragment_validation::write_fragment_validation_summary(
+            &mut writer,
+            fragment_run
+                .stats
+                .as_ref()
+                .expect("completed fragment audit"),
+        )?;
+    }
+    if repair.weak_tip_regions.is_some() {
+        writeln!(writer, "weak_tip_snapshot_max_bases\t{}", 8 * 1024 * 1024)?;
+        writeln!(
+            writer,
+            "weak_tip_snapshot_scope\tprimary_pre_prune_only_count_filter_not_measured"
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_snapshot_regions\t{}",
+            repair_run.weak_tip_regions
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_snapshot_ms\t{}",
+            repair_run.weak_tip_snapshot_ms
+        )?;
+        writeln!(writer, "weak_tip_snapshot_nested_in_graph\ttrue")?;
+    }
+    if let Some(run) = primary_evidence_run {
+        writeln!(
+            writer,
+            "primary_evidence_correction\tgraph_count_spectral_model"
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_scope\tprimary_short_reads_only"
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_input\traw_input_replay"
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_output\tcorrected_read_view"
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_raw_store_changed\tfalse"
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_is_raw_fragment_certificate\tfalse"
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_min_gain\t{}",
+            config.correction_min_gain
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_min_solid_windows\t{}",
+            config.correction_min_solid_windows
+        )?;
+        writeln!(writer, "primary_evidence_correction_reads\t{}", run.reads)?;
+        writeln!(writer, "primary_evidence_correction_bases\t{}", run.bases)?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_corrected_reads\t{}",
+            run.corrected_reads
+        )?;
+        writeln!(
+            writer,
+            "primary_evidence_correction_corrected_bases\t{}",
+            run.corrected_bases
+        )?;
+        if thread_gap_options.is_some() {
+            writeln!(
+                writer,
+                "primary_evidence_correction_thread_gap_input\tcorrected_read_view"
+            )?;
+        }
+    }
+    if let Some(options) = thread_gap_options {
+        writeln!(
+            writer,
+            "thread_gap_resolution\texact_internal_primary_read_gaps"
+        )?;
+        writeln!(writer, "thread_gap_scope\tprimary_short_read_evidence_only")?;
+        writeln!(writer, "thread_gap_is_full_read_certificate\tfalse")?;
+        writeln!(
+            writer,
+            "thread_gap_max_walk_states\t{}",
+            options.max_walk_states
+        )?;
+        writeln!(
+            writer,
+            "thread_gap_max_gap_bases\t{}",
+            options.max_gap_bases
+        )?;
+        writeln!(
+            writer,
+            "thread_gap_max_path_unitigs\t{}",
+            options.max_path_unitigs
+        )?;
+        writeln!(writer, "thread_gap_reads\t{}", thread_gap_run.reads)?;
+        writeln!(
+            writer,
+            "thread_gap_reads_with_resolved_gap\t{}",
+            thread_gap_run.reads_with_resolved_gap
+        )?;
+        writeln!(
+            writer,
+            "thread_gap_reads_with_increased_span\t{}",
+            thread_gap_run.reads_with_increased_span
+        )?;
+        writeln!(
+            writer,
+            "thread_gap_reads_with_decreased_span\t{}",
+            thread_gap_run.reads_with_decreased_span
+        )?;
+        let stats = &thread_gap_run.stats;
+        for (name, value) in [
+            ("attempted_gaps", stats.attempted_gaps),
+            ("resolved_gaps", stats.resolved_gaps),
+            ("missing_gaps", stats.missing_gaps),
+            ("ambiguous_gaps", stats.ambiguous_gaps),
+            ("budget_exceeded_gaps", stats.budget_exceeded_gaps),
+            ("coordinate_rejected_gaps", stats.coordinate_rejected_gaps),
+            (
+                "unphased_zero_progress_gaps",
+                stats.unphased_zero_progress_gaps,
+            ),
+            ("zero_progress_states", stats.zero_progress_states),
+            ("walk_states", stats.walk_states),
+            ("recovered_unitigs", stats.recovered_unitigs),
+            ("legacy_read_bases", stats.legacy_read_bases),
+            ("refined_read_bases", stats.refined_read_bases),
+        ] {
+            writeln!(writer, "thread_gap_{name}\t{value}")?;
+        }
+    }
+    if let Some(options) = low_k_thread_gap_options {
+        writeln!(
+            writer,
+            "low_k_thread_gap_resolution\texact_internal_low_k_read_gaps"
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_scope\tlow_k_short_read_rescue_evidence_only"
+        )?;
+        writeln!(writer, "low_k_thread_gap_input\traw_input_replay")?;
+        writeln!(writer, "low_k_thread_gap_read_view\traw_read_view")?;
+        writeln!(writer, "low_k_thread_gap_k\t{}", config.accumulated_low_k)?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_graph_spectral_correction\t{}",
+            config.spectral_correction
+        )?;
+        writeln!(writer, "low_k_thread_gap_is_full_read_certificate\tfalse")?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_is_raw_fragment_certificate\tfalse"
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_max_walk_states\t{}",
+            options.max_walk_states
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_max_gap_bases\t{}",
+            options.max_gap_bases
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_max_path_unitigs\t{}",
+            options.max_path_unitigs
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_reads\t{}",
+            low_k_thread_gap_run.reads
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_reads_with_resolved_gap\t{}",
+            low_k_thread_gap_run.reads_with_resolved_gap
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_reads_with_increased_span\t{}",
+            low_k_thread_gap_run.reads_with_increased_span
+        )?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_reads_with_decreased_span\t{}",
+            low_k_thread_gap_run.reads_with_decreased_span
+        )?;
+        let stats = &low_k_thread_gap_run.stats;
+        for (name, value) in [
+            ("attempted_gaps", stats.attempted_gaps),
+            ("resolved_gaps", stats.resolved_gaps),
+            ("missing_gaps", stats.missing_gaps),
+            ("ambiguous_gaps", stats.ambiguous_gaps),
+            ("budget_exceeded_gaps", stats.budget_exceeded_gaps),
+            ("coordinate_rejected_gaps", stats.coordinate_rejected_gaps),
+            (
+                "unphased_zero_progress_gaps",
+                stats.unphased_zero_progress_gaps,
+            ),
+            ("zero_progress_states", stats.zero_progress_states),
+            ("walk_states", stats.walk_states),
+            ("recovered_unitigs", stats.recovered_unitigs),
+            ("legacy_read_bases", stats.legacy_read_bases),
+            ("refined_read_bases", stats.refined_read_bases),
+        ] {
+            writeln!(writer, "low_k_thread_gap_{name}\t{value}")?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_thread_gap_config(config: &ThreadGapConfig) -> Result<Option<ThreadGapOptions>> {
+    if config.max_walk_states.is_some() && !config.resolve_primary {
+        bail!("thread-gap walk budget requires primary gap resolution");
+    }
+    if config.max_walk_states == Some(0) {
+        bail!("thread-gap walk budget must be positive");
+    }
+    Ok(config.resolve_primary.then(|| ThreadGapOptions {
+        max_walk_states: config
+            .max_walk_states
+            .unwrap_or(ThreadGapOptions::default().max_walk_states),
+        ..ThreadGapOptions::default()
+    }))
+}
+
+fn validate_low_k_thread_gap_config(
+    config: &Config,
+    threading: &LowKThreadGapConfig,
+) -> Result<Option<ThreadGapOptions>> {
+    if threading.max_walk_states.is_some() && !threading.resolve {
+        bail!("low-k thread-gap walk budget requires low-k gap resolution");
+    }
+    if threading.max_walk_states == Some(0) {
+        bail!("low-k thread-gap walk budget must be positive");
+    }
+    if threading.resolve && (!config.multi_k_rescue || config.accumulated_low_k == 0) {
+        bail!("low-k gap resolution requires an accumulated low-k rescue graph");
+    }
+    Ok(threading.resolve.then(|| ThreadGapOptions {
+        max_walk_states: threading
+            .max_walk_states
+            .unwrap_or(ThreadGapOptions::default().max_walk_states),
+        ..ThreadGapOptions::default()
+    }))
+}
+
+fn validate_local_repair_config(config: &Config, repair: &LocalRepairConfig) -> Result<()> {
+    if repair.proposal_k.is_some() || repair.max_candidate_bytes.is_some() {
+        if repair.audit.is_none() {
+            bail!("local graph repair proposal/budget options require an audit output");
+        }
+    }
+    if let Some(k) = repair.proposal_k {
+        mintx_kmer::validate_k(k)?;
+        if k > config.k {
+            bail!("local graph repair proposal k must not exceed primary k");
+        }
+    }
+    if repair.max_candidate_bytes == Some(0) {
+        bail!("local graph repair candidate byte budget must be positive");
+    }
+    if repair.apply && repair.audit.is_none() {
+        bail!("local graph repair application requires an audit output");
+    }
+    if repair.audit.is_some() && (config.read_store.is_none() || config.right.is_none()) {
+        bail!("local graph repair requires a paired read store");
+    }
+    let new_outputs = [
+        ("local-repair audit", repair.audit.as_ref()),
+        ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
+    ];
+    for (label, destination) in new_outputs {
+        let Some(destination) = destination else {
+            continue;
+        };
+        let mut protected = vec![
+            ("left input".to_string(), config.left.clone()),
+            ("assembly output".to_string(), config.output.clone()),
+        ];
+        if let Some(path) = &config.right {
+            protected.push(("right input".to_string(), path.clone()));
+        }
+        protected.extend(
+            config
+                .long_reads
+                .iter()
+                .enumerate()
+                .map(|(index, path)| (format!("long-read input {}", index + 1), path.clone())),
+        );
+        for (name, path) in [
+            ("report output", config.report.as_ref()),
+            ("confidence output", config.confidence.as_ref()),
+            ("GFA output", config.gfa.as_ref()),
+            ("low-k GFA output", config.low_k_gfa.as_ref()),
+            ("BCEC audit output", config.bcec_audit.as_ref()),
+            ("read store", config.read_store.as_ref()),
+            ("active-region output", config.active_regions.as_ref()),
+            ("local-repair audit", repair.audit.as_ref()),
+            ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
+        ] {
+            if name != label {
+                if let Some(path) = path {
+                    protected.push((name.to_string(), path.clone()));
+                }
+            }
+        }
+        if let Some(prefix) = &config.tier_prefix {
+            protected.extend(
+                tier_output_paths(prefix)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, path)| (format!("tier output {index}"), path)),
+            );
+        }
+        validate_destination_aliases(destination, label, protected)?;
+    }
+    if let Some(store) = &config.read_store {
+        validate_directory_destination_aliases(
+            store,
+            "read store",
+            new_outputs
+                .into_iter()
+                .filter_map(|(label, path)| path.map(|path| (label.to_string(), path.clone())))
+                .collect(),
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_fragment_validation_config(
+    config: &Config,
+    repair: &LocalRepairConfig,
+    fragment: &FragmentValidationConfig,
+) -> Result<()> {
+    if (fragment.max_candidate_bytes.is_some()
+        || fragment.max_alignment_cells.is_some()
+        || fragment.max_context_index_bytes.is_some()
+        || fragment.max_sites.is_some()
+        || fragment.max_candidate_pair_refs.is_some())
+        && fragment.audit.is_none()
+    {
+        bail!("fragment validation budget options require an audit output");
+    }
+    if fragment.max_candidate_bytes == Some(0)
+        || fragment.max_alignment_cells == Some(0)
+        || fragment.max_context_index_bytes == Some(0)
+        || fragment.max_sites == Some(0)
+        || fragment.max_candidate_pair_refs == Some(0)
+    {
+        bail!("fragment validation budgets must be positive");
+    }
+    if let Some(cells) = fragment.max_alignment_cells {
+        usize::try_from(cells).context("fragment alignment cell budget exceeds this platform")?;
+    }
+    let Some(destination) = &fragment.audit else {
+        return Ok(());
+    };
+    if config.read_store.is_none() || config.right.is_none() {
+        bail!("fragment validation requires a paired read store");
+    }
+    let mut protected = vec![
+        ("left input".to_string(), config.left.clone()),
+        ("assembly output".to_string(), config.output.clone()),
+    ];
+    if let Some(path) = &config.right {
+        protected.push(("right input".to_string(), path.clone()));
+    }
+    protected.extend(
+        config
+            .long_reads
+            .iter()
+            .enumerate()
+            .map(|(index, path)| (format!("long-read input {}", index + 1), path.clone())),
+    );
+    for (name, path) in [
+        ("report output", config.report.as_ref()),
+        ("confidence output", config.confidence.as_ref()),
+        ("GFA output", config.gfa.as_ref()),
+        ("low-k GFA output", config.low_k_gfa.as_ref()),
+        ("BCEC audit output", config.bcec_audit.as_ref()),
+        ("read store", config.read_store.as_ref()),
+        ("active-region output", config.active_regions.as_ref()),
+        ("local-repair audit", repair.audit.as_ref()),
+        ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
+    ] {
+        if let Some(path) = path {
+            protected.push((name.to_string(), path.clone()));
+        }
+    }
+    if let Some(prefix) = &config.tier_prefix {
+        protected.extend(
+            tier_output_paths(prefix)
+                .into_iter()
+                .enumerate()
+                .map(|(index, path)| (format!("tier output {index}"), path)),
+        );
+    }
+    validate_destination_aliases(destination, "fragment-validation audit", protected)?;
+    validate_directory_destination_aliases(
+        config
+            .read_store
+            .as_ref()
+            .expect("validated fragment store"),
+        "read store",
+        vec![("fragment-validation audit".to_string(), destination.clone())],
+    )?;
     Ok(())
 }
 
@@ -4650,6 +5979,9 @@ impl Drop for TemporaryPathGuard {
 }
 
 #[cfg(test)]
+mod low_terminal_mask_tests;
+
+#[cfg(test)]
 mod tests {
     use std::fs;
 
@@ -4657,6 +5989,1053 @@ mod tests {
     use mintx_infer::Transcript;
 
     use super::*;
+
+    #[test]
+    fn correction_entry_release_preserves_membership_metadata_and_retry_counts() {
+        for k in [3, 37] {
+            let sequence = low_k_thread_dna(90, 471);
+            let counts = sequence
+                .windows(k)
+                .map(|window| (window, 7))
+                .collect::<Vec<_>>();
+            for (adaptive, sparse) in [(false, false), (false, true), (true, false), (true, true)] {
+                let mut spectrum = spectrum_from_counts(&counts, k);
+                spectrum.observations = 973;
+                spectrum.invalid_windows = 17;
+                spectrum.temporary_bytes = 4097;
+                let old = spectrum.entries.clone();
+                let solid = ExactKmerSet::from_spectrum(&spectrum, k).unwrap();
+                release_initial_correction_entries(&mut spectrum, adaptive, sparse);
+                for entry in &old {
+                    assert!(solid.contains(entry.bits));
+                }
+                assert_eq!(
+                    (
+                        spectrum.observations,
+                        spectrum.invalid_windows,
+                        spectrum.temporary_bytes
+                    ),
+                    (973, 17, 4097)
+                );
+                if adaptive || sparse {
+                    assert_eq!(spectrum.entries, old);
+                } else {
+                    assert!(spectrum.entries.is_empty());
+                    assert_eq!(spectrum.entries.capacity(), 0);
+                }
+            }
+        }
+    }
+
+    pub(super) fn low_k_thread_test_config(root: &Path) -> Config {
+        Config {
+            left: root.join("left.fq"),
+            right: None,
+            long_reads: Vec::new(),
+            output: root.join("assembly.fa"),
+            report: Some(root.join("report.tsv")),
+            confidence: Some(root.join("confidence.tsv")),
+            tier_prefix: Some(root.join("tier")),
+            gfa: Some(root.join("graph.gfa")),
+            low_k_gfa: None,
+            bcec_audit: None,
+            bcec_insert_bin: 16,
+            read_store: None,
+            active_regions: None,
+            apply_active_regions: false,
+            read_store_seed_k: 15,
+            read_store_syncmer_s: 7,
+            read_store_page_bytes: 32 * 1024,
+            read_store_max_read_len: 1000,
+            work_dir: root.join("work"),
+            k: 27,
+            min_len: 27,
+            min_count: 3,
+            rescue_min_count: 3,
+            rescue_min_mean_quality: 30,
+            buckets: 2,
+            threads: 1,
+            max_bucket_records: 1000,
+            keep_temps: false,
+            revcomp_left: false,
+            revcomp_right: true,
+            max_pair_bridge_hops: 16,
+            max_pair_bridge_bases: 1000,
+            max_pair_fragment_bases: 700,
+            max_weak_tip_kmers: 0,
+            observed_edges: false,
+            dominant_edge_min_support: 2,
+            dominant_edge_ratio: 1.5,
+            coverage_fallback_min: 0.0,
+            coverage_fallback_ratio: 2.0,
+            max_extension_unitigs: 256,
+            max_path_variants: 1,
+            whole_path_witness: false,
+            accumulated_low_k: 23,
+            accumulated_min_unitig_coverage: 3.0,
+            accumulated_max_novel_run: 16,
+            multi_k_rescue: true,
+            multi_k_rescue_min_read_support: 8,
+            multi_k_rescue_min_pair_support: 4,
+            multi_k_boundary_min_pair_support: 0,
+            adaptive_high_k: 0,
+            adaptive_high_k_min_pair_support: 4,
+            component_flow: false,
+            component_flow_min_coverage: 1.0,
+            component_flow_max_paths: 64,
+            component_flow_max_non_dominant: 6,
+            component_flow_max_unsupported: 4,
+            joint_path_cover: false,
+            joint_path_cover_min_unique_support: 2,
+            fragment_competitive_prune: false,
+            fragment_prune_min_abundance: 1e-10,
+            reciprocal_overlap_stitch: false,
+            overlap_stitch_min_overlap: 100,
+            overlap_stitch_max_overlap: 1000,
+            overlap_stitch_min_novel: 100,
+            spectral_correction: false,
+            corrected_min_count: 3,
+            correction_min_gain: 2,
+            correction_min_solid_windows: 2,
+            correction_max_weak_run: 64,
+            correction_anchor_quality: 60,
+            correction_rescue_mean_quality: 50,
+            correction_rescue_min_anchor_count: 0,
+            sparse_correction_recount: false,
+            adaptive_solid: false,
+            adaptive_solid_correction_rate: 0.2,
+            adaptive_solid_min_count: 5,
+            primary_min_confidence: 0.0,
+            discovery_min_read_support: 0,
+            discovery_min_pair_support: 0,
+            terminal_extension_iterations: 0,
+            terminal_extension_min_support: 2,
+            terminal_extension_dominance: 3.0,
+            terminal_extension_max_bases: 100,
+            paired_terminal_extension_rounds: 0,
+            paired_terminal_extension_min_mate_kmers: 2,
+        }
+    }
+
+    fn low_k_thread_dna(len: usize, mut seed: u64) -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                b"ACGT"[(seed & 3) as usize]
+            })
+            .collect()
+    }
+
+    fn low_k_thread_native_graph(sequences: &[Vec<u8>]) -> UnitigGraph {
+        let counts = sequences
+            .iter()
+            .flat_map(|s| s.windows(23).map(|w| (w, 5)))
+            .collect::<Vec<_>>();
+        UnitigGraph::build(
+            &BidirectedGraph::from_spectrum(
+                &spectrum_from_counts(&counts, 23),
+                23,
+                GraphOptions::default(),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn low_k_thread_boundary_fixture() -> (Vec<u8>, UnitigGraph) {
+        let sequence = low_k_thread_dna(100, 1313);
+        let mut sequences = vec![sequence.clone()];
+        for start in 27..33 {
+            let mut branch = sequence[start..start + 23].to_vec();
+            branch.push(if sequence[start + 23] == b'A' {
+                b'C'
+            } else {
+                b'A'
+            });
+            branch.extend(low_k_thread_dna(12, start as u64 + 613));
+            sequences.push(branch);
+        }
+        (sequence, low_k_thread_native_graph(&sequences))
+    }
+
+    fn low_k_thread_write_reads(path: &Path, reads: &[Vec<u8>], mate: usize) {
+        let text = reads
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                format!(
+                    "@pair{i}/{mate}\n{}\n+\n{}\n",
+                    String::from_utf8_lossy(s),
+                    "?".repeat(s.len())
+                )
+            })
+            .collect::<String>();
+        fs::write(path, text).unwrap();
+    }
+
+    fn low_k_thread_evidence_shape(
+        e: &EvidenceHypergraph,
+    ) -> Vec<(Vec<mintx_cdbg::OrientedUnitig>, u32, u32, u32)> {
+        let mut classes = e
+            .classes
+            .iter()
+            .map(|c| {
+                (
+                    c.path.clone(),
+                    c.read_support,
+                    c.pair_support,
+                    c.long_support,
+                )
+            })
+            .collect::<Vec<_>>();
+        classes.sort_unstable();
+        classes
+    }
+
+    #[test]
+    fn low_k_thread_gap_configuration_is_rejected_before_input_io() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-low-gap-invalid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let config = low_k_thread_test_config(&root);
+        assert!(
+            validate_low_k_thread_gap_config(&config, &LowKThreadGapConfig::default())
+                .unwrap()
+                .is_none()
+        );
+        let options = validate_low_k_thread_gap_config(
+            &config,
+            &LowKThreadGapConfig {
+                resolve: true,
+                max_walk_states: Some(37),
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(options.max_walk_states, 37);
+        assert_eq!(
+            options.max_gap_bases,
+            ThreadGapOptions::default().max_gap_bases
+        );
+        assert_eq!(
+            options.max_path_unitigs,
+            ThreadGapOptions::default().max_path_unitigs
+        );
+        let mut absent = config.clone();
+        absent.multi_k_rescue = false;
+        let mut absent_k = absent.clone();
+        absent_k.accumulated_low_k = 0;
+        for (cfg, options, message) in [
+            (
+                config.clone(),
+                LowKThreadGapConfig {
+                    max_walk_states: Some(1),
+                    ..Default::default()
+                },
+                "requires low-k gap resolution",
+            ),
+            (
+                config.clone(),
+                LowKThreadGapConfig {
+                    resolve: true,
+                    max_walk_states: Some(0),
+                },
+                "must be positive",
+            ),
+            (
+                absent,
+                LowKThreadGapConfig {
+                    resolve: true,
+                    ..Default::default()
+                },
+                "requires an accumulated low-k rescue graph",
+            ),
+            (
+                absent_k,
+                LowKThreadGapConfig {
+                    resolve: true,
+                    ..Default::default()
+                },
+                "requires an accumulated low-k rescue graph",
+            ),
+        ] {
+            let error = run_with_low_k_threading_refinements(
+                cfg,
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                options,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains(message), "{error:#}");
+            assert!(!root.exists());
+        }
+    }
+
+    #[test]
+    fn low_k_thread_gap_k23_fr_orientation_and_parallel_tail_match() {
+        let root = std::env::temp_dir().join(format!("mintx-low-gap-pairs-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let (mut config, (sequence, graph)) = (
+            low_k_thread_test_config(&root),
+            low_k_thread_boundary_fixture(),
+        );
+        let index = PlacementIndex::build(&graph, 23);
+        let resolved = index.thread_with_offsets_resolving_gaps(
+            &sequence,
+            &graph,
+            ThreadGapOptions::default(),
+        );
+        assert_eq!(resolved.stats.refined_read_bases, sequence.len());
+        assert!(resolved.stats.legacy_read_bases < sequence.len());
+        assert!(resolved.stats.recovered_unitigs > 0);
+        let spelled = graph.materialize_path(&resolved.threaded.path, 23).unwrap();
+        let end = spelled.len()
+            - graph.store.unitigs[resolved.threaded.path.last().unwrap().id].len
+            + resolved.threaded.last_unitig_offset
+            + 23;
+        assert_eq!(
+            &spelled[resolved.threaded.first_unitig_offset..end],
+            sequence
+        );
+        let r2 = mintx_kmer::reverse_complement_sequence(&sequence);
+        let reversed = reverse_threaded_read(
+            index
+                .thread_with_offsets_resolving_gaps(&r2, &graph, ThreadGapOptions::default())
+                .threaded,
+            &graph,
+            23,
+        );
+        assert_eq!(reversed.path, resolved.threaded.path);
+        assert_eq!(
+            (
+                reversed.first_read_offset,
+                reversed.last_read_offset,
+                reversed.first_unitig_offset,
+                reversed.last_unitig_offset
+            ),
+            (
+                resolved.threaded.first_read_offset,
+                resolved.threaded.last_read_offset,
+                resolved.threaded.first_unitig_offset,
+                resolved.threaded.last_unitig_offset
+            )
+        );
+        const PAIRS: usize = 2051;
+        config.right = Some(root.join("right.fq"));
+        config.revcomp_left = true;
+        low_k_thread_write_reads(&config.left, &vec![r2.clone(); PAIRS], 1);
+        low_k_thread_write_reads(config.right.as_ref().unwrap(), &vec![r2; PAIRS], 2);
+        let mut results = Vec::new();
+        for reverse_right in [false, true] {
+            for threads in [1, 3] {
+                config.revcomp_right = reverse_right;
+                config.threads = threads;
+                let mut run = ThreadGapRun::default();
+                let evidence = thread_low_k_rescue_evidence(
+                    &config,
+                    &graph,
+                    23,
+                    Some(ThreadGapOptions::default()),
+                    &mut run,
+                )
+                .unwrap();
+                assert_eq!(run.reads, PAIRS * 2);
+                assert_eq!(run.stats.refined_read_bases, PAIRS * 200);
+                assert_eq!(run.stats.missing_gaps, 0);
+                assert!(run.stats.recovered_unitigs >= PAIRS * 2);
+                assert!(evidence
+                    .classes
+                    .iter()
+                    .any(|c| c.path == resolved.threaded.path));
+                let shape = low_k_thread_evidence_shape(&evidence);
+                results.push((
+                    run,
+                    evidence.stats,
+                    evidence.pair_links,
+                    evidence.ambiguous_pair_links,
+                    shape,
+                ));
+            }
+        }
+        for result in &results[1..] {
+            assert_eq!(result, &results[0]);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn low_k_thread_gap_raw_mismatch_does_not_receive_correction_overlay() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-low-gap-mismatch-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let config = low_k_thread_test_config(&root);
+        let sequence = low_k_thread_dna(100, 1617);
+        let graph = low_k_thread_native_graph(&[sequence.clone()]);
+        assert_eq!(graph.store.len(), 1);
+        let mut raw = sequence.clone();
+        raw[50] = if raw[50] == b'A' { b'C' } else { b'A' };
+        low_k_thread_write_reads(&config.left, &[raw.clone()], 1);
+        let mut run = ThreadGapRun::default();
+        thread_low_k_rescue_evidence(
+            &config,
+            &graph,
+            23,
+            Some(ThreadGapOptions::default()),
+            &mut run,
+        )
+        .unwrap();
+        assert_eq!(run.reads, 1);
+        assert_eq!(run.stats.missing_gaps, 1);
+        assert_eq!(run.stats.legacy_read_bases, 100);
+        assert_eq!(run.stats.refined_read_bases, 50);
+        assert_eq!(run.reads_with_decreased_span, 1);
+        assert_eq!(
+            Reader::from_path(&config.left)
+                .unwrap()
+                .next_record()
+                .unwrap()
+                .unwrap()
+                .seq,
+            raw
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn low_k_thread_gap_missing_connection_and_budget_add_no_join_votes() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-low-gap-missing-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let config = low_k_thread_test_config(&root);
+        let sequence = low_k_thread_dna(100, 1819);
+        let graph = low_k_thread_native_graph(&[sequence[..50].to_vec(), sequence[50..].to_vec()]);
+        assert_eq!(graph.store.len(), 2);
+        let components = graph.weak_component_ids();
+        assert_ne!(components[0], components[1]);
+        low_k_thread_write_reads(&config.left, &[sequence], 1);
+        let mut run = ThreadGapRun::default();
+        let e = thread_low_k_rescue_evidence(
+            &config,
+            &graph,
+            23,
+            Some(ThreadGapOptions::default()),
+            &mut run,
+        )
+        .unwrap();
+        assert_eq!(run.stats.missing_gaps, 1);
+        assert_eq!(run.stats.resolved_gaps, 0);
+        assert!(e
+            .classes
+            .iter()
+            .all(|c| c.path.len() == 1 && c.pair_support == 0));
+        let (sequence, graph) = low_k_thread_boundary_fixture();
+        low_k_thread_write_reads(&config.left, &[sequence], 1);
+        let mut run = ThreadGapRun::default();
+        let e = thread_low_k_rescue_evidence(
+            &config,
+            &graph,
+            23,
+            Some(ThreadGapOptions {
+                max_walk_states: 1,
+                ..Default::default()
+            }),
+            &mut run,
+        )
+        .unwrap();
+        assert!(run.stats.budget_exceeded_gaps > 0);
+        assert_eq!(run.stats.resolved_gaps, 0);
+        assert_eq!(run.stats.recovered_unitigs, 0);
+        assert!(e.classes.iter().all(|c| c.path.len() == 1));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn low_k_thread_gap_preserves_ambiguous_fr_bridge_competition() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-low-gap-ambiguous-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        let prefix = low_k_thread_dna(60, 2021);
+        let suffix = low_k_thread_dna(60, 2223);
+        let make = |seed| {
+            let mut seq = prefix.clone();
+            seq.extend(low_k_thread_dna(40, seed));
+            seq.extend(&suffix);
+            seq
+        };
+        let graph = low_k_thread_native_graph(&[make(2425), make(2627)]);
+        config.right = Some(root.join("right.fq"));
+        config.component_flow = true;
+        config.max_path_variants = 2;
+        low_k_thread_write_reads(&config.left, &[prefix[..45].to_vec()], 1);
+        low_k_thread_write_reads(
+            config.right.as_ref().unwrap(),
+            &[mintx_kmer::reverse_complement_sequence(&suffix[15..])],
+            2,
+        );
+        let mut off_run = ThreadGapRun::default();
+        let old = thread_low_k_rescue_evidence(&config, &graph, 23, None, &mut off_run).unwrap();
+        let mut run = ThreadGapRun::default();
+        let new = thread_low_k_rescue_evidence(
+            &config,
+            &graph,
+            23,
+            Some(ThreadGapOptions::default()),
+            &mut run,
+        )
+        .unwrap();
+        assert_eq!(new.stats.ambiguous_pairs, 1);
+        assert_eq!(new.stats.uniquely_bridged_pairs, 0);
+        assert!(new.pair_links.is_empty());
+        assert!(new.classes.iter().all(|c| c.pair_support == 0));
+        assert_eq!(new.stats, old.stats);
+        assert_eq!(new.ambiguous_pair_links, old.ambiguous_pair_links);
+        assert_eq!(
+            low_k_thread_evidence_shape(&new),
+            low_k_thread_evidence_shape(&old)
+        );
+        assert_eq!(run.reads, 2);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn low_k_thread_gap_single_short_read_keeps_long_read_legacy() {
+        let root = std::env::temp_dir().join(format!("mintx-low-gap-long-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        let (sequence, graph) = low_k_thread_boundary_fixture();
+        config.revcomp_left = true;
+        low_k_thread_write_reads(
+            &config.left,
+            &[mintx_kmer::reverse_complement_sequence(&sequence)],
+            1,
+        );
+        config.long_reads = vec![root.join("long.fq")];
+        low_k_thread_write_reads(&config.long_reads[0], &[sequence.clone()], 1);
+        let index = PlacementIndex::build(&graph, 23);
+        let legacy = index.thread_with_offsets(&sequence, &graph);
+        let exact = index.thread_with_offsets_resolving_gaps(
+            &sequence,
+            &graph,
+            ThreadGapOptions::default(),
+        );
+        assert_ne!(legacy.path, exact.threaded.path);
+        let mut run = ThreadGapRun::default();
+        let e = thread_low_k_rescue_evidence(
+            &config,
+            &graph,
+            23,
+            Some(ThreadGapOptions::default()),
+            &mut run,
+        )
+        .unwrap();
+        assert_eq!(run.reads, 1);
+        assert_eq!(run.stats.refined_read_bases, 100);
+        assert_eq!(e.stats.threaded_long_reads, 1);
+        assert_eq!(
+            e.classes
+                .iter()
+                .find(|c| c.path == legacy.path)
+                .unwrap()
+                .long_support,
+            1
+        );
+        assert_eq!(
+            e.classes
+                .iter()
+                .find(|c| c.path == exact.threaded.path)
+                .unwrap()
+                .long_support,
+            0
+        );
+        assert_eq!(
+            e.classes
+                .iter()
+                .find(|c| c.path == exact.threaded.path)
+                .unwrap()
+                .read_support,
+            1
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn low_k_thread_gap_additive_api_preserves_disabled_outputs_and_separate_report_scope() {
+        let root = std::env::temp_dir().join(format!("mintx-low-gap-smoke-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        let sequence = low_k_thread_dna(100, 1617);
+        let mut wrong = sequence.clone();
+        wrong[50] = if wrong[50] == b'A' { b'C' } else { b'A' };
+        let mut reads = vec![sequence.clone(); 4];
+        reads.extend([wrong.clone(), wrong]);
+        low_k_thread_write_reads(&config.left, &reads, 1);
+        config.spectral_correction = true;
+        config.adaptive_high_k = 37;
+        let make = |name: &str| {
+            let mut cfg = config.clone();
+            cfg.output = root.join(format!("{name}.fa"));
+            cfg.report = Some(root.join(format!("{name}-report.tsv")));
+            cfg.confidence = Some(root.join(format!("{name}-confidence.tsv")));
+            cfg.tier_prefix = Some(root.join(format!("{name}-tier")));
+            cfg.gfa = Some(root.join(format!("{name}.gfa")));
+            cfg
+        };
+        let paths = |cfg: &Config| {
+            let mut p = vec![
+                cfg.output.clone(),
+                cfg.confidence.clone().unwrap(),
+                cfg.gfa.clone().unwrap(),
+            ];
+            p.extend(tier_output_paths(cfg.tier_prefix.as_ref().unwrap()));
+            p
+        };
+        let old = make("old-api");
+        let old_stats = run_with_primary_evidence_refinements(
+            old.clone(),
+            Default::default(),
+            Default::default(),
+            ThreadGapConfig {
+                resolve_primary: true,
+                ..Default::default()
+            },
+            PrimaryEvidenceCorrectionConfig { apply: true },
+        )
+        .unwrap();
+        assert!(old_stats.output_records > 0);
+        let baseline = paths(&old)
+            .into_iter()
+            .map(|p| fs::read(p).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(baseline.len(), 8);
+        for resolve in [false, true] {
+            let cfg = make(if resolve { "low-on" } else { "low-off" });
+            let stats = run_with_low_k_threading_refinements(
+                cfg.clone(),
+                Default::default(),
+                Default::default(),
+                ThreadGapConfig {
+                    resolve_primary: true,
+                    ..Default::default()
+                },
+                PrimaryEvidenceCorrectionConfig { apply: true },
+                LowKThreadGapConfig {
+                    resolve,
+                    max_walk_states: resolve.then_some(20_000),
+                },
+            )
+            .unwrap();
+            assert_eq!(stats.output_records, old_stats.output_records);
+            let observed = paths(&cfg)
+                .into_iter()
+                .map(|p| fs::read(p).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(observed, baseline);
+            let report = fs::read_to_string(cfg.report.unwrap()).unwrap();
+            assert_eq!(report.contains("low_k_thread_gap_"), resolve);
+            assert!(report.contains("primary_evidence_correction_corrected_reads\t2\n"));
+            assert!(report.contains("thread_gap_reads\t6\n"));
+            assert!(report.contains("thread_gap_missing_gaps\t0\n"));
+            if resolve {
+                for expected in [
+                    "low_k_thread_gap_reads\t6\n",
+                    "low_k_thread_gap_missing_gaps\t2\n",
+                    "low_k_thread_gap_input\traw_input_replay\n",
+                    "low_k_thread_gap_read_view\traw_read_view\n",
+                    "low_k_thread_gap_scope\tlow_k_short_read_rescue_evidence_only\n",
+                    "low_k_thread_gap_is_full_read_certificate\tfalse\n",
+                    "low_k_thread_gap_is_raw_fragment_certificate\tfalse\n",
+                    "low_k_thread_gap_k\t23\n",
+                ] {
+                    assert!(report.contains(expected), "{expected}");
+                }
+                for name in [
+                    "attempted_gaps",
+                    "resolved_gaps",
+                    "missing_gaps",
+                    "ambiguous_gaps",
+                    "budget_exceeded_gaps",
+                    "coordinate_rejected_gaps",
+                    "zero_progress_states",
+                    "unphased_zero_progress_gaps",
+                    "walk_states",
+                    "recovered_unitigs",
+                    "legacy_read_bases",
+                    "refined_read_bases",
+                ] {
+                    assert!(report.contains(&format!("low_k_thread_gap_{name}\t")));
+                }
+            }
+            let mut keys = std::collections::BTreeSet::new();
+            for line in report.lines() {
+                assert!(keys.insert(line.split_once('\t').unwrap().0));
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn primary_evidence_correction_restores_read_view_and_original_qualities() {
+        let truth = b"AACCGTTAGGCA";
+        let counts = truth
+            .windows(5)
+            .map(|window| (window, 5))
+            .collect::<Vec<_>>();
+        let solid = ExactKmerSet::from_spectrum(&spectrum_from_counts(&counts, 5), 5).unwrap();
+        let model = PrimaryEvidenceCorrectionModel {
+            solid: &solid,
+            min_gain: 2,
+            min_solid_windows: 2,
+            reverse_right_for_count: true,
+        };
+        let mut wrong = truth.to_vec();
+        wrong[6] = b'A';
+        let qualities = (63..75).collect::<Vec<u8>>();
+        for reverse_view in [false, true] {
+            for reverse_for_count in [false, true] {
+                let mut record = Record {
+                    id: "physical-pair/2".to_string(),
+                    seq: wrong.clone(),
+                    qual: Some(qualities.clone()),
+                };
+                if reverse_view {
+                    record.reverse_complement_in_place();
+                }
+                let original_quality = record.qual.clone();
+                let mut expected = Record {
+                    id: record.id.clone(),
+                    seq: truth.to_vec(),
+                    qual: Some(qualities.clone()),
+                };
+                if reverse_view {
+                    expected.reverse_complement_in_place();
+                }
+                let mut run = PrimaryEvidenceCorrectionRun::default();
+                correct_primary_evidence_record(&mut record, model, reverse_for_count, &mut run);
+                assert_eq!(record.seq, expected.seq);
+                assert_eq!(record.qual, original_quality);
+                assert_eq!(record.id, "physical-pair/2");
+                assert_eq!(
+                    run,
+                    PrimaryEvidenceCorrectionRun {
+                        reads: 1,
+                        bases: 12,
+                        corrected_reads: 1,
+                        corrected_bases: 1
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn corrected_primary_pair_workers_match_truth_evidence_and_preserve_raw_store() {
+        let root = std::env::temp_dir().join(format!("mintx-primary-model-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let truth = b"AACCGTTAGGCA";
+        let counts = truth
+            .windows(5)
+            .map(|window| (window, 5))
+            .collect::<Vec<_>>();
+        let spectrum = spectrum_from_counts(&counts, 5);
+        let solid = ExactKmerSet::from_spectrum(&spectrum, 5).unwrap();
+        let graph = UnitigGraph::build(
+            &BidirectedGraph::from_spectrum(&spectrum, 5, GraphOptions::default()).unwrap(),
+        )
+        .unwrap();
+        let index = PlacementIndex::build(&graph, 5);
+        let left = root.join("left.fq");
+        let right = root.join("right.fq");
+        let expected_left = root.join("expected-left.fq");
+        let expected_right = root.join("expected-right.fq");
+        let fq = |mate: usize, seq: &str| {
+            (0..5000)
+                .map(|pair| format!("@pair{pair}/{mate}\n{seq}\n+\n?@ABCDEFGHIJ\n"))
+                .collect::<String>()
+        };
+        fs::write(&expected_left, fq(1, "AACCGTTAGGCA")).unwrap();
+        fs::write(&expected_right, fq(2, "TGCCTAACGGTT")).unwrap();
+        let mut expected = EvidenceHypergraph::default();
+        expected.enable_bcec_audit(BcecAuditConfig::default());
+        thread_pairs(
+            &expected_left,
+            &expected_right,
+            false,
+            true,
+            &index,
+            &graph,
+            5,
+            4,
+            1000,
+            700,
+            1,
+            &mut expected,
+        )
+        .unwrap();
+        for reverse_left in [false, true] {
+            fs::write(
+                &left,
+                fq(
+                    1,
+                    if reverse_left {
+                        "TGCCTTACGGTT"
+                    } else {
+                        "AACCGTAAGGCA"
+                    },
+                ),
+            )
+            .unwrap();
+            fs::write(&right, fq(2, "TGCCTTACGGTT")).unwrap();
+            for reverse_right in [false, true] {
+                for gaps in [None, Some(ThreadGapOptions::default())] {
+                    let mut observed_runs = Vec::new();
+                    for threads in [1, 3] {
+                        let store_path = root.join(format!(
+                            "store-{reverse_left}-{reverse_right}-{}-{threads}",
+                            gaps.is_some()
+                        ));
+                        let mut builder = StoreBuilder::create(
+                            &store_path,
+                            StoreConfig {
+                                page_target_bytes: 32 * 1024,
+                                max_read_len: 64,
+                                ..Default::default()
+                            },
+                        )
+                        .unwrap();
+                        let mut evidence = EvidenceHypergraph::default();
+                        evidence.enable_bcec_audit(BcecAuditConfig::default());
+                        let mut gap_run = ThreadGapRun::default();
+                        let mut correction_run = PrimaryEvidenceCorrectionRun::default();
+                        thread_pairs_with_store_models(
+                            &left,
+                            &right,
+                            reverse_left,
+                            reverse_right,
+                            &index,
+                            &graph,
+                            5,
+                            4,
+                            1000,
+                            700,
+                            threads,
+                            &mut evidence,
+                            Some(&mut builder),
+                            &mut 0,
+                            gaps,
+                            &mut gap_run,
+                            Some(PrimaryEvidenceCorrectionModel {
+                                solid: &solid,
+                                min_gain: 2,
+                                min_solid_windows: 2,
+                                reverse_right_for_count: reverse_right,
+                            }),
+                            &mut correction_run,
+                        )
+                        .unwrap();
+                        builder.finish().unwrap();
+                        assert_eq!(
+                            correction_run,
+                            PrimaryEvidenceCorrectionRun {
+                                reads: 10000,
+                                bases: 120000,
+                                corrected_reads: 10000,
+                                corrected_bases: 10000
+                            }
+                        );
+                        assert_eq!(evidence.stats, expected.stats);
+                        assert_eq!(evidence.pair_links, expected.pair_links);
+                        assert_eq!(evidence.ambiguous_pair_links, expected.ambiguous_pair_links);
+                        assert_eq!(evidence.classes.len(), expected.classes.len());
+                        for class in &expected.classes {
+                            let other = evidence
+                                .classes
+                                .iter()
+                                .find(|other| other.path == class.path)
+                                .unwrap();
+                            assert_eq!(
+                                (class.read_support, class.pair_support, class.long_support),
+                                (other.read_support, other.pair_support, other.long_support)
+                            );
+                        }
+                        assert_eq!(
+                            evidence.bcec_audit.as_ref().unwrap().summary(&graph),
+                            expected.bcec_audit.as_ref().unwrap().summary(&graph)
+                        );
+                        let mut store = PairStore::open(store_path).unwrap();
+                        let pairs = store
+                            .fetch_pairs(&[
+                                mintx_store::PairId(0),
+                                mintx_store::PairId(2048),
+                                mintx_store::PairId(4999),
+                            ])
+                            .unwrap();
+                        for pair in pairs {
+                            assert_eq!(
+                                pair.left.seq,
+                                if reverse_left {
+                                    b"TGCCTTACGGTT"
+                                } else {
+                                    b"AACCGTAAGGCA"
+                                }
+                            );
+                            assert_eq!(pair.right.seq, b"TGCCTTACGGTT");
+                            assert_eq!(pair.left.qual, Some((63..75).collect()));
+                            assert_eq!(pair.right.qual, Some((63..75).collect()));
+                        }
+                        observed_runs.push((gap_run, correction_run));
+                    }
+                    assert_eq!(observed_runs[0], observed_runs[1]);
+                }
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn primary_thread_gap_options_are_explicit_and_bounded() {
+        assert!(validate_thread_gap_config(&ThreadGapConfig::default())
+            .unwrap()
+            .is_none());
+        assert!(validate_thread_gap_config(&ThreadGapConfig {
+            max_walk_states: Some(10),
+            ..Default::default()
+        })
+        .unwrap_err()
+        .to_string()
+        .contains("requires primary gap resolution"));
+        assert!(validate_thread_gap_config(&ThreadGapConfig {
+            resolve_primary: true,
+            max_walk_states: Some(0),
+        })
+        .unwrap_err()
+        .to_string()
+        .contains("must be positive"));
+        let options = validate_thread_gap_config(&ThreadGapConfig {
+            resolve_primary: true,
+            max_walk_states: Some(37),
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(options.max_walk_states, 37);
+        assert_eq!(
+            options.max_gap_bases,
+            ThreadGapOptions::default().max_gap_bases
+        );
+        assert_eq!(
+            options.max_path_unitigs,
+            ThreadGapOptions::default().max_path_unitigs
+        );
+    }
+
+    #[test]
+    fn early_store_preserves_raw_pairs_and_serial_counting_under_both_rc_flags() {
+        let root = std::env::temp_dir().join(format!("mintx-early-store-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let left = root.join("left.fq");
+        let right = root.join("right.fq");
+        fs::write(
+            &left,
+            b"@a/1\nAACNGTTAGGCA\n+\n!I?5+I?5+I?5\n@b/1\nGATTACCGTAAC\n+\n5555IIII!!!!\n",
+        )
+        .unwrap();
+        fs::write(
+            &right,
+            b"@a/2\nTGCCTNACGGTT\n+\n5?I+5?I+5?I!\n@b/2\nGTTACGGTAATC\n+\n!!!!IIII5555\n",
+        )
+        .unwrap();
+        let make_counter = |name: &str, k| {
+            ExactBucketCounter::new(CountOptions {
+                k,
+                buckets: 2,
+                max_records_in_memory: 3,
+                min_count: 1,
+                rescue_min_count: 1,
+                rescue_min_mean_quality: 0,
+                rescue_min_anchor_count: 0,
+                work_dir: root.join(name),
+                keep_temps: false,
+                threads: 2,
+            })
+            .unwrap()
+        };
+        let mut serial = make_counter("serial", 5);
+        let mut serial_low = make_counter("serial-low", 3);
+        let mut serial_stats = (0, 0, 0);
+        for path in [&left, &right] {
+            ingest_path(
+                path,
+                true,
+                &mut serial,
+                Some(&mut serial_low),
+                &mut serial_stats.0,
+                &mut serial_stats.1,
+                &mut serial_stats.2,
+            )
+            .unwrap();
+        }
+        let mut paired = make_counter("paired", 5);
+        let mut paired_low = make_counter("paired-low", 3);
+        let mut builder = StoreBuilder::create(
+            root.join("store"),
+            StoreConfig {
+                seeds: ClosedSyncmerConfig { k: 5, s: 3 },
+                page_target_bytes: 32 * 1024,
+                max_read_len: 100,
+                max_record_id_len: 64,
+                ..StoreConfig::default()
+            },
+        )
+        .unwrap();
+        let mut paired_stats = (0, 0, 0);
+        let mut store_ns = 0;
+        ingest_paired_paths_with_store(
+            &left,
+            &right,
+            true,
+            true,
+            &mut paired,
+            Some(&mut paired_low),
+            &mut paired_stats.0,
+            &mut paired_stats.1,
+            &mut paired_stats.2,
+            &mut builder,
+            &mut store_ns,
+        )
+        .unwrap();
+        builder.finish().unwrap();
+        assert_eq!(paired_stats, serial_stats);
+        for (serial, paired) in [
+            (serial.finish().unwrap(), paired.finish().unwrap()),
+            (serial_low.finish().unwrap(), paired_low.finish().unwrap()),
+        ] {
+            assert_eq!(serial.entries, paired.entries);
+            assert_eq!(serial.observations, paired.observations);
+            assert_eq!(serial.invalid_windows, paired.invalid_windows);
+        }
+        let mut store = PairStore::open(root.join("store")).unwrap();
+        let pairs = store
+            .fetch_pairs(&[mintx_store::PairId(0), mintx_store::PairId(1)])
+            .unwrap();
+        let mut l = Reader::from_path(&left).unwrap();
+        let mut r = Reader::from_path(&right).unwrap();
+        for (index, pair) in pairs.iter().enumerate() {
+            let left = l.next_record().unwrap().unwrap();
+            let right = r.next_record().unwrap().unwrap();
+            assert_eq!(pair.pair_id, mintx_store::PairId(index as u64));
+            assert_eq!(pair.left.id, left.id);
+            assert_eq!(pair.right.id, right.id);
+            assert_eq!(pair.left.seq, left.seq);
+            assert_eq!(pair.right.seq, right.seq);
+            assert_eq!(pair.left.qual, left.qual);
+            assert_eq!(pair.right.qual, right.qual);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn end_to_end_single_transcript_smoke() {
@@ -5012,8 +7391,8 @@ mod tests {
             "do not overwrite low-k\n"
         );
 
-        // The opt-in warehouse is observed in the primary paired-reader loop,
-        // but must not feed back into graph construction or inference.
+        // Initial raw-pair capture must not change the ordinary graph or
+        // inference. The separate repair API is explicitly opt-in.
         let right_reads = root.join("right-store.fq");
         fs::write(
             &right_reads,
@@ -5074,6 +7453,110 @@ mod tests {
             store_on_stats.output_records
         );
         assert_eq!(store_off_stats.output_bases, store_on_stats.output_bases);
+        // The additive API keeps disabled outputs/reports unchanged; enabling
+        // exact threading on a simple transcript must preserve its assembly.
+        for resolve_primary in [false, true] {
+            let name = if resolve_primary {
+                "thread-gap-on"
+            } else {
+                "thread-gap-off"
+            };
+            let mut threading_config = store_off.clone();
+            threading_config.output = root.join(format!("{name}.fa"));
+            threading_config.report = Some(root.join(format!("{name}-report.tsv")));
+            threading_config.confidence = Some(root.join(format!("{name}-confidence.tsv")));
+            threading_config.tier_prefix = Some(root.join(format!("{name}-tier")));
+            threading_config.gfa = Some(root.join(format!("{name}.gfa")));
+            let threaded = run_with_threading_refinements(
+                threading_config.clone(),
+                Default::default(),
+                Default::default(),
+                ThreadGapConfig {
+                    resolve_primary,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(threaded.output_records, store_off_stats.output_records);
+            for (old, new) in [
+                (&store_off.output, &threading_config.output),
+                (
+                    store_off.confidence.as_ref().unwrap(),
+                    threading_config.confidence.as_ref().unwrap(),
+                ),
+                (
+                    store_off.gfa.as_ref().unwrap(),
+                    threading_config.gfa.as_ref().unwrap(),
+                ),
+            ] {
+                assert_eq!(fs::read(old).unwrap(), fs::read(new).unwrap());
+            }
+            for (old, new) in tier_output_paths(store_off.tier_prefix.as_ref().unwrap())
+                .into_iter()
+                .zip(tier_output_paths(
+                    threading_config.tier_prefix.as_ref().unwrap(),
+                ))
+            {
+                assert_eq!(fs::read(old).unwrap(), fs::read(new).unwrap());
+            }
+            let report = fs::read_to_string(threading_config.report.unwrap()).unwrap();
+            assert_eq!(report.contains("thread_gap_"), resolve_primary);
+            if resolve_primary {
+                assert!(report.contains("thread_gap_reads\t4\n"));
+                assert!(report.contains("thread_gap_is_full_read_certificate\tfalse\n"));
+                assert!(report.contains("thread_gap_scope\tprimary_short_read_evidence_only\n"));
+            }
+            let mut keys = std::collections::BTreeSet::new();
+            for line in report.lines() {
+                let (key, _) = line.split_once('\t').unwrap();
+                assert!(keys.insert(key), "duplicate report key: {key}");
+            }
+        }
+        let mut correction_without_model = store_off.clone();
+        correction_without_model.output = root.join("missing-correction-model.fa");
+        assert!(run_with_primary_evidence_refinements(
+            correction_without_model.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            PrimaryEvidenceCorrectionConfig { apply: true }
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("requires the graph-count spectral correction model"));
+        assert!(!correction_without_model.output.exists());
+        let mut corrected_config = store_off.clone();
+        corrected_config.spectral_correction = true;
+        corrected_config.observed_edges = false;
+        corrected_config.output = root.join("primary-corrected.fa");
+        corrected_config.report = Some(root.join("primary-corrected-report.tsv"));
+        corrected_config.gfa = Some(root.join("primary-corrected.gfa"));
+        corrected_config.confidence = None;
+        corrected_config.tier_prefix = None;
+        corrected_config.read_store = Some(root.join("primary-corrected-raw-store"));
+        corrected_config.read_store_page_bytes = 32 * 1024;
+        run_with_primary_evidence_refinements(
+            corrected_config.clone(),
+            Default::default(),
+            Default::default(),
+            ThreadGapConfig {
+                resolve_primary: true,
+                ..Default::default()
+            },
+            PrimaryEvidenceCorrectionConfig { apply: true },
+        )
+        .unwrap();
+        let report = fs::read_to_string(corrected_config.report.unwrap()).unwrap();
+        assert!(report.contains("primary_evidence_correction_reads\t4\n"));
+        assert!(report.contains("primary_evidence_correction_corrected_bases\t0\n"));
+        assert!(report.contains("primary_evidence_correction_is_raw_fragment_certificate\tfalse\n"));
+        assert!(
+            report.contains("primary_evidence_correction_thread_gap_input\tcorrected_read_view\n")
+        );
+        let mut keys = std::collections::BTreeSet::new();
+        for line in report.lines() {
+            assert!(keys.insert(line.split_once('\t').unwrap().0));
+        }
         let active_text = fs::read_to_string(store_on.active_regions.as_ref().unwrap()).unwrap();
         assert!(active_text.contains("# audit_mode=observational"));
         assert!(active_text.contains("# assembly_semantics_changed=false"));
@@ -5082,8 +7565,225 @@ mod tests {
         assert!(store_report.contains("read_store\ttrue"));
         assert!(store_report.contains("active_regions\ttrue"));
         assert!(store_report.contains("active_region_schema_version\t1"));
+        assert!(store_report.contains("read_store_build_phase\tinitial_count_ingest"));
+        assert!(store_report.contains("read_store_observe_nested_in_evidence\tfalse"));
         let store = PairStore::open(store_on.read_store.as_ref().unwrap()).unwrap();
         assert_eq!(store.pair_count(), 2);
+        assert!(validate_local_repair_config(
+            &store_off,
+            &LocalRepairConfig {
+                audit: Some(root.join("requires-store.tsv")),
+                ..Default::default()
+            }
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("paired read store"));
+        assert!(validate_local_repair_config(
+            &store_on,
+            &LocalRepairConfig {
+                apply: true,
+                ..Default::default()
+            }
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("audit output"));
+        for local in [
+            LocalRepairConfig {
+                audit: Some(root.join("bad-local-k.tsv")),
+                proposal_k: Some(config.k + 1),
+                ..Default::default()
+            },
+            LocalRepairConfig {
+                audit: Some(root.join("bad-local-bytes.tsv")),
+                max_candidate_bytes: Some(0),
+                ..Default::default()
+            },
+            LocalRepairConfig {
+                proposal_k: Some(config.k),
+                ..Default::default()
+            },
+        ] {
+            assert!(validate_local_repair_config(&store_on, &local).is_err());
+        }
+        assert!(validate_fragment_validation_config(
+            &store_off,
+            &Default::default(),
+            &FragmentValidationConfig {
+                audit: Some(root.join("requires-fragment-store.tsv")),
+                ..Default::default()
+            }
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("paired read store"));
+        for fragment in [
+            FragmentValidationConfig {
+                max_alignment_cells: Some(10),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                audit: Some(root.join("bad-fragment-budget.tsv")),
+                max_candidate_bytes: Some(0),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                max_context_index_bytes: Some(1024),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                max_sites: Some(10),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                max_candidate_pair_refs: Some(10),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                audit: Some(root.join("bad-fragment-context-budget.tsv")),
+                max_context_index_bytes: Some(0),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                audit: Some(root.join("bad-fragment-sites-budget.tsv")),
+                max_sites: Some(0),
+                ..Default::default()
+            },
+            FragmentValidationConfig {
+                audit: Some(root.join("bad-fragment-pair-budget.tsv")),
+                max_candidate_pair_refs: Some(0),
+                ..Default::default()
+            },
+        ] {
+            assert!(
+                validate_fragment_validation_config(&store_on, &Default::default(), &fragment)
+                    .is_err()
+            );
+        }
+        for path in [
+            store_on.left.clone(),
+            store_on.output.clone(),
+            store_on.report.clone().unwrap(),
+            store_on
+                .read_store
+                .as_ref()
+                .unwrap()
+                .join("fragment-inside.tsv"),
+            tier_output_paths(store_on.tier_prefix.as_ref().unwrap())[0].clone(),
+        ] {
+            assert!(validate_fragment_validation_config(
+                &store_on,
+                &Default::default(),
+                &FragmentValidationConfig {
+                    audit: Some(path),
+                    ..Default::default()
+                }
+            )
+            .is_err());
+        }
+        for path in [
+            store_on.left.clone(),
+            store_on.output.clone(),
+            store_on.report.clone().unwrap(),
+            store_on.gfa.clone().unwrap(),
+            store_on.read_store.as_ref().unwrap().join("inside.tsv"),
+            tier_output_paths(store_on.tier_prefix.as_ref().unwrap())[0].clone(),
+        ] {
+            assert!(validate_local_repair_config(
+                &store_on,
+                &LocalRepairConfig {
+                    audit: Some(path),
+                    ..Default::default()
+                }
+            )
+            .is_err());
+        }
+        for apply in [false, true] {
+            let name = if apply { "graph-apply" } else { "graph-audit" };
+            let mut graph_config = store_off.clone();
+            graph_config.output = root.join(format!("{name}.fa"));
+            graph_config.report = Some(root.join(format!("{name}-report.tsv")));
+            graph_config.gfa = Some(root.join(format!("{name}.gfa")));
+            graph_config.confidence = None;
+            graph_config.tier_prefix = None;
+            graph_config.read_store = Some(root.join(format!("{name}-store")));
+            graph_config.read_store_page_bytes = 32 * 1024;
+            let local = LocalRepairConfig {
+                audit: Some(root.join(format!("{name}.tsv"))),
+                apply,
+                weak_tip_regions: Some(root.join(format!("{name}-weak.tsv"))),
+                ..Default::default()
+            };
+            let stats = run_with_local_repair(graph_config.clone(), local.clone()).unwrap();
+            assert_eq!(stats.output_records, store_off_stats.output_records);
+            assert_eq!(
+                fs::read(&graph_config.output).unwrap(),
+                fs::read(&store_off.output).unwrap()
+            );
+            assert_eq!(
+                fs::read(graph_config.gfa.as_ref().unwrap()).unwrap(),
+                fs::read(store_off.gfa.as_ref().unwrap()).unwrap()
+            );
+            assert!(fs::read_to_string(local.audit.unwrap())
+                .unwrap()
+                .contains("two_sided_raw_read_primary_graph_gap"));
+            assert!(fs::read_to_string(graph_config.report.unwrap())
+                .unwrap()
+                .contains("local_repair_applied_bridges\t0"));
+            assert!(fs::read_to_string(local.weak_tip_regions.unwrap())
+                .unwrap()
+                .contains("pre_weak_tip_pruning"));
+        }
+        let mut fragment_config = store_off.clone();
+        fragment_config.output = root.join("fragment-audit.fa");
+        fragment_config.report = Some(root.join("fragment-audit-report.tsv"));
+        fragment_config.gfa = Some(root.join("fragment-audit.gfa"));
+        fragment_config.confidence = None;
+        fragment_config.tier_prefix = None;
+        fragment_config.read_store = Some(root.join("fragment-audit-store"));
+        fragment_config.read_store_page_bytes = 32 * 1024;
+        let fragment_audit = root.join("fragment-audit.tsv");
+        let fragment_stats = run_with_refinements(
+            fragment_config.clone(),
+            Default::default(),
+            FragmentValidationConfig {
+                audit: Some(fragment_audit.clone()),
+                max_context_index_bytes: Some(16 * 1024 * 1024),
+                max_sites: Some(10_000),
+                max_candidate_pair_refs: Some(10_000),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fragment_stats.output_records,
+            store_off_stats.output_records
+        );
+        assert_eq!(
+            fs::read(&fragment_config.output).unwrap(),
+            fs::read(&store_off.output).unwrap()
+        );
+        assert_eq!(
+            fs::read(fragment_config.gfa.as_ref().unwrap()).unwrap(),
+            fs::read(store_off.gfa.as_ref().unwrap()).unwrap()
+        );
+        let fragment_report = fs::read_to_string(fragment_config.report.as_ref().unwrap()).unwrap();
+        assert!(fragment_report.contains("fragment_validation_scope\tnominated_sites_only"));
+        assert!(fragment_report.contains("fragment_validation_assembly_semantics_changed\tfalse"));
+        assert!(
+            fragment_report.contains("fragment_validation_max_total_context_index_bytes\t16777216")
+        );
+        assert!(fragment_report.contains("fragment_validation_max_sites\t10000"));
+        assert!(
+            fragment_report.contains("fragment_validation_max_total_candidate_pair_refs\t10000")
+        );
+        let mut report_keys = std::collections::BTreeSet::new();
+        for line in fragment_report.lines() {
+            let (key, _) = line.split_once('\t').expect("key-value report row");
+            assert!(report_keys.insert(key), "duplicate report key: {key}");
+        }
+        assert!(fragment_audit.is_file());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -5137,7 +7837,8 @@ mod tests {
         let right = root.join("right.fq");
         let mut left_text = String::new();
         let mut right_text = String::new();
-        for pair in 0..5 {
+        // More than two batches makes each of the three workers contribute.
+        for pair in 0..5000 {
             left_text.push_str(&format!("@r{pair}/1\nAACCGTTAGGCA\n+\nIIIIIIIIIIII\n"));
             right_text.push_str(&format!("@r{pair}/2\nTGCCTAACGGTT\n+\nIIIIIIIIIIII\n"));
         }
@@ -5195,6 +7896,71 @@ mod tests {
             serial.bcec_audit.as_ref().unwrap().summary(&graph),
             parallel.bcec_audit.as_ref().unwrap().summary(&graph)
         );
+        for reverse_left in [false, true] {
+            if reverse_left {
+                fs::write(
+                    &left,
+                    fs::read_to_string(&right).unwrap().replace("/2\n", "/1\n"),
+                )
+                .unwrap();
+            }
+            for reverse_right in [false, true] {
+                for options in [None, Some(ThreadGapOptions::default())] {
+                    let mut refined_evidence = Vec::new();
+                    let mut refined_stats = Vec::new();
+                    for threads in [1, 3] {
+                        let mut evidence = EvidenceHypergraph::default();
+                        evidence.enable_bcec_audit(BcecAuditConfig::default());
+                        let mut gaps = ThreadGapRun::default();
+                        let mut observe_ns = 0;
+                        thread_pairs_with_store_refinements(
+                            &left,
+                            &right,
+                            reverse_left,
+                            reverse_right,
+                            &index,
+                            &graph,
+                            5,
+                            4,
+                            1000,
+                            700,
+                            threads,
+                            &mut evidence,
+                            None,
+                            &mut observe_ns,
+                            options,
+                            &mut gaps,
+                        )
+                        .unwrap();
+                        assert_eq!(observe_ns, 0);
+                        assert_eq!(gaps.reads, if options.is_some() { 10000 } else { 0 });
+                        assert_eq!(evidence.stats, serial.stats);
+                        assert_eq!(evidence.pair_links, serial.pair_links);
+                        assert_eq!(evidence.ambiguous_pair_links, serial.ambiguous_pair_links);
+                        assert_eq!(evidence.classes.len(), serial.classes.len());
+                        for class in &serial.classes {
+                            let other = evidence
+                                .classes
+                                .iter()
+                                .find(|other| other.path == class.path)
+                                .unwrap();
+                            assert_eq!(
+                                (class.read_support, class.pair_support, class.long_support),
+                                (other.read_support, other.pair_support, other.long_support)
+                            );
+                        }
+                        assert_eq!(
+                            evidence.bcec_audit.as_ref().unwrap().summary(&graph),
+                            serial.bcec_audit.as_ref().unwrap().summary(&graph)
+                        );
+                        refined_evidence.push(evidence);
+                        refined_stats.push(gaps);
+                    }
+                    assert_eq!(refined_stats[0], refined_stats[1]);
+                    assert_eq!(refined_evidence[0].stats, refined_evidence[1].stats);
+                }
+            }
+        }
         let _ = fs::remove_dir_all(root);
     }
 

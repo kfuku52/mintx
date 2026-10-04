@@ -1,0 +1,74 @@
+{
+  "record_type": "verified_metadata_summary_external_receipts",
+  "observed_at_utc": "2026-10-04T12:31:34.837683Z",
+  "inner_sha_verified_immediately_after_observation": true,
+  "runtime_root": "/opt/benchmark/storage/mintx-archive/runtime",
+  "source_paths": {
+    "inner": "holdout-input-qc-v1/<run>/qc-r1/complete.json",
+    "outer": "holdout-input-qc-outer-v1/<run>/r1/complete.json",
+    "postguard": "holdout-input-qc-outer-v1/<run>/r1/postguard.json",
+    "terminal": "qc-terminal-observer-v1/job-<job>/terminal-or-unknown.json"
+  },
+  "checks_passed_for_every_run": [
+    "saved_actual_slurm_terminal_COMPLETED_ExitCode_0_0",
+    "outer_complete_child_returncode_0",
+    "inner_complete_actual_commit_sha_matches_outer_expected_sha",
+    "gzip_CRC_and_complete_EOF_verified",
+    "actual_mate_IDs_equal_unique_monotonic",
+    "source_before_after_exact",
+    "outer_postguard_passed",
+    "output_mode_inode_fsync_readback_exact"
+  ],
+  "sample_pairs_each": 100000,
+  "sample_seed": 20261003,
+  "exact_strand_protocol_each": null,
+  "formal_holdout_eligible_each": null,
+  "raw_physical_molecule_certificate_each": false,
+  "independent_panel_frozen": false,
+  "six_library_assembly_quality_comparison_complete": false,
+  "receipt_bodies_in_git": false,
+  "runs": [
+    {
+      "run": "SRR33339778", "job": 41690, "actual_pairs": 37598149, "scalar_mate_length": 150,
+      "inner_sha256": "0a72b2151bc15854da26fa7ebf1e8e7bb7577bf1deab75bfe400da86d969a051",
+      "outer_sha256": "cd5832975eac730a59e275bb1dbd04ee7514bedec10d2df050d2324ac49769b5",
+      "postguard_sha256": "ad764d7fc35fcf1be142339090bef68f146851505fa87e96f2be5e21925508c1",
+      "terminal_sha256": "7fe5d63c542dd39afbd080dc8a3c7464d525110eca7a8c3a581debab3e15df46"
+    },
+    {
+      "run": "SRR30855151", "job": 41691, "actual_pairs": 27902290, "scalar_mate_length": null,
+      "inner_sha256": "94366352e587662ca62696f148c9602705e20ffb9d0b8dc16b96dc43c194812b",
+      "outer_sha256": "a3f11de8c66195142d4bd91b1b653c43270df5832ba5fc7d9dd75211fdbf6356",
+      "postguard_sha256": "8a8d851afa37667d809cc9ca03f76e1f8de6058fc2df487da29dbb48f90c707c",
+      "terminal_sha256": "33dc9735b1cc115a762b28fa2e084b2ffc2f825b9e953c18c95fd7ac3e37c08d"
+    },
+    {
+      "run": "SRR32139880", "job": 41692, "actual_pairs": 25923406, "scalar_mate_length": 150,
+      "inner_sha256": "b9eb90827bd0bd9f7a8effb37787e81a50148a184d4c0a4e12b4242314b161dc",
+      "outer_sha256": "054e14b159e2b9fb552af21099e69e506216bee4a10553d097a5b93971c7aaa0",
+      "postguard_sha256": "dcea82b8b6bf03cf6ad20102eb792a1c0e2be821c166af25490c333f3fd97a32",
+      "terminal_sha256": "9e0d3f104c4ce7341bb4375daf23c0709c3186b8ed00312cc8ee42f86fcef05d"
+    },
+    {
+      "run": "SRR7741229", "job": 41693, "actual_pairs": 40450715, "scalar_mate_length": 51,
+      "inner_sha256": "0a2136950ddda0dfdf60bcafe361f90ccdc5159e91c9c9c1b35f851f0a5770fa",
+      "outer_sha256": "4c5da61760735e6054e61fa0db26eeafe3fb7b0a8db6f1d5c469d53b6af89047",
+      "postguard_sha256": "02f9d40beb861093fa9fcc782b1f2513aa99b352f945d73a43d6621d69a5dcdd",
+      "terminal_sha256": "66aaa3b0cc0de359ef9848924aa220d201833987768a23747f21932dde34a634"
+    },
+    {
+      "run": "SRR32903297", "job": 41694, "actual_pairs": 28330319, "scalar_mate_length": 150,
+      "inner_sha256": "97caf15f9dff50cf4d346e0d0a26295f927393380e34c752bbdddaedc2162749",
+      "outer_sha256": "e28c12fd1b29e01ae4398453c546e567c84198a2e15036a4daa6d45dc1bbdc02",
+      "postguard_sha256": "477ad5f99b0e7899aabc614c93159cc96eae8a13c5ad83a35e66890dfc64da87",
+      "terminal_sha256": "cffe8e49d855f24a7735732edd53e91002a2d1008d9d03555a65576a259297c8"
+    },
+    {
+      "run": "SRR31588239", "job": 41695, "actual_pairs": 40950228, "scalar_mate_length": 50,
+      "inner_sha256": "fb3562462cf0102f9bfc60cd63bc2553d45103b65333003024b50167b8a5a571",
+      "outer_sha256": "870cec53d9232f95bc0f8301cc2f4a05b0e7ca85cef10120b35c982199e1fe3d",
+      "postguard_sha256": "c3561692f3a492e57044f0a1a687583ad3ae66afa10a220ce3a57a59d84a2403",
+      "terminal_sha256": "fbd1ce9cc65be79fe6e3e84fad942ced3fbfa283f3ccdedb89918381fa5039df"
+    }
+  ]
+}
