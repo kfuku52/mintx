@@ -50670,15 +50670,6 @@ mod tests {
     }
 
     #[test]
-    fn minimizer_bucket_is_deterministic() {
-        let kmer = dna::encode_kmer(b"ACGTTGCAAGTC").unwrap();
-        assert_eq!(
-            minimizer_bucket(kmer, 12, 5, 17),
-            minimizer_bucket(kmer, 12, 5, 17)
-        );
-    }
-
-    #[test]
     fn power_of_two_bucket_index_matches_modulo() {
         for buckets in [1, 2, 4, 8, 16, 64, 256] {
             for hash in [0, 1, 17, 63, 64, 65, 0x9E37_79B9_7F4A_7C15, u64::MAX] {

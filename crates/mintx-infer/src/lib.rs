@@ -3213,22 +3213,33 @@ mod tests {
             }
         }
 
-        fn rank_extensions(
+        fn extension_states(
             &self,
             path: &[OrientedUnitig],
             choices: &[OrientedUnitig],
-            min_support: u32,
-        ) -> Vec<(OrientedUnitig, u32)> {
+        ) -> Vec<(OrientedUnitig, usize)> {
             let mut recent =
                 path[path.len().saturating_sub(MAX_WITNESS_CONTEXT_UNITIGS - 1)..].to_vec();
-            let mut ranked = Vec::new();
-            let mut deepest = 2;
+            let mut states = Vec::with_capacity(choices.len());
             for &choice in choices {
                 recent.push(choice);
                 let state = (0..=recent.len())
                     .find_map(|start| self.ids.get(&recent[start..]).copied())
                     .unwrap();
                 recent.pop();
+                states.push((choice, state));
+            }
+            states
+        }
+
+        fn rank_extensions(
+            &self,
+            states: &[(OrientedUnitig, usize)],
+            min_support: u32,
+        ) -> Vec<(OrientedUnitig, u32)> {
+            let mut ranked = Vec::new();
+            let mut deepest = 2;
+            for &(choice, state) in states {
                 let node = &self.nodes[state];
                 let support = node.support.min(u64::from(u32::MAX)) as u32;
                 if support < min_support || node.depth < deepest {
@@ -3294,23 +3305,35 @@ mod tests {
         oracle.finish();
         oracle.assert_same(&index);
         for path in &paths {
-            for length in [0, 1, 5, 63, 64, path.len()] {
-                let history = &path[..length.min(path.len())];
+            let mut lengths = [0, 1, 5, 63, 64, path.len()].map(|length| length.min(path.len()));
+            lengths.sort_unstable();
+            let mut previous = None;
+            for length in lengths {
+                if previous == Some(length) {
+                    continue;
+                }
+                previous = Some(length);
+                let history = &path[..length];
+                let reverse = history
+                    .iter()
+                    .rev()
+                    .map(|unitig| unitig.reverse())
+                    .collect::<Vec<_>>();
+                // Suffix membership is independent of the support floor. Keep
+                // the complete-prefix oracle independent of production links,
+                // but compute each history/choice lookup only once.
+                let forward_states = oracle.extension_states(history, &tokens);
+                let reverse_states = oracle.extension_states(&reverse, &tokens);
                 for min_support in [0, 1, 3, u32::MAX] {
                     assert_eq!(
                         index.rank_extensions(history.iter().copied(), &tokens, min_support),
-                        oracle.rank_extensions(history, &tokens, min_support),
+                        oracle.rank_extensions(&forward_states, min_support),
                         "forward suffix length {} and floor {min_support}",
                         history.len()
                     );
-                    let reverse = history
-                        .iter()
-                        .rev()
-                        .map(|unitig| unitig.reverse())
-                        .collect::<Vec<_>>();
                     assert_eq!(
                         index.rank_extensions(reverse.iter().copied(), &tokens, min_support),
-                        oracle.rank_extensions(&reverse, &tokens, min_support)
+                        oracle.rank_extensions(&reverse_states, min_support)
                     );
                 }
             }

@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from bench.test_support import run_main
+
 
 SCRIPT = Path(__file__).with_name("materialize_terminal_read_overlap_extensions.py")
 
@@ -108,10 +110,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
             fasta = root / "extensions.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -133,7 +134,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--fasta-out",
                     str(fasta),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -160,10 +160,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
             audit = root / "audit.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -206,7 +205,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-out",
                     str(audit),
                 ],
-                check=True,
             )
 
             target_rows = [
@@ -251,10 +249,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             left.write_text("@read1/1\nCCCCGGGG\n+\n########\n")
             right.write_text("@read1/2\nAAAACCCCGGGG\n+\n############\n")
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -278,7 +275,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(root / "replay.fa"),
                 ],
-                check=True,
             )
 
             self.assertEqual(read_tsv(root / "extensions.tsv"), [])
@@ -295,10 +291,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             right.write_text("@read1/2\nAAAACCCCGGGG\n+\n############\n")
 
             default_out = root / "default.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -320,15 +315,13 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "default.summary.tsv"),
                 ],
-                check=True,
             )
             self.assertEqual(read_tsv(default_out), [])
 
             filtered_out = root / "filtered.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -353,17 +346,15 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "filtered.summary.tsv"),
                 ],
-                check=True,
             )
             self.assertEqual(read_tsv(filtered_out), [])
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
             replay = root / "accepted.replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -390,7 +381,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [
@@ -427,10 +417,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
 
             unchained_out = root / "unchained.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -457,7 +446,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "unchained.summary.tsv"),
                 ],
-                check=True,
             )
             self.assertEqual(
                 sum(row["selected"] == "true" for row in read_tsv(unchained_out)),
@@ -466,10 +454,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             chained_out = root / "chained.tsv"
             chained_summary = root / "chained.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -497,7 +484,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(chained_summary),
                 ],
-                check=True,
             )
 
             selected = [
@@ -538,10 +524,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             chained_out = root / "chained.tsv"
             chained_summary = root / "chained.summary.tsv"
             replay = root / "chained.replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -586,7 +571,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [
@@ -644,10 +628,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "hits\ttop_query_cover_fraction\tprotein_guidance_class\t"
                 "mate_chain_full_status\tmate_chain_transcripts\n"
             )
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -681,7 +664,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "rejected.summary.tsv"),
                 ],
-                check=True,
             )
             rejected_row = read_tsv(rejected_out)[0]
             self.assertEqual(
@@ -698,10 +680,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -739,7 +720,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_row = [
@@ -781,10 +761,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             source_mismatch_out = root / "source_mismatch.out.tsv"
             source_mismatch_summary = root / "source_mismatch.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -819,7 +798,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(source_mismatch_summary),
                 ],
-                check=True,
             )
             source_mismatch_row = [
                 row
@@ -858,10 +836,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             source_match_out = root / "source_match.out.tsv"
             source_match_summary = root / "source_match.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -896,7 +873,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(source_match_summary),
                 ],
-                check=True,
             )
             source_match_row = [
                 row
@@ -931,10 +907,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "derived.tsv"
             summary = root / "derived.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -979,7 +954,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -1016,10 +990,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "capped.tsv"
             summary = root / "capped.summary.tsv"
             audit = root / "capped.audit.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1061,7 +1034,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-out",
                     str(audit),
                 ],
-                check=True,
             )
 
             row = [
@@ -1094,10 +1066,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "linear_cap.tsv"
             accepted_summary = root / "linear_cap.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1141,7 +1112,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_row = [
@@ -1187,10 +1157,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             floor_out = root / "linear_cap_floor.tsv"
             floor_summary = root / "linear_cap_floor.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1234,7 +1203,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(floor_summary),
                 ],
-                check=True,
             )
 
             floor_row = [
@@ -1281,10 +1249,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             protein_floor_out = root / "linear_cap_floor_protein.tsv"
             protein_floor_summary = root / "linear_cap_floor_protein.summary.tsv"
             protein_floor_worklist = root / "linear_cap_floor_protein.worklist.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1334,7 +1301,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--protein-source-matched-linear-tail-worklist-out",
                     str(protein_floor_worklist),
                 ],
-                check=True,
             )
             protein_floor_row = [
                 candidate
@@ -1468,10 +1434,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             duplicate_worklist = root / "linear_cap_floor_protein.dedup.worklist.tsv"
             duplicate_summary = root / "linear_cap_floor_protein.dedup.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1523,7 +1488,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--protein-source-matched-linear-tail-worklist-out",
                     str(duplicate_worklist),
                 ],
-                check=True,
             )
             duplicate_summary_row = read_tsv(duplicate_summary)[0]
             self.assertEqual(
@@ -1559,10 +1523,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             relaxed_out = root / "linear_cap_floor_protein.relaxed.tsv"
             relaxed_summary = root / "linear_cap_floor_protein.relaxed.summary.tsv"
             relaxed_worklist = root / "linear_cap_floor_protein.relaxed.worklist.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1617,7 +1580,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--protein-source-matched-linear-tail-worklist-out",
                     str(relaxed_worklist),
                 ],
-                check=True,
             )
             relaxed_row = [
                 candidate
@@ -1679,10 +1641,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             blocked_out = root / "cap_stopped_blocked.tsv"
             blocked_summary = root / "cap_stopped_blocked.summary.tsv"
             blocked_audit = root / "cap_stopped_blocked.audit.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1724,7 +1685,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-out",
                     str(blocked_audit),
                 ],
-                check=True,
             )
 
             blocked_row = [
@@ -1756,10 +1716,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "cap_stopped_accepted.tsv"
             accepted_summary = root / "cap_stopped_accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1805,7 +1764,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_row = [
@@ -1853,10 +1811,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             context_floor_out = root / "cap_stopped_context_floor.tsv"
             context_floor_summary = root / "cap_stopped_context_floor.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -1902,7 +1859,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(context_floor_summary),
                 ],
-                check=True,
             )
 
             context_floor_row = [
@@ -1937,10 +1893,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 component.write_text(component_text)
                 out = root / f"{stem}.tsv"
                 summary = root / f"{stem}.summary.tsv"
-                subprocess.run(
+                run_main(
+                    SCRIPT,
                     [
-                        sys.executable,
-                        str(SCRIPT),
                         "--component-fasta",
                         str(component),
                         "--left",
@@ -1986,7 +1941,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                         "--summary-out",
                         str(summary),
                     ],
-                    check=True,
                 )
                 row = [
                     candidate
@@ -2100,10 +2054,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             summary = root / "metadata.summary.tsv"
             audit = root / "metadata.audit.tsv"
             audit_summary = root / "metadata.audit.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2151,7 +2104,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-summary-out",
                     str(audit_summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(out)
@@ -2241,10 +2193,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "metadata.tsv"
             summary = root / "metadata.summary.tsv"
             source_audit = root / "metadata.source_audit.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2291,7 +2242,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--protein-supported-metadata-source-audit-out",
                     str(source_audit),
                 ],
-                check=True,
             )
 
             summary_row = read_tsv(summary)[0]
@@ -2382,10 +2332,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             source_audit = root / "gap.source_audit.tsv"
             audit = root / "gap.audit.tsv"
             audit_summary = root / "gap.audit.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2438,7 +2387,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-summary-out",
                     str(audit_summary),
                 ],
-                check=True,
             )
 
             summary_row = read_tsv(summary)[0]
@@ -2551,10 +2499,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             promoted_audit = root / "promoted.audit.tsv"
             promoted_selection_summary = root / "promoted.selection_summary.tsv"
             promoted_gate_diagnostic = root / "promoted.gate_diagnostic.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2610,7 +2557,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--promoted-probe-source-gate-diagnostic-out",
                     str(promoted_gate_diagnostic),
                 ],
-                check=True,
             )
             promoted_summary_row = read_tsv(promoted_summary)[0]
             self.assertEqual(
@@ -2726,10 +2672,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             summary = root / "branch.summary.tsv"
             audit = root / "branch.audit.tsv"
             audit_summary = root / "branch.audit.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2763,7 +2708,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-summary-out",
                     str(audit_summary),
                 ],
-                check=True,
             )
 
             audit_row = read_tsv(audit)[0]
@@ -2809,10 +2753,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "branch_emit.tsv"
             summary = root / "branch_emit.summary.tsv"
             audit = root / "branch_emit.audit.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2854,7 +2797,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-audit-out",
                     str(audit),
                 ],
-                check=True,
             )
 
             audit_row = read_tsv(audit)[0]
@@ -2907,10 +2849,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "existing_branch.tsv"
             summary = root / "existing_branch.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -2958,7 +2899,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -3001,10 +2941,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             default_out = root / "default.tsv"
             default_summary = root / "default.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3029,7 +2968,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(default_summary),
                 ],
-                check=True,
             )
 
             default_target_rows = [
@@ -3047,10 +2985,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
             replay = root / "accepted.replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3080,7 +3017,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [
@@ -3126,10 +3062,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "rejected.tsv"
             summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3158,7 +3093,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             target_rows = [
@@ -3185,10 +3119,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             default_out = root / "default.tsv"
             default_summary = root / "default.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3210,7 +3143,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(default_summary),
                 ],
-                check=True,
             )
 
             default_row = read_tsv(default_out)[0]
@@ -3221,10 +3153,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
             replay = root / "accepted.replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3253,7 +3184,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [
@@ -3283,10 +3213,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3313,7 +3242,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -3346,10 +3274,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             summary = root / "summary.tsv"
             replay = root / "replay.fa"
             gate_diagnostic = root / "gate_diagnostic.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3410,7 +3337,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected_rows = read_tsv(selected)
@@ -3466,10 +3392,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             confirmed_replay = root / "confirmed.replay.fa"
             confirmed_gate_diagnostic = root / "confirmed.gate_diagnostic.tsv"
             confirmed_confirmation_summary = root / "confirmed.confirmation_summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3533,7 +3458,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(confirmed_replay),
                 ],
-                check=True,
             )
 
             confirmed_selected_rows = read_tsv(confirmed_selected)
@@ -3638,10 +3562,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             stitched_summary = root / "stitched.summary.tsv"
             stitched_replay = root / "stitched.replay.fa"
             stitched_stitch_summary = root / "stitched.stitch_summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3704,7 +3627,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(stitched_replay),
                 ],
-                check=True,
             )
             stitched_summary_row = read_tsv(stitched_summary)[0]
             self.assertEqual(
@@ -3752,10 +3674,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             dropped_stitched_stitch_summary = (
                 root / "dropped_stitched.stitch_summary.tsv"
             )
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3819,7 +3740,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(dropped_stitched_replay),
                 ],
-                check=True,
             )
             dropped_summary_row = read_tsv(dropped_stitched_summary)[0]
             self.assertEqual(
@@ -3871,10 +3791,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             right.write_text("@read1/2\nCCCCGGGG\n+\n########\n")
 
             accepted_out = root / "accepted.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3901,7 +3820,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "accepted.summary.tsv"),
                 ],
-                check=True,
             )
             self.assertEqual(
                 [row["selected"] for row in read_tsv(accepted_out)],
@@ -3910,10 +3828,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -3941,7 +3858,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(rejected_out)[0]
@@ -3965,10 +3881,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             selected_out = root / "selected.tsv"
             summary = root / "summary.tsv"
             replay = root / "replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4001,7 +3916,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -4042,10 +3956,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
             replay = root / "replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4068,7 +3981,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [row for row in read_tsv(out) if row["selected"] == "true"]
@@ -4095,10 +4007,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
             replay = root / "replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4122,7 +4033,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [row for row in read_tsv(out) if row["selected"] == "true"]
@@ -4155,10 +4065,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4182,7 +4091,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -4206,8 +4114,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
             common_args = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--left",
@@ -4229,7 +4135,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "--read-kmer-support-k",
                 "4",
             ]
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--out",
@@ -4237,7 +4144,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_row = read_tsv(accepted_out)[0]
@@ -4248,7 +4154,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--component-novel-pair-guard-applies-to-all-novelty",
@@ -4257,7 +4164,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             rejected_row = read_tsv(rejected_out)[0]
@@ -4291,10 +4197,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4320,7 +4225,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -4353,8 +4257,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
 
             common_args = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--left",
@@ -4380,7 +4282,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             ]
 
             rejected_out = root / "rejected.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--out",
@@ -4388,7 +4291,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "rejected.summary.tsv"),
                 ],
-                check=True,
             )
             rejected_row = read_tsv(rejected_out)[0]
             self.assertEqual(
@@ -4402,7 +4304,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--count-backed-pair-support-max-overlap-bases",
@@ -4416,7 +4319,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_row = read_tsv(accepted_out)[0]
@@ -4457,8 +4359,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
 
             common_args = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--left",
@@ -4490,7 +4390,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             ]
 
             rejected_out = root / "rejected.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--out",
@@ -4498,7 +4399,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "rejected.summary.tsv"),
                 ],
-                check=True,
             )
             rejected_row = read_tsv(rejected_out)[0]
             self.assertEqual(rejected_row["materialize_reason"], "read_support_fraction")
@@ -4513,7 +4413,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--allow-count-backed-terminal-context-read-support",
@@ -4524,7 +4425,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_row = read_tsv(accepted_out)[0]
@@ -4550,7 +4450,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             anchored_out = root / "anchored.tsv"
             anchored_summary = root / "anchored.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--allow-count-backed-terminal-context-read-support",
@@ -4563,7 +4464,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(anchored_summary),
                 ],
-                check=True,
             )
 
             anchored_row = read_tsv(anchored_out)[0]
@@ -4604,10 +4504,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4637,7 +4536,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -4673,10 +4571,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4704,7 +4601,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -4732,10 +4628,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4765,7 +4660,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(rejected_out)[0]
@@ -4780,10 +4674,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4813,7 +4706,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(accepted_out)[0]
@@ -4839,10 +4731,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4874,7 +4765,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(rejected_out)[0]
@@ -4886,10 +4776,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4921,7 +4810,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(accepted_out)[0]
@@ -4947,10 +4835,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -4980,7 +4867,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(rejected_out)[0]
@@ -4997,10 +4883,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5030,7 +4915,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(accepted_out)[0]
@@ -5056,10 +4940,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5097,7 +4980,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(rejected_out)[0]
@@ -5116,10 +4998,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5157,7 +5038,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(accepted_out)[0]
@@ -5178,10 +5058,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5211,7 +5090,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(rejected_out)[0]
@@ -5226,10 +5104,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             right.write_text("@read1/2\nTTTTCCCC\n+\n########\n")
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5259,7 +5136,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(accepted_out)[0]
@@ -5289,10 +5165,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
             replay = root / "replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5316,7 +5191,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             selected = [row for row in read_tsv(out) if row["selected"] == "true"]
@@ -5352,10 +5226,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
             replay = root / "replay.fa"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5383,7 +5256,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--replay-out",
                     str(replay),
                 ],
-                check=True,
             )
 
             rows = read_tsv(out)
@@ -5418,10 +5290,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5445,7 +5316,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -5479,10 +5349,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5506,7 +5375,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]
@@ -5539,8 +5407,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             rejected_out = root / "rejected.tsv"
             rejected_summary = root / "rejected.summary.tsv"
             common_args = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--left",
@@ -5567,7 +5433,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "--read-kmer-support-k",
                 "4",
             ]
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--out",
@@ -5575,7 +5442,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(rejected_summary),
                 ],
-                check=True,
             )
 
             rejected_rows = read_tsv(rejected_out)
@@ -5587,7 +5453,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             accepted_out = root / "accepted.tsv"
             accepted_summary = root / "accepted.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 common_args
                 + [
                     "--allow-existing-extension-pair-supported-bypass",
@@ -5602,7 +5469,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(accepted_summary),
                 ],
-                check=True,
             )
 
             accepted_rows = read_tsv(accepted_out)
@@ -5630,10 +5496,9 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
 
             out = root / "extensions.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--left",
@@ -5657,7 +5522,6 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             row = read_tsv(out)[0]

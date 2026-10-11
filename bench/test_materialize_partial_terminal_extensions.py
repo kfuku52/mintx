@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from bench.test_support import run_main
+
 
 SCRIPT = Path(__file__).with_name("materialize_partial_terminal_extensions.py")
 
@@ -73,10 +75,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -92,7 +93,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1"])
@@ -125,10 +125,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -144,7 +143,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1"])
@@ -244,10 +242,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -266,7 +263,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -311,10 +307,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -336,7 +331,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -375,10 +369,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -399,7 +392,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -450,10 +442,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             no_prefix_out = root / "no_prefix.fa"
             no_prefix_applied = root / "no_prefix.applied.tsv"
             no_prefix_summary = root / "no_prefix.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -472,7 +463,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(no_prefix_summary),
                 ],
-                check=True,
             )
             no_prefix_rows = read_tsv(no_prefix_applied)
             self.assertEqual(no_prefix_rows[0]["status"], "filtered_role")
@@ -486,10 +476,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             out = root / "out.fa"
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -510,7 +499,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -557,10 +545,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -579,7 +566,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -626,10 +612,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -646,7 +631,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -680,10 +664,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -716,7 +699,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -771,10 +753,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -809,7 +790,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -871,10 +851,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -909,7 +888,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -967,10 +945,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1002,7 +979,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1064,10 +1040,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1103,7 +1078,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1161,10 +1135,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1198,7 +1171,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1276,10 +1248,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1313,7 +1284,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1391,10 +1361,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1430,7 +1399,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1514,10 +1482,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1551,7 +1518,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1634,10 +1600,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1654,7 +1619,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1700,10 +1664,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1720,7 +1683,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1754,10 +1716,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1782,7 +1743,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1827,10 +1787,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1855,7 +1814,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1891,10 +1849,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -1925,7 +1882,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -1975,10 +1931,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2005,7 +1960,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2048,10 +2002,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2078,7 +2031,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2114,10 +2066,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2146,7 +2097,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2186,10 +2136,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2218,7 +2167,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2264,10 +2212,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2294,7 +2241,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2334,10 +2280,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2366,7 +2311,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2416,10 +2360,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2449,7 +2392,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2489,10 +2431,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2519,7 +2460,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2569,10 +2509,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2599,7 +2538,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2647,10 +2585,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2679,7 +2616,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2725,10 +2661,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2755,7 +2690,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2799,10 +2733,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2833,7 +2766,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2896,10 +2828,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2930,7 +2861,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -2968,10 +2898,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -2994,7 +2923,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3047,10 +2975,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3073,7 +3000,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3113,10 +3039,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3141,7 +3066,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3196,10 +3120,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3224,7 +3147,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3267,10 +3189,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3287,7 +3208,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3338,10 +3258,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3371,7 +3290,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3429,10 +3347,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3449,7 +3366,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3488,10 +3404,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3510,7 +3425,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3566,10 +3480,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3586,7 +3499,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3621,10 +3533,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3648,7 +3559,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3694,10 +3604,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -3729,7 +3638,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -3785,8 +3693,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "rec1\t+\tright\tGG\t2\t2\t2\t0\t0\t2\t4\n"
             )
             base_cmd = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--terminal-extensions",
@@ -3813,7 +3719,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             default_out = root / "default.fa"
             default_applied = root / "default.applied.tsv"
             default_summary = root / "default.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--out",
@@ -3823,7 +3730,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(default_summary),
                 ],
-                check=True,
             )
             default_rows = read_tsv(default_applied)
             self.assertEqual(default_rows[0]["status"], "filtered_support")
@@ -3832,7 +3738,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             bounded_out = root / "bounded.fa"
             bounded_applied = root / "bounded.applied.tsv"
             bounded_summary = root / "bounded.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--max-exact-closed-read-kmer-safe-mate-confirmed-support",
@@ -3844,7 +3751,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(bounded_summary),
                 ],
-                check=True,
             )
 
             bounded_rows = read_tsv(bounded_applied)
@@ -3889,8 +3795,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "rec1\t+\tright\tTT\t2\t4\t1\t0\t1\t0\t1\t4\n"
             )
             base_cmd = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--terminal-extensions",
@@ -3923,7 +3827,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             strict_out = root / "strict.fa"
             strict_applied = root / "strict.applied.tsv"
             strict_summary = root / "strict.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--out",
@@ -3933,7 +3838,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(strict_summary),
                 ],
-                check=True,
             )
             strict_rows = read_tsv(strict_applied)
             self.assertEqual(strict_rows[0]["status"], "filtered_support")
@@ -3945,7 +3849,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             capped_out = root / "capped.fa"
             capped_applied = root / "capped.applied.tsv"
             capped_summary = root / "capped.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--allow-near-closed-read-kmer-safe-mate-confirmed-low-support",
@@ -3958,7 +3863,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(capped_summary),
                 ],
-                check=True,
             )
             capped_rows = read_tsv(capped_applied)
             self.assertEqual(capped_rows[0]["status"], "filtered_support")
@@ -3966,7 +3870,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             bypass_out = root / "bypass.fa"
             bypass_applied = root / "bypass.applied.tsv"
             bypass_summary = root / "bypass.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--allow-near-closed-read-kmer-safe-mate-confirmed-low-support",
@@ -3979,7 +3884,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(bypass_summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(bypass_applied)
@@ -4027,8 +3931,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "rec1\t+\tright\tGGTT\t4\t2\t2\t0\t0\t2\t4\n"
             )
             base_cmd = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--terminal-extensions",
@@ -4057,7 +3959,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             default_out = root / "default.fa"
             default_applied = root / "default.applied.tsv"
             default_summary = root / "default.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--out",
@@ -4067,7 +3970,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(default_summary),
                 ],
-                check=True,
             )
             default_rows = read_tsv(default_applied)
             self.assertEqual(default_rows[0]["status"], "filtered_support")
@@ -4082,7 +3984,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             bounded_out = root / "bounded.fa"
             bounded_applied = root / "bounded.applied.tsv"
             bounded_summary = root / "bounded.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
@@ -4094,7 +3997,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(bounded_summary),
                 ],
-                check=True,
             )
 
             bounded_rows = read_tsv(bounded_applied)
@@ -4144,10 +4046,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4179,7 +4080,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4218,10 +4118,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4251,7 +4150,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4283,10 +4181,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4310,7 +4207,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4345,10 +4241,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4369,7 +4264,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4397,10 +4291,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4413,7 +4306,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             records = read_fasta(out)
@@ -4445,10 +4337,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4460,7 +4351,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             self.assertEqual(read_tsv(applied)[0]["status"], "existing_sequence")
@@ -4490,10 +4380,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4508,7 +4397,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             applied_row = read_tsv(applied)[0]
@@ -4547,10 +4435,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4562,7 +4449,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             records = read_fasta(out)
@@ -4597,10 +4483,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4614,7 +4499,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4646,10 +4530,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4663,7 +4546,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4699,10 +4581,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4718,7 +4599,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = {row["candidate_id"]: row for row in read_tsv(applied)}
@@ -4753,10 +4633,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4772,7 +4651,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4819,10 +4697,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -4835,7 +4712,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -4883,8 +4759,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             reads.write_text(">read1\nCCCCTT\n")
 
             base_cmd = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--terminal-extensions",
@@ -4906,7 +4780,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             strict_out = root / "strict.fa"
             strict_applied = root / "strict.applied.tsv"
             strict_summary = root / "strict.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--out",
@@ -4916,7 +4791,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(strict_summary),
                 ],
-                check=True,
             )
             strict_rows = read_tsv(strict_applied)
             self.assertEqual(
@@ -4931,7 +4805,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             shared_out = root / "shared.fa"
             shared_applied = root / "shared.applied.tsv"
             shared_summary = root / "shared.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--allow-same-gene-exact-closed-materialized-terminal-source",
@@ -4942,7 +4817,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(shared_summary),
                 ],
-                check=True,
             )
 
             shared_rows = read_tsv(shared_applied)
@@ -4990,8 +4864,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             reads.write_text(">read1\nCCCCTT\n")
 
             base_cmd = [
-                sys.executable,
-                str(SCRIPT),
                 "--component-fasta",
                 str(component),
                 "--terminal-extensions",
@@ -5017,7 +4889,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             strict_out = root / "strict.fa"
             strict_applied = root / "strict.applied.tsv"
             strict_summary = root / "strict.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--out",
@@ -5027,7 +4900,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(strict_summary),
                 ],
-                check=True,
             )
             strict_rows = read_tsv(strict_applied)
             self.assertEqual(
@@ -5042,7 +4914,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             capped_out = root / "capped.fa"
             capped_applied = root / "capped.applied.tsv"
             capped_summary = root / "capped.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--allow-same-gene-near-closed-materialized-terminal-source",
@@ -5055,7 +4928,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(capped_summary),
                 ],
-                check=True,
             )
             capped_rows = read_tsv(capped_applied)
             self.assertEqual(
@@ -5066,7 +4938,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             shared_out = root / "shared.fa"
             shared_applied = root / "shared.applied.tsv"
             shared_summary = root / "shared.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 base_cmd
                 + [
                     "--allow-same-gene-near-closed-materialized-terminal-source",
@@ -5079,7 +4952,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(shared_summary),
                 ],
-                check=True,
             )
 
             shared_rows = read_tsv(shared_applied)
@@ -5131,10 +5003,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5148,7 +5019,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5182,10 +5052,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5199,7 +5068,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5233,10 +5101,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5250,7 +5117,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5286,10 +5152,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5303,7 +5168,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5336,10 +5200,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5355,7 +5218,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5394,10 +5256,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5410,7 +5271,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             records = read_fasta(out)
@@ -5449,10 +5309,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             matching_out = root / "matching.fa"
             matching_applied = root / "matching.applied.tsv"
             matching_summary = root / "matching.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5474,7 +5333,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(matching_summary),
                 ],
-                check=True,
             )
 
             records = read_fasta(matching_out)
@@ -5496,10 +5354,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             mismatch_out = root / "mismatch.fa"
             mismatch_applied = root / "mismatch.applied.tsv"
             mismatch_summary = root / "mismatch.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5521,7 +5378,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(mismatch_summary),
                 ],
-                check=True,
             )
 
             records = read_fasta(mismatch_out)
@@ -5538,10 +5394,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             preserved_out = root / "preserved.fa"
             preserved_applied = root / "preserved.applied.tsv"
             preserved_summary = root / "preserved.summary.tsv"
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5565,7 +5420,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(preserved_summary),
                 ],
-                check=True,
             )
 
             records = read_fasta(preserved_out)
@@ -5603,10 +5457,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             out = root / "out.fa"
             applied = root / "applied.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5618,7 +5471,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(root / "summary.tsv"),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5644,10 +5496,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5665,7 +5516,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5706,10 +5556,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--materialization-preset",
                     "near-full-gap75-selected",
                     "--component-fasta",
@@ -5725,7 +5574,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5779,10 +5627,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--materialization-preset",
                     "near-full-gap75-branch-prefix35-selected",
                     "--component-fasta",
@@ -5798,7 +5645,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5840,10 +5686,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--materialization-preset",
                     "near-full-gap75-branch-prefix35-selected",
                     "--component-fasta",
@@ -5859,7 +5704,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5895,10 +5739,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5920,7 +5763,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -5963,10 +5805,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -5982,7 +5823,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6021,10 +5861,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6041,7 +5880,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6076,10 +5914,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6103,7 +5940,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6138,10 +5974,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6156,7 +5991,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6190,10 +6024,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6211,7 +6044,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6247,10 +6079,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6268,7 +6099,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6301,10 +6131,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6322,7 +6151,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             rows = read_tsv(applied)
@@ -6359,10 +6187,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6379,7 +6206,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGG")
@@ -6410,10 +6236,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6429,7 +6254,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             applied_row = read_tsv(applied)[0]
@@ -6458,10 +6282,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6486,7 +6309,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             applied_row = read_tsv(applied)[0]
@@ -6525,10 +6347,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6553,7 +6374,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             applied_row = read_tsv(applied)[0]
@@ -6590,10 +6410,9 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             applied = root / "applied.tsv"
             summary = root / "summary.tsv"
 
-            subprocess.run(
+            run_main(
+                SCRIPT,
                 [
-                    sys.executable,
-                    str(SCRIPT),
                     "--component-fasta",
                     str(component),
                     "--terminal-extensions",
@@ -6623,7 +6442,6 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--summary-out",
                     str(summary),
                 ],
-                check=True,
             )
 
             applied_row = read_tsv(applied)[0]
