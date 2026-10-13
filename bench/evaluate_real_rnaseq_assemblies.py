@@ -20,12 +20,22 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Iterable, Iterator, TextIO
 
 
-EVALUATION_SCHEMA_VERSION = 2
+EVALUATION_SCHEMA_VERSION = 4
+REFERENCE_ALIGNMENT_OPTIONS = ("-x", "asm5", "-c", "--secondary=yes", "-N", "20")
+GENOME_ALIGNMENT_PRESET = "splice:hq"
+GENOME_INDEX_OPTIONS = ("-x", GENOME_ALIGNMENT_PRESET, "-d")
+# De novo assemblies can emit either orientation of a transcript, including
+# canonical sequence/RC representatives. A forward-only assumption distorts
+# splice junction coordinates for reverse-complemented records.
+GENOME_ALIGNMENT_OPTIONS = (
+    "-x", GENOME_ALIGNMENT_PRESET, "-u", "b", "-C5", "-c", "--secondary=yes", "-N", "20"
+)
 
 
 def main() -> int:
@@ -93,13 +103,16 @@ def main() -> int:
     annotated_junctions, junctions_by_transcript = read_annotated_junctions(
         args.reference_gtf
     )
-    genome_digest = str(input_manifest["reference_genome"]["sha256"])
-    genome_index = work_dir / f"genome.{genome_digest[:16]}.mmi"
+    genome_index = work_dir / f"genome.{genome_index_signature(input_manifest)}.mmi"
     if not args.skip_chimera and not genome_index.exists():
-        run_checked(
-            [args.minimap2, "-d", str(genome_index), str(args.reference_genome.resolve())],
-            logs_dir / "minimap2-genome-index.log",
-        )
+        # A failed builder must not publish a partial index for the next run.
+        with tempfile.TemporaryDirectory(prefix=genome_index.name + ".", dir=work_dir) as temporary:
+            unpublished = Path(temporary) / "genome.mmi"
+            run_checked(
+                [args.minimap2, *GENOME_INDEX_OPTIONS, str(unpublished), str(args.reference_genome.resolve())],
+                logs_dir / "minimap2-genome-index.log",
+            )
+            unpublished.replace(genome_index)
 
     output_path = metrics_dir / "assembly_quality.tsv"
     existing = read_rows(output_path)
@@ -130,12 +143,7 @@ def main() -> int:
             run_to_file(
                 [
                     args.minimap2,
-                    "-x",
-                    "asm5",
-                    "-c",
-                    "--secondary=yes",
-                    "-N",
-                    "20",
+                    *REFERENCE_ALIGNMENT_OPTIONS,
                     "-t",
                     str(max(1, args.threads)),
                     str(args.reference_cdna.resolve()),
@@ -157,14 +165,7 @@ def main() -> int:
             run_to_file(
                 [
                     args.minimap2,
-                    "-x",
-                    "splice:hq",
-                    "-uf",
-                    "-C5",
-                    "-c",
-                    "--secondary=yes",
-                    "-N",
-                    "20",
+                    *GENOME_ALIGNMENT_OPTIONS,
                     "-t",
                     str(max(1, args.threads)),
                     str(genome_index),
@@ -258,12 +259,19 @@ def executable_manifest(command: str) -> dict[str, object]:
         "path": str(resolved),
         "size": stat.st_size,
         "mtime_ns": stat.st_mtime_ns,
+        "sha256": sha256_file(resolved),
     }
 
 
 def evaluation_input_manifest(args: argparse.Namespace) -> dict[str, object]:
     return {
         "evaluation_schema_version": EVALUATION_SCHEMA_VERSION,
+        "alignment_parameters": {
+            "reference": list(REFERENCE_ALIGNMENT_OPTIONS),
+            "genome_index": list(GENOME_INDEX_OPTIONS),
+            "genome": list(GENOME_ALIGNMENT_OPTIONS),
+            "remap": ["-k", "1"],
+        },
         "left": file_manifest(args.left),
         "right": file_manifest(args.right),
         "reference_cdna": file_manifest(args.reference_cdna),
@@ -282,6 +290,15 @@ def evaluation_input_manifest(args: argparse.Namespace) -> dict[str, object]:
 def manifest_signature(manifest: dict[str, object]) -> str:
     serialized = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def genome_index_signature(manifest: dict[str, object]) -> str:
+    """Bind index bytes to the full genome SHA, builder/version identity and options."""
+    return manifest_signature({
+        "genome_sha256": manifest["reference_genome"]["sha256"],
+        "builder": manifest["minimap2"],
+        "index_options": manifest["alignment_parameters"]["genome_index"],
+    })
 
 
 def cached_row_matches(
@@ -833,7 +850,7 @@ def metric_definitions() -> dict[str, object]:
         "bidirectional_90_recall": "Stricter fusion-aware recovery: one >=95%-identity alignment must cover >=90% of both the reference transcript and the assembly sequence.",
         "longest_per_gene": "Each assembly sequence is assigned to its best >=50% reciprocal-quality cDNA alignment; the longest sequence per assigned reference gene is retained for count and N50.",
         "chimera_candidate": "Assembly sequence with two >=95%-identity, MAPQ>=5, mostly non-overlapping query alignments to different chromosomes/strands or loci >100 kb apart.",
-        "splice_junction": "Distinct introns from >=95%-identity, MAPQ>=5 minimap2 spliced alignments; precision is the annotated fraction and recall is recovery of annotation or TPM>=1-transcript junctions.",
+        "splice_junction": "Distinct introns from >=95%-identity, MAPQ>=5 minimap2 spliced alignments considering both transcript orientations; precision is the annotated fraction and recall is recovery of annotation or TPM>=1-transcript junctions.",
         "remap": "Bowtie2 -k 1 paired mapping; mate, any-mate-pair, both-mates-pair, SAM proper-pair, and fragment-explanation rates are calculated from primary SAM flags.",
     }
 

@@ -2,6 +2,7 @@ mod active_regions;
 mod correction;
 mod fragment_validation;
 mod local_repair;
+mod weak_tip_support;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{create_dir_all, remove_file, rename, File, OpenOptions};
@@ -422,11 +423,26 @@ pub struct PrimaryEvidenceCorrectionConfig {
 }
 
 /// Resolve exact internal gaps only in low-k short-read rescue evidence.
-/// This uses the raw read view and never supplies a correction overlay.
+/// The default view is raw; `RecoveryRefinementConfig::correct_low_k_evidence`
+/// explicitly overlays the graph-count correction model before gap resolution.
 #[derive(Debug, Default, Clone)]
 pub struct LowKThreadGapConfig {
     pub resolve: bool,
     pub max_walk_states: Option<usize>,
+}
+
+/// Experimental recovery controls kept separate from the existing `Config`.
+#[derive(Debug, Default, Clone)]
+pub struct RecoveryRefinementConfig {
+    /// Preserve observed branch context through nomination and flow admission.
+    pub preserve_phase_origins: bool,
+    /// Research-only retention of weak-tip nodes with additional raw pair/context evidence.
+    /// Local support does not certify downstream path quality or a complete fragment.
+    pub protect_fragment_supported_weak_tips: bool,
+    /// Observe the same weak-tip support predicate without applying protection.
+    pub weak_tip_audit: Option<PathBuf>,
+    /// Thread low-k short reads with the same correction model used to count them.
+    pub correct_low_k_evidence: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -557,7 +573,35 @@ pub fn run_with_low_k_threading_refinements(
     primary_evidence: PrimaryEvidenceCorrectionConfig,
     low_k_threading: LowKThreadGapConfig,
 ) -> Result<RunStats> {
+    run_with_recovery_refinements(
+        config,
+        repair,
+        fragment_validation,
+        threading,
+        primary_evidence,
+        low_k_threading,
+        RecoveryRefinementConfig::default(),
+    )
+}
+
+/// Opt-in context-preserving recovery. All earlier entrypoints retain their
+/// signatures and default output behavior.
+pub fn run_with_recovery_refinements(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+    threading: ThreadGapConfig,
+    primary_evidence: PrimaryEvidenceCorrectionConfig,
+    low_k_threading: LowKThreadGapConfig,
+    recovery: RecoveryRefinementConfig,
+) -> Result<RunStats> {
     config.validate()?;
+    validate_recovery_refinements(&config, &repair, &fragment_validation, &recovery)?;
+    if recovery.preserve_phase_origins
+        && (!config.whole_path_witness || !config.component_flow || config.max_path_variants < 2)
+    {
+        bail!("phase-origin preservation requires whole-path witnesses, component flow, and multiple path variants");
+    }
     validate_local_repair_config(&config, &repair)?;
     validate_fragment_validation_config(&config, &repair, &fragment_validation)?;
     let thread_gap_options = validate_thread_gap_config(&threading)?;
@@ -568,6 +612,7 @@ pub fn run_with_low_k_threading_refinements(
     let mut thread_gap_run = ThreadGapRun::default();
     let mut low_k_thread_gap_run = ThreadGapRun::default();
     let mut primary_evidence_run = PrimaryEvidenceCorrectionRun::default();
+    let mut low_k_evidence_run = PrimaryEvidenceCorrectionRun::default();
     let mut repair_run = LocalRepairRun::default();
     let mut fragment_run = FragmentValidationRun::default();
     let started = Instant::now();
@@ -690,6 +735,7 @@ pub fn run_with_low_k_threading_refinements(
     let mut correction_mercy_reads = 0_u64;
     let mut correction_index_bytes = 0_usize;
     let mut correction_solid = None;
+    let mut low_k_evidence_solid = None;
     let mut effective_min_count = config.min_count;
     let mut adaptive_filtered_kmers = 0_usize;
     let mut adaptive_probe_corrected_reads = 0_u64;
@@ -719,6 +765,9 @@ pub fn run_with_low_k_threading_refinements(
         count_low_correction_finish_ms = low_pass.finish_ms;
         temporary_bytes = temporary_bytes.saturating_add(low_pass.spectrum.temporary_bytes);
         accumulated_spectrum = Some(low_pass.spectrum);
+        if recovery.correct_low_k_evidence {
+            low_k_evidence_solid = Some(low_solid);
+        }
     }
     if config.spectral_correction {
         let mut solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
@@ -860,8 +909,63 @@ pub fn run_with_low_k_threading_refinements(
         repair_run.weak_tip_snapshot_ms = snapshot_started.elapsed().as_millis();
     }
     let graph_weak_tip_started = Instant::now();
-    let weak_tip_stats = graph.prune_weak_tips(graph_options, config.max_weak_tip_kmers);
+    let weak_tip_support_audit =
+        if recovery.protect_fragment_supported_weak_tips || recovery.weak_tip_audit.is_some() {
+            let mut store = PairStore::open(
+                config
+                    .read_store
+                    .as_ref()
+                    .expect("validated weak-tip store"),
+            )?;
+            let audit = weak_tip_support::audit_weak_tip_support(
+                &graph,
+                graph_options,
+                config.max_weak_tip_kmers,
+                &mut store,
+                weak_tip_support::WeakTipSupportOptions {
+                    max_context_bases: config.max_pair_fragment_bases,
+                    max_fragment_bases: config.max_pair_fragment_bases,
+                    min_base_quality: config.rescue_min_mean_quality.max(30),
+                    revcomp_left: config.revcomp_left,
+                    ..Default::default()
+                },
+            )?;
+            if let Some(path) = &recovery.weak_tip_audit {
+                write_diagnostic_atomic(path, "weak-tip-support", |writer| {
+                    weak_tip_support::write_weak_tip_support_audit(writer, &audit)
+                })?;
+            }
+            Some(audit)
+        } else {
+            None
+        };
+    let weak_tip_stats = if recovery.protect_fragment_supported_weak_tips {
+        graph.prune_weak_tips_with_protected_keys(
+            graph_options,
+            config.max_weak_tip_kmers,
+            &weak_tip_support_audit
+                .as_ref()
+                .expect("completed weak-tip audit")
+                .protected_keys,
+        )
+    } else {
+        graph.prune_weak_tips(graph_options, config.max_weak_tip_kmers)
+    };
     let graph_weak_tip_ms = graph_weak_tip_started.elapsed().as_millis();
+    // Release audit rows now. Keep the small applied-key set through optional
+    // graph repair so newly appended endpoint aliases also receive the guard.
+    let (weak_tip_support_stats, protected_weak_keys) = weak_tip_support_audit
+        .map(|audit| {
+            (
+                Some(audit.stats),
+                if recovery.protect_fragment_supported_weak_tips {
+                    audit.protected_keys
+                } else {
+                    HashSet::new()
+                },
+            )
+        })
+        .unwrap_or_default();
     let mut observed_edge_index_bytes = 0;
     let mut observed_edge_stats = ObservedEdgePruneStats::default();
     let mut observed_edge_ms = 0;
@@ -907,6 +1011,18 @@ pub fn run_with_low_k_threading_refinements(
     // the primary graph first so count entries and the DBG do not remain live
     // throughout low-k candidate generation, selection, and abundance fitting.
     let multi_k_rescue_started = Instant::now();
+    let low_k_evidence_index_bytes = low_k_evidence_solid
+        .as_ref()
+        .map_or(0, ExactKmerSet::memory_bytes);
+    let low_k_evidence_model =
+        low_k_evidence_solid
+            .as_ref()
+            .map(|solid| PrimaryEvidenceCorrectionModel {
+                solid,
+                min_gain: config.correction_min_gain,
+                min_solid_windows: config.correction_min_solid_windows,
+                reverse_right_for_count: config.revcomp_right,
+            });
     let low_k_rescue = low_unitig_graph
         .as_ref()
         .map(|graph| {
@@ -916,6 +1032,8 @@ pub fn run_with_low_k_threading_refinements(
                 config.accumulated_low_k,
                 low_k_thread_gap_options,
                 &mut low_k_thread_gap_run,
+                low_k_evidence_model,
+                &mut low_k_evidence_run,
                 RescueTerminalPolicy::LowKMerge,
             )
         })
@@ -924,6 +1042,7 @@ pub fn run_with_low_k_threading_refinements(
         write_gfa_atomic(path, graph, config.accumulated_low_k)?;
     }
     drop(low_unitig_graph);
+    drop(low_k_evidence_solid);
     let multi_k_rescue_ms = multi_k_rescue_started.elapsed().as_millis();
     let graph_ms = graph_started.elapsed().as_millis();
     let graph_other_ms = [
@@ -999,6 +1118,11 @@ pub fn run_with_low_k_threading_refinements(
             repair_run.apply_ms = apply_started.elapsed().as_millis();
         }
     }
+    // A repair bridge repeats its endpoint k-mers in a new unitig. Project
+    // retained keys only after topology changes so those aliases are guarded.
+    let protected_weak_unitigs =
+        unitigs_containing_keys(&unitig_graph, config.k, &protected_weak_keys);
+    drop(protected_weak_keys);
     let repair_elapsed_ms = if repair.audit.is_some() {
         repair_started.elapsed().as_millis()
     } else {
@@ -1136,36 +1260,44 @@ pub fn run_with_low_k_threading_refinements(
     let bcec_audit_ms = bcec_audit_observe_ms.saturating_add(bcec_audit_finalize_ms);
 
     let inference_started = Instant::now();
-    let mut inference = infer(
-        &unitig_graph,
-        &evidence,
-        config.k,
-        InferOptions {
-            threads: config.threads,
-            min_len: config.min_len,
-            dominant_edge_min_support: config.dominant_edge_min_support,
-            dominant_edge_ratio: config.dominant_edge_ratio,
-            coverage_fallback_min: config.coverage_fallback_min,
-            coverage_fallback_ratio: config.coverage_fallback_ratio,
-            max_extension_unitigs: config.max_extension_unitigs,
-            max_path_variants: config.max_path_variants,
-            whole_path_witness: config.whole_path_witness,
-            ambiguous_pair_max_hops: config.max_pair_bridge_hops,
-            ambiguous_pair_max_bases: config.max_pair_bridge_bases,
-            component_flow: config.component_flow,
-            component_flow_min_coverage: config.component_flow_min_coverage,
-            component_flow_max_paths: config.component_flow_max_paths,
-            component_flow_max_non_dominant: config.component_flow_max_non_dominant,
-            component_flow_max_unsupported: config.component_flow_max_unsupported,
-            joint_path_cover: config.joint_path_cover,
-            joint_path_cover_min_unique_support: config.joint_path_cover_min_unique_support,
-            competitive_prune_min_abundance: config
-                .fragment_competitive_prune
-                .then_some(config.fragment_prune_min_abundance)
-                .unwrap_or(0.0),
-            ..InferOptions::default()
-        },
-    )?;
+    let primary_infer_options = InferOptions {
+        threads: config.threads,
+        min_len: config.min_len,
+        dominant_edge_min_support: config.dominant_edge_min_support,
+        dominant_edge_ratio: config.dominant_edge_ratio,
+        coverage_fallback_min: config.coverage_fallback_min,
+        coverage_fallback_ratio: config.coverage_fallback_ratio,
+        max_extension_unitigs: config.max_extension_unitigs,
+        max_path_variants: config.max_path_variants,
+        whole_path_witness: config.whole_path_witness,
+        ambiguous_pair_max_hops: config.max_pair_bridge_hops,
+        ambiguous_pair_max_bases: config.max_pair_bridge_bases,
+        component_flow: config.component_flow,
+        component_flow_min_coverage: config.component_flow_min_coverage,
+        component_flow_max_paths: config.component_flow_max_paths,
+        component_flow_max_non_dominant: config.component_flow_max_non_dominant,
+        component_flow_max_unsupported: config.component_flow_max_unsupported,
+        joint_path_cover: config.joint_path_cover,
+        joint_path_cover_min_unique_support: config.joint_path_cover_min_unique_support,
+        competitive_prune_min_abundance: config
+            .fragment_competitive_prune
+            .then_some(config.fragment_prune_min_abundance)
+            .unwrap_or(0.0),
+        ..InferOptions::default()
+    };
+    let mut inference = if recovery.preserve_phase_origins || !protected_weak_unitigs.is_empty() {
+        mintx_infer::infer_with_recovery_guard(
+            &unitig_graph,
+            &evidence,
+            config.k,
+            primary_infer_options,
+            recovery.preserve_phase_origins,
+            &protected_weak_unitigs,
+            config.max_pair_fragment_bases,
+        )?
+    } else {
+        infer(&unitig_graph, &evidence, config.k, primary_infer_options)?
+    };
     let multi_k_rescue_evidence_classes = low_k_rescue
         .as_ref()
         .map(|rescue| rescue.evidence_classes)
@@ -1459,6 +1591,14 @@ pub fn run_with_low_k_threading_refinements(
             primary_evidence.apply.then_some(&primary_evidence_run),
             low_k_thread_gap_options,
             &low_k_thread_gap_run,
+            recovery.preserve_phase_origins,
+            recovery.protect_fragment_supported_weak_tips,
+            weak_tip_support_stats.as_ref(),
+            protected_weak_unitigs.len(),
+            recovery
+                .correct_low_k_evidence
+                .then_some(&low_k_evidence_run),
+            low_k_evidence_index_bytes,
         )?;
         stats.total_ms = started.elapsed().as_millis();
     }
@@ -1620,6 +1760,21 @@ enum RescueTerminalPolicy {
     All,
 }
 
+fn unitigs_containing_keys(graph: &UnitigGraph, k: usize, keys: &HashSet<u128>) -> HashSet<usize> {
+    if keys.is_empty() {
+        return HashSet::new();
+    }
+    (0..graph.store.len())
+        .filter(|&id| {
+            let mut found = false;
+            for_each_canonical_kmer(&graph.store.sequence(id, true), k, |_, key| {
+                found |= keys.contains(&key.bits);
+            });
+            found
+        })
+        .collect()
+}
+
 // Match the original per-iteration addition, including floating-point rounding.
 // Unknown confidence contracts remain eligible rather than being pruned.
 fn terminal_confidence_upper(confidence: f64, iterations: usize) -> Option<f64> {
@@ -1668,10 +1823,19 @@ fn build_low_k_rescue(
     k: usize,
     thread_gap_options: Option<ThreadGapOptions>,
     thread_gap_run: &mut ThreadGapRun,
+    correction_model: Option<PrimaryEvidenceCorrectionModel<'_>>,
+    correction_run: &mut PrimaryEvidenceCorrectionRun,
     terminal_policy: RescueTerminalPolicy,
 ) -> Result<LowKRescueBuild> {
-    let evidence =
-        thread_low_k_rescue_evidence(config, graph, k, thread_gap_options, thread_gap_run)?;
+    let evidence = thread_low_k_rescue_evidence_with_model(
+        config,
+        graph,
+        k,
+        thread_gap_options,
+        thread_gap_run,
+        correction_model,
+        correction_run,
+    )?;
     let evidence_classes = evidence.classes.len();
     let mut inference = infer(
         graph,
@@ -1729,6 +1893,7 @@ fn build_low_k_rescue(
     })
 }
 
+#[cfg(test)]
 fn thread_low_k_rescue_evidence(
     config: &Config,
     graph: &UnitigGraph,
@@ -1736,11 +1901,32 @@ fn thread_low_k_rescue_evidence(
     thread_gap_options: Option<ThreadGapOptions>,
     thread_gap_run: &mut ThreadGapRun,
 ) -> Result<EvidenceHypergraph> {
+    thread_low_k_rescue_evidence_with_model(
+        config,
+        graph,
+        k,
+        thread_gap_options,
+        thread_gap_run,
+        None,
+        &mut PrimaryEvidenceCorrectionRun::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn thread_low_k_rescue_evidence_with_model(
+    config: &Config,
+    graph: &UnitigGraph,
+    k: usize,
+    thread_gap_options: Option<ThreadGapOptions>,
+    thread_gap_run: &mut ThreadGapRun,
+    correction_model: Option<PrimaryEvidenceCorrectionModel<'_>>,
+    correction_run: &mut PrimaryEvidenceCorrectionRun,
+) -> Result<EvidenceHypergraph> {
     let placement_index = PlacementIndex::build(graph, k);
     let mut evidence = EvidenceHypergraph::default();
     evidence.capture_ambiguous_pair_links = config.component_flow && config.max_path_variants > 1;
     if let Some(right) = &config.right {
-        if let Some(options) = thread_gap_options {
+        if thread_gap_options.is_some() || correction_model.is_some() {
             thread_pairs_with_store_models(
                 &config.left,
                 right,
@@ -1756,10 +1942,10 @@ fn thread_low_k_rescue_evidence(
                 &mut evidence,
                 None,
                 &mut 0,
-                Some(options),
+                thread_gap_options,
                 thread_gap_run,
-                None,
-                &mut PrimaryEvidenceCorrectionRun::default(),
+                correction_model,
+                correction_run,
             )?;
         } else {
             thread_pairs(
@@ -1787,8 +1973,8 @@ fn thread_low_k_rescue_evidence(
             &mut evidence,
             thread_gap_options,
             thread_gap_run,
-            None,
-            &mut PrimaryEvidenceCorrectionRun::default(),
+            correction_model,
+            correction_run,
         )?;
     }
     for path in &config.long_reads {
@@ -1822,6 +2008,8 @@ fn build_adaptive_high_k(
         k,
         None,
         &mut ThreadGapRun::default(),
+        None,
+        &mut PrimaryEvidenceCorrectionRun::default(),
         RescueTerminalPolicy::All,
     )?;
     Ok(AdaptiveHighKBuild {
@@ -4259,10 +4447,130 @@ fn write_report(
     primary_evidence_run: Option<&PrimaryEvidenceCorrectionRun>,
     low_k_thread_gap_options: Option<ThreadGapOptions>,
     low_k_thread_gap_run: &ThreadGapRun,
+    phase_origin_preservation: bool,
+    weak_tip_protection: bool,
+    weak_tip_support_stats: Option<&weak_tip_support::WeakTipSupportStats>,
+    guarded_weak_unitigs: usize,
+    low_k_evidence_run: Option<&PrimaryEvidenceCorrectionRun>,
+    low_k_evidence_index_bytes: usize,
 ) -> Result<()> {
     ensure_parent(path)?;
     let mut writer = BufWriter::new(File::create(path)?);
     writeln!(writer, "engine\tv2")?;
+    if let Some(correction) = low_k_evidence_run {
+        writeln!(
+            writer,
+            "low_k_evidence_correction\tgraph_count_two_anchor_model"
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_correction_scope\tlow_k_short_read_rescue_only"
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_correction_k\t{}",
+            config.accumulated_low_k
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_correction_index_bytes\t{low_k_evidence_index_bytes}"
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_correction_reads\t{}",
+            correction.reads
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_correction_bases\t{}",
+            correction.bases
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_corrected_reads\t{}",
+            correction.corrected_reads
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_corrected_bases\t{}",
+            correction.corrected_bases
+        )?;
+        writeln!(
+            writer,
+            "low_k_evidence_correction_is_raw_fragment_certificate\tfalse"
+        )?;
+    }
+    if phase_origin_preservation {
+        writeln!(writer, "phase_origin_preservation\ttrue")?;
+        writeln!(writer, "phase_origin_preservation_scope\tprimary_inference")?;
+        writeln!(writer, "phase_origin_selection_scope\tpath_nomination_only")?;
+        writeln!(
+            writer,
+            "phase_origin_coherence\tall_nearest_merge_fork_and_adjacent_informative_edges"
+        )?;
+        writeln!(
+            writer,
+            "phase_origin_max_pair_fragment_bases\t{}",
+            config.max_pair_fragment_bases
+        )?;
+        writeln!(
+            writer,
+            "phase_origin_votes_are_raw_fragment_certificates\tfalse"
+        )?;
+    }
+    if let Some(tips) = weak_tip_support_stats {
+        writeln!(
+            writer,
+            "weak_tip_fragment_protection\t{weak_tip_protection}"
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_scope\tlocal_raw_pair_retention_only"
+        )?;
+        writeln!(writer, "weak_tip_support_is_full_path_certificate\tfalse")?;
+        if weak_tip_protection {
+            writeln!(
+                writer,
+                "weak_tip_path_guard\tdirectly_supported_ambiguity_on_protected_unitigs"
+            )?;
+            writeln!(writer, "weak_tip_guarded_unitigs\t{guarded_weak_unitigs}")?;
+        }
+        writeln!(
+            writer,
+            "weak_tip_support_snapshot_regions\t{}",
+            tips.snapshot_regions
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_queried_regions\t{}",
+            tips.queried_regions
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_candidate_pair_refs\t{}",
+            tips.candidate_pair_refs
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_decoded_pages\t{}",
+            tips.decoded_pages
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_context_bases\t{}",
+            tips.context_bases
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_qualified_regions\t{}",
+            tips.protected_regions
+        )?;
+        writeln!(
+            writer,
+            "weak_tip_support_qualified_keys\t{}",
+            tips.protected_keys
+        )?;
+    }
     writeln!(writer, "k\t{}", config.k)?;
     writeln!(writer, "min_count\t{}", config.min_count)?;
     writeln!(writer, "effective_min_count\t{}", stats.effective_min_count)?;
@@ -5317,7 +5625,15 @@ fn write_report(
             "low_k_thread_gap_scope\tlow_k_short_read_rescue_evidence_only"
         )?;
         writeln!(writer, "low_k_thread_gap_input\traw_input_replay")?;
-        writeln!(writer, "low_k_thread_gap_read_view\traw_read_view")?;
+        writeln!(
+            writer,
+            "low_k_thread_gap_read_view\t{}",
+            if low_k_evidence_run.is_some() {
+                "graph_count_correction_overlay"
+            } else {
+                "raw_read_view"
+            }
+        )?;
         writeln!(writer, "low_k_thread_gap_k\t{}", config.accumulated_low_k)?;
         writeln!(
             writer,
@@ -5422,6 +5738,76 @@ fn validate_low_k_thread_gap_config(
             .unwrap_or(ThreadGapOptions::default().max_walk_states),
         ..ThreadGapOptions::default()
     }))
+}
+
+fn validate_recovery_refinements(
+    config: &Config,
+    repair: &LocalRepairConfig,
+    fragment: &FragmentValidationConfig,
+    recovery: &RecoveryRefinementConfig,
+) -> Result<()> {
+    if recovery.correct_low_k_evidence && (!config.multi_k_rescue || !config.spectral_correction) {
+        bail!("low-k evidence correction requires enabled multi-k rescue and spectral correction");
+    }
+    if recovery.protect_fragment_supported_weak_tips || recovery.weak_tip_audit.is_some() {
+        if config.read_store.is_none() || config.right.is_none() || config.max_weak_tip_kmers == 0 {
+            bail!("weak-tip support requires a paired read store and enabled weak-tip pruning");
+        }
+        if config.max_pair_fragment_bases < 2 * config.k {
+            bail!("weak-tip support requires a fragment/context bound of at least twice primary k");
+        }
+        if config.rescue_min_mean_quality > 60 {
+            bail!("weak-tip support minimum base quality must be at most 60");
+        }
+    }
+    if let Some(destination) = &recovery.weak_tip_audit {
+        let mut protected = vec![
+            ("left input".to_string(), config.left.clone()),
+            ("assembly output".to_string(), config.output.clone()),
+        ];
+        if let Some(path) = &config.right {
+            protected.push(("right input".to_string(), path.clone()));
+        }
+        protected.extend(
+            config
+                .long_reads
+                .iter()
+                .enumerate()
+                .map(|(index, path)| (format!("long-read input {}", index + 1), path.clone())),
+        );
+        for (name, path) in [
+            ("report output", config.report.as_ref()),
+            ("confidence output", config.confidence.as_ref()),
+            ("GFA output", config.gfa.as_ref()),
+            ("low-k GFA output", config.low_k_gfa.as_ref()),
+            ("BCEC audit output", config.bcec_audit.as_ref()),
+            ("active-region output", config.active_regions.as_ref()),
+            ("local-repair audit", repair.audit.as_ref()),
+            ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
+            ("fragment-validation audit", fragment.audit.as_ref()),
+        ] {
+            if let Some(path) = path {
+                protected.push((name.to_string(), path.clone()));
+            }
+        }
+        if let Some(prefix) = &config.tier_prefix {
+            protected.extend(
+                tier_output_paths(prefix)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, path)| (format!("tier output {index}"), path)),
+            );
+        }
+        validate_destination_aliases(destination, "weak-tip-support audit", protected)?;
+        if let Some(store) = &config.read_store {
+            validate_directory_destination_aliases(
+                store,
+                "read store",
+                vec![("weak-tip-support audit".to_string(), destination.clone())],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn validate_local_repair_config(config: &Config, repair: &LocalRepairConfig) -> Result<()> {
@@ -6115,6 +6501,351 @@ mod tests {
             paired_terminal_extension_rounds: 0,
             paired_terminal_extension_min_mate_kmers: 2,
         }
+    }
+
+    #[test]
+    fn weak_tip_recovery_requirements_fail_before_input_io() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-weak-tip-invalid-{}", std::process::id()));
+        let mut config = low_k_thread_test_config(&root);
+        config.max_weak_tip_kmers = 16;
+        let error = run_with_recovery_refinements(
+            config,
+            LocalRepairConfig::default(),
+            FragmentValidationConfig::default(),
+            ThreadGapConfig::default(),
+            PrimaryEvidenceCorrectionConfig::default(),
+            LowKThreadGapConfig::default(),
+            RecoveryRefinementConfig {
+                protect_fragment_supported_weak_tips: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("paired read store"), "{error}");
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn weak_tip_recovery_bounds_fail_before_input_io_for_audit_and_apply() {
+        for audit_only in [false, true] {
+            for invalid_quality in [false, true] {
+                let root = std::env::temp_dir().join(format!(
+                    "mintx-weak-tip-bounds-{}-{audit_only}-{invalid_quality}",
+                    std::process::id()
+                ));
+                let mut config = low_k_thread_test_config(&root);
+                config.right = Some(root.join("right.fq"));
+                config.read_store = Some(root.join("read-store"));
+                config.max_weak_tip_kmers = 16;
+                if invalid_quality {
+                    config.rescue_min_mean_quality = 61;
+                } else {
+                    config.max_pair_fragment_bases = 2 * config.k - 1;
+                }
+                let error = run_with_recovery_refinements(
+                    config,
+                    LocalRepairConfig::default(),
+                    FragmentValidationConfig::default(),
+                    ThreadGapConfig::default(),
+                    PrimaryEvidenceCorrectionConfig::default(),
+                    LowKThreadGapConfig::default(),
+                    RecoveryRefinementConfig {
+                        protect_fragment_supported_weak_tips: !audit_only,
+                        weak_tip_audit: audit_only.then(|| root.join("audit.tsv")),
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err();
+                let expected = if invalid_quality {
+                    "quality must be at most 60"
+                } else {
+                    "at least twice primary k"
+                };
+                assert!(error.to_string().contains(expected), "{error}");
+                assert!(
+                    !root.exists(),
+                    "invalid recovery created files before rejection"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn weak_tip_recovery_bounds_accept_exact_limits_without_changing_default_validation() {
+        let root = std::env::temp_dir().join("mintx-weak-tip-boundary-no-input");
+        let mut config = low_k_thread_test_config(&root);
+        config.right = Some(root.join("right.fq"));
+        config.read_store = Some(root.join("read-store"));
+        config.max_weak_tip_kmers = 16;
+        config.max_pair_fragment_bases = 2 * config.k;
+        for quality in [0, 30, 60] {
+            config.rescue_min_mean_quality = quality;
+            for audit_only in [false, true] {
+                validate_recovery_refinements(
+                    &config,
+                    &LocalRepairConfig::default(),
+                    &FragmentValidationConfig::default(),
+                    &RecoveryRefinementConfig {
+                        protect_fragment_supported_weak_tips: !audit_only,
+                        weak_tip_audit: audit_only.then(|| root.join("audit.tsv")),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
+        }
+        config.max_pair_fragment_bases = 1;
+        config.rescue_min_mean_quality = 93;
+        validate_recovery_refinements(
+            &config,
+            &LocalRepairConfig::default(),
+            &FragmentValidationConfig::default(),
+            &RecoveryRefinementConfig::default(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn weak_tip_guard_projection_includes_certified_repair_endpoint_aliases() {
+        let k = 27;
+        let left = low_k_thread_dna(90, 471);
+        let right = low_k_thread_dna(80, 812);
+        let counts = left
+            .windows(k)
+            .chain(right.windows(k))
+            .map(|word| (word, 5))
+            .collect::<Vec<_>>();
+        let spectrum = spectrum_from_counts(&counts, k);
+        let mut graph = UnitigGraph::build(
+            &BidirectedGraph::from_spectrum(&spectrum, k, GraphOptions::default()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(graph.store.len(), 2);
+        let oriented_sequence = |sequence: &[u8]| {
+            (0..graph.store.len())
+                .flat_map(|id| {
+                    [false, true].map(move |forward| mintx_cdbg::OrientedUnitig { id, forward })
+                })
+                .find(|node| graph.store.sequence(node.id, node.forward) == sequence)
+                .unwrap()
+        };
+        let from = oriented_sequence(&left);
+        let to = oriented_sequence(&right);
+        let mut protected = HashSet::new();
+        for_each_canonical_kmer(&left[left.len() - k..], k, |_, key| {
+            protected.insert(key.bits);
+        });
+        assert_eq!(
+            unitigs_containing_keys(&graph, k, &protected),
+            HashSet::from([from.id])
+        );
+        let mut sequence = left[left.len() - k..].to_vec();
+        sequence.extend_from_slice(b"AAG");
+        sequence.extend_from_slice(&right[..k]);
+        local_repair::apply_terminal_bridges(
+            &mut graph,
+            k,
+            &[local_repair::LocalBridge {
+                from,
+                to,
+                sequence,
+                pair_support: 3,
+                min_transition_support: 2,
+                mean_quality: 40.0,
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            unitigs_containing_keys(&graph, k, &protected),
+            HashSet::from([from.id, 2])
+        );
+        assert!(unitigs_containing_keys(&graph, k, &HashSet::new()).is_empty());
+        let mut reverse_protected = HashSet::new();
+        for_each_canonical_kmer(
+            &reverse_complement_sequence(&left[left.len() - k..]),
+            k,
+            |_, key| {
+                reverse_protected.insert(key.bits);
+            },
+        );
+        assert_eq!(protected, reverse_protected);
+        assert_eq!(
+            unitigs_containing_keys(&graph, k, &reverse_protected),
+            HashSet::from([from.id, 2])
+        );
+    }
+
+    #[test]
+    fn low_k_evidence_model_requires_both_graph_count_features() {
+        let root = std::env::temp_dir().join("mintx-low-view-no-input");
+        let mut config = low_k_thread_test_config(&root);
+        let controls = RecoveryRefinementConfig {
+            correct_low_k_evidence: true,
+            ..Default::default()
+        };
+        for (multi_k, correction) in [(false, false), (false, true), (true, false)] {
+            config.multi_k_rescue = multi_k;
+            config.spectral_correction = correction;
+            let error = validate_recovery_refinements(
+                &config,
+                &LocalRepairConfig::default(),
+                &FragmentValidationConfig::default(),
+                &controls,
+            )
+            .unwrap_err();
+            assert!(error
+                .to_string()
+                .contains("multi-k rescue and spectral correction"));
+        }
+        config.multi_k_rescue = true;
+        config.spectral_correction = true;
+        validate_recovery_refinements(
+            &config,
+            &LocalRepairConfig::default(),
+            &FragmentValidationConfig::default(),
+            &controls,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn low_k_corrected_short_views_match_count_truth_in_both_orientations_and_workers() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-low-view-model-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let truth = b"AACCGTTAGGCA";
+        let counts = truth.windows(5).map(|word| (word, 5)).collect::<Vec<_>>();
+        let spectrum = spectrum_from_counts(&counts, 5);
+        let solid = ExactKmerSet::from_spectrum(&spectrum, 5).unwrap();
+        let graph = UnitigGraph::build(
+            &BidirectedGraph::from_spectrum(&spectrum, 5, GraphOptions::default()).unwrap(),
+        )
+        .unwrap();
+        let fq = |mate: usize, seq: &str| {
+            (0..4200)
+                .map(|pair| format!("@pair{pair}/{mate}\n{seq}\n+\n?@ABCDEFGHIJ\n"))
+                .collect::<String>()
+        };
+        let mut config = low_k_thread_test_config(&root);
+        config.right = Some(root.join("right.fq"));
+        config.long_reads = vec![root.join("long.fa")];
+        fs::write(&config.long_reads[0], ">long\nAACCGTAAGGCA\n").unwrap();
+        let mut expected_config = config.clone();
+        expected_config.left = root.join("truth-left.fq");
+        expected_config.right = Some(root.join("truth-right.fq"));
+        fs::write(&expected_config.left, fq(1, "AACCGTTAGGCA")).unwrap();
+        fs::write(
+            expected_config.right.as_ref().unwrap(),
+            fq(2, "TGCCTAACGGTT"),
+        )
+        .unwrap();
+        let expected = thread_low_k_rescue_evidence(
+            &expected_config,
+            &graph,
+            5,
+            None,
+            &mut ThreadGapRun::default(),
+        )
+        .unwrap();
+        for reverse_left in [false, true] {
+            config.revcomp_left = reverse_left;
+            let raw_left = fq(
+                1,
+                if reverse_left {
+                    "TGCCTTACGGTT"
+                } else {
+                    "AACCGTAAGGCA"
+                },
+            );
+            let raw_right = fq(2, "TGCCTTACGGTT");
+            fs::write(&config.left, &raw_left).unwrap();
+            fs::write(config.right.as_ref().unwrap(), &raw_right).unwrap();
+            for reverse_right in [false, true] {
+                config.revcomp_right = reverse_right;
+                for gaps in [None, Some(ThreadGapOptions::default())] {
+                    for threads in [1, 3] {
+                        config.threads = threads;
+                        let mut corrected = PrimaryEvidenceCorrectionRun::default();
+                        let observed = thread_low_k_rescue_evidence_with_model(
+                            &config,
+                            &graph,
+                            5,
+                            gaps,
+                            &mut ThreadGapRun::default(),
+                            Some(PrimaryEvidenceCorrectionModel {
+                                solid: &solid,
+                                min_gain: 2,
+                                min_solid_windows: 2,
+                                reverse_right_for_count: reverse_right,
+                            }),
+                            &mut corrected,
+                        )
+                        .unwrap();
+                        assert_eq!(
+                            corrected,
+                            PrimaryEvidenceCorrectionRun {
+                                reads: 8400,
+                                bases: 100800,
+                                corrected_reads: 8400,
+                                corrected_bases: 8400,
+                            }
+                        );
+                        assert_eq!(observed.stats, expected.stats);
+                        assert_eq!(observed.pair_links, expected.pair_links);
+                        assert_eq!(observed.classes.len(), expected.classes.len());
+                        for class in &expected.classes {
+                            let matched = observed
+                                .classes
+                                .iter()
+                                .find(|other| other.path == class.path)
+                                .unwrap();
+                            assert_eq!(
+                                (
+                                    matched.read_support,
+                                    matched.pair_support,
+                                    matched.long_support
+                                ),
+                                (class.read_support, class.pair_support, class.long_support)
+                            );
+                        }
+                        assert_eq!(fs::read_to_string(&config.left).unwrap(), raw_left);
+                        assert_eq!(
+                            fs::read_to_string(config.right.as_ref().unwrap()).unwrap(),
+                            raw_right
+                        );
+                    }
+                }
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn weak_tip_audit_rejects_a_hard_link_to_input() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-weak-tip-alias-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        config.right = Some(root.join("right.fq"));
+        config.read_store = Some(root.join("read-store"));
+        config.max_weak_tip_kmers = 16;
+        std::fs::write(&config.left, b"protected raw input").unwrap();
+        let audit = root.join("audit.tsv");
+        std::fs::hard_link(&config.left, &audit).unwrap();
+        let error = validate_recovery_refinements(
+            &config,
+            &LocalRepairConfig::default(),
+            &FragmentValidationConfig::default(),
+            &RecoveryRefinementConfig {
+                weak_tip_audit: Some(audit),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("aliases left input"), "{error}");
+        assert_eq!(std::fs::read(&config.left).unwrap(), b"protected raw input");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn low_k_thread_dna(len: usize, mut seed: u64) -> Vec<u8> {

@@ -1,0 +1,566 @@
+{
+  "audit_date_jst": "2026-10-13",
+  "git_head": "e5c3f15617c0f9accd99244e01720ca94e9b6ffc",
+  "scope": "Saved-data reaggregation, current-code audit, current 100k assembly equivalence, and fresh 5-tool genome-only strand evaluation; no new whole-panel assembler or resource comparison",
+  "evaluation_signature": "dc60558703dea136044acd93ed7079fac8336ba4e45e2921de35d8a6cafef5fa",
+  "quality": {
+    "mintx_production_original": {
+      "all_reference_bi90": 582,
+      "expressed_bi90": 462,
+      "chimera_screen_count": 77,
+      "chimera_screen_rate": 0.00115487,
+      "proper_pair_rate": 0.820618
+    },
+    "rnabloom": {
+      "all_reference_bi90": 599,
+      "expressed_bi90": 466,
+      "chimera_screen_count": 2,
+      "chimera_screen_rate": 0.00013268,
+      "proper_pair_rate": 0.841061
+    },
+    "rnaspades": {
+      "all_reference_bi90": 776,
+      "expressed_bi90": 610,
+      "chimera_screen_count": 4,
+      "chimera_screen_rate": 0.00014993,
+      "proper_pair_rate": 0.886644
+    },
+    "translig": {
+      "all_reference_bi90": 595,
+      "expressed_bi90": 464,
+      "chimera_screen_count": 51,
+      "chimera_screen_rate": 0.00601486,
+      "proper_pair_rate": 0.8015
+    },
+    "trinity": {
+      "all_reference_bi90": 755,
+      "expressed_bi90": 593,
+      "chimera_screen_count": 32,
+      "chimera_screen_rate": 0.00151086,
+      "proper_pair_rate": 0.873243
+    },
+    "uniform_off": {
+      "all_reference_bi90": 586,
+      "expressed_bi90": 466,
+      "chimera_screen_count": 69,
+      "chimera_screen_rate": 0.00077803,
+      "proper_pair_rate": 0.858482
+    },
+    "uniform_on": {
+      "all_reference_bi90": 587,
+      "expressed_bi90": 467,
+      "chimera_screen_count": 68,
+      "chimera_screen_rate": 0.00077242,
+      "proper_pair_rate": 0.85847
+    }
+  },
+  "paired_uniform_on_comparisons": {
+    "mintx_production_original": {
+      "all_reference": {
+        "uniform_on_only": 8,
+        "baseline_only": 3,
+        "intersection": 579,
+        "net_uniform_on_minus_baseline": 5,
+        "gained_ids": [
+          "AT1G56190.2",
+          "AT2G20260.1",
+          "AT2G37170.1",
+          "AT3G03341.1",
+          "AT3G53420.2",
+          "AT4G12800.2",
+          "AT5G08670.1",
+          "ATCG00480.1"
+        ],
+        "lost_ids": [
+          "AT1G31180.1",
+          "AT3G26900.1",
+          "AT5G14200.2"
+        ]
+      },
+      "expressed": {
+        "uniform_on_only": 7,
+        "baseline_only": 2,
+        "intersection": 460,
+        "net_uniform_on_minus_baseline": 5,
+        "gained_ids": [
+          "AT2G20260.1",
+          "AT2G37170.1",
+          "AT3G03341.1",
+          "AT3G53420.2",
+          "AT4G12800.2",
+          "AT5G08670.1",
+          "ATCG00480.1"
+        ],
+        "lost_ids": [
+          "AT1G31180.1",
+          "AT3G26900.1"
+        ]
+      }
+    },
+    "trinity": {
+      "all_reference": {
+        "uniform_on_only": 79,
+        "baseline_only": 247,
+        "intersection": 508,
+        "net_uniform_on_minus_baseline": -168
+      },
+      "expressed": {
+        "uniform_on_only": 65,
+        "baseline_only": 191,
+        "intersection": 402,
+        "net_uniform_on_minus_baseline": -126
+      }
+    },
+    "translig": {
+      "all_reference": {
+        "uniform_on_only": 147,
+        "baseline_only": 155,
+        "intersection": 440,
+        "net_uniform_on_minus_baseline": -8
+      },
+      "expressed": {
+        "uniform_on_only": 121,
+        "baseline_only": 118,
+        "intersection": 346,
+        "net_uniform_on_minus_baseline": 3
+      }
+    },
+    "rnabloom": {
+      "all_reference": {
+        "uniform_on_only": 120,
+        "baseline_only": 132,
+        "intersection": 467,
+        "net_uniform_on_minus_baseline": -12
+      },
+      "expressed": {
+        "uniform_on_only": 101,
+        "baseline_only": 100,
+        "intersection": 366,
+        "net_uniform_on_minus_baseline": 1
+      }
+    },
+    "rnaspades": {
+      "all_reference": {
+        "uniform_on_only": 92,
+        "baseline_only": 281,
+        "intersection": 495,
+        "net_uniform_on_minus_baseline": -189
+      },
+      "expressed": {
+        "uniform_on_only": 79,
+        "baseline_only": 222,
+        "intersection": 388,
+        "net_uniform_on_minus_baseline": -143
+      }
+    },
+    "uniform_off": {
+      "all_reference": {
+        "uniform_on_only": 1,
+        "baseline_only": 0,
+        "intersection": 586,
+        "net_uniform_on_minus_baseline": 1,
+        "gained_ids": [
+          "AT2G37180.1"
+        ],
+        "lost_ids": []
+      },
+      "expressed": {
+        "uniform_on_only": 1,
+        "baseline_only": 0,
+        "intersection": 466,
+        "net_uniform_on_minus_baseline": 1,
+        "gained_ids": [
+          "AT2G37180.1"
+        ],
+        "lost_ids": []
+      }
+    }
+  },
+  "old_225_diagnostic_graph_cohort": {
+    "comparator_full": {
+      "hypotheses": 225,
+      "keys90": 159,
+      "path90": 33,
+      "keys90_but_not_path90": 126,
+      "path90_but_saved_candidate_missing": 8,
+      "median_longest_exact_graph_fraction": 0.7043673012318029,
+      "median_absent_key_windows": 102,
+      "median_absent_key_runs": 4,
+      "longest_present_key_run_equals_exact_path": 225,
+      "disconnected_transition_starts": 0,
+      "candidate_missing_ids": [
+        "AT1G56660.2",
+        "AT1G70850.3",
+        "AT2G34420.1",
+        "AT3G01500.1",
+        "AT3G14415.1",
+        "AT3G14415.2",
+        "AT4G05320.3",
+        "AT4G12800.2"
+      ]
+    },
+    "comparator_aligned": {
+      "hypotheses": 225,
+      "keys90": 168,
+      "path90": 36,
+      "keys90_but_not_path90": 132,
+      "path90_but_saved_candidate_missing": 9,
+      "median_longest_exact_graph_fraction": 0.7063447501403706,
+      "median_absent_key_windows": 93,
+      "median_absent_key_runs": 4,
+      "longest_present_key_run_equals_exact_path": 225,
+      "disconnected_transition_starts": 0,
+      "candidate_missing_ids": [
+        "AT1G56660.2",
+        "AT1G70850.3",
+        "AT2G34420.1",
+        "AT3G01500.1",
+        "AT3G14415.1",
+        "AT3G14415.2",
+        "AT4G05320.3",
+        "AT4G12800.2",
+        "AT4G27830.2"
+      ]
+    }
+  },
+  "preserved_v10_resources": {
+    "100k": {
+      "control": {
+        "wall_seconds": 11.76,
+        "peak_rss_bytes": 354828288
+      },
+      "candidate": {
+        "wall_seconds": 11.85,
+        "peak_rss_bytes": 331661312
+      },
+      "relative_change": {
+        "wall_seconds": 0.007653061224489832,
+        "peak_rss_bytes": -0.065290668144249
+      }
+    },
+    "raw1m": {
+      "control": {
+        "wall_seconds": 102.02,
+        "peak_rss_bytes": 1998372864
+      },
+      "candidate": {
+        "wall_seconds": 101.65,
+        "peak_rss_bytes": 1788854272
+      },
+      "relative_change": {
+        "wall_seconds": -0.0036267398549303387,
+        "peak_rss_bytes": -0.10484459420681969
+      }
+    }
+  },
+  "strand_evaluation": {
+    "sole_mapping_option_change": "-u f to -u b",
+    "uf_reproduction_all_five_paf_byte_identical": true,
+    "source_input_unchanged": true,
+    "all_five_assembly_hashes_match_latest_quality_table": true,
+    "tools": {
+      "mintx_production_original": {
+        "assembly_sha256": "bda8a59cb696ad572011694e7ea5771e18e113f6adbb762934dbb4b588c0c7e0",
+        "prior_uf": {
+          "assembly_splice_junctions": "38320",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "28422",
+          "splice_junction_precision": "0.74170146",
+          "splice_junction_recall": "0.21446681",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "28383",
+          "expressed_splice_junction_recall": "0.30577551",
+          "genome_aligned_sequences": "66488",
+          "chimera_candidate_sequences": "77",
+          "chimera_candidate_rate": "0.00115487"
+        },
+        "fresh_ub": {
+          "assembly_splice_junctions": "34676",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "33823",
+          "splice_junction_precision": "0.97540085",
+          "splice_junction_recall": "0.25522170",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "33770",
+          "expressed_splice_junction_recall": "0.36381069",
+          "genome_aligned_sequences": "66490",
+          "chimera_candidate_sequences": "76",
+          "chimera_candidate_rate": "0.00113987"
+        },
+        "fresh_paf_sha256": {
+          "uf_stored": "f498028cab6e50eed7a2f4b3b8756d6c749ec87f2f8dd7d832f68f461c672d55",
+          "ub_fresh": "dd34566c959224c5b1aba539e20e1ccff240884dd78576fa1a95e54805e169aa"
+        }
+      },
+      "rnaspades": {
+        "assembly_sha256": "ae661b481dd67d1d783ed9add8c99def80e0eab46d5be96beffdf91e1f9d3a4f",
+        "prior_uf": {
+          "assembly_splice_junctions": "40048",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "30751",
+          "splice_junction_precision": "0.76785358",
+          "splice_junction_recall": "0.23204099",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "30687",
+          "expressed_splice_junction_recall": "0.33059694",
+          "genome_aligned_sequences": "26371",
+          "chimera_candidate_sequences": "4",
+          "chimera_candidate_rate": "0.00014993"
+        },
+        "fresh_ub": {
+          "assembly_splice_junctions": "40002",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "39351",
+          "splice_junction_precision": "0.98372581",
+          "splice_junction_recall": "0.29693489",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "39272",
+          "expressed_splice_junction_recall": "0.42308480",
+          "genome_aligned_sequences": "26371",
+          "chimera_candidate_sequences": "4",
+          "chimera_candidate_rate": "0.00014993"
+        },
+        "fresh_paf_sha256": {
+          "uf_stored": "f9f4925100092724695e4373611d6cd8c3ad94d04f8b56a1a351088e9a448aa3",
+          "ub_fresh": "450d3ca78b513e38d6bc30e5762d4fc26cc36681531fda1449460995a4e74d10"
+        }
+      },
+      "rnabloom": {
+        "assembly_sha256": "36cf7dac6eaece220b8444ad11e3904eb20d34b75018ec31d4db6f1e594de655",
+        "prior_uf": {
+          "assembly_splice_junctions": "28466",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "15834",
+          "splice_junction_precision": "0.55624253",
+          "splice_junction_recall": "0.11948025",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "15823",
+          "expressed_splice_junction_recall": "0.17046422",
+          "genome_aligned_sequences": "15068",
+          "chimera_candidate_sequences": "2",
+          "chimera_candidate_rate": "0.00013268"
+        },
+        "fresh_ub": {
+          "assembly_splice_junctions": "28473",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "28043",
+          "splice_junction_precision": "0.98489797",
+          "splice_junction_recall": "0.21160695",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "28022",
+          "expressed_splice_junction_recall": "0.30188639",
+          "genome_aligned_sequences": "15067",
+          "chimera_candidate_sequences": "2",
+          "chimera_candidate_rate": "0.00013268"
+        },
+        "fresh_paf_sha256": {
+          "uf_stored": "8ffc77f05305e89a821fc98717ed0ab4c026bb5eb23f896e314595ce3df29a54",
+          "ub_fresh": "2d5ff1cb90bd37014b8cd2badd3bb251410746e5b2b81e8f256272ecd3659cb8"
+        }
+      },
+      "trinity": {
+        "assembly_sha256": "898a1b322fe4a822c98e504c17453f812ff6e5c2fe8f8a032f6b274a7ce56a51",
+        "prior_uf": {
+          "assembly_splice_junctions": "36570",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "27453",
+          "splice_junction_precision": "0.75069729",
+          "splice_junction_recall": "0.20715493",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "27426",
+          "expressed_splice_junction_recall": "0.29546556",
+          "genome_aligned_sequences": "21168",
+          "chimera_candidate_sequences": "32",
+          "chimera_candidate_rate": "0.00151086"
+        },
+        "fresh_ub": {
+          "assembly_splice_junctions": "36598",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "35808",
+          "splice_junction_precision": "0.97841412",
+          "splice_junction_recall": "0.27020011",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "35765",
+          "expressed_splice_junction_recall": "0.38530321",
+          "genome_aligned_sequences": "21168",
+          "chimera_candidate_sequences": "34",
+          "chimera_candidate_rate": "0.00160529"
+        },
+        "fresh_paf_sha256": {
+          "uf_stored": "96bb8f4554426e0fcf0e7b3ae776c3c0ed6918af638d1b576276f077fadf6fe0",
+          "ub_fresh": "b5e43981279654ed430cbb74d4ac2217f68e8b0c328dbea4a0e36b3f71694f6e"
+        }
+      },
+      "translig": {
+        "assembly_sha256": "ebdc25642984d994d3f30ea94b16be5a6f97d96b1c1570241a1274473742237b",
+        "prior_uf": {
+          "assembly_splice_junctions": "23886",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "17544",
+          "splice_junction_precision": "0.73448882",
+          "splice_junction_recall": "0.13238357",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "17533",
+          "expressed_splice_junction_recall": "0.18888638",
+          "genome_aligned_sequences": "8475",
+          "chimera_candidate_sequences": "51",
+          "chimera_candidate_rate": "0.00601486"
+        },
+        "fresh_ub": {
+          "assembly_splice_junctions": "23854",
+          "annotated_splice_junctions": "132524",
+          "annotated_junctions_recovered": "23474",
+          "splice_junction_precision": "0.98406976",
+          "splice_junction_recall": "0.17713018",
+          "expressed_annotated_splice_junctions": "92823",
+          "expressed_junctions_recovered": "23458",
+          "expressed_splice_junction_recall": "0.25271754",
+          "genome_aligned_sequences": "8475",
+          "chimera_candidate_sequences": "52",
+          "chimera_candidate_rate": "0.00613280"
+        },
+        "fresh_paf_sha256": {
+          "uf_stored": "d66d60c1af750ac58b17f2e6a7f37f5d5696423a7062328c3fe3a7aa16faa7be",
+          "ub_fresh": "1afa945737c5765675f4e299bc2c311237c85005d5ffd4f19593eba40ab2fdf8"
+        }
+      }
+    },
+    "toy_expected_junctions": [
+      [
+        "chrToy",
+        700,
+        1700
+      ],
+      [
+        "chrToy",
+        2100,
+        3400
+      ]
+    ],
+    "toy_metrics": {
+      "f": {
+        "forward": {
+          "assembly_splice_junctions": "2",
+          "annotated_splice_junctions": "2",
+          "annotated_junctions_recovered": "2",
+          "splice_junction_precision": "1.00000000",
+          "splice_junction_recall": "1.00000000",
+          "expressed_annotated_splice_junctions": "2",
+          "expressed_junctions_recovered": "2",
+          "expressed_splice_junction_recall": "1.00000000"
+        },
+        "reverse": {
+          "assembly_splice_junctions": "2",
+          "annotated_splice_junctions": "2",
+          "annotated_junctions_recovered": "1",
+          "splice_junction_precision": "0.50000000",
+          "splice_junction_recall": "0.50000000",
+          "expressed_annotated_splice_junctions": "2",
+          "expressed_junctions_recovered": "1",
+          "expressed_splice_junction_recall": "0.50000000"
+        }
+      },
+      "b": {
+        "forward": {
+          "assembly_splice_junctions": "2",
+          "annotated_splice_junctions": "2",
+          "annotated_junctions_recovered": "2",
+          "splice_junction_precision": "1.00000000",
+          "splice_junction_recall": "1.00000000",
+          "expressed_annotated_splice_junctions": "2",
+          "expressed_junctions_recovered": "2",
+          "expressed_splice_junction_recall": "1.00000000"
+        },
+        "reverse": {
+          "assembly_splice_junctions": "2",
+          "annotated_splice_junctions": "2",
+          "annotated_junctions_recovered": "2",
+          "splice_junction_precision": "1.00000000",
+          "splice_junction_recall": "1.00000000",
+          "expressed_annotated_splice_junctions": "2",
+          "expressed_junctions_recovered": "2",
+          "expressed_splice_junction_recall": "1.00000000"
+        }
+      }
+    }
+  },
+  "configuration_checker_counterexample": {
+    "scenario": "Runtime resource commands differ across candidate repeats in a quality-changing option, with the frozen configuration_sha256 unchanged.",
+    "status": "pass",
+    "sota_established": true,
+    "errors": [],
+    "failures": [],
+    "limitation": "Synthetic passing fixture, not real SOTA evidence. Demonstrates missing configuration binding; does not imply any prior real measurement used mismatched configurations."
+  },
+  "entire_development_input_quality": {
+    "scope": "Entire saved 1M-pair benchmark input; quality observations do not identify the original instrument qualities",
+    "mates": [
+      {
+        "path": "work/real-rnaseq-drr016127-1m-20260720/data/DRR016127.seed20260720.n1m_1.fq.gz",
+        "reads": 1000000,
+        "bases": 100000000,
+        "constant_Q30_reads": 1000000,
+        "quality_ascii_values": [
+          63
+        ],
+        "sha256": "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "input_sha256_unchanged": true
+      },
+      {
+        "path": "work/real-rnaseq-drr016127-1m-20260720/data/DRR016127.seed20260720.n1m_2.fq.gz",
+        "reads": 1000000,
+        "bases": 102000000,
+        "constant_Q30_reads": 1000000,
+        "quality_ascii_values": [
+          63
+        ],
+        "sha256": "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f",
+        "input_sha256_unchanged": true
+      }
+    ]
+  },
+  "verification": {
+    "rust": {
+      "passed": 704,
+      "failed": 0,
+      "ignored": 0
+    },
+    "python_full": {
+      "version": "3.14.7",
+      "passed": 1157
+    },
+    "python_evaluation_focused": {
+      "version": "3.9.6",
+      "passed": 26
+    },
+    "current_balanced_100k_all_eight_outputs_match": true,
+    "current_balanced_100k_non_time_report_matches": true,
+    "release_build_exit_status": 0,
+    "release_build_warning": "Relocated rust-objcopy could not find libLLVM; binary and assembly functional checks passed"
+  },
+  "inputs_sha256": {
+    "work/qnap-migration-20261003/quality-full1m-proofs/assembly_quality.tsv": "a331c3cde4e42a6ec6c51cc221d832894b62abf4db87ca22b7464bc0c51ac169",
+    "work/qnap-migration-20261003/quality-full1m-proofs/recovered-reference-sets.json": "d1315c35c2158a4487424f7de6fd2ba43eecbeb8ebc60853f146601dbbd2ccfa",
+    "work/qnap-migration-20261003/quality-full1m-proofs/root-final-verification-r1.json": "b8f38ac7eb607e16167d94c7c715a9dd53f564cc1f98159b37f1be7653036317",
+    "work/sota-20261002/hypothesis-graph-1m.rows.json": "81e4c5283c60495b9d1bf92d07002e53e778789f6b8ebd4d31f31badbcd63995",
+    "work/sota-20261002/hypothesis-graph-1m.summary.json": "d2037500a1afc1b6dffe995e4a27ab2bc8378202c0af3d35e8a11820916ad067",
+    "work/sota-20261002/neutral-resources-v10-measurement-summary-r2.json": "6a3e94da42ad264ef89f8edc02e8eeb7ff03807363af12629523ec3ada87a4ac",
+    "work/sota-root-cause-audit-20261013/evaluator-strand/full-five-tool-genome-ub.json": "3505c0adf94e223d924e692cc401e4db8083043c4a252a57d4db7513ce6ffd62",
+    "work/sota-root-cause-audit-20261013/evaluator-strand/full-five-tool-genome-uf-reproduction.json": "197e8b417979816c247b41452607a243a72606db7454859b50a9846a179626fc",
+    "work/sota-root-cause-audit-20261013/evaluator-strand/toy-summary.json": "c9fbfb02a1b9ba293f85d73fa2e062abedda0e446f6a8239f55dbf5fda413fed",
+    "work/sota-root-cause-audit-20261013/evaluator-strand/resource-config-gap.json": "4e871ecf13c91a55a244f30f3a1d496041b28b0eb54b0305234e7dfd59716b8f",
+    "work/sota-root-cause-audit-20261013/current-smoke-command.json": "97380226b21530b992561fdf80b7aba2a4b5888ef1ac38730320e30a4fc37ed4",
+    "work/sota-root-cause-audit-20261013/input-quality-audit.json": "3e2e43c85ccd51a376ac91c79df1c23dc012a32f5e0893df45ad7a8106b06aab",
+    "work/sota-root-cause-audit-20261013/rust-tests.log": "4f6f568753c45f0781d97b90337515ad0fd1e34e4b73a12f98889fbdec635cae",
+    "work/sota-root-cause-audit-20261013/python-tests.log": "6611a4d6edcd308d1ce1b2bc7eee4d221a225db8585a641eb8adc74d9057d259",
+    "work/sota-root-cause-audit-20261013/release-build.log": "ce0cbee0cbf04becc22c8e4d751997e1599e0f42c680297f78152415c1e582ba"
+  },
+  "current_source_sha256": {
+    "src/assembler.rs": "914a1e173f9ec8dadba8dd5ed776da0ac2581eba1a00a0c769a1918ce2462d3d",
+    "crates/mintx-infer/src/lib.rs": "9b7b4744a4526b7ee497763be3dc36b81d47bda1ec2fd589257aaef7952f421d",
+    "crates/mintx-v2/src/lib.rs": "88b7b57aa44512ffc7e794d620bc6d8975018a08972336f7b047517a368f2af2",
+    "crates/mintx-v2/src/active_regions.rs": "23d47122dddd4c2680074b44f9ea9a4720e6afee624a9b8c052fb0ae21f3f676",
+    "bench/evaluate_real_rnaseq_assemblies.py": "1f832a20984d9bd9bd4ca97d26a701f1bc4bc091d961f2e854deac8b783bb25e",
+    "bench/validate_sota_evidence.py": "c09bb6410c98811ca2e48fcafdac7ccf3e74ff81dd5b1433addbe8fea251da9e"
+  }
+}

@@ -28,7 +28,7 @@ passing result has `sota_established=true`, limited to its declared panel.
 |---|---|
 | `schema_version`, `claim_scope` | `1`, `quality_preserving_resource_superiority_on_declared_panel` |
 | `candidate_tool`, `baseline_tools` | Candidate row name and all external row names |
-| `candidate_provenance` | `engine: v2`, `source_revision`, `binary_sha256`, `configuration_sha256` |
+| `candidate_provenance` | `engine: v2`, `source_revision`, `binary_sha256`, `candidate_command`, `configuration_sha256` |
 | `holdout_plan`, `holdout_plan_sha256` | Path and exact hash of the frozen declaration |
 | `real` | One result entry for every declared independent sample |
 | `synthetic`, `spike_in`, `abundance`, `decision` | Nonempty supporting result lists |
@@ -41,6 +41,24 @@ records `sample_id`, `biological_sample_id`, `accessions`, `species`,
 (`unstranded`, `forward`, or `reverse`), and `depth` (`full` or `subsample`).
 Biological sample and accession IDs cannot repeat or occur in the development
 ledger. Another seed from the same biological sample is not another sample.
+
+`candidate_command` is the frozen assembly argv array (or shell-quoted command).
+Compute `configuration_sha256` with
+`bench.validate_sota_evidence.candidate_configuration_sha256(candidate_command)`.
+It hashes canonical JSON (`sort_keys=True`, `separators=(",", ":")`) of the
+strictly parsed frontend and explicit options. The checker recomputes this hash;
+a matching declared hash alone is insufficient.
+
+Option order, `--option=value` versus `--option value`, supported short aliases
+(`-1`, `-2`, `-o`, and standalone `-k`), and relocated paths are equivalent.
+Input roles, repeated long-read cardinality, sidecar presence, orientation,
+thresholds, budgets, profiles, and other explicit options remain significant.
+Unknown options, duplicate singleton options (including conflicting engines),
+extra positional arguments, and invalid numeric values are rejected. Defaults
+are bound by the frozen binary hash; omitted options are not equated to explicit
+defaults. Main `mintx assemble --engine v2` and standalone `mintx-v2` frontends
+remain distinct. Wrappers must preserve their actual assembly argv in execution
+records rather than submit a wrapper invocation as an assembly command.
 
 The panel specification makes the study design visible before measurement:
 
@@ -68,11 +86,35 @@ the declaration is frozen.
 Each `real` entry contains `sample_id`, `biological_sample_id`, `accessions`
 (matching the frozen declaration), `evaluation_started_at` with timezone
 (after freezing), `input_signature` (SHA-256), `comparison`, `population`,
-`pafs` (tool-to-PAF map), and `resource_runs` paths.
+`pafs` (tool-to-PAF map), `resource_runs`, `candidate_execution`, and
+`evaluation_inputs` paths.
+
+`evaluation_inputs` points to the core evaluator's actual
+`metrics/evaluation_inputs.json` document, including its `inputs` manifest.
+The checker recomputes its signature and binds every compared quality row to
+that signature. Real evidence requires current schema 4, both transcript
+orientations (`-u b`), a genome index built with the same `splice:hq` preset,
+and all reference, genome, and paired-remap stages enabled. The full genome,
+index-builder byte identity and creation options bind the index cache key;
+failed builds never publish a reusable index. Older protocol metadata,
+missing reference/GTF-or-GFF/TPM inputs, absent tools, malformed digests, or
+opaque matching signatures return `insufficient_evidence`.
+
+Input and tool entries must retain nonempty paths, positive byte sizes and
+SHA-256 digests. Tool paths may be inside the recorded immutable environment;
+these are producer identities, not a claim of cryptographic execution
+authentication. Repeated left/right read SHA sets cannot count as independent
+samples even after relocating files, changing an opaque input signature, or
+swapping mate roles. No current producer creates an aggregate held-out SOTA
+manifest automatically. The native benchmark preserves the core document
+and records its `evaluation_inputs` path; held-out manifest authors must add
+that link. Synthetic and other supporting panels keep their existing contracts.
 
 - `comparison` is `comparison_full.tsv`. Its time and RAM fields must be the
   medians of the comparable repeats, and all rows must have the same nonempty
   `evaluation_signature` from the common evaluation inputs/configuration.
+  Every tool row also records its actual `assembly` path and
+  `assembly_sha256`; the checker verifies the file contents.
   Generate a five-tool summary with repeat
   `--tool` arguments to `bench/summarize_real_rnaseq_benchmark.py`; the default
   three-tool invocation stays compatible.
@@ -84,11 +126,37 @@ Each `real` entry contains `sample_id`, `biological_sample_id`, `accessions`
   inconsistent lengths, malformed records, and count/rate disagreement fail.
 - `resource_runs` is a TSV with `tool`, `replicate`, `status`, `seconds`,
   `peak_ram_gib`, `threads`, `environment_signature`, `input_signature`,
-  `binary_sha256`, and `command`. Each tool needs at least three distinct
+  `binary_sha256`, `command`, and `run_record`. Each tool needs at least three distinct
   completed repetitions with the same environment, input, and thread cap.
-  Candidate commands explicitly select `--engine v2`; their binary hash must
-  match the frozen candidate. Preserve full command/environment metadata
-  behind the signatures. More repetitions are appropriate when noise remains.
+  Candidate commands and their actual execution records must normalize to the
+  frozen configuration and use the frozen binary. Every resource output must
+  have the exact assembly hash used by that tool's quality row; changed outputs
+  need their own quality evaluation before combining them into a claim.
+  Preserve full command/environment metadata behind the signatures. More
+  repetitions are appropriate when noise remains.
+
+`candidate_execution` is the completed assembly-producer JSON record for the
+candidate quality row. Each resource `run_record` is its actual producer record,
+with `status: ok`, `tool`, `replicate`, `command`, `binary_sha256`,
+`input_signature`, `environment_signature`, `assembly`, `assembly_sha256`,
+`seconds`, and either `peak_ram_gib` or `peak_rss_bytes`. Paths use the result
+manifest's base directory; existing absolute native-run paths are supported.
+The checker reads these files, verifies assembly bytes, and checks each resource
+row's identity and measurements against its record. If an `inner` observer
+record exists, its successful status and observed command are checked too.
+Quality's producer command must match the frozen candidate even when all
+resource rows agree among themselves.
+
+This adds required evidence to schema 1 without changing existing file formats
+or deleting old results. Older manifests lacking the frozen command or producer
+linkage return `insufficient_evidence`; their declared hashes cannot establish
+superiority. Existing native resource records already contain the execution and
+assembly fields, but producers of held-out manifests must add the frozen
+normalized command hash and the quality producer's `candidate_execution` link.
+The native benchmark's whole-study `configuration_sha256` is a different hash;
+it must not replace this candidate command hash. Supporting-panel provenance
+checks retain their existing contract. Execution records and input signatures
+are inspectable provenance, not cryptographic proof against fabricated records.
 
 For each external tool, the result includes gained/lost transcript IDs and
 paired recall differences for both reference and expressed populations. The

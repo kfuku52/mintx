@@ -325,6 +325,10 @@ screen kept zero chimeras and slightly improved mate/proper-pair mapping. The
 report records the configured threshold plus boundary candidate and accepted
 counts; balanced uses 20, while zero preserves post-boundary-only rescue.
 
+Those development-screen splice/chimera values were produced by schema-v2.
+The same retained assembly's corrected schema-v4 values appear in the primary
+panel table below; the rejected historical variants have not been reevaluated.
+
 Two subsequent chimera probes were rejected. Restricting removal to exactly
 contained records with unsupported joins selected 26 records but none of the
 77 chimeras. Splitting every candidate at unsupported ambiguous transitions
@@ -425,7 +429,7 @@ time frontier against every external baseline.
 ## Current measured status (2026-07-27)
 
 The fixed primary panel is 1,000,000 paired reads from Arabidopsis DRR016127.
-All five assemblies below were evaluated by schema-v2
+All five assemblies below were reevaluated by schema-v4
 `evaluate_real_rnaseq_assemblies.py` with the same read hashes, TAIR10 cDNA and
 genome, Ensembl Plants release-63 GFF3, and the sample-specific Salmon TPM>=1
 set (19,691 transcripts).  This table intentionally excludes the previous
@@ -433,11 +437,20 @@ MinTx engine.
 
 | assembly | records | ref bi90 | expr bi90 | chimera count / rate | splice precision | expressed splice recall | both mates | proper pairs | wall s | peak RSS GB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| MinTx v2 balanced latest | 66,674 | 582 | 462 | 77 / 0.001155 | 0.7417 | 0.3058 | 0.8801 | 0.8206 | 293.83 | 2.98 |
-| RNA-Bloom 2.0.1 | 15,074 | 599 | 466 | 2 / 0.000133 | 0.5562 | 0.1705 | 0.8648 | 0.8411 | 88.05 | 4.71 |
-| rnaSPAdes 4.3.0 | 26,679 | 776 | 610 | 4 / 0.000150 | 0.7679 | 0.3306 | 0.9146 | 0.8866 | 69.03 | 3.05 |
-| TransLiG 1.3 | 8,479 | 595 | 464 | 51 / 0.006015 | 0.7345 | 0.1889 | 0.8284 | 0.8015 | 655.84 | 2.47 |
-| Trinity 2.15.2 | 21,180 | 755 | 593 | 32 / 0.001511 | 0.7507 | 0.2955 | 0.9025 | 0.8732 | 14,997.84 | 1.92 |
+| MinTx v2 balanced latest | 66,674 | 582 | 462 | 68 / 0.001020 | 0.9757 | 0.3680 | 0.8801 | 0.8206 | 293.83 | 2.98 |
+| RNA-Bloom 2.0.1 | 15,074 | 599 | 466 | 2 / 0.000133 | 0.9850 | 0.3036 | 0.8648 | 0.8411 | 88.05 | 4.71 |
+| rnaSPAdes 4.3.0 | 26,679 | 776 | 610 | 4 / 0.000150 | 0.9837 | 0.4268 | 0.9146 | 0.8866 | 69.03 | 3.05 |
+| TransLiG 1.3 | 8,479 | 595 | 464 | 50 / 0.005897 | 0.9847 | 0.2535 | 0.8284 | 0.8015 | 655.84 | 2.47 |
+| Trinity 2.15.2 | 21,180 | 755 | 593 | 26 / 0.001228 | 0.9788 | 0.3880 | 0.9025 | 0.8732 | 14,997.84 | 1.92 |
+
+The 2026-10-13 reevaluation uses bidirectional splice orientation (`-u b`) and
+a matching `splice:hq` index. Fresh schema-v4 genome alignments are combined
+with the closed cDNA and paired-remapping stages on the same assembly bytes;
+stage functions, actual arguments, executable bytes, and input hashes were
+verified unchanged. The wall/RSS columns retain the original July measurements.
+Forward-only alignment had penalized canonical reverse-complemented records,
+and the old index overrode the requested minimizer window. See the
+[implementation record](sota_recovery_fixes_2026-10-13.md) for stage provenance.
 
 `records` is the number of emitted assembly sequences. `ref bi90` counts
 annotated transcripts for which both reference coverage and assembly-record

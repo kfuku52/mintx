@@ -316,6 +316,19 @@ impl BidirectedGraph {
         options: GraphOptions,
         max_tip_kmers: usize,
     ) -> WeakTipPruneStats {
+        self.prune_weak_tips_with_protected_keys(options, max_tip_kmers, &HashSet::new())
+    }
+
+    /// Apply the same tip predicate while preserving explicitly certified
+    /// canonical nodes. An empty protection set is the original operation.
+    /// The caller owns the raw-evidence certificate; counts alone do not
+    /// authorize protection and keys outside this graph have no effect.
+    pub fn prune_weak_tips_with_protected_keys(
+        &mut self,
+        options: GraphOptions,
+        max_tip_kmers: usize,
+        protected_keys: &HashSet<u128>,
+    ) -> WeakTipPruneStats {
         if max_tip_kmers == 0 || self.nodes.is_empty() {
             return WeakTipPruneStats::default();
         }
@@ -328,7 +341,9 @@ impl BidirectedGraph {
             }
             candidate_tips += 1;
             for index in path {
-                remove[index] = true;
+                if !protected_keys.contains(&self.nodes[index].bits) {
+                    remove[index] = true;
+                }
             }
         }
         let removed_nodes = remove.iter().filter(|&&value| value).count();
@@ -1612,6 +1627,54 @@ mod tests {
         for kmer in backbone.windows(k) {
             let bits = canonical_bits(mintx_kmer::encode_kmer(kmer).unwrap(), k).bits;
             assert!(graph.node_index(bits).is_some());
+        }
+    }
+
+    #[test]
+    fn explicit_weak_tip_protection_preserves_canonical_nodes_and_empty_set_is_identical() {
+        let k = 5;
+        let backbone = b"AACCGTTAGGCA";
+        let tip = b"AACCGACCCC";
+        let mut counts = backbone
+            .windows(k)
+            .map(|window| (window, 5))
+            .collect::<Vec<_>>();
+        counts.extend(tip.windows(k).map(|window| (window, 2)));
+        let options = GraphOptions::default();
+        let make = || {
+            BidirectedGraph::from_spectrum(&spectrum_from_counts(&counts, k), k, options).unwrap()
+        };
+        let mut original = make();
+        let mut empty = make();
+        let a = original.prune_weak_tips(options, 16);
+        let b = empty.prune_weak_tips_with_protected_keys(options, 16, &HashSet::new());
+        assert_eq!(a, b);
+        assert_eq!(
+            original
+                .nodes
+                .iter()
+                .map(|n| (n.bits, n.count, n.out_mask, n.in_mask))
+                .collect::<Vec<_>>(),
+            empty
+                .nodes
+                .iter()
+                .map(|n| (n.bits, n.count, n.out_mask, n.in_mask))
+                .collect::<Vec<_>>()
+        );
+        let mut protected = make();
+        let snapshots = protected.snapshot_weak_tips(options, 16, 1000).unwrap();
+        let keys = snapshots
+            .iter()
+            .flat_map(|s| s.sequence[..k + s.weak_counts.len() - 1].windows(k))
+            .map(|word| canonical_bits(mintx_kmer::encode_kmer(word).unwrap(), k).bits)
+            .collect::<HashSet<_>>();
+        let before = protected.nodes.len();
+        protected.prune_weak_tips_with_protected_keys(options, 16, &keys);
+        assert_eq!(protected.nodes.len(), before);
+        for key in keys {
+            assert!(protected
+                .node_index(canonical_bits(reverse_complement_bits(key, k), k).bits)
+                .is_some());
         }
     }
 

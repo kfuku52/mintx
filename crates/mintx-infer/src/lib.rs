@@ -4,7 +4,8 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::iter::FusedIterator;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -134,10 +135,123 @@ pub fn infer(
     k: usize,
     options: InferOptions,
 ) -> Result<InferenceResult> {
+    infer_impl(graph, evidence, k, options, false, None, 0)
+}
+
+/// Experimental phase-origin preservation while nominating alternative paths.
+/// Every informative edge-pair footprint must have a compatible paired/long Class.
+/// The explicit fragment limit bounds minimum marker span, not physical FR proof.
+/// Class observations constrain hypotheses; they are not physical-fragment certificates.
+/// The ordinary `infer` entrypoint and its options remain unchanged.
+pub fn infer_with_phase_origin_preservation(
+    graph: &UnitigGraph,
+    evidence: &EvidenceHypergraph,
+    k: usize,
+    options: InferOptions,
+    max_pair_fragment_bases: usize,
+) -> Result<InferenceResult> {
+    anyhow::ensure!(
+        options.whole_path_witness && options.component_flow && options.max_path_variants > 1,
+        "phase-origin preservation requires whole-path witnesses and component-flow alternatives"
+    );
+    anyhow::ensure!(
+        max_pair_fragment_bases > 0,
+        "phase-origin fragment limit must be positive"
+    );
+    infer_impl(
+        graph,
+        evidence,
+        k,
+        options,
+        true,
+        None,
+        max_pair_fragment_bases,
+    )
+}
+
+/// Restrict paths that traverse newly retained local recovery unitigs.
+/// Local retention support cannot authorize an unsupported ambiguous join.
+/// Existing inference entrypoints and all unguarded paths keep their gates.
+pub fn infer_with_recovery_guard(
+    graph: &UnitigGraph,
+    evidence: &EvidenceHypergraph,
+    k: usize,
+    options: InferOptions,
+    preserve_phase_origins: bool,
+    strict_ambiguity_unitigs: &HashSet<usize>,
+    max_pair_fragment_bases: usize,
+) -> Result<InferenceResult> {
+    anyhow::ensure!(
+        !preserve_phase_origins
+            || (options.whole_path_witness
+                && options.component_flow
+                && options.max_path_variants > 1),
+        "phase-origin preservation requires whole-path witnesses and component-flow alternatives"
+    );
+    anyhow::ensure!(
+        !preserve_phase_origins || max_pair_fragment_bases > 0,
+        "phase-origin fragment limit must be positive"
+    );
+    anyhow::ensure!(
+        strict_ambiguity_unitigs
+            .iter()
+            .all(|&id| id < graph.store.len()),
+        "recovery guard references an absent unitig"
+    );
+    infer_impl(
+        graph,
+        evidence,
+        k,
+        options,
+        preserve_phase_origins,
+        (!strict_ambiguity_unitigs.is_empty()).then_some(strict_ambiguity_unitigs),
+        max_pair_fragment_bases,
+    )
+}
+
+fn recovery_path_allowed<P: UnitigPathView + ?Sized>(
+    path: &P,
+    graph: &UnitigGraph,
+    phase: &PhaseIndex,
+    options: InferOptions,
+    strict: Option<&HashSet<usize>>,
+) -> bool {
+    let Some(strict) = strict else {
+        return true;
+    };
+    !(0..path.unitig_len()).any(|index| strict.contains(&path.unitig_at(index).id))
+        || path_transition_evidence(
+            path,
+            graph,
+            phase,
+            options.dominant_edge_min_support,
+            options.dominant_edge_ratio,
+        )
+        .unsupported
+            == 0
+}
+
+fn infer_impl(
+    graph: &UnitigGraph,
+    evidence: &EvidenceHypergraph,
+    k: usize,
+    options: InferOptions,
+    preserve_phase_origins: bool,
+    strict_ambiguity_unitigs: Option<&HashSet<usize>>,
+    max_pair_fragment_bases: usize,
+) -> Result<InferenceResult> {
     let phase_index_started = Instant::now();
     let enable_whole_path =
         options.whole_path_witness && options.component_flow && options.max_path_variants > 1;
     let mut phase_index = PhaseIndex::build(evidence, enable_whole_path);
+    if preserve_phase_origins {
+        phase_index.origins = Some(Arc::new(PhaseOriginIndex::build(
+            graph,
+            evidence,
+            k,
+            max_pair_fragment_bases,
+        )?));
+    }
     let local_phase_index = phase_index.without_witnesses();
     let witness_index_nodes = phase_index.witnesses.nodes.len();
     let witness_index_bytes = phase_index.witnesses.memory_bytes();
@@ -145,6 +259,15 @@ pub fn infer(
     let path_extension_started = Instant::now();
     let mut candidates = Vec::<Candidate>::new();
     for path in safe_paths(graph) {
+        if !recovery_path_allowed(
+            &path,
+            graph,
+            &phase_index,
+            options,
+            strict_ambiguity_unitigs,
+        ) {
+            continue;
+        }
         candidates.push(Candidate {
             path: path.into(),
             safe: true,
@@ -182,20 +305,45 @@ pub fn infer(
     } else {
         0
     };
+    if strict_ambiguity_unitigs.is_some() {
+        evidence_pool.retain(|candidate| {
+            recovery_path_allowed(
+                &candidate.path,
+                graph,
+                &phase_index,
+                options,
+                strict_ambiguity_unitigs,
+            )
+        });
+    }
+    if let Some(origins) = &phase_index.origins {
+        origins.check_bounds()?;
+    }
     let evidence_candidates = evidence_pool.len();
     // Whole-path witnesses are used only while generating nominations. The
     // conservative baseline and transition-risk calculations use short support.
-    phase_index.witnesses = WitnessIndex::default();
+    phase_index.witnesses = Arc::new(WitnessIndex::default());
     let evidence_pool = if options.component_flow && options.max_path_variants > 1 {
         let mut baseline_options = options;
         baseline_options.max_path_variants = 1;
         baseline_options.component_flow = false;
-        let baseline = deduplicate_path_candidates(build_evidence_candidates(
+        let mut baseline = deduplicate_path_candidates(build_evidence_candidates(
             &evidence.classes,
             graph,
             &local_phase_index,
             baseline_options,
         )?);
+        if strict_ambiguity_unitigs.is_some() {
+            baseline.retain(|candidate| {
+                recovery_path_allowed(
+                    &candidate.path,
+                    graph,
+                    &phase_index,
+                    options,
+                    strict_ambiguity_unitigs,
+                )
+            });
+        }
         select_component_flow_alternatives(
             baseline,
             evidence_pool,
@@ -204,10 +352,13 @@ pub fn infer(
             &phase_index,
             k,
             options,
-        )
+        )?
     } else {
         evidence_pool
     };
+    if let Some(origins) = &phase_index.origins {
+        origins.check_bounds()?;
+    }
     let flow_candidates = evidence_pool.len();
     candidates.extend(evidence_pool);
     let path_extension_ms = path_extension_started.elapsed().as_millis();
@@ -991,14 +1142,15 @@ struct FlowCandidateScore {
 
 fn select_component_flow_candidates(
     candidates: Vec<Candidate>,
+    _baseline: &[Candidate],
     graph: &UnitigGraph,
     phase_index: &PhaseIndex,
     k: usize,
     options: InferOptions,
-) -> Vec<Candidate> {
+) -> Result<Vec<Candidate>> {
     let candidates = deduplicate_path_candidates(candidates);
     if candidates.is_empty() {
-        return candidates;
+        return Ok(candidates);
     }
     let components = physical_components(graph);
     let mut groups = HashMap::<usize, Vec<(Candidate, FlowCandidateScore)>>::new();
@@ -1086,13 +1238,9 @@ fn select_component_flow_candidates(
             component_selected += 1;
         }
     }
-    selected
+    Ok(selected)
 }
 
-/// Preserve every candidate produced by the conservative single-path walk, then use
-/// a component-bounded evidence-risk gate only to admit genuinely new branch alternatives.
-/// Applying residual unitig flow to the whole pool can discard a valid dominant isoform
-/// merely because a shared exon was already charged to another path.
 fn select_component_flow_alternatives(
     mut baseline: Vec<Candidate>,
     expanded: Vec<Candidate>,
@@ -1101,7 +1249,7 @@ fn select_component_flow_alternatives(
     phase_index: &PhaseIndex,
     k: usize,
     options: InferOptions,
-) -> Vec<Candidate> {
+) -> Result<Vec<Candidate>> {
     let baseline_paths = baseline
         .iter()
         .map(|candidate| candidate.path.clone())
@@ -1111,7 +1259,7 @@ fn select_component_flow_alternatives(
         .filter(|candidate| !baseline_paths.contains(&candidate.path))
         .collect::<Vec<_>>();
     let alternatives =
-        select_component_flow_candidates(alternatives, graph, phase_index, k, options);
+        select_component_flow_candidates(alternatives, &baseline, graph, phase_index, k, options)?;
     if options.joint_path_cover {
         let components = physical_components(graph);
         let selected = select_joint_path_cover_alternatives(
@@ -1126,7 +1274,7 @@ fn select_component_flow_alternatives(
     } else {
         baseline.extend(alternatives);
     }
-    baseline
+    Ok(baseline)
 }
 
 fn select_joint_path_cover_alternatives(
@@ -1439,7 +1587,94 @@ struct ScoredPath {
     score: u64,
 }
 
+// A failed experimental nomination must not consume an original seed slot.
+// Both views borrow the same immutable witness index; the original walk is
+// derived from this seed and graph rather than any saved transcript sequence.
+#[allow(clippy::too_many_arguments)]
 fn extend_path_variants(
+    seed: Vec<OrientedUnitig>,
+    graph: &UnitigGraph,
+    phase_index: &PhaseIndex,
+    min_support: u32,
+    min_ratio: f64,
+    coverage_min: f32,
+    coverage_ratio: f64,
+    max_unitigs: usize,
+    max_variants: usize,
+) -> Vec<Vec<OrientedUnitig>> {
+    let walk = |seed, phase| {
+        extend_path_variants_unchecked(
+            seed,
+            graph,
+            phase,
+            min_support,
+            min_ratio,
+            coverage_min,
+            coverage_ratio,
+            max_unitigs,
+            max_variants,
+        )
+    };
+    let Some(origins) = phase_index.origins.as_ref().filter(|_| max_variants > 1) else {
+        return walk(seed, phase_index);
+    };
+    let original_phase = phase_index.without_origins();
+    let original = walk(seed.clone(), &original_phase);
+    let proposed = walk(seed, phase_index);
+    preserve_original_seed_slots(
+        original,
+        proposed,
+        graph,
+        &original_phase,
+        origins,
+        min_support,
+        min_ratio,
+        max_variants,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn preserve_original_seed_slots(
+    original: Vec<Vec<OrientedUnitig>>,
+    proposed: Vec<Vec<OrientedUnitig>>,
+    graph: &UnitigGraph,
+    original_phase: &PhaseIndex,
+    origins: &PhaseOriginIndex,
+    min_support: u32,
+    min_ratio: f64,
+    max_variants: usize,
+) -> Vec<Vec<OrientedUnitig>> {
+    let additions = proposed
+        .into_iter()
+        .filter(|path| {
+            !original.contains(path)
+                && path_transition_evidence(path, graph, original_phase, min_support, min_ratio)
+                    .unsupported
+                    == 0
+                && origins.whole_candidate_supported(path, min_support)
+        })
+        .collect::<Vec<_>>();
+    if additions.is_empty() {
+        return original;
+    }
+    let mut choices = original
+        .into_iter()
+        .enumerate()
+        .map(|(rank, path)| ScoredPath {
+            path,
+            score: u64::MAX - rank as u64,
+        })
+        .collect::<Vec<_>>();
+    choices.extend(
+        additions
+            .into_iter()
+            .map(|path| ScoredPath { path, score: 0 }),
+    );
+    preserve_phase_variants(&mut choices, origins, min_support, max_variants);
+    choices.into_iter().map(|value| value.path).collect()
+}
+
+fn extend_path_variants_unchecked(
     seed: Vec<OrientedUnitig>,
     graph: &UnitigGraph,
     phase_index: &PhaseIndex,
@@ -1498,9 +1733,75 @@ fn extend_path_variants(
                 .then_with(|| left.path.cmp(&right.path))
         });
         both.dedup_by(|left, right| left.path == right.path);
-        both.truncate(max_variants);
+        if let Some(origins) = &phase_index.origins {
+            preserve_phase_variants(&mut both, origins, min_support, max_variants);
+        } else {
+            both.truncate(max_variants);
+        }
     }
     both.into_iter().map(|value| value.path).collect()
+}
+
+fn preserve_phase_variants(
+    candidates: &mut Vec<ScoredPath>,
+    origins: &PhaseOriginIndex,
+    floor: u32,
+    cap: usize,
+) {
+    if candidates.len() <= cap {
+        return;
+    }
+    let matches = candidates
+        .iter()
+        .map(|candidate| {
+            origins
+                .matched_origins(&candidate.path)
+                .map(|(matched, _)| matched)
+                .unwrap_or_else(|_| origins.empty_matches())
+        })
+        .collect::<Vec<_>>();
+    let keys = matches
+        .iter()
+        .map(|matched| {
+            matched
+                .iter()
+                .filter(|value| value.support >= floor)
+                .map(|value| value.key)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let mut selected = vec![0usize];
+    let mut covered = keys[0].iter().copied().collect::<HashSet<_>>();
+    while selected.len() < cap {
+        let next = (0..candidates.len())
+            .filter(|index| !selected.contains(index))
+            .max_by(|&a, &b| {
+                let gain = |index: usize| {
+                    let sources = matches[index]
+                        .iter()
+                        .filter(|value| value.support >= floor && !covered.contains(&value.key))
+                        .flat_map(|value| value.sources.iter().copied())
+                        .collect::<HashSet<_>>();
+                    sources
+                        .into_iter()
+                        .map(|source| origins.weights[source] as u64)
+                        .sum::<u64>()
+                };
+                gain(a).cmp(&gain(b)).then_with(|| b.cmp(&a))
+            })
+            .unwrap();
+        selected.push(next);
+        covered.extend(keys[next].iter().copied());
+    }
+    selected.sort_unstable();
+    let mut old = std::mem::take(candidates)
+        .into_iter()
+        .map(Some)
+        .collect::<Vec<_>>();
+    *candidates = selected
+        .into_iter()
+        .map(|index| old[index].take().unwrap())
+        .collect();
 }
 
 fn choose_coverage_dominant(
@@ -1664,10 +1965,16 @@ fn supported_right_choices(
     min_support: u32,
     dominance_ratio: f64,
 ) -> Vec<(OrientedUnitig, u32)> {
+    let preserve = |ranked| match &phase_index.origins {
+        Some(origins) => {
+            origins.augment_choices(ranked, path, choices, min_support, dominance_ratio)
+        }
+        None => ranked,
+    };
     let mut whole_path = phase_index.whole_path_right_choices(path, choices, min_support);
     if !whole_path.is_empty() {
         retain_unresolved_alternatives(&mut whole_path, dominance_ratio);
-        return whole_path;
+        return preserve(whole_path);
     }
     for context_len in (1..=path.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
         let context = &path[path.len() - context_len..];
@@ -1685,10 +1992,10 @@ fn supported_right_choices(
                 right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
             });
             retain_unresolved_alternatives(&mut ranked, dominance_ratio);
-            return ranked;
+            return preserve(ranked);
         }
     }
-    Vec::new()
+    preserve(Vec::new())
 }
 
 fn supported_left_choices(
@@ -1698,10 +2005,29 @@ fn supported_left_choices(
     min_support: u32,
     dominance_ratio: f64,
 ) -> Vec<(OrientedUnitig, u32)> {
+    let preserve = |ranked: Vec<(OrientedUnitig, u32)>| match &phase_index.origins {
+        Some(origins) => {
+            let reversed = reverse_path(path);
+            let choices = choices
+                .iter()
+                .map(|unitig| unitig.reverse())
+                .collect::<Vec<_>>();
+            let ranked = ranked
+                .into_iter()
+                .map(|(unitig, support)| (unitig.reverse(), support))
+                .collect();
+            origins
+                .augment_choices(ranked, &reversed, &choices, min_support, dominance_ratio)
+                .into_iter()
+                .map(|(unitig, support)| (unitig.reverse(), support))
+                .collect()
+        }
+        None => ranked,
+    };
     let mut whole_path = phase_index.whole_path_left_choices(path, choices, min_support);
     if !whole_path.is_empty() {
         retain_unresolved_alternatives(&mut whole_path, dominance_ratio);
-        return whole_path;
+        return preserve(whole_path);
     }
     for context_len in (1..=path.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
         let context = &path[..context_len];
@@ -1720,10 +2046,10 @@ fn supported_left_choices(
                 right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
             });
             retain_unresolved_alternatives(&mut ranked, dominance_ratio);
-            return ranked;
+            return preserve(ranked);
         }
     }
-    Vec::new()
+    preserve(Vec::new())
 }
 
 fn retain_unresolved_alternatives(ranked: &mut Vec<(OrientedUnitig, u32)>, dominance_ratio: f64) {
@@ -1793,9 +2119,1241 @@ fn choose_phased_left(
     None
 }
 
+// Each key retains either a merge-to-fork choice footprint or consecutive
+// informative chosen edges, including their full intervening context.
+// Different read starts and storage-prefix lengths do not change its identity.
+struct PhaseOriginIndex {
+    keys: HashMap<Arc<[OrientedUnitig]>, usize>,
+    key_paths: Vec<Arc<[OrientedUnitig]>>,
+    horizons: Vec<(usize, usize)>,
+    summary_refs: Arc<AtomicUsize>,
+    source_paths: HashMap<usize, Box<[OrientedUnitig]>>,
+    cache: Mutex<PhaseOriginCache>,
+    sources: Vec<Vec<usize>>,
+    source_placements: Vec<Vec<Arc<[PhaseSourcePlacement]>>>,
+    anchor_inspections: usize,
+    support: Vec<u32>,
+    weights: Vec<u32>,
+    pair_counts: Vec<u32>,
+    long_counts: Vec<u32>,
+    degrees: Vec<(usize, usize)>,
+    positive_advance: Vec<bool>,
+    advances: Vec<usize>,
+    k: usize,
+    max_pair_fragment_bases: usize,
+}
+
+#[derive(Default)]
+struct PhaseOriginCache {
+    whole_paths: HashMap<(usize, u32), bool>,
+    token_leaves: HashMap<OrientedUnitig, usize>,
+    token_branches: HashMap<(usize, usize), usize>,
+    token_nodes: usize,
+    contexts: HashMap<PhaseOriginProjection, Arc<PhaseCompatibleSources>>,
+    source_sets: HashMap<Arc<[usize]>, Arc<PhaseCompatibleSources>>,
+    source_clips: HashMap<PhaseSourceClip, usize>,
+    source_clip_hits: usize,
+    root_equalities: usize,
+    source_queries: usize,
+    overlap_inspections: usize,
+    summary_ref_peak: usize,
+    memo_references: usize,
+    path_tokens: usize,
+    associations: usize,
+    inspections: usize,
+    failed: Option<&'static str>,
+}
+
+struct PhaseOriginMatch {
+    key: usize,
+    sources: Arc<[usize]>,
+    support: u32,
+}
+
+#[derive(Hash, Eq, PartialEq)]
+struct PhaseOriginProjection {
+    key: usize,
+    origin_start: usize,
+    context: usize,
+}
+
+#[derive(Clone, Copy, Hash, Eq, PartialEq, Debug)]
+struct PhaseSourcePlacement {
+    reverse: bool,
+    start: usize,
+}
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+struct PhaseSourceClip {
+    source: usize,
+    reverse: bool,
+    source_start: usize,
+    length: usize,
+}
+
+struct PhaseCompatibleSources {
+    sources: Arc<[usize]>,
+    support: u32,
+}
+
+// Summaries belong to the small active nomination group. Their Class sets
+// remain shared, but redundant full candidate paths are never cached globally.
+struct PhaseOriginMatches {
+    entries: Box<[PhaseOriginMatch]>,
+    live_refs: Arc<AtomicUsize>,
+}
+impl std::ops::Deref for PhaseOriginMatches {
+    type Target = [PhaseOriginMatch];
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+impl Drop for PhaseOriginMatches {
+    fn drop(&mut self) {
+        self.live_refs
+            .fetch_sub(self.entries.len(), AtomicOrdering::Relaxed);
+    }
+}
+
+enum PhaseSourceUnion {
+    Shared(Arc<PhaseCompatibleSources>),
+    Sorted(Vec<usize>),
+}
+fn collect_phase_source_union(
+    matches: impl IntoIterator<Item = Result<Arc<PhaseCompatibleSources>>>,
+) -> Result<PhaseSourceUnion> {
+    let mut first = None::<Arc<PhaseCompatibleSources>>;
+    let mut unique = None::<HashSet<usize>>;
+    for matched in matches {
+        let matched = matched?;
+        if let Some(initial) = &first {
+            // The common repeated-occurrence case needs neither a second Arc
+            // list nor occurrence-times-Class scratch allocation.
+            if Arc::ptr_eq(initial, &matched) {
+                continue;
+            }
+            let sources = unique.get_or_insert_with(|| initial.sources.iter().copied().collect());
+            sources.extend(matched.sources.iter().copied());
+        } else {
+            first = Some(matched);
+        }
+    }
+    if let Some(unique) = unique {
+        let mut sources = unique.into_iter().collect::<Vec<_>>();
+        sources.sort_unstable();
+        Ok(PhaseSourceUnion::Sorted(sources))
+    } else if let Some(first) = first {
+        Ok(PhaseSourceUnion::Shared(first))
+    } else {
+        Ok(PhaseSourceUnion::Sorted(Vec::new()))
+    }
+}
+
+// Source position arrays carry geometry only. Their Class/key membership
+// stays in each ordered posting, even when an equal position array is shared.
+fn phase_source_index_room(retained: usize, scratch: usize, added: usize) -> Result<()> {
+    anyhow::ensure!(
+        retained
+            .checked_add(scratch)
+            .and_then(|n| n.checked_add(added))
+            .is_some_and(|n| n <= 32_000_000),
+        "phase-origin cached path-key reference bound exceeded"
+    );
+    Ok(())
+}
+
+fn phase_source_key_scratch(retained: usize, keys: usize) -> Result<usize> {
+    let scratch = keys
+        .checked_mul(3)
+        .ok_or_else(|| anyhow::anyhow!("phase-origin cached path-key reference bound exceeded"))?;
+    phase_source_index_room(retained, scratch, 0)?;
+    Ok(scratch)
+}
+
+fn intern_phase_source_placements(
+    placements: Vec<PhaseSourcePlacement>,
+    interned: &mut HashSet<Arc<[PhaseSourcePlacement]>>,
+    retained: &mut usize,
+    scratch: usize,
+) -> Result<Arc<[PhaseSourcePlacement]>> {
+    phase_source_index_room(*retained, scratch, 0)?;
+    if let Some(existing) = interned.get(placements.as_slice()) {
+        return Ok(Arc::clone(existing));
+    }
+    // Charge the physical position records and the temporary interner's Arc
+    // before allocation. The old Class scratch vector is still charged here.
+    let added = placements
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("phase-origin cached path-key reference bound exceeded"))?;
+    phase_source_index_room(*retained, scratch, added)?;
+    let placements: Arc<[PhaseSourcePlacement]> = placements.into();
+    *retained += added;
+    interned.insert(Arc::clone(&placements));
+    Ok(placements)
+}
+
+impl PhaseOriginIndex {
+    fn build(
+        graph: &UnitigGraph,
+        evidence: &EvidenceHypergraph,
+        k: usize,
+        max_pair_fragment_bases: usize,
+    ) -> Result<Self> {
+        let degrees = (0..graph.store.len())
+            .flat_map(|id| {
+                [false, true].map(move |forward| {
+                    let unitig = OrientedUnitig { id, forward };
+                    (
+                        graph.predecessors(unitig).len(),
+                        graph.successors(unitig).len(),
+                    )
+                })
+            })
+            .collect();
+        let positive_advance = graph
+            .store
+            .unitigs
+            .iter()
+            .map(|unitig| unitig.len > k)
+            .collect();
+        let valid_sources = evidence
+            .classes
+            .iter()
+            .map(|class| valid_graph_phase_source(graph, &class.path))
+            .collect::<Vec<_>>();
+        let advances = graph
+            .store
+            .unitigs
+            .iter()
+            .map(|unitig| unitig.len.saturating_sub(k))
+            .collect();
+        Self::from_observations(
+            degrees,
+            evidence,
+            positive_advance,
+            &valid_sources,
+            advances,
+            k,
+            max_pair_fragment_bases,
+        )
+    }
+
+    fn from_observations(
+        degrees: Vec<(usize, usize)>,
+        evidence: &EvidenceHypergraph,
+        positive_advance: Vec<bool>,
+        valid_sources: &[bool],
+        advances: Vec<usize>,
+        k: usize,
+        max_pair_fragment_bases: usize,
+    ) -> Result<Self> {
+        anyhow::ensure!(
+            valid_sources.len() == evidence.classes.len()
+                && degrees.len() == positive_advance.len() * 2
+                && advances.len() == positive_advance.len()
+                && max_pair_fragment_bases > 0,
+            "invalid phase-origin source projection"
+        );
+        let mut result = Self {
+            keys: HashMap::new(),
+            key_paths: Vec::new(),
+            horizons: Vec::new(),
+            summary_refs: Arc::new(AtomicUsize::new(0)),
+            source_paths: HashMap::new(),
+            cache: Mutex::new(PhaseOriginCache::default()),
+            sources: Vec::new(),
+            source_placements: Vec::new(),
+            anchor_inspections: 0,
+            support: Vec::new(),
+            weights: evidence
+                .classes
+                .iter()
+                .map(EvidenceClass::total_support)
+                .collect(),
+            pair_counts: evidence
+                .classes
+                .iter()
+                .map(|class| class.pair_support)
+                .collect(),
+            long_counts: evidence
+                .classes
+                .iter()
+                .map(|class| class.long_support)
+                .collect(),
+            degrees,
+            positive_advance,
+            advances,
+            k,
+            max_pair_fragment_bases,
+        };
+        let mut postings = 0usize;
+        let mut retained_tokens = 0usize;
+        let mut source_refs = 0usize;
+        let mut anchor_inspections = 0usize;
+        let mut placement_sets = HashSet::<Arc<[PhaseSourcePlacement]>>::new();
+        for (source, class) in evidence.classes.iter().enumerate() {
+            if !valid_sources[source] || (class.pair_support == 0 && class.long_support == 0) {
+                continue;
+            }
+            // Pair-backed Class token layout must fit even the necessary
+            // minimum marker span. This is still not raw mate geometry proof.
+            if result
+                .minimum_marker_span(&class.path)
+                .is_none_or(|span| span > max_pair_fragment_bases)
+            {
+                result.pair_counts[source] = 0;
+                if class.long_support == 0 {
+                    continue;
+                }
+            }
+            let mut keys = std::collections::BTreeSet::new();
+            for path in [class.path.clone(), reverse_path(&class.path)] {
+                for key in result.observed_keys(&path) {
+                    keys.insert(key);
+                }
+            }
+            if !keys.is_empty() {
+                retained_tokens += class.path.len();
+                anyhow::ensure!(
+                    retained_tokens <= 16_000_000,
+                    "phase-origin retained context bound exceeded"
+                );
+                result
+                    .source_paths
+                    .insert(source, class.path.clone().into_boxed_slice());
+            }
+            // Only this Class's eligible keys participate. Group equal
+            // lengths so a concrete source window is inspected once, rather
+            // than rescanned for every key of that length. Dictionary equality
+            // compares the complete token slice; hash values are not proof.
+            // Reserve before allocating new Class scratch: key vector,
+            // dictionary entries and placement rows. Generated positions are
+            // charged separately until that scratch is consumed.
+            let mut class_scratch = phase_source_key_scratch(source_refs, keys.len())?;
+            let keys = keys.into_iter().collect::<Vec<_>>();
+            let mut dictionaries =
+                std::collections::BTreeMap::<usize, HashMap<&[OrientedUnitig], usize>>::new();
+            for (position, key) in keys.iter().enumerate() {
+                dictionaries
+                    .entry(key.len())
+                    .or_default()
+                    .insert(key, position);
+            }
+            let mut all_placements = (0..keys.len()).map(|_| Vec::new()).collect::<Vec<_>>();
+            for (reverse, path) in [
+                (false, class.path.clone()),
+                (true, reverse_path(&class.path)),
+            ] {
+                for (&length, dictionary) in &dictionaries {
+                    for (start, window) in path.windows(length).enumerate() {
+                        anchor_inspections = anchor_inspections
+                            .checked_add(1)
+                            .filter(|&n| n <= 500_000_000)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("phase-origin pool inspection bound exceeded")
+                            })?;
+                        if let Some(&position) = dictionary.get(window) {
+                            phase_source_index_room(source_refs, class_scratch, 1)?;
+                            class_scratch += 1;
+                            all_placements[position].push(PhaseSourcePlacement { reverse, start });
+                        }
+                    }
+                }
+            }
+            // Retain the former BTree key order and Class-ID posting order.
+            for (key, placements) in keys.into_iter().zip(all_placements) {
+                postings += 1;
+                anyhow::ensure!(postings <= 9_000_000, "phase-origin posting bound exceeded");
+                let id = if let Some(&id) = result.keys.get(key.as_slice()) {
+                    id
+                } else {
+                    retained_tokens += key.len();
+                    anyhow::ensure!(
+                        retained_tokens <= 16_000_000,
+                        "phase-origin retained context bound exceeded"
+                    );
+                    phase_source_index_room(source_refs, class_scratch, 1)?;
+                    source_refs += 1;
+                    let id = result.sources.len();
+                    let key: Arc<[OrientedUnitig]> = key.into();
+                    result.keys.insert(Arc::clone(&key), id);
+                    result.key_paths.push(key);
+                    result.horizons.push((0, 0));
+                    result.source_placements.push(Vec::new());
+                    result.sources.push(Vec::new());
+                    result.support.push(0);
+                    id
+                };
+                // Sources are visited in ID order; one Class contributes once
+                // even when the footprint repeats or has an RC alias.
+                // In the canonical key orientation, every matching Class
+                // occurrence constrains at most these observed token overhangs.
+                // Do not infer this token horizon from a base/span limit.
+                for placement in &placements {
+                    result.horizons[id].0 = result.horizons[id].0.max(placement.start);
+                    result.horizons[id].1 = result.horizons[id]
+                        .1
+                        .max(class.path.len() - placement.start - result.key_paths[id].len());
+                }
+                // Every posting retains its Class-ID and slice reference.
+                // Equal ordered position arrays have one physical allocation.
+                phase_source_index_room(source_refs, class_scratch, 2)?;
+                source_refs += 2;
+                let scratch_positions = placements.len();
+                let placements = intern_phase_source_placements(
+                    placements,
+                    &mut placement_sets,
+                    &mut source_refs,
+                    class_scratch,
+                )?;
+                class_scratch -= scratch_positions;
+                result.source_placements[id].push(placements);
+                result.sources[id].push(source);
+                result.support[id] = result.support[id].saturating_add(result.weights[source]);
+            }
+        }
+        // The construction-only interner is now unnecessary: ordered rows
+        // own all position arrays. Release exactly its live Arc references.
+        source_refs -= placement_sets.len();
+        drop(placement_sets);
+        result.anchor_inspections = anchor_inspections;
+        let cache = result
+            .cache
+            .get_mut()
+            .map_err(|_| anyhow::anyhow!("phase-origin cache poisoned"))?;
+        cache.inspections = anchor_inspections;
+        cache.memo_references = source_refs;
+        Ok(result)
+    }
+
+    fn minimum_marker_span(&self, path: &[OrientedUnitig]) -> Option<usize> {
+        if path.len() < 3 {
+            return None;
+        }
+        path[1..path.len() - 1]
+            .iter()
+            .try_fold(self.k.checked_add(2)?, |span, unitig| {
+                span.checked_add(*self.advances.get(unitig.id)?)
+            })
+    }
+
+    // Every required occurrence is retained. None denotes unresolved geometry,
+    // a missing incoming marker, or the explicit 64-token observation limit.
+    // It cannot disappear and thereby certify a shorter local phase.
+    fn required_windows(&self, path: &[OrientedUnitig]) -> Vec<Option<(usize, usize)>> {
+        let mut windows = Vec::new();
+        let mut nearest_merge = None;
+        for (position, &unitig) in path.iter().enumerate() {
+            let Some(&(incoming, outgoing)) = self
+                .degrees
+                .get(unitig.id * 2 + usize::from(unitig.forward))
+            else {
+                windows.push(None);
+                continue;
+            };
+            if incoming > 1 {
+                nearest_merge = Some(position);
+            }
+            if outgoing <= 1 || position + 1 >= path.len() {
+                continue;
+            }
+            let Some(merge) = nearest_merge else {
+                continue;
+            };
+            let Some(start) = merge.checked_sub(1) else {
+                windows.push(None);
+                continue;
+            };
+            let end = position + 2;
+            windows.push(
+                (end - start <= MAX_WITNESS_CONTEXT_UNITIGS
+                    && path[start..end]
+                        .iter()
+                        .all(|unitig| self.positive_advance.get(unitig.id) == Some(&true)))
+                .then_some((start, end)),
+            );
+        }
+        // Consecutive informative chosen edges preserve earlier identity across
+        // nested merges and forks. A nearer merge alone can forget that choice.
+        let edges = path
+            .windows(2)
+            .enumerate()
+            .filter_map(|(i, edge)| {
+                let from = self
+                    .degrees
+                    .get(edge[0].id * 2 + usize::from(edge[0].forward))?;
+                let to = self
+                    .degrees
+                    .get(edge[1].id * 2 + usize::from(edge[1].forward))?;
+                (from.1 > 1 || to.0 > 1).then_some(i)
+            })
+            .collect::<Vec<_>>();
+        for pair in edges.windows(2) {
+            let start = pair[0];
+            let end = pair[1] + 2;
+            windows.push(
+                (end - start <= MAX_WITNESS_CONTEXT_UNITIGS
+                    && self.positive_advance.get(path[start].id) == Some(&true)
+                    && self.positive_advance.get(path[end - 1].id) == Some(&true))
+                .then_some((start, end)),
+            );
+        }
+        windows.sort_unstable();
+        windows.dedup();
+        windows
+    }
+
+    fn observed_keys(&self, path: &[OrientedUnitig]) -> Vec<Vec<OrientedUnitig>> {
+        self.required_windows(path)
+            .into_iter()
+            .flatten()
+            .map(|(start, end)| canonical_path(path[start..end].to_vec()))
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn source_matches_at(
+        &self,
+        path: &[OrientedUnitig],
+        start: usize,
+        end: usize,
+        source: usize,
+    ) -> bool {
+        let Some(observed) = self.source_paths.get(&source) else {
+            return false;
+        };
+        let origin = &path[start..end];
+        if origin.len() > observed.len() {
+            return false;
+        }
+        for reverse in [false, true] {
+            let token = |i: usize| {
+                if reverse {
+                    observed[observed.len() - 1 - i].reverse()
+                } else {
+                    observed[i]
+                }
+            };
+            for source_start in 0..=observed.len() - origin.len() {
+                if !(0..origin.len()).all(|i| token(source_start + i) == origin[i]) {
+                    continue;
+                }
+                let offset = start as isize - source_start as isize;
+                if (0..observed.len()).all(|i| {
+                    let j = i as isize + offset;
+                    j < 0 || j >= path.len() as isize || path[j as usize] == token(i)
+                }) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn whole_candidate_supported(&self, path: &[OrientedUnitig], floor: u32) -> bool {
+        self.whole_candidate_support_result(path, floor)
+            .unwrap_or(false)
+    }
+
+    fn whole_candidate_support_result(&self, path: &[OrientedUnitig], floor: u32) -> Result<bool> {
+        let canonical = canonical_path(path.to_vec());
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| anyhow::anyhow!("phase-origin cache poisoned"))?;
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        // The floor is fixed for this inference. Cache only its ordinary floor;
+        // test callers of a different floor should receive their actual result.
+        let context = self.intern_context(&canonical, &mut cache)?;
+        let cache_key = (context, floor);
+        if let Some(&found) = cache.whole_paths.get(&cache_key) {
+            return Ok(found);
+        }
+        self.cache_reference_room(&mut cache, 1)?;
+        let mut qualified = true;
+        let mut observed_any = false;
+        for candidate in [canonical.clone(), reverse_path(&canonical)] {
+            for window in self.required_windows(&candidate) {
+                observed_any = true;
+                let Some((start, end)) = window else {
+                    qualified = false;
+                    break;
+                };
+                let key = canonical_path(candidate[start..end].to_vec());
+                let Some(&id) = self.keys.get(key.as_slice()) else {
+                    qualified = false;
+                    break;
+                };
+                let pair_span_ok = self
+                    .minimum_marker_span(&candidate[start..end])
+                    .is_some_and(|span| span <= self.max_pair_fragment_bases);
+                let mut pair_count = 0u32;
+                let mut long_count = 0u32;
+                let matched = self.match_occurrence(&candidate, start, end, id, &mut cache)?;
+                for &source in matched.sources.iter() {
+                    if pair_span_ok {
+                        pair_count = pair_count.saturating_add(self.pair_counts[source]);
+                    }
+                    long_count = long_count.saturating_add(self.long_counts[source]);
+                }
+                if pair_count < floor.max(2) && long_count == 0 {
+                    qualified = false;
+                    break;
+                }
+            }
+            if !qualified {
+                break;
+            }
+        }
+        let qualified = qualified && observed_any;
+        self.cache_reference_room(&mut cache, 1)?;
+        cache.memo_references += 1;
+        cache.whole_paths.insert(cache_key, qualified);
+        Ok(qualified)
+    }
+
+    #[cfg(test)]
+    fn key_support(&self, key: usize) -> u32 {
+        self.support[key]
+    }
+
+    fn check_bounds(&self) -> Result<()> {
+        let cache = self
+            .cache
+            .lock()
+            .map_err(|_| anyhow::anyhow!("phase-origin cache poisoned"))?;
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        Ok(())
+    }
+
+    // Align the entire Class to each occurrence of the observed footprint.
+    // Extension beyond a candidate endpoint is allowed; disagreement anywhere
+    // in their overlap is not. Repeated/RC footprints are possible alignments,
+    // never additional independent sources.
+    #[cfg(test)]
+    fn source_matches_origin(&self, path: &[OrientedUnitig], source: usize, key: usize) -> bool {
+        let origin = &self.key_paths[key];
+        if origin.len() > path.len() {
+            return false;
+        }
+        for reverse in [false, true] {
+            let token = |i: usize| {
+                if reverse {
+                    origin[origin.len() - 1 - i].reverse()
+                } else {
+                    origin[i]
+                }
+            };
+            for (start, window) in path.windows(origin.len()).enumerate() {
+                if window.iter().enumerate().all(|(i, &u)| u == token(i))
+                    && self.source_matches_at(path, start, start + origin.len(), source)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn cache_reference_room(&self, cache: &mut PhaseOriginCache, added: usize) -> Result<()> {
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        let live = self.summary_refs.load(AtomicOrdering::Relaxed);
+        if cache
+            .memo_references
+            .checked_add(live)
+            .and_then(|n| n.checked_add(added))
+            .is_none_or(|total| total > 32_000_000)
+        {
+            cache.failed = Some("phase-origin cached path-key reference bound exceeded");
+            anyhow::bail!("phase-origin cached path-key reference bound exceeded");
+        }
+        Ok(())
+    }
+
+    // A deterministic balanced token rope is an exact string representation.
+    // Equal arrays have equal roots; leaves store each oriented token once and
+    // branches store only two child references. The original ephemeral array
+    // still supplies every full-Class overlap check on a cache miss.
+    fn intern_context(
+        &self,
+        context: &[OrientedUnitig],
+        cache: &mut PhaseOriginCache,
+    ) -> Result<usize> {
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        if context.is_empty() {
+            return Ok(0);
+        }
+        if context.len() == 1 {
+            if let Some(&id) = cache.token_leaves.get(&context[0]) {
+                return Ok(id);
+            }
+            let Some(total) = cache
+                .path_tokens
+                .checked_add(1)
+                .filter(|&n| n <= 16_000_000)
+            else {
+                cache.failed = Some("phase-origin cached path context bound exceeded");
+                anyhow::bail!("phase-origin cached path context bound exceeded");
+            };
+            cache.path_tokens = total;
+            cache.token_nodes += 1;
+            let id = cache.token_nodes;
+            cache.token_leaves.insert(context[0], id);
+            return Ok(id);
+        }
+        let middle = context.len() / 2;
+        let left = self.intern_context(&context[..middle], cache)?;
+        let right = self.intern_context(&context[middle..], cache)?;
+        if let Some(&id) = cache.token_branches.get(&(left, right)) {
+            return Ok(id);
+        }
+        self.cache_reference_room(cache, 2)?;
+        cache.memo_references += 2;
+        cache.token_nodes += 1;
+        let id = cache.token_nodes;
+        cache.token_branches.insert((left, right), id);
+        Ok(id)
+    }
+
+    fn intern_sources(
+        &self,
+        sources: Vec<usize>,
+        cache: &mut PhaseOriginCache,
+    ) -> Result<Arc<PhaseCompatibleSources>> {
+        if let Some(found) = cache.source_sets.get(sources.as_slice()) {
+            return Ok(Arc::clone(found));
+        }
+        cache.associations = cache.associations.saturating_add(sources.len());
+        if cache.associations > 128_000_000 {
+            cache.failed = Some("phase-origin pool compatibility bound exceeded");
+            anyhow::bail!("phase-origin pool compatibility bound exceeded");
+        }
+        let support = sources
+            .iter()
+            .map(|&source| self.weights[source])
+            .fold(0u32, u32::saturating_add);
+        let sources: Arc<[usize]> = sources.into();
+        let matched = Arc::new(PhaseCompatibleSources {
+            sources: Arc::clone(&sources),
+            support,
+        });
+        // Both the intern key and value share this single Class-ID allocation.
+        cache.source_sets.insert(sources, Arc::clone(&matched));
+        Ok(matched)
+    }
+
+    // A cached root describes exactly one oriented interval of the observed
+    // Class. Concrete source and candidate anchors remain independently proved.
+    // Root-ID equality reuses exact immutable strings, as the former boolean
+    // memo reused candidate-root equality in its HashMap key.
+    fn source_clip_root(
+        &self,
+        clip: PhaseSourceClip,
+        cache: &mut PhaseOriginCache,
+    ) -> Result<usize> {
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        let observed = &self.source_paths[&clip.source];
+        anyhow::ensure!(
+            clip.source_start <= observed.len()
+                && clip.length <= observed.len() - clip.source_start,
+            "invalid Class overlap"
+        );
+        if let Some(&root) = cache.source_clips.get(&clip) {
+            let Some(hits) = cache.source_clip_hits.checked_add(1) else {
+                cache.failed = Some("phase-origin source-clip query counter overflow");
+                anyhow::bail!("phase-origin source-clip query counter overflow");
+            };
+            cache.source_clip_hits = hits;
+            return Ok(root);
+        }
+        // Material source work is charged before reading/constructing the
+        // oriented Class interval, even if its rope nodes already exist.
+        let Some(inspections) = cache
+            .inspections
+            .checked_add(1)
+            .filter(|&n| n <= 500_000_000)
+        else {
+            cache.failed = Some("phase-origin pool inspection bound exceeded");
+            anyhow::bail!("phase-origin pool inspection bound exceeded");
+        };
+        cache.inspections = inspections;
+        cache.overlap_inspections += 1;
+        self.cache_reference_room(cache, 1)?;
+        let end = clip.source_start + clip.length;
+        let root = if clip.reverse {
+            let oriented = observed[observed.len() - end..observed.len() - clip.source_start]
+                .iter()
+                .rev()
+                .map(|token| token.reverse())
+                .collect::<Vec<_>>();
+            self.intern_context(&oriented, cache)?
+        } else {
+            self.intern_context(&observed[clip.source_start..end], cache)?
+        };
+        // Interning can consume the earlier available slot: recheck directly
+        // before publishing the clip memo, not only before materialization.
+        self.cache_reference_room(cache, 1)?;
+        cache.memo_references += 1;
+        cache.source_clips.insert(clip, root);
+        Ok(root)
+    }
+
+    fn aligned_overlap_result(
+        &self,
+        source: usize,
+        reverse: bool,
+        source_start: usize,
+        candidate: &[OrientedUnitig],
+        cache: &mut PhaseOriginCache,
+    ) -> Result<bool> {
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        let observed = self.source_clip_root(
+            PhaseSourceClip {
+                source,
+                reverse,
+                source_start,
+                length: candidate.len(),
+            },
+            cache,
+        )?;
+        let proposed = self.intern_context(candidate, cache)?;
+        // This is a cache identity query, not another material Class scan.
+        // Both domains are cumulative; the 500M limit budgets material work,
+        // not all CPU instructions. Overflow still invalidates the entire run.
+        let Some(queries) = cache.root_equalities.checked_add(1) else {
+            cache.failed = Some("phase-origin root equality query counter overflow");
+            anyhow::bail!("phase-origin root equality query counter overflow");
+        };
+        cache.root_equalities = queries;
+        Ok(observed == proposed)
+    }
+
+    // Every placement was indexed by exact full token-window equality for
+    // this eligible (Class,key), in both orientations, including occurrences
+    // that did not generate a required window. The candidate concrete anchor
+    // was validated and canonicalized by match_occurrence before this call.
+    // The memo certifies only equality of the clipped Class interval; it never
+    // supplies an unverified anchor or lends votes from a different occurrence.
+    fn source_overlap_result(
+        &self,
+        path: &[OrientedUnitig],
+        origin_start: usize,
+        key: usize,
+        source: usize,
+        placements: &[PhaseSourcePlacement],
+        cache: &mut PhaseOriginCache,
+    ) -> Result<bool> {
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        anyhow::ensure!(
+            !placements.is_empty(),
+            "phase source posting has no valid anchor"
+        );
+        let Some(queries) = cache.source_queries.checked_add(1) else {
+            cache.failed = Some("phase-origin source query counter overflow");
+            anyhow::bail!("phase-origin source query counter overflow");
+        };
+        cache.source_queries = queries;
+        let observed = &self.source_paths[&source];
+        // The whole Class is the exact indexed anchor in this special case.
+        // Its comparison was charged while indexing. This is an existing
+        // equality proof and is independent of the candidate's overhangs.
+        if observed.len() == self.key_paths[key].len() {
+            return Ok(true);
+        }
+        for placement in placements {
+            let source_start = placement.start.saturating_sub(origin_start);
+            let candidate_start = origin_start.saturating_sub(placement.start);
+            let length = (observed.len() - source_start).min(path.len() - candidate_start);
+            if self.aligned_overlap_result(
+                source,
+                placement.reverse,
+                source_start,
+                &path[candidate_start..candidate_start + length],
+                cache,
+            )? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn match_occurrence(
+        &self,
+        path: &[OrientedUnitig],
+        start: usize,
+        end: usize,
+        key: usize,
+        cache: &mut PhaseOriginCache,
+    ) -> Result<Arc<PhaseCompatibleSources>> {
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        let origin = &self.key_paths[key];
+        anyhow::ensure!(
+            start <= end && end <= path.len() && end - start == origin.len(),
+            "invalid phase-origin occurrence"
+        );
+        let reverse = path[start..end] != *origin.as_ref();
+        anyhow::ensure!(
+            !reverse
+                || path[start..end]
+                    .iter()
+                    .zip(origin.iter().rev())
+                    .all(|(&a, &b)| a == b.reverse()),
+            "phase-origin occurrence does not match key"
+        );
+        let (left, right) = self.horizons[key];
+        let (left, right) = if reverse {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        // No indexed Class can constrain tokens farther from this concrete
+        // origin occurrence. Clipping at either candidate boundary and keeping
+        // the occurrence offset preserves partial-Class overlap exactly; RC
+        // swaps horizons before canonicalizing the context. Other occurrences
+        // are queried separately and never certify this occurrence.
+        let lo = start.saturating_sub(left);
+        let hi = path.len().min(end.saturating_add(right));
+        let context = if reverse {
+            reverse_path(&path[lo..hi])
+        } else {
+            path[lo..hi].to_vec()
+        };
+        let projection = PhaseOriginProjection {
+            key,
+            origin_start: if reverse { hi - end } else { start - lo },
+            context: self.intern_context(&context, cache)?,
+        };
+        if let Some(found) = cache.contexts.get(&projection) {
+            return Ok(Arc::clone(found));
+        }
+        self.cache_reference_room(cache, 1)?;
+        let mut sources = Vec::new();
+        for (&source, placements) in self.sources[key].iter().zip(&self.source_placements[key]) {
+            if self.source_overlap_result(
+                &context,
+                projection.origin_start,
+                key,
+                source,
+                placements,
+                cache,
+            )? {
+                sources.push(source);
+            }
+        }
+        self.cache_reference_room(cache, 1)?;
+        let matched = self.intern_sources(sources, cache)?;
+        cache.memo_references += 1;
+        cache.contexts.insert(projection, Arc::clone(&matched));
+        Ok(matched)
+    }
+
+    fn match_key(
+        &self,
+        path: &[OrientedUnitig],
+        key: usize,
+        cache: &mut PhaseOriginCache,
+    ) -> Result<Arc<PhaseCompatibleSources>> {
+        let origin = &self.key_paths[key];
+        let occurrences = path
+            .windows(origin.len())
+            .enumerate()
+            .filter(|(_, window)| {
+                *window == origin.as_ref()
+                    || window
+                        .iter()
+                        .zip(origin.iter().rev())
+                        .all(|(&a, &b)| a == b.reverse())
+            })
+            .map(|(start, _)| self.match_occurrence(path, start, start + origin.len(), key, cache));
+        match collect_phase_source_union(occurrences)? {
+            PhaseSourceUnion::Shared(found) => Ok(found),
+            PhaseSourceUnion::Sorted(sources) => self.intern_sources(sources, cache),
+        }
+    }
+
+    fn matched_origins(&self, path: &[OrientedUnitig]) -> Result<(Arc<PhaseOriginMatches>, usize)> {
+        let canonical = canonical_path(path.to_vec());
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| anyhow::anyhow!("phase-origin cache poisoned"))?;
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        let before = cache.inspections;
+        let mut keys = self
+            .observed_keys(&canonical)
+            .into_iter()
+            .filter_map(|key| self.keys.get(key.as_slice()).copied())
+            .collect::<Vec<_>>();
+        keys.sort_unstable();
+        keys.dedup();
+        let mut matched = Vec::new();
+        for key in keys {
+            let sources = self.match_key(&canonical, key, &mut cache)?;
+            if sources.sources.is_empty() {
+                continue;
+            }
+            matched.push(PhaseOriginMatch {
+                key,
+                sources: Arc::clone(&sources.sources),
+                support: sources.support,
+            });
+        }
+        // Charge only the live, physically allocated group summaries. Source
+        // inspections remain cumulative and are never reset when a group drops.
+        let length = matched.len();
+        let mut live = self.summary_refs.load(AtomicOrdering::Relaxed);
+        let total = loop {
+            let Some(total) = live.checked_add(length).filter(|&total| {
+                cache
+                    .memo_references
+                    .checked_add(total)
+                    .is_some_and(|joint| joint <= 32_000_000)
+            }) else {
+                cache.failed = Some("phase-origin cached path-key reference bound exceeded");
+                anyhow::bail!("phase-origin cached path-key reference bound exceeded");
+            };
+            match self.summary_refs.compare_exchange_weak(
+                live,
+                total,
+                AtomicOrdering::Relaxed,
+                AtomicOrdering::Relaxed,
+            ) {
+                Ok(_) => break total,
+                Err(current) => live = current,
+            }
+        };
+        cache.summary_ref_peak = cache.summary_ref_peak.max(total);
+        let matched = Arc::new(PhaseOriginMatches {
+            entries: matched.into_boxed_slice(),
+            live_refs: Arc::clone(&self.summary_refs),
+        });
+        Ok((matched, cache.inspections - before))
+    }
+
+    fn empty_matches(&self) -> Arc<PhaseOriginMatches> {
+        Arc::new(PhaseOriginMatches {
+            entries: Box::new([]),
+            live_refs: Arc::clone(&self.summary_refs),
+        })
+    }
+
+    #[cfg(test)]
+    fn key_support_result(&self, path: &[OrientedUnitig], key: usize) -> Result<u32> {
+        let canonical = canonical_path(path.to_vec());
+        if !self
+            .observed_keys(&canonical)
+            .iter()
+            .any(|origin| self.keys.get(origin.as_slice()) == Some(&key))
+        {
+            return Ok(0);
+        }
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| anyhow::anyhow!("phase-origin cache poisoned"))?;
+        anyhow::ensure!(
+            cache.failed.is_none(),
+            "{}",
+            cache.failed.unwrap_or_default()
+        );
+        Ok(self.match_key(path, key, &mut cache)?.support)
+    }
+
+    fn ending_support_result(
+        &self,
+        path: &[OrientedUnitig],
+        start: usize,
+        end: usize,
+        key: usize,
+        floor: u32,
+    ) -> Result<u32> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| anyhow::anyhow!("phase-origin cache poisoned"))?;
+        let matched = self.match_occurrence(path, start, end, key, &mut cache)?;
+        if self.required_windows(path).contains(&Some((start, end))) {
+            let span_ok = self
+                .minimum_marker_span(&path[start..end])
+                .is_some_and(|span| span <= self.max_pair_fragment_bases);
+            let pairs = if span_ok {
+                matched
+                    .sources
+                    .iter()
+                    .map(|&source| self.pair_counts[source])
+                    .fold(0u32, u32::saturating_add)
+            } else {
+                0
+            };
+            let longs = matched
+                .sources
+                .iter()
+                .map(|&source| self.long_counts[source])
+                .fold(0u32, u32::saturating_add);
+            if pairs < floor.max(2) && longs == 0 {
+                return Ok(0);
+            }
+        }
+        Ok(matched.support)
+    }
+
+    #[cfg(test)]
+    fn path_keys(&self, path: &[OrientedUnitig], floor: u32) -> Vec<usize> {
+        self.matched_origins(path)
+            .map(|(matches, _)| {
+                matches
+                    .iter()
+                    .filter(|value| value.support >= floor)
+                    .map(|value| value.key)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn path_sources(&self, path: &[OrientedUnitig], floor: u32) -> Vec<usize> {
+        self.path_sources_bounded(path, floor, &mut 0).unwrap()
+    }
+
+    #[cfg(test)]
+    fn path_sources_bounded(
+        &self,
+        path: &[OrientedUnitig],
+        floor: u32,
+        inspections: &mut usize,
+    ) -> Result<Vec<usize>> {
+        let (matched, work) = self.matched_origins(path)?;
+        *inspections = inspections
+            .checked_add(work)
+            .ok_or_else(|| anyhow::anyhow!("phase-origin inspection count overflow"))?;
+        anyhow::ensure!(
+            *inspections <= 500_000_000,
+            "phase-origin pool inspection bound exceeded"
+        );
+        let mut sources = matched
+            .iter()
+            .filter(|value| value.support >= floor)
+            .flat_map(|value| value.sources.iter().copied())
+            .collect::<Vec<_>>();
+        sources.sort_unstable();
+        sources.dedup();
+        Ok(sources)
+    }
+
+    fn augment_choices(
+        &self,
+        mut ranked: Vec<(OrientedUnitig, u32)>,
+        path: &[OrientedUnitig],
+        choices: &[OrientedUnitig],
+        floor: u32,
+        ratio: f64,
+    ) -> Vec<(OrientedUnitig, u32)> {
+        let original_len = ranked.len();
+        let original_best = ranked.first().copied();
+        for &next in choices {
+            if ranked.iter().any(|&(unitig, _)| unitig == next) {
+                continue;
+            }
+            let mut extended = path.to_vec();
+            extended.push(next);
+            // Only a footprint ending at this edge can justify this choice.
+            let mut nearest = None;
+            for position in (0..path.len()).rev() {
+                if self.degrees[path[position].id * 2 + usize::from(path[position].forward)].0 > 1 {
+                    nearest = position.checked_sub(1);
+                    break;
+                }
+            }
+            let Some(start) = nearest else {
+                continue;
+            };
+            if extended.len() - start > MAX_WITNESS_CONTEXT_UNITIGS
+                || !extended[start..]
+                    .iter()
+                    .all(|unitig| self.positive_advance.get(unitig.id) == Some(&true))
+            {
+                continue;
+            }
+            let key = canonical_path(extended[start..].to_vec());
+            let Some(&id) = self.keys.get(key.as_slice()) else {
+                continue;
+            };
+            // This concrete ending occurrence must agree with the whole Class;
+            // an earlier repeat of the same key cannot lend its votes here.
+            let support = self
+                .ending_support_result(&extended, start, extended.len(), id, floor)
+                .unwrap_or_default();
+            if support >= floor
+                && original_best.is_none_or(|(_, best_support)| {
+                    !ratio.is_finite() || best_support as f64 / support as f64 <= ratio
+                })
+            {
+                ranked.push((next, support));
+            }
+        }
+        // Every previous choice, support and position remains exactly intact.
+        ranked[original_len..].sort_unstable_by(|left, right| {
+            right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        });
+        ranked
+    }
+}
+
+fn valid_graph_phase_source(graph: &UnitigGraph, path: &[OrientedUnitig]) -> bool {
+    !path.is_empty()
+        && path.iter().all(|unitig| unitig.id < graph.store.len())
+        && path
+            .windows(2)
+            .all(|edge| graph.successors(edge[0]).contains(&edge[1]))
+}
+
+#[cfg(test)]
+mod phase_origin_tests;
+
+fn reverse_path(path: &[OrientedUnitig]) -> Vec<OrientedUnitig> {
+    path.iter().rev().map(|unitig| unitig.reverse()).collect()
+}
+
 struct PhaseIndex {
     support: Arc<HashMap<Vec<OrientedUnitig>, u32>>,
-    witnesses: WitnessIndex,
+    witnesses: Arc<WitnessIndex>,
+    origins: Option<Arc<PhaseOriginIndex>>,
 }
 
 impl PhaseIndex {
@@ -1833,7 +3391,8 @@ impl PhaseIndex {
         }
         Self {
             support: Arc::new(support),
-            witnesses,
+            witnesses: Arc::new(witnesses),
+            origins: None,
         }
     }
 
@@ -1841,10 +3400,19 @@ impl PhaseIndex {
         self.support.get(query).copied().unwrap_or(0)
     }
 
+    fn without_origins(&self) -> Self {
+        Self {
+            support: Arc::clone(&self.support),
+            witnesses: Arc::clone(&self.witnesses),
+            origins: None,
+        }
+    }
+
     fn without_witnesses(&self) -> Self {
         Self {
             support: Arc::clone(&self.support),
-            witnesses: WitnessIndex::default(),
+            witnesses: Arc::new(WitnessIndex::default()),
+            origins: None,
         }
     }
 
@@ -2700,7 +4268,8 @@ mod tests {
             support.insert(original.clone(), u32::MAX);
             let phase = PhaseIndex {
                 support: Arc::new(support),
-                witnesses: WitnessIndex::default(),
+                witnesses: Arc::new(WitnessIndex::default()),
+                origins: None,
             };
             for path in [
                 CandidatePath::from(original.clone()),
@@ -3502,7 +5071,8 @@ mod tests {
         };
         let phase_index = PhaseIndex {
             support: Arc::new(HashMap::from([(vec![a, b], 6), (vec![a, c], 2)])),
-            witnesses: WitnessIndex::default(),
+            witnesses: Arc::new(WitnessIndex::default()),
+            origins: None,
         };
         assert_eq!(
             rank_right_transition(&[a, b], 0, &[b, c], &phase_index),
@@ -3609,7 +5179,8 @@ mod tests {
         unitigs.store.unitigs[expected.id].mean_coverage = 9.0;
         let phase_index = PhaseIndex {
             support: Arc::new(HashMap::new()),
-            witnesses: WitnessIndex::default(),
+            witnesses: Arc::new(WitnessIndex::default()),
+            origins: None,
         };
         let paths = extend_path_variants(
             vec![branch],
@@ -3844,7 +5415,8 @@ mod tests {
             &graph,
             &PhaseIndex {
                 support: Arc::new(HashMap::new()),
-                witnesses: WitnessIndex::default(),
+                witnesses: Arc::new(WitnessIndex::default()),
+                origins: None,
             },
             5,
             InferOptions {
@@ -3894,7 +5466,8 @@ mod tests {
             &graph,
             &PhaseIndex {
                 support: Arc::new(HashMap::new()),
-                witnesses: WitnessIndex::default(),
+                witnesses: Arc::new(WitnessIndex::default()),
+                origins: None,
             },
             5,
             4,

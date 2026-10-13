@@ -24,6 +24,7 @@ import time
 import uuid
 
 import linux_rnaseq_benchmark_inner as inner
+import validate_sota_evidence as sota_evidence
 
 CPU_CAP = 8
 MEMORY_LIMIT_BYTES = 7 * 2**30
@@ -247,7 +248,8 @@ def prepare(args: argparse.Namespace) -> Path:
         "inputs": inputs, "input_signature": canonical_sha(inputs), "configuration": config,
         "configuration_sha256": canonical_sha(config), "environment_signature": canonical_sha(environment),
         "candidate_configuration": candidate_configuration,
-        "candidate_configuration_sha256": canonical_sha(candidate_configuration),
+        "candidate_configuration_sha256": sota_evidence.candidate_configuration_sha256(candidate_configuration),
+        "candidate_command": candidate_configuration,
         "scripts": scripts, "mintx_command_template": str(args.mintx_command_template.resolve()),
         "template_sha256": inner.sha256_file(args.mintx_command_template),
         "input_manifest_path": str(args.input_manifest.resolve()),
@@ -462,6 +464,7 @@ def launch(plan: dict[str, object], job: dict[str, object], directory: Path,
                 raise ValueError("inner successful status contradicts measured resource fields")
         if record["status"] == "ok" and quality:
             record["evaluation_signature"] = completed_quality_signature(plan)
+            record["evaluation_inputs"] = str(Path(plan["root"]) / "metrics" / "evaluation_inputs.json")
         if record["status"] == "ok" and not quality:
             spec = job_spec(plan, job, directory / "work")
             assembly = next((Path(path) for path in spec["assembly_candidates"] if Path(path).is_file() and Path(path).stat().st_size), None)

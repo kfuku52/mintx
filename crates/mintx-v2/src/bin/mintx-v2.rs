@@ -143,7 +143,7 @@ struct Args {
     #[arg(long)]
     thread_gap_max_states: Option<usize>,
 
-    /// Experimentally resolve exact internal gaps in raw low-k short-read rescue evidence.
+    /// Resolve low-k short-read gaps in the raw view, or in the explicit correction overlay.
     #[arg(long)]
     resolve_low_k_thread_gaps: bool,
 
@@ -154,6 +154,20 @@ struct Args {
     /// Reuse graph-count spectral corrections in primary short-read evidence (experimental).
     #[arg(long)]
     correct_primary_evidence: bool,
+    /// Reuse the low-k graph-count model in short-read rescue evidence (experimental).
+    #[arg(long)]
+    correct_low_k_evidence: bool,
+    /// Preserve compatible paired/long-read phase choices during path nomination (experimental).
+    #[arg(long)]
+    preserve_phase_origins: bool,
+
+    /// Research only: retain weak tips with local raw support; downstream quality is unvalidated.
+    #[arg(long, requires = "read_store", hide = true)]
+    protect_fragment_supported_weak_tips: bool,
+
+    /// Audit raw pair support before weak-tip pruning without applying protection.
+    #[arg(long, requires = "read_store")]
+    weak_tip_support_audit: Option<PathBuf>,
     #[arg(long, default_value_t = 1)]
     max_path_variants: usize,
     /// Preserve complete read/fragment witnesses while extending graph paths.
@@ -268,7 +282,7 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let balanced = args.balanced;
     let paired = args.right.is_some();
-    let stats = mintx_v2::run_with_low_k_threading_refinements(
+    let stats = mintx_v2::run_with_recovery_refinements(
         mintx_v2::Config {
             left: args.left,
             right: args.right,
@@ -402,6 +416,12 @@ fn main() -> Result<()> {
             resolve: args.resolve_low_k_thread_gaps,
             max_walk_states: args.low_k_thread_gap_max_states,
         },
+        mintx_v2::RecoveryRefinementConfig {
+            preserve_phase_origins: args.preserve_phase_origins,
+            correct_low_k_evidence: args.correct_low_k_evidence,
+            protect_fragment_supported_weak_tips: args.protect_fragment_supported_weak_tips,
+            weak_tip_audit: args.weak_tip_support_audit,
+        },
     )?;
     eprintln!(
         "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
@@ -417,6 +437,106 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weak_tip_apply_is_hidden_but_audit_is_public() {
+        use clap::CommandFactory;
+        let mut command = Args::command();
+        let help = command.render_long_help().to_string();
+        assert!(!help.contains("--protect-fragment-supported-weak-tips"));
+        assert!(help.contains("--weak-tip-support-audit"));
+        assert!(command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "protect_fragment_supported_weak_tips")
+            .unwrap()
+            .is_hide_set());
+        let parsed = Args::try_parse_from([
+            "mintx-v2",
+            "-1",
+            "reads.fq",
+            "-2",
+            "mates.fq",
+            "-o",
+            "out.fa",
+            "--read-store",
+            "store",
+            "--protect-fragment-supported-weak-tips",
+        ])
+        .unwrap();
+        assert!(parsed.protect_fragment_supported_weak_tips);
+    }
+
+    #[test]
+    fn phase_origin_preservation_is_an_independent_opt_in() {
+        let off = Args::try_parse_from(["mintx-v2", "-1", "reads.fq", "-o", "out.fa"]).unwrap();
+        assert!(!off.preserve_phase_origins);
+        let on = Args::try_parse_from([
+            "mintx-v2",
+            "--balanced",
+            "-1",
+            "reads.fq",
+            "-o",
+            "out.fa",
+            "--preserve-phase-origins",
+        ])
+        .unwrap();
+        assert!(on.preserve_phase_origins);
+        assert!(!on.correct_primary_evidence);
+        assert!(!on.resolve_thread_gaps);
+    }
+
+    #[test]
+    fn weak_tip_protection_requires_a_store_and_keeps_other_recovery_off() {
+        assert!(Args::try_parse_from([
+            "mintx-v2",
+            "-1",
+            "reads.fq",
+            "-o",
+            "out.fa",
+            "--protect-fragment-supported-weak-tips",
+        ])
+        .is_err());
+        let on = Args::try_parse_from([
+            "mintx-v2",
+            "--balanced",
+            "-1",
+            "reads.fq",
+            "-2",
+            "mates.fq",
+            "-o",
+            "out.fa",
+            "--read-store",
+            "store",
+            "--protect-fragment-supported-weak-tips",
+            "--weak-tip-support-audit",
+            "tips.tsv",
+        ])
+        .unwrap();
+        assert!(on.protect_fragment_supported_weak_tips);
+        assert_eq!(on.weak_tip_support_audit, Some(PathBuf::from("tips.tsv")));
+        assert!(!on.preserve_phase_origins);
+        assert!(!on.correct_primary_evidence);
+    }
+
+    #[test]
+    fn low_k_evidence_correction_is_an_independent_opt_in() {
+        let off = Args::try_parse_from(["mintx-v2", "-1", "reads.fq", "-o", "out.fa"]).unwrap();
+        assert!(!off.correct_low_k_evidence);
+        let on = Args::try_parse_from([
+            "mintx-v2",
+            "--balanced",
+            "-1",
+            "reads.fq",
+            "-o",
+            "out.fa",
+            "--correct-low-k-evidence",
+        ])
+        .unwrap();
+        assert!(on.correct_low_k_evidence);
+        assert!(!on.correct_primary_evidence);
+        assert!(!on.resolve_low_k_thread_gaps);
+        assert!(!on.preserve_phase_origins);
+    }
 
     #[test]
     fn low_k_thread_gap_cli_flags_are_independent_and_default_off() {

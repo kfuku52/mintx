@@ -1,14 +1,38 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bench import evaluate_real_rnaseq_assemblies as evaluate
 
 
 class RealRnaseqEvaluationTests(unittest.TestCase):
+    @staticmethod
+    def manifest_inputs(root: Path) -> argparse.Namespace:
+        inputs = {}
+        for name in ("left", "right", "cdna", "genome", "gtf", "quant", "tool"):
+            path = root / name
+            path.write_text(name)
+            inputs[name] = path
+        return argparse.Namespace(
+            left=inputs["left"], right=inputs["right"],
+            reference_cdna=inputs["cdna"], reference_genome=inputs["genome"],
+            reference_gtf=inputs["gtf"], salmon_quant=inputs["quant"],
+            minimap2=str(inputs["tool"]), bowtie2=str(inputs["tool"]),
+            bowtie2_build=str(inputs["tool"]), skip_remap=False,
+            skip_reference=False, skip_chimera=False,
+        )
+
     def test_annotated_splice_junction_precision_and_recall(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)
@@ -107,6 +131,201 @@ class RealRnaseqEvaluationTests(unittest.TestCase):
             inputs["quant"].write_text("different quant")
             after = evaluate.manifest_signature(evaluate.evaluation_input_manifest(args))
             self.assertNotEqual(before, after)
+
+    def test_forward_only_cached_evaluation_is_invalidated(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            args = self.manifest_inputs(Path(root))
+            current = evaluate.evaluation_input_manifest(args)
+            historical = dict(current)
+            historical["evaluation_schema_version"] = 2
+            del historical["alignment_parameters"]
+            for key in ("minimap2", "bowtie2", "bowtie2_build"):
+                historical[key] = {
+                    name: value for name, value in historical[key].items()
+                    if name != "sha256"
+                }
+            row = {
+                "status": "ok", "assembly_sha256": "same-assembly",
+                "evaluation_signature": evaluate.manifest_signature(historical),
+            }
+            self.assertFalse(evaluate.cached_row_matches(
+                row, assembly_sha256="same-assembly",
+                evaluation_signature=evaluate.manifest_signature(current),
+            ))
+
+    def test_alignment_configuration_is_bound_into_signature(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            args = self.manifest_inputs(Path(root))
+            current = evaluate.evaluation_input_manifest(args)
+            forward_only = json.loads(json.dumps(current))
+            options = forward_only["alignment_parameters"]["genome"]
+            options[options.index("-u") + 1] = "f"
+            self.assertNotEqual(
+                evaluate.manifest_signature(current),
+                evaluate.manifest_signature(forward_only),
+            )
+
+    def test_tool_content_changes_signature_with_same_size_and_mtime(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            args = self.manifest_inputs(Path(root))
+            executable = Path(args.minimap2)
+            stat = executable.stat()
+            before = evaluate.manifest_signature(evaluate.evaluation_input_manifest(args))
+            executable.write_text("TOOL")
+            os.utime(executable, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            self.assertEqual(executable.stat().st_size, stat.st_size)
+            self.assertEqual(executable.stat().st_mtime_ns, stat.st_mtime_ns)
+            after = evaluate.manifest_signature(evaluate.evaluation_input_manifest(args))
+            self.assertNotEqual(before, after)
+
+    def test_live_minimap2_transcript_and_reverse_complement_have_equal_junctions(self) -> None:
+        minimap2 = os.environ.get("MINTX_TEST_MINIMAP2") or shutil.which("minimap2")
+        if not minimap2:
+            self.skipTest("minimap2 absent; set MINTX_TEST_MINIMAP2 to run the live strand fixture")
+        with tempfile.TemporaryDirectory() as root:
+            root_path = Path(root)
+            rng = random.Random(20261013)
+
+            def dna(length: int) -> str:
+                return "".join(rng.choice("ACGT") for _ in range(length))
+
+            exons = [dna(400) for _ in range(3)]
+            introns = ["GTG" + dna(length - 6) + "TAG" for length in (1000, 1300)]
+            genome = dna(300) + exons[0] + introns[0] + exons[1] + introns[1] + exons[2] + dna(300)
+            transcript = "".join(exons)
+            reverse = transcript.translate(str.maketrans("ACGT", "TGCA"))[::-1]
+            assemblies = root_path / "assemblies"
+            assemblies.mkdir()
+            for name, sequence in (("forward", transcript), ("reverse", reverse)):
+                (assemblies / f"{name}.fa").write_text(f">{name}\n{sequence}\n")
+            cdna, genome_path = root_path / "cdna.fa", root_path / "genome.fa"
+            cdna.write_text(f">txToy\n{transcript}\n")
+            genome_path.write_text(f">chrToy\n{genome}\n")
+            gtf, quant = root_path / "annotation.gtf", root_path / "quant.sf"
+            gtf.write_text("".join(
+                f'chrToy\ttest\texon\t{start}\t{end}\t.\t+\t.\tgene_id "geneToy"; transcript_id "txToy";\n'
+                for start, end in ((301, 700), (1701, 2100), (3401, 3800))
+            ))
+            quant.write_text("Name\tTPM\ntxToy\t10\n")
+            left, right = root_path / "left.fastq", root_path / "right.fastq"
+            for path in (left, right):
+                path.write_text("@toy\nACGT\n+\nIIII\n")
+            argv = [
+                "evaluate", "--root", str(root_path), "--left", str(left),
+                "--right", str(right), "--reference-cdna", str(cdna),
+                "--reference-genome", str(genome_path), "--reference-gtf", str(gtf),
+                "--salmon-quant", str(quant), "--minimap2", minimap2,
+                "--threads", "2", "--skip-remap",
+            ]
+            with patch.object(sys, "argv", argv):
+                self.assertEqual(evaluate.main(), 0)
+            with (root_path / "metrics/assembly_quality.tsv").open() as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual({row["tool"] for row in rows}, {"forward", "reverse"})
+            for row in rows:
+                self.assertEqual(row["assembly_splice_junctions"], "2", row)
+                self.assertEqual(row["splice_junction_precision"], "1.00000000", row)
+                self.assertEqual(row["expressed_splice_junction_recall"], "1.00000000", row)
+                self.assertEqual(row["reference_bidirectional_90_recovered"], "1", row)
+            for name in ("forward", "reverse"):
+                indexed = root_path / "tmp/evaluation" / f"{name}.to-genome.paf"
+                direct = root_path / f"{name}.direct.paf"
+                direct_log = root_path / f"{name}.direct.log"
+                evaluate.run_to_file(
+                    [minimap2, *evaluate.GENOME_ALIGNMENT_OPTIONS, "-t", "2", str(genome_path), str(assemblies / f"{name}.fa")],
+                    direct, direct_log,
+                )
+                self.assertEqual(indexed.read_text(), direct.read_text())
+                indexed_log = root_path / "logs/evaluation" / f"{name}.to-genome.log"
+                self.assertNotIn("overridden", indexed_log.read_text())
+                self.assertNotIn("overridden", direct_log.read_text())
+                annotated, by_transcript = evaluate.read_annotated_junctions(gtf)
+                self.assertEqual(evaluate.splice_junction_metrics(indexed, annotated, by_transcript, {"txToy"}),
+                                 evaluate.splice_junction_metrics(direct, annotated, by_transcript, {"txToy"}))
+                self.assertEqual(evaluate.chimera_metrics(indexed, 1), evaluate.chimera_metrics(direct, 1))
+
+    def index_cache_fixture(self, root: Path) -> tuple[Path, list[str]]:
+        (root / "assemblies").mkdir()
+        (root / "assemblies/tool.fa").write_text(">query\n" + "ACGT" * 125 + "\n")
+        for name in ("left", "right", "cdna", "genome"):
+            (root / name).write_text(">reference gene:g\n" + "ACGT" * 125 + "\n")
+        executable = root / "builder"
+        executable.write_text("AAAA")
+        return executable, ["evaluate", "--root", str(root), "--left", str(root / "left"),
+            "--right", str(root / "right"), "--reference-cdna", str(root / "cdna"),
+            "--reference-genome", str(root / "genome"), "--minimap2", str(executable),
+            "--bowtie2", str(executable), "--bowtie2-build", str(executable), "--skip-remap", "--skip-reference"]
+
+    def test_genome_index_rebuilds_for_changed_builder_and_reuses_when_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable, argv = self.index_cache_fixture(root)
+            stamp = executable.stat()
+            built, queried = [], []
+
+            def build(command, log):
+                path = Path(command[command.index("-d") + 1])
+                path.write_text(executable.read_text())
+                self.assertEqual(command[1:4], ["-x", "splice:hq", "-d"])
+                built.append(path)
+
+            def align(command, destination, log):
+                index = Path(command[-2])
+                queried.append((index, index.read_text()))
+                Path(destination).write_text("")
+
+            with patch.object(sys, "argv", argv), patch.object(evaluate, "run_checked", side_effect=build), patch.object(evaluate, "run_to_file", side_effect=align):
+                evaluate.main()
+                executable.write_text("BBBB")
+                os.utime(executable, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                evaluate.main()
+                evaluate.main()
+            self.assertEqual(len(built), 2)
+            self.assertEqual([contents for _, contents in queried], ["AAAA", "BBBB"])
+            self.assertNotEqual(queried[0][0], queried[1][0])
+            self.assertTrue(all(not path.exists() for path in built))
+
+    def test_failed_index_build_does_not_publish_or_reuse_partial_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, argv = self.index_cache_fixture(root)
+            attempts = []
+
+            def build(command, log):
+                path = Path(command[command.index("-d") + 1])
+                path.write_text("partial" if not attempts else "complete")
+                attempts.append(path)
+                if len(attempts) == 1:
+                    raise subprocess.CalledProcessError(1, command)
+
+            def align(command, destination, log):
+                self.assertEqual(Path(command[-2]).read_text(), "complete")
+                Path(destination).write_text("")
+
+            with patch.object(sys, "argv", argv), patch.object(evaluate, "run_checked", side_effect=build), patch.object(evaluate, "run_to_file", side_effect=align):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    evaluate.main()
+                self.assertEqual(list((root / "tmp/evaluation").glob("genome.*.mmi")), [])
+                self.assertTrue(all(not path.exists() for path in attempts))
+                evaluate.main()
+            self.assertEqual(len(attempts), 2)
+
+    def test_genome_index_key_binds_full_genome_builder_and_creation_options(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            args = self.manifest_inputs(Path(root))
+            manifest = evaluate.evaluation_input_manifest(args)
+            self.assertEqual(manifest["evaluation_schema_version"], 4)
+            before = evaluate.genome_index_signature(manifest)
+            manifest["alignment_parameters"]["genome"] = ["different-query-mode"]
+            self.assertEqual(before, evaluate.genome_index_signature(manifest))
+            manifest["alignment_parameters"]["genome_index"] = ["-x", "splice", "-d"]
+            self.assertNotEqual(before, evaluate.genome_index_signature(manifest))
+            manifest = evaluate.evaluation_input_manifest(args)
+            manifest["reference_genome"]["sha256"] = manifest["reference_genome"]["sha256"][:16] + "0" * 48
+            self.assertNotEqual(before, evaluate.genome_index_signature(manifest))
+            manifest = evaluate.evaluation_input_manifest(args)
+            manifest["minimap2"]["sha256"] = "0" * 64
+            self.assertNotEqual(before, evaluate.genome_index_signature(manifest))
 
 
 if __name__ == "__main__":

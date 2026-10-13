@@ -18,12 +18,15 @@ import re
 import shlex
 import statistics
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 try:
     from bench import validate_v2_acceptance as acceptance
+    from bench import evaluate_real_rnaseq_assemblies as evaluation
 except ModuleNotFoundError:
     import validate_v2_acceptance as acceptance
+    import evaluate_real_rnaseq_assemblies as evaluation
 
 
 BASELINES = ("rnaspades", "rnabloom", "trinity", "translig")
@@ -34,6 +37,137 @@ SYNTHETIC_CONDITIONS = {
     "substitution", "indel", "uneven_coverage", "shared_exon", "paralog",
     "pcr_duplicates", "true_terminal", "one_sided_gap", "two_sided_gap", "ambiguous_phase",
 }
+
+# Freeze the CLI contract instead of silently dropping unrecognized options.
+# These names are shared by the standalone v2 CLI and the main CLI's --v2-*.
+V2_FLAGS = set("""balanced apply-active-regions apply-local-repair observed-edges
+resolve-thread-gaps resolve-low-k-thread-gaps correct-primary-evidence correct-low-k-evidence preserve-phase-origins
+protect-fragment-supported-weak-tips whole-path-witness
+multi-k-rescue component-flow joint-path-cover fragment-competitive-prune
+reciprocal-overlap-stitch spectral-correction no-spectral-correction
+sparse-correction-recount no-adaptive-solid""".split())
+V2_NUMBERS = set("""k min-len min-count rescue-min-count rescue-min-mean-quality buckets threads
+bcec-insert-bin local-repair-k local-repair-max-candidate-bytes
+fragment-validation-max-candidate-bytes fragment-validation-max-alignment-cells
+fragment-validation-max-context-index-bytes fragment-validation-max-sites
+fragment-validation-max-candidate-pair-refs read-store-seed-k read-store-syncmer-s
+read-store-page-bytes read-store-max-read-len max-pair-bridge-hops max-pair-bridge-bases
+max-pair-fragment-bases max-weak-tip-kmers dominant-edge-min-support dominant-edge-ratio
+coverage-fallback-min coverage-fallback-ratio max-extension-unitigs thread-gap-max-states
+low-k-thread-gap-max-states max-path-variants accumulated-low-k accumulated-min-unitig-coverage
+accumulated-max-novel-run multi-k-rescue-min-read-support multi-k-rescue-min-pair-support
+multi-k-boundary-min-pair-support adaptive-high-k adaptive-high-k-min-pair-support
+component-flow-min-coverage component-flow-max-paths component-flow-max-non-dominant
+component-flow-max-unsupported joint-path-cover-min-unique-support fragment-prune-min-abundance
+overlap-stitch-min-overlap overlap-stitch-max-overlap overlap-stitch-min-novel corrected-min-count
+correction-min-gain correction-min-solid-windows correction-max-weak-run correction-anchor-quality
+correction-rescue-mean-quality correction-rescue-min-anchor-count adaptive-solid-correction-rate
+adaptive-solid-min-count primary-min-confidence discovery-min-read-support discovery-min-pair-support
+terminal-extension-iterations terminal-extension-min-support terminal-extension-dominance
+terminal-extension-max-bases paired-terminal-extension-rounds paired-terminal-extension-min-mate-kmers""".split())
+V2_PATHS = set("""tier-prefix low-k-gfa bcec-audit read-store active-regions local-repair
+fragment-validation weak-tip-regions weak-tip-support-audit""".split())
+V2_FLOATS = set("""dominant-edge-ratio coverage-fallback-min coverage-fallback-ratio
+accumulated-min-unitig-coverage component-flow-min-coverage fragment-prune-min-abundance
+adaptive-solid-correction-rate primary-min-confidence terminal-extension-dominance""".split())
+COMMON_PATHS = {"left", "right", "long-read", "output", "report", "gfa", "work-dir"}
+COMMON_FLAGS = {"keep-temps", "revcomp-left", "revcomp-right"}
+
+
+def command_tokens(command: str | list[str]) -> list[str]:
+    if isinstance(command, str):
+        tokens = shlex.split(command)
+    elif isinstance(command, list) and all(isinstance(token, str) for token in command):
+        tokens = command[:]
+    else:
+        raise ValueError("command must be a shell-quoted string or an argv string array")
+    if not tokens or any(not token for token in tokens):
+        raise ValueError("nonempty executable and command arguments required")
+    return tokens
+
+
+def normalized_candidate_command(command: str | list[str]) -> dict[str, object]:
+    """Normalize argv spelling and paths; retain every explicit semantic option.
+
+    Defaults are bound by binary SHA, not inferred from the current checkout.
+    A missing explicit option is deliberately different from a supplied default.
+    """
+    tokens = command_tokens(command)
+    main = tokens[1:2] == ["assemble"]
+    prefix = "v2-" if main else ""
+    flags = {prefix + name for name in V2_FLAGS} | COMMON_FLAGS
+    numbers = {prefix + name for name in V2_NUMBERS}
+    paths = {prefix + name for name in V2_PATHS} | COMMON_PATHS
+    if main:
+        paths.add("component-confidence")
+        numbers.add("max-bucket-kmers")
+    else:
+        paths.add("confidence")
+        numbers.add("max-bucket-records")
+    aliases = {"-1": "left", "-2": "right", "-o": "output"}
+    if not main:
+        aliases["-k"] = "k"
+    options: dict[str, object] = {}
+    i = 2 if main else 1
+    while i < len(tokens):
+        token = tokens[i]
+        i += 1
+        value = None
+        if token.startswith("--"):
+            name, separator, inline = token[2:].partition("=")
+            if separator:
+                value = inline
+        elif token[:2] in aliases:
+            name = aliases[token[:2]]
+            if len(token) > 2:
+                value = token[2:]
+        else:
+            raise ValueError(f"unknown candidate option or positional argument: {token!r}")
+        if name not in flags | numbers | paths | ({"engine"} if main else set()):
+            raise ValueError(f"unknown candidate option: --{name}")
+        if name in options and name != "long-read":
+            raise ValueError(f"duplicate candidate option: --{name}")
+        if name in flags:
+            if value is not None:
+                raise ValueError(f"boolean candidate flag takes no value: --{name}")
+            options[name] = True
+            continue
+        if value is None:
+            if i >= len(tokens) or tokens[i].startswith("-"):
+                raise ValueError(f"missing candidate option value: --{name}")
+            value = tokens[i]
+            i += 1
+        if not value:
+            raise ValueError(f"empty candidate option value: --{name}")
+        if name in paths:
+            # Preserve option presence (sidecars can add real work), mate roles,
+            # and repeated long-read cardinality, while permitting relocation.
+            if name == "long-read":
+                options.setdefault(name, []).append("<PATH>")
+            else:
+                options[name] = "<PATH>"
+        elif name in numbers:
+            if name.removeprefix(prefix) not in V2_FLOATS and not re.fullmatch(r"\+?[0-9]+", value):
+                raise ValueError(f"integer candidate option required: --{name}")
+            try:
+                number = Decimal(value)
+            except InvalidOperation as error:
+                raise ValueError(f"invalid candidate numeric option --{name}: {value!r}") from error
+            if not number.is_finite() or number < 0:
+                raise ValueError(f"finite nonnegative candidate option required: --{name}")
+            options[name] = str(number.normalize())
+        else:
+            options[name] = value
+    if main and options.get("engine") != "v2":
+        raise ValueError("candidate command must explicitly select --engine v2")
+    if "left" not in options or "output" not in options:
+        raise ValueError("candidate command must include left input and output paths")
+    return {"frontend": "main-assemble" if main else "standalone-v2", "options": options}
+
+
+def candidate_configuration_sha256(command: str | list[str]) -> str:
+    encoded = json.dumps(normalized_candidate_command(command), sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def sha256(path: Path) -> str:
@@ -135,6 +269,7 @@ class EvidenceCheck:
         self.intervals: list[dict[str, object]] = []
         self.resources: list[dict[str, object]] = []
         self.panel_specification: dict[str, object] = {}
+        self.candidate_configuration: dict[str, object] = {}
 
     def file(self, value: str) -> Path:
         path = (self.root / value).resolve()
@@ -168,6 +303,7 @@ class EvidenceCheck:
                 "paired_recovery": self.paired, "sample_intervals": self.intervals,
                 "resource_repeats": self.resources, "artifact_sha256": self.artifacts,
                 "panel_specification": self.panel_specification,
+                "candidate_configuration": self.candidate_configuration,
                 "limitations": [
                     "Hold-out status and biological independence are checked against a frozen declaration; metadata alone cannot prove they were never inspected.",
                     "Reference-assisted bi90 and genome chimera screens are operational diagnostics, not complete biological truth.",
@@ -188,6 +324,9 @@ class EvidenceCheck:
             raise ValueError("v2 engine and source revision required")
         for key in ("binary_sha256", "configuration_sha256"):
             digest_string(provenance[key])
+        if candidate_configuration_sha256(provenance["candidate_command"]) != provenance["configuration_sha256"]:
+            raise ValueError("frozen configuration hash does not match the normalized candidate command")
+        self.candidate_configuration = normalized_candidate_command(provenance["candidate_command"])
         plan_path = self.file(manifest["holdout_plan"])
         if sha256(plan_path) != digest_string(manifest["holdout_plan_sha256"]):
             raise ValueError("holdout declaration hash mismatch")
@@ -307,6 +446,14 @@ class EvidenceCheck:
         signatures = {digest_string(rows[tool]["evaluation_signature"]) for tool in [candidate, *baselines]}
         if len(signatures) != 1:
             raise ValueError("quality evaluation inputs/configuration differ between compared tools")
+        evaluation_inputs = self.evaluation_protocol(self.file(sample["evaluation_inputs"]))
+        if signatures != {evaluation.manifest_signature(evaluation_inputs)}:
+            raise ValueError("quality row signature differs from its actual evaluation input document")
+        raw_identity = "paired-read-sha256:" + evaluation.manifest_signature({
+            "paired_reads": sorted(evaluation_inputs[name]["sha256"] for name in ("left", "right"))})
+        if raw_identity in seen_inputs:
+            raise ValueError("identical raw paired-read bytes must not be counted as independent samples")
+        seen_inputs.add(raw_identity)
         for baseline in baselines:
             self.gates(acceptance.real_gates(comparison, baseline, candidate))
         ref = population(self.file(sample["population"]))
@@ -330,7 +477,66 @@ class EvidenceCheck:
         for baseline in baselines:
             for scope, selected in (("reference", names), ("expressed", expressed)):
                 self.paired.append(paired_recovery(sample_id, baseline, recovered[candidate], recovered[baseline], selected, scope))
+        quality_execution = self.execution(self.file(sample["candidate_execution"]), candidate, provenance, input_signature)
+        quality_assembly = self.file(rows[candidate]["assembly"])
+        quality_hash = digest_string(rows[candidate]["assembly_sha256"])
+        if self.artifacts[str(quality_assembly)] != quality_hash or quality_execution["assembly_sha256"] != quality_hash:
+            raise ValueError("quality assembly differs from the actual candidate producer output")
         self.resource_runs(sample_id, self.file(sample["resource_runs"]), rows, candidate, baselines, provenance, input_signature)
+
+    def evaluation_protocol(self, path: Path) -> dict:
+        document = json.loads(path.read_text())
+        if not isinstance(document, dict) or not isinstance(document.get("inputs"), dict):
+            raise ValueError("actual core evaluation input document required")
+        inputs = document["inputs"]
+        if (document.get("evaluation_schema_version") != evaluation.EVALUATION_SCHEMA_VERSION
+                or inputs.get("evaluation_schema_version") != evaluation.EVALUATION_SCHEMA_VERSION):
+            raise ValueError(f"current evaluation schema {evaluation.EVALUATION_SCHEMA_VERSION} required")
+        expected = {"reference": list(evaluation.REFERENCE_ALIGNMENT_OPTIONS),
+                    "genome_index": list(evaluation.GENOME_INDEX_OPTIONS),
+                    "genome": list(evaluation.GENOME_ALIGNMENT_OPTIONS), "remap": ["-k", "1"]}
+        if inputs.get("alignment_parameters") != expected:
+            raise ValueError("quality reference, unstranded genome and matching index/remap options required")
+        for name in ("skip_reference", "skip_chimera", "skip_remap"):
+            if inputs.get(name) is not False:
+                raise ValueError(f"required quality stage cannot be skipped: {name}")
+        for name in ("left", "right", "reference_cdna", "reference_genome", "reference_gtf", "salmon_quant",
+                     "minimap2", "bowtie2", "bowtie2_build"):
+            identity = inputs.get(name)
+            if (not isinstance(identity, dict) or identity.get("missing")
+                    or not isinstance(identity.get("path"), str) or not identity["path"]
+                    or type(identity.get("size")) is not int or identity["size"] <= 0):
+                raise ValueError(f"nonempty quality input/tool identity required: {name}")
+            digest_string(identity["sha256"])
+        if digest_string(document["evaluation_signature"]) != evaluation.manifest_signature(inputs):
+            raise ValueError("evaluation input document signature does not reproduce its content")
+        return inputs
+
+    def execution(self, path: Path, tool: str, provenance: dict, input_signature: str) -> dict:
+        record = json.loads(path.read_text())
+        if not isinstance(record, dict):
+            raise ValueError("execution record must be a JSON object")
+        if record["status"] != "ok" or record["tool"] != tool or record["input_signature"] != input_signature:
+            raise ValueError(f"completed matching execution record required for {tool}")
+        digest_string(record["binary_sha256"])
+        if provenance:
+            # The caller passes provenance only for candidate executions.
+            if (record["binary_sha256"] != provenance["binary_sha256"]
+                    or candidate_configuration_sha256(record["command"]) != provenance["configuration_sha256"]):
+                raise ValueError("actual candidate execution differs from frozen binary/configuration")
+        if "inner" in record:
+            observed = record["inner"]
+            if not isinstance(observed, dict) or observed.get("status") != "ok":
+                raise ValueError("inner execution record must confirm successful completion")
+            if provenance:
+                if candidate_configuration_sha256(observed["command"]) != provenance["configuration_sha256"]:
+                    raise ValueError("observed inner candidate command differs from frozen configuration")
+            elif command_tokens(observed["command"]) != command_tokens(record["command"]):
+                raise ValueError("observed inner command differs from the execution record")
+        assembly = self.file(record["assembly"])
+        if self.artifacts[str(assembly)] != digest_string(record["assembly_sha256"]):
+            raise ValueError("execution assembly hash mismatch")
+        return record
 
     def resource_runs(self, sample: str, path: Path, comparison: dict, candidate: str,
                       baselines: list[str], provenance: dict, input_signature: str) -> None:
@@ -354,10 +560,27 @@ class EvidenceCheck:
             for row in tool_runs:
                 if row.get("status") != "ok" or row["input_signature"] != input_signature or not row["command"]:
                     raise ValueError(f"completed comparable resource run required for {tool}")
-                tokens = shlex.split(row["command"])
-                if tool == candidate and not ("--engine=v2" in tokens or any(
-                        tokens[i:i + 2] == ["--engine", "v2"] for i in range(len(tokens) - 1))):
-                    raise ValueError("candidate resource command must explicitly select v2")
+                if tool == candidate:
+                    if candidate_configuration_sha256(row["command"]) != provenance["configuration_sha256"]:
+                        raise ValueError("candidate resource command differs from frozen configuration")
+                    record = self.execution(self.file(row["run_record"]), tool, provenance, input_signature)
+                else:
+                    record = self.execution(self.file(row["run_record"]), tool, {}, input_signature)
+                    if command_tokens(record["command"]) != command_tokens(row["command"]):
+                        raise ValueError(f"resource command differs from actual execution for {tool}")
+                if (str(record["replicate"]) != row["replicate"] or record["binary_sha256"] != row["binary_sha256"]
+                        or record["environment_signature"] != row["environment_signature"]):
+                    raise ValueError(f"resource row differs from its execution record for {tool}")
+                assembly = self.file(comparison[tool]["assembly"])
+                quality_hash = digest_string(comparison[tool]["assembly_sha256"])
+                if self.artifacts[str(assembly)] != quality_hash or record["assembly_sha256"] != quality_hash:
+                    raise ValueError(f"resource output differs from the quality-evaluated assembly for {tool}")
+                measured = {name: str(value) for name, value in record.items()}
+                record_ram = (acceptance.number(measured, "peak_ram_gib") if "peak_ram_gib" in record
+                              else acceptance.number(measured, "peak_rss_bytes") / 2**30)
+                if (not math.isclose(acceptance.number(measured, "seconds"), acceptance.number(row, "seconds"), rel_tol=1e-8)
+                        or not math.isclose(record_ram, acceptance.number(row, "peak_ram_gib"), rel_tol=1e-8)):
+                    raise ValueError(f"resource measurements differ from actual execution for {tool}")
             stats = {}
             for field, summary_field in (("seconds", "assembly_seconds"), ("peak_ram_gib", "peak_ram_gib")):
                 values = [acceptance.number(row, field) for row in tool_runs]
@@ -368,7 +591,10 @@ class EvidenceCheck:
                            math.isclose(median, acceptance.number(comparison[tool], summary_field), rel_tol=1e-5, abs_tol=1e-6),
                            median, "comparison table uses the median of comparable completed repeats")
                 stats[field] = {"median": median, "min": min(values), "max": max(values)}
-            self.resources.append({"sample": sample, "tool": tool, "repeats": len(tool_runs), **stats})
+            self.resources.append({"sample": sample, "tool": tool, "repeats": len(tool_runs),
+                                   "assembly_sha256": quality_hash,
+                                   "candidate_configuration_sha256": provenance["configuration_sha256"] if tool == candidate else None,
+                                   **stats})
 
     def supporting(self, evidence: str, entry: dict, candidate: str, baselines: list[str], provenance: dict) -> None:
         if entry["candidate_provenance"] != provenance:

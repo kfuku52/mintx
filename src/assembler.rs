@@ -240,7 +240,7 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub v2_thread_gap_max_states: Option<usize>,
 
-    /// Experimentally resolve exact internal gaps in raw low-k short-read rescue evidence.
+    /// Resolve low-k short-read gaps in the raw view, or in the explicit correction overlay.
     #[arg(long)]
     pub v2_resolve_low_k_thread_gaps: bool,
 
@@ -251,6 +251,22 @@ pub struct AssembleArgs {
     /// Reuse graph-count spectral corrections in primary short-read evidence (experimental).
     #[arg(long)]
     pub v2_correct_primary_evidence: bool,
+
+    /// Reuse the low-k graph-count correction model in short-read rescue evidence (experimental).
+    #[arg(long)]
+    pub v2_correct_low_k_evidence: bool,
+
+    /// Preserve compatible paired/long-read phase choices during v2 path nomination (experimental).
+    #[arg(long)]
+    pub v2_preserve_phase_origins: bool,
+
+    /// Research only: retain weak tips with local raw support; downstream quality is unvalidated.
+    #[arg(long, requires = "v2_read_store", hide = true)]
+    pub v2_protect_fragment_supported_weak_tips: bool,
+
+    /// Audit raw pair support before v2 weak-tip pruning without requiring application.
+    #[arg(long, requires = "v2_read_store")]
+    pub v2_weak_tip_support_audit: Option<PathBuf>,
 
     /// Maximum phase-supported path alternatives retained per v2 evidence seed.
     #[arg(long, default_value_t = 1)]
@@ -3594,6 +3610,14 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     {
         bail!("low-k thread-gap options require --engine v2");
     }
+    if (args.v2_preserve_phase_origins
+        || args.v2_correct_low_k_evidence
+        || args.v2_protect_fragment_supported_weak_tips
+        || args.v2_weak_tip_support_audit.is_some())
+        && args.engine != AssemblyEngine::V2
+    {
+        bail!("v2 recovery refinements require --engine v2");
+    }
     if args.engine == AssemblyEngine::V2 {
         return run_v2(&args);
     }
@@ -4486,7 +4510,7 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
         bail!("--profile-only is not yet supported by --engine v2");
     }
     let balanced = args.v2_balanced;
-    let stats = mintx_v2::run_with_low_k_threading_refinements(
+    let stats = mintx_v2::run_with_recovery_refinements(
         mintx_v2::Config {
             left: args.left.clone(),
             right: args.right.clone(),
@@ -4628,6 +4652,12 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
         mintx_v2::LowKThreadGapConfig {
             resolve: args.v2_resolve_low_k_thread_gaps,
             max_walk_states: args.v2_low_k_thread_gap_max_states,
+        },
+        mintx_v2::RecoveryRefinementConfig {
+            preserve_phase_origins: args.v2_preserve_phase_origins,
+            correct_low_k_evidence: args.v2_correct_low_k_evidence,
+            protect_fragment_supported_weak_tips: args.v2_protect_fragment_supported_weak_tips,
+            weak_tip_audit: args.v2_weak_tip_support_audit.clone(),
         },
     )?;
     eprintln!(
@@ -35909,6 +35939,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn weak_tip_apply_main_cli_is_hidden_but_audit_is_public() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let mut command = <TestCli as clap::CommandFactory>::command();
+                let help = command.render_long_help().to_string();
+                assert!(!help.contains("--v2-protect-fragment-supported-weak-tips"));
+                assert!(help.contains("--v2-weak-tip-support-audit"));
+                assert!(command
+                    .get_arguments()
+                    .find(|arg| arg.get_id() == "v2_protect_fragment_supported_weak_tips")
+                    .unwrap()
+                    .is_hide_set());
+                let args = <TestCli as clap::Parser>::try_parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-2",
+                    "mates.fq",
+                    "-o",
+                    "out.fa",
+                    "--engine",
+                    "v2",
+                    "--v2-read-store",
+                    "store",
+                    "--v2-protect-fragment-supported-weak-tips",
+                ])
+                .unwrap()
+                .args;
+                assert!(args.v2_protect_fragment_supported_weak_tips);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
     fn low_k_thread_gap_main_cli_is_independent_and_rejects_legacy_before_io() {
         #[derive(clap::Parser)]
         struct TestCli {
@@ -51099,6 +51171,10 @@ mod tests {
             v2_resolve_low_k_thread_gaps: false,
             v2_low_k_thread_gap_max_states: None,
             v2_correct_primary_evidence: false,
+            v2_preserve_phase_origins: false,
+            v2_correct_low_k_evidence: false,
+            v2_protect_fragment_supported_weak_tips: false,
+            v2_weak_tip_support_audit: None,
             v2_max_path_variants: 1,
             v2_whole_path_witness: false,
             v2_accumulated_low_k: 0,
@@ -51568,6 +51644,10 @@ mod tests {
             v2_resolve_low_k_thread_gaps: false,
             v2_low_k_thread_gap_max_states: None,
             v2_correct_primary_evidence: false,
+            v2_preserve_phase_origins: false,
+            v2_correct_low_k_evidence: false,
+            v2_protect_fragment_supported_weak_tips: false,
+            v2_weak_tip_support_audit: None,
             v2_max_path_variants: 1,
             v2_whole_path_witness: false,
             v2_accumulated_low_k: 0,
@@ -52051,6 +52131,10 @@ mod tests {
             v2_resolve_low_k_thread_gaps: false,
             v2_low_k_thread_gap_max_states: None,
             v2_correct_primary_evidence: false,
+            v2_preserve_phase_origins: false,
+            v2_correct_low_k_evidence: false,
+            v2_protect_fragment_supported_weak_tips: false,
+            v2_weak_tip_support_audit: None,
             v2_max_path_variants: 1,
             v2_whole_path_witness: false,
             v2_accumulated_low_k: 0,
