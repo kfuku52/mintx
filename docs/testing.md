@@ -29,6 +29,31 @@ Rust CI runs `--workspace --all-targets`, including library and utility-binary
 tests. Without `--workspace`, Cargo tests only the root package here and misses
 194 crate tests.
 
+## CI cadence and cache
+
+Every main/master push and PR retains formatting, all Rust workspace/all-target
+checks and the complete Python bench suite. Cargo downloads and `target` are
+cached by OS, architecture, exact Rust version and dependency manifests/lockfile.
+A compiler-scoped restore prefix also reuses prior-version artifacts; Cargo still
+checks every input and rebuilds changed packages, so version bumps retain value.
+Release optimization builds run on version tags, manual dispatch and Sundays at
+04:37 JST. The weekly Rust job checks the last successful scheduled/manual build
+step and skips setup/build work if no relevant input changed. Failed/skipped
+builds never advance qualification; unknown, divergent or truncated comparisons
+retain the build, and API errors fail visibly. The activity check shares the Rust
+job, avoiding an extra one-minute guard job. A daily idle poll was deliberately
+avoided because this repository had only three pushes in the sampled 14 days.
+No workflow publishes an artifact, tag or release.
+
+2026-10-18 verification used Rust 1.99.0 on Linux arm64, limited to two CPUs
+and 8 GiB. All 786 Rust tests and 1,191 Python tests passed; formatting and the
+locked release build passed. Cargo reported 52.15 seconds for the initial test
+compilation and 88 seconds for the initial release compilation. With the same
+source/lockfile/toolchain and retained build artifacts, the complete Rust test
+command took 6.09 seconds and the locked release build took 0.05 seconds. These
+are local build-cache observations, excluding GitHub cache transfer/setup costs;
+they are not a measured monthly Actions reduction.
+
 ## Keep behavioral checks, avoid repeated startup
 
 The terminal materialization tests run most scenarios through
