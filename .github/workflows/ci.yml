@@ -40,7 +40,11 @@ jobs:
       - name: Identify Rust toolchain
         id: toolchain
         if: github.event_name != 'schedule' || steps.activity.outputs.required == 'true'
-        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+        env:
+          CACHE_ROLE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && 'full' || 'checks' }}
+        run: |
+          echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+          echo "role=$CACHE_ROLE" >> "$GITHUB_OUTPUT"
       - name: Cache Cargo downloads and build artifacts
         if: github.event_name != 'schedule' || steps.activity.outputs.required == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -50,10 +54,12 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
+          key: mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-${{ steps.toolchain.outputs.role }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
           restore-keys: |
-            mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}-
-            mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-
+            mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-${{ steps.toolchain.outputs.role }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}-
+            mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-${{ steps.toolchain.outputs.role }}-
+            mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-checks-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}-
+            mintx-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.version }}-checks-
       - name: Install Rust components
         if: github.event_name != 'schedule' || steps.activity.outputs.required == 'true'
         run: rustup component add rustfmt

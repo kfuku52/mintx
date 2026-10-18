@@ -34,6 +34,9 @@ tests. Without `--workspace`, Cargo tests only the root package here and misses
 Every main/master push and PR retains formatting, all Rust workspace/all-target
 checks and the complete Python bench suite. Cargo downloads and `target` are
 cached by OS, architecture, exact Rust version and dependency manifests/lockfile.
+`checks` and `full` caches have distinct immutable keys, so the ordinary push cache
+cannot prevent a later release build from saving its release artifacts. Full runs
+prefer an earlier full cache and can seed from checks-only caches when absent.
 A compiler-scoped restore prefix also reuses prior-version artifacts; Cargo still
 checks every input and rebuilds changed packages, so version bumps retain value.
 Release optimization builds run on version tags, manual dispatch and Sundays at
@@ -45,7 +48,7 @@ job, avoiding an extra one-minute guard job. A daily idle poll was deliberately
 avoided because this repository had only three pushes in the sampled 14 days.
 No workflow publishes an artifact, tag or release.
 
-2026-10-18 verification used Rust 1.99.0 on Linux arm64, limited to two CPUs
+2026-10-18 verification of 0.3.1 used Rust 1.99.0 on Linux arm64, limited to two CPUs
 and 8 GiB. All 786 Rust tests and 1,191 Python tests passed; formatting and the
 locked release build passed. Cargo reported 52.15 seconds for the initial test
 compilation and 88 seconds for the initial release compilation. With the same
