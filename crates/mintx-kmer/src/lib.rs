@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 use std::fs::{create_dir_all, remove_dir_all, remove_file, File};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -826,9 +826,19 @@ fn finish_compact_narrow_bucket(
     bucket: usize,
 ) -> Result<Vec<KmerCount>> {
     let mut reader = BufReader::new(File::open(path)?);
+    let chunk_capacity = if options.keep_temps {
+        options.max_records_in_memory
+    } else {
+        // The counter closed this regular observation file before finishing.
+        // Size only bounds allocation; framed reads still reject truncation.
+        let records = reader.get_ref().metadata()?.len() / COMPACT_OBSERVATION_BYTES as u64;
+        usize::try_from(records)
+            .unwrap_or(options.max_records_in_memory)
+            .min(options.max_records_in_memory)
+    };
     let mut chunks = Vec::new();
     loop {
-        let mut observations = Vec::<u64>::with_capacity(options.max_records_in_memory);
+        let mut observations = Vec::<u64>::with_capacity(chunk_capacity);
         for _ in 0..options.max_records_in_memory {
             match read_compact_observation(&mut reader)? {
                 Some(value) => observations.push(value),
@@ -839,6 +849,19 @@ fn finish_compact_narrow_bucket(
             break;
         }
         observations.sort_unstable();
+        if chunks.is_empty()
+            && !options.keep_temps
+            && observations.capacity() < options.max_records_in_memory
+            && reader.fill_buf()?.is_empty()
+        {
+            if let Some(output) = collect_compact_bucket_within_budget(
+                &observations,
+                observations.capacity(),
+                options,
+            ) {
+                return Ok(output);
+            }
+        }
         let chunk = run_dir.join(format!("bucket-{bucket:05}-chunk-{:05}.agg", chunks.len()));
         write_aggregated_compact_chunk(&chunk, &observations)?;
         chunks.push(chunk);
@@ -858,6 +881,116 @@ fn finish_compact_narrow_bucket(
         }
     }
     Ok(output)
+}
+
+/// Keep the input allocation and exact output request inside the original
+/// observation-chunk byte budget. Full chunks skip the counting pass entirely;
+/// sparse slack also stops counting as soon as the output cannot fit.
+fn collect_compact_bucket_within_budget(
+    observations: &[u64],
+    input_capacity: usize,
+    options: &CountOptions,
+) -> Option<Vec<KmerCount>> {
+    let budget = options
+        .max_records_in_memory
+        .checked_mul(size_of::<u64>())?;
+    let input_bytes = input_capacity.checked_mul(size_of::<u64>())?;
+    let max_output_entries = budget.checked_sub(input_bytes)? / size_of::<KmerCount>();
+    if max_output_entries == 0 {
+        return None;
+    }
+    let retained = count_retained_compact_entries(observations, options, max_output_entries)?;
+    let mut output = Vec::with_capacity(retained);
+    // Vec may report extra allocator capacity; do not use it to grow the
+    // fastpath beyond the checked logical budget.
+    if output.capacity() > max_output_entries {
+        return None;
+    }
+    visit_retained_compact_entries(observations, options, |entry| {
+        output.push(entry);
+        true
+    });
+    Some(output)
+}
+
+/// Count only enough retained groups to establish that the output fits. Most
+/// groups need only their length: evidence matters only for the rescue branch.
+fn count_retained_compact_entries(
+    observations: &[u64],
+    options: &CountOptions,
+    limit: usize,
+) -> Option<usize> {
+    let mut retained = 0_usize;
+    let mut index = 0;
+    while index < observations.len() {
+        let start = index;
+        let bits = observations[index] >> 8;
+        index += 1;
+        while index < observations.len() && observations[index] >> 8 == bits {
+            index += 1;
+        }
+        let count = (index - start).min(u32::MAX as usize) as u32;
+        let keep = if count >= options.min_count {
+            true
+        } else if count < options.rescue_min_count {
+            false
+        } else {
+            let mut quality_sum = 0_u64;
+            let mut anchor_count = 0_u32;
+            for observation in &observations[start..index] {
+                let (quality, anchored) = decode_observation_evidence((observation & 0xff) as u8);
+                quality_sum = quality_sum.saturating_add(quality as u64);
+                anchor_count = anchor_count.saturating_add(anchored as u32);
+            }
+            quality_sum as f64 / count.max(1) as f64 >= options.rescue_min_mean_quality as f64
+                && anchor_count >= options.rescue_min_anchor_count
+        };
+        if keep {
+            retained += 1;
+            if retained > limit {
+                return None;
+            }
+        }
+    }
+    Some(retained)
+}
+
+fn visit_retained_compact_entries(
+    observations: &[u64],
+    options: &CountOptions,
+    mut visit: impl FnMut(KmerCount) -> bool,
+) -> bool {
+    let mut index = 0;
+    while index < observations.len() {
+        let bits = observations[index] >> 8;
+        let mut count = 0_u32;
+        let mut quality_sum = 0_u64;
+        let mut anchor_count = 0_u32;
+        while index < observations.len() && observations[index] >> 8 == bits {
+            count = count.saturating_add(1);
+            let (quality, anchored) =
+                decode_observation_evidence((observations[index] & 0xff) as u8);
+            quality_sum = quality_sum.saturating_add(quality as u64);
+            anchor_count = anchor_count.saturating_add(anchored as u32);
+            index += 1;
+        }
+        let mean_quality = quality_sum as f64 / count.max(1) as f64;
+        if count >= options.min_count
+            || (count >= options.rescue_min_count
+                && mean_quality >= options.rescue_min_mean_quality as f64
+                && anchor_count >= options.rescue_min_anchor_count)
+        {
+            if !visit(KmerCount {
+                bits: bits as u128,
+                count,
+                quality_sum,
+                anchor_count,
+            }) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn read_compact_observation(reader: &mut impl Read) -> Result<Option<u64>> {
@@ -1972,3 +2105,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod single_chunk_tests;
