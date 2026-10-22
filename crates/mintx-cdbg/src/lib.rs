@@ -470,12 +470,16 @@ impl BidirectedGraph {
             if path.len() > max_tip_kmers {
                 return Vec::new();
             }
-            let successors = self.successors(state).collect::<Vec<_>>();
-            if successors.len() != 1 {
-                // Do not discard isolated components or a weak branching hub.
+            // Count resolved successors, not mask bits that may lack a target.
+            let mut successors = self.successors(state);
+            let Some((_, next)) = successors.next() else {
+                // Do not discard isolated components.
+                return Vec::new();
+            };
+            if successors.next().is_some() {
+                // Do not discard a weak branching hub.
                 return Vec::new();
             }
-            let next = successors[0].1;
             if self.nodes[next / 2].count >= trusted_count || self.in_degree(next) > 1 {
                 return path;
             }
@@ -1082,20 +1086,32 @@ fn compact_unitigs(graph: &BidirectedGraph) -> Result<PackedUnitigStore> {
         if graph.in_degree(state) == 1 && graph.out_degree(state) == 1 {
             continue;
         }
-        for (base, _) in graph.successors(state) {
-            if used[state] & (1 << base) != 0 {
+        let outgoing_mask = graph.nodes[state / 2].out_mask[state & 1];
+        for base in 0_u8..4 {
+            // Earlier walks can mark reverse arcs in this state, so inspect
+            // the live used mask for every base before resolving its target.
+            if outgoing_mask & (1 << base) == 0 || used[state] & (1 << base) != 0 {
                 continue;
             }
-            let walk = walk_unitig(graph, state, base, &mut used);
+            let Some(next) = graph.successor(state, base) else {
+                continue;
+            };
+            let walk = walk_unitig(graph, state, base, next, &mut used);
             add_walk(graph, walk, &mut store, &mut seen_sequences)?;
         }
     }
     for state in 0..state_count {
-        for (base, _) in graph.successors(state) {
-            if used[state] & (1 << base) != 0 {
+        let outgoing_mask = graph.nodes[state / 2].out_mask[state & 1];
+        for base in 0_u8..4 {
+            // Earlier walks can mark reverse arcs in this state, so inspect
+            // the live used mask for every base before resolving its target.
+            if outgoing_mask & (1 << base) == 0 || used[state] & (1 << base) != 0 {
                 continue;
             }
-            let walk = walk_unitig(graph, state, base, &mut used);
+            let Some(next) = graph.successor(state, base) else {
+                continue;
+            };
+            let walk = walk_unitig(graph, state, base, next, &mut used);
             add_walk(graph, walk, &mut store, &mut seen_sequences)?;
         }
     }
@@ -1125,18 +1141,22 @@ struct Walk {
     nodes: Vec<usize>,
 }
 
-fn walk_unitig(graph: &BidirectedGraph, start: usize, first_base: u8, used: &mut [u8]) -> Walk {
+fn walk_unitig(
+    graph: &BidirectedGraph,
+    start: usize,
+    first_base: u8,
+    first_next: usize,
+    used: &mut [u8],
+) -> Walk {
     let mut seq = decode_kmer(graph.oriented_bits(start), graph.k);
     let mut nodes = vec![start / 2];
     let mut state = start;
     let mut base = first_base;
+    let mut next = first_next;
     loop {
         if used[state] & (1 << base) != 0 {
             break;
         }
-        let Some(next) = graph.successor(state, base) else {
-            break;
-        };
         mark_arc_and_reverse(graph, used, state, base, next);
         seq.push(decode_base(base));
         nodes.push(next / 2);
@@ -1144,10 +1164,11 @@ fn walk_unitig(graph: &BidirectedGraph, start: usize, first_base: u8, used: &mut
         if graph.in_degree(state) != 1 || graph.out_degree(state) != 1 {
             break;
         }
-        let Some((next_base, _)) = graph.successors(state).next() else {
+        let Some((next_base, next_state)) = graph.successors(state).next() else {
             break;
         };
         base = next_base;
+        next = next_state;
     }
     Walk {
         seq,
@@ -1705,3 +1726,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod lookup_refinement_tests;
