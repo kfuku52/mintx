@@ -396,8 +396,23 @@ impl PlacementIndex {
             graph.store.len() <= UNITIG_MASK as usize,
             "placement index supports at most 2^31-1 unitigs"
         );
+        // Packed graph unitigs contain only valid bases. Reserve every emitted
+        // window once, avoiding geometric growth before duplicate collapse.
+        let occurrence_capacity = if !(1..=mintx_kmer::MAX_K).contains(&k) {
+            0
+        } else {
+            graph
+                .store
+                .unitigs
+                .iter()
+                .filter(|unitig| unitig.len >= k)
+                .try_fold(0_usize, |total, unitig| {
+                    total.checked_add(unitig.len - k + 1)
+                })
+                .expect("placement occurrence count is too large")
+        };
         let (placements, narrow_slots, narrow_mask) = if k <= 32 {
-            let mut entries = Vec::new();
+            let mut entries = Vec::with_capacity(occurrence_capacity);
             for unitig in 0..graph.store.len() {
                 let sequence = graph.store.sequence(unitig, true);
                 for_each_canonical_kmer(&sequence, k, |offset, canonical| {
@@ -412,7 +427,7 @@ impl PlacementIndex {
             let (slots, mask) = build_narrow_slots(&entries);
             (PlacementTable::Narrow(entries), slots, mask)
         } else {
-            let mut entries = Vec::new();
+            let mut entries = Vec::with_capacity(occurrence_capacity);
             for unitig in 0..graph.store.len() {
                 let sequence = graph.store.sequence(unitig, true);
                 for_each_canonical_kmer(&sequence, k, |offset, canonical| {
@@ -1472,6 +1487,111 @@ mod tests {
         )
         .unwrap();
         UnitigGraph::build(&graph).unwrap()
+    }
+
+    fn unreserved_placement_reference(graph: &UnitigGraph, k: usize) -> PlacementIndex {
+        let (placements, narrow_slots, narrow_mask) = if k <= 32 {
+            let mut entries = Vec::new();
+            for unitig in 0..graph.store.len() {
+                let sequence = graph.store.sequence(unitig, true);
+                for_each_canonical_kmer(&sequence, k, |offset, canonical| {
+                    entries.push((
+                        canonical.bits as u64,
+                        encode_placement(unitig, offset, canonical.forward),
+                    ));
+                });
+            }
+            entries.sort_unstable_by_key(|entry| entry.0);
+            collapse_narrow_placements(&mut entries);
+            let (slots, mask) = build_narrow_slots(&entries);
+            (PlacementTable::Narrow(entries), slots, mask)
+        } else {
+            let mut entries = Vec::new();
+            for unitig in 0..graph.store.len() {
+                let sequence = graph.store.sequence(unitig, true);
+                for_each_canonical_kmer(&sequence, k, |offset, canonical| {
+                    entries.push((
+                        canonical.bits,
+                        encode_placement(unitig, offset, canonical.forward),
+                    ));
+                });
+            }
+            entries.sort_unstable_by_key(|entry| entry.0);
+            collapse_wide_placements(&mut entries);
+            (PlacementTable::Wide(entries), Vec::new(), 0)
+        };
+        PlacementIndex {
+            k,
+            placements,
+            narrow_slots,
+            narrow_mask,
+        }
+    }
+
+    #[test]
+    fn exact_reservation_preserves_empty_short_ambiguous_and_wide_placements() {
+        let empty = BidirectedGraph::from_spectrum(
+            &mintx_kmer::Spectrum::default(),
+            27,
+            GraphOptions::default(),
+        )
+        .unwrap();
+        for k in [1, 5, 27, 32, 33, 63, 64] {
+            let mut graph = UnitigGraph::build(&empty).unwrap();
+            for sequence in [
+                b"".as_slice(),
+                b"AC",
+                b"ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACG",
+                b"ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACG",
+                b"GTTTACCGTACCGATGTTAGCCATGTTACCGATGTCCTAGACTGATCCCGATTCGATACGTCGTACCGATCGTACGATCG",
+            ] {
+                graph.store.push(sequence, 0, 0, 5.0, 40.0, 0).unwrap();
+            }
+            let actual = PlacementIndex::build(&graph, k);
+            let expected = unreserved_placement_reference(&graph, k);
+            match (&actual.placements, &expected.placements) {
+                (PlacementTable::Narrow(a), PlacementTable::Narrow(b)) => assert_eq!(a, b),
+                (PlacementTable::Wide(a), PlacementTable::Wide(b)) => assert_eq!(a, b),
+                _ => panic!("placement width differs"),
+            }
+            assert_eq!(actual.narrow_slots, expected.narrow_slots);
+            assert_eq!(actual.narrow_mask, expected.narrow_mask);
+            assert_eq!(actual.unique_kmers(), expected.unique_kmers());
+        }
+    }
+
+    #[test]
+    fn reservation_preserves_zero_and_oversized_k_behavior() {
+        let empty = BidirectedGraph::from_spectrum(
+            &mintx_kmer::Spectrum::default(),
+            27,
+            GraphOptions::default(),
+        )
+        .unwrap();
+        let mut graph = UnitigGraph::build(&empty).unwrap();
+        for sequence in [b"".as_slice(), b"ACGTACGT"] {
+            graph.store.push(sequence, 0, 0, 5.0, 40.0, 0).unwrap();
+            for k in [0, 64, usize::MAX] {
+                let actual = std::panic::catch_unwind(|| PlacementIndex::build(&graph, k));
+                let expected =
+                    std::panic::catch_unwind(|| unreserved_placement_reference(&graph, k));
+                match (actual, expected) {
+                    (Ok(a), Ok(b)) => {
+                        match (&a.placements, &b.placements) {
+                            (PlacementTable::Narrow(a), PlacementTable::Narrow(b)) => {
+                                assert_eq!(a, b)
+                            }
+                            (PlacementTable::Wide(a), PlacementTable::Wide(b)) => assert_eq!(a, b),
+                            _ => panic!("placement width differs"),
+                        }
+                        assert_eq!(a.narrow_slots, b.narrow_slots);
+                        assert_eq!(a.memory_bytes(), b.memory_bytes());
+                    }
+                    (Err(_), Err(_)) => {}
+                    _ => panic!("invalid-k behavior differs for k={k}"),
+                }
+            }
+        }
     }
 
     #[test]
