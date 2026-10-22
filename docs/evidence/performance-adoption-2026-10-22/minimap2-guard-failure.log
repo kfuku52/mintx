@@ -1,0 +1,16 @@
+cc -c -g -Wall -O2 -Wc++-compat  -DHAVE_KALLOC -DUSE_SIMDE -DSIMDE_ENABLE_NATIVE_ALIASES -Ilib/simde ksw2_extz2_sse.c -o ksw2_extz2_simde.o
+cc -c -g -Wall -O2 -Wc++-compat  -DHAVE_KALLOC -DUSE_SIMDE -DSIMDE_ENABLE_NATIVE_ALIASES -Ilib/simde ksw2_extd2_sse.c -o ksw2_extd2_simde.o
+cc -c -g -Wall -O2 -Wc++-compat  -DHAVE_KALLOC -DUSE_SIMDE -DSIMDE_ENABLE_NATIVE_ALIASES -Ilib/simde ksw2_exts2_sse.c -o ksw2_exts2_simde.o
+cc -c -g -Wall -O2 -Wc++-compat  -DHAVE_KALLOC -DUSE_SIMDE -DSIMDE_ENABLE_NATIVE_ALIASES -Ilib/simde ksw2_ll_sse.c -o ksw2_ll_simde.o
+ar -csru libminimap2.a kthread.o kalloc.o misc.o bseq.o sketch.o sdust.o options.o index.o lchain.o align.o hit.o map.o format.o pe.o seed.o esterr.o splitidx.o ksw2_extz2_simde.o ksw2_extd2_simde.o ksw2_exts2_simde.o ksw2_ll_simde.o
+cc -g -Wall -O2 -Wc++-compat  main.o -o minimap2 -L. -lminimap2 -lm -lz -lpthread
+Undefined symbols for architecture arm64:
+  "_ksw_extd2_sse", referenced from:
+      _mm_align_pair in libminimap2.a[11](align.o)
+  "_ksw_exts2_sse", referenced from:
+      _mm_align_pair in libminimap2.a[11](align.o)
+  "_ksw_extz2_sse", referenced from:
+      _mm_align_pair in libminimap2.a[11](align.o)
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+make: *** [minimap2] Error 1

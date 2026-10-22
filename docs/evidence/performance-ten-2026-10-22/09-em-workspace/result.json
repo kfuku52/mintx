@@ -1,0 +1,145 @@
+{
+  "proposal_id": 9,
+  "title": "EM abundance workspace reuse",
+  "agent": "/root/proposal09_em_workspace",
+  "source_commit": "cdae89a3aa56bc2cda92ac84e33de74808d9d3a1",
+  "decision": "見送り",
+  "score_out_of_5": 2,
+  "reason": "Allocation calls decrease, but the isolated timing difference overlaps noise and complete assembly is slower in all three measured pairs. No established performance benefit.",
+  "implementation": "Move next Vec allocation before EM loop, fill with zero each iteration, swap abundance and next. Preserve operation order and iteration/early-break semantics.",
+  "e2e_100k": {
+    "baseline": {
+      "wall_median_s": 13.386077375,
+      "wall_min_s": 13.082121708000003,
+      "wall_max_s": 13.905101250000001,
+      "rss_median_bytes": 333414400
+    },
+    "candidate": {
+      "wall_median_s": 13.989594957999998,
+      "wall_min_s": 13.551901458000003,
+      "wall_max_s": 14.173020000000001,
+      "rss_median_bytes": 334577664
+    },
+    "wall_reduction_percent": -4.5085469483923335,
+    "rss_reduction_percent": -0.34889434889435744,
+    "all_output_hashes_identical": true
+  },
+  "pairs": [
+    {
+      "iteration": 1,
+      "baseline_s": 13.905101250000001,
+      "candidate_s": 14.173020000000001,
+      "change_percent": 1.926765905426242,
+      "abundance_ms_baseline": "114",
+      "abundance_ms_candidate": "111"
+    },
+    {
+      "iteration": 2,
+      "baseline_s": 13.082121708000003,
+      "candidate_s": 13.551901458000003,
+      "change_percent": 3.59100580537115,
+      "abundance_ms_baseline": "106",
+      "abundance_ms_candidate": "110"
+    },
+    {
+      "iteration": 3,
+      "baseline_s": 13.386077375,
+      "candidate_s": 13.989594957999998,
+      "change_percent": 4.5085469483923335,
+      "abundance_ms_baseline": "101",
+      "abundance_ms_candidate": "106"
+    }
+  ],
+  "micro": {
+    "larger": {
+      "baseline": {
+        "seconds_median": 0.12034775,
+        "seconds_min": 0.117273708,
+        "seconds_max": 0.123165417,
+        "allocations_per_call": 51
+      },
+      "candidate": {
+        "seconds_median": 0.119539333,
+        "seconds_min": 0.118171375,
+        "seconds_max": 0.121590041,
+        "allocations_per_call": 2
+      },
+      "reduction_percent": 0.6717342035891916
+    },
+    "no_classes_early_break": {
+      "baseline": {
+        "seconds_median": 8.125e-05,
+        "seconds_min": 7.8958e-05,
+        "seconds_max": 8.9834e-05,
+        "allocations_per_call": 2
+      },
+      "candidate": {
+        "seconds_median": 8.5208e-05,
+        "seconds_min": 8.2291e-05,
+        "seconds_max": 8.6875e-05,
+        "allocations_per_call": 2
+      },
+      "reduction_percent": -4.871384615384633
+    },
+    "panel_like": {
+      "baseline": {
+        "seconds_median": 0.017418875,
+        "seconds_min": 0.016959333,
+        "seconds_max": 0.017771125,
+        "allocations_per_call": 51
+      },
+      "candidate": {
+        "seconds_median": 0.0172325,
+        "seconds_min": 0.016919333,
+        "seconds_max": 0.017640917,
+        "allocations_per_call": 2
+      },
+      "reduction_percent": 1.0699600289915345
+    },
+    "zero_iterations": {
+      "baseline": {
+        "seconds_median": 2.2625e-05,
+        "seconds_min": 2.1625e-05,
+        "seconds_max": 2.6417e-05,
+        "allocations_per_call": 1
+      },
+      "candidate": {
+        "seconds_median": 2.4666e-05,
+        "seconds_min": 2.3625e-05,
+        "seconds_max": 2.65e-05,
+        "allocations_per_call": 2
+      },
+      "reduction_percent": -9.02099447513811
+    }
+  },
+  "compatibility": {
+    "all_output_hashes_identical": true,
+    "non_time_report": {
+      "compared_nontime_keys": 177,
+      "all_equal": true,
+      "differences": []
+    },
+    "differential_reference": "24 original-vs-candidate fit cases, 72 prune comparisons; exact f64::to_bits equality",
+    "tests_passed": 86,
+    "format_check_passed": true
+  },
+  "tradeoffs": [
+    "iterations=0 now allocates an extra n*8-byte workspace; 50-iteration steady-state peak remains two arrays",
+    "Repeated numerical arithmetic and zeroing remain; fewer allocations do not imply lower wall time."
+  ],
+  "one_million_panel": "Omitted because 100k showed no adoption signal; no claim at 1M.",
+  "limitations": [
+    "Three E2E measured pairs are pilot evidence.",
+    "External user CPU load was not controlled.",
+    "Synthetic microbench matches approximate dimensions but not real compatibility matrix.",
+    "Timing macro measures full fit pipeline; micro measures EM arithmetic kernel only and includes allocator counting instrumentation."
+  ],
+  "artifacts": {
+    "report": "report.md",
+    "patch": "candidate.patch",
+    "reproduce": "reproduce.sh",
+    "macro_raw": "ab100k/raw.json",
+    "micro_raw": "micro-raw.json",
+    "sources": "sources.md"
+  }
+}

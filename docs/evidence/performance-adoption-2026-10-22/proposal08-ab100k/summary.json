@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "wall_median_s": 12.403705042000013,
+    "wall_min_s": 12.270213667000007,
+    "wall_max_s": 12.733728917000008,
+    "cpu_median_s": 37.88,
+    "rss_median_bytes": 335233024
+  },
+  "candidate": {
+    "wall_median_s": 12.531846958000017,
+    "wall_min_s": 12.088379375000017,
+    "wall_max_s": 13.40223633299999,
+    "cpu_median_s": 37.66,
+    "rss_median_bytes": 332169216
+  },
+  "cpu_reduction_percent": 0.5807814149947355,
+  "wall_reduction_percent": -1.0330938664383282,
+  "rss_reduction_percent": 0.9139338253262297,
+  "all_output_hashes_identical": true
+}

@@ -1,0 +1,316 @@
+--- a/crates/mintx-kmer/src/lib.rs
++++ b/crates/mintx-kmer/src/lib.rs
+@@ -1,7 +1,7 @@
+ use std::cmp::Reverse;
+ use std::collections::{BinaryHeap, VecDeque};
+ use std::fs::{create_dir_all, remove_dir_all, remove_file, File};
+-use std::io::{BufReader, BufWriter, Read, Write};
++use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+ use std::mem::size_of;
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicUsize, Ordering};
+@@ -839,6 +839,12 @@
+             break;
+         }
+         observations.sort_unstable();
++        // A single bounded chunk needs no aggregate-file round trip. Retain
++        // the ordinary spill path when another observation remains or when
++        // callers requested the diagnostic aggregate files.
++        if chunks.is_empty() && !options.keep_temps && reader.fill_buf()?.is_empty() {
++            return Ok(collect_compact_bucket(&observations, options));
++        }
+         let chunk = run_dir.join(format!("bucket-{bucket:05}-chunk-{:05}.agg", chunks.len()));
+         write_aggregated_compact_chunk(&chunk, &observations)?;
+         chunks.push(chunk);
+@@ -858,6 +864,39 @@
+         }
+     }
+     Ok(output)
++}
++
++fn collect_compact_bucket(observations: &[u64], options: &CountOptions) -> Vec<KmerCount> {
++    let mut output = Vec::new();
++    let mut index = 0;
++    while index < observations.len() {
++        let bits = observations[index] >> 8;
++        let mut count = 0_u32;
++        let mut quality_sum = 0_u64;
++        let mut anchor_count = 0_u32;
++        while index < observations.len() && observations[index] >> 8 == bits {
++            count = count.saturating_add(1);
++            let (quality, anchored) =
++                decode_observation_evidence((observations[index] & 0xff) as u8);
++            quality_sum = quality_sum.saturating_add(quality as u64);
++            anchor_count = anchor_count.saturating_add(anchored as u32);
++            index += 1;
++        }
++        let mean_quality = quality_sum as f64 / count.max(1) as f64;
++        if count >= options.min_count
++            || (count >= options.rescue_min_count
++                && mean_quality >= options.rescue_min_mean_quality as f64
++                && anchor_count >= options.rescue_min_anchor_count)
++        {
++            output.push(KmerCount {
++                bits: bits as u128,
++                count,
++                quality_sum,
++                anchor_count,
++            });
++        }
++    }
++    output
+ }
+ 
+ fn read_compact_observation(reader: &mut impl Read) -> Result<Option<u64>> {
+@@ -1972,3 +2011,6 @@
+         );
+     }
+ }
++
++#[cfg(test)]
++mod single_chunk_tests;
+--- /dev/null
++++ b/crates/mintx-kmer/src/single_chunk_tests.rs
+@@ -0,0 +1,242 @@
++use super::*;
++
++fn options(root: &Path, max_records: usize, keep_temps: bool) -> CountOptions {
++    CountOptions {
++        k: 27,
++        buckets: 1,
++        max_records_in_memory: max_records,
++        min_count: 3,
++        rescue_min_count: 2,
++        rescue_min_mean_quality: 30,
++        rescue_min_anchor_count: 1,
++        work_dir: root.to_path_buf(),
++        keep_temps,
++        threads: 1,
++    }
++}
++
++fn fixture(root: &Path, name: &str, values: &[u64], tail: &[u8]) -> (PathBuf, PathBuf) {
++    let dir = root.join(name);
++    create_dir_all(&dir).unwrap();
++    let path = dir.join("bucket-00000.obs");
++    let mut file = File::create(&path).unwrap();
++    for value in values {
++        file.write_all(&value.to_le_bytes()).unwrap();
++    }
++    file.write_all(tail).unwrap();
++    (dir, path)
++}
++
++fn aggregates(root: &Path) -> Vec<(String, Vec<u8>)> {
++    let mut files = std::fs::read_dir(root)
++        .unwrap()
++        .map(|entry| entry.unwrap().path())
++        .filter(|path| path.extension().is_some_and(|ext| ext == "agg"))
++        .map(|path| {
++            (
++                path.file_name().unwrap().to_str().unwrap().to_owned(),
++                std::fs::read(path).unwrap(),
++            )
++        })
++        .collect::<Vec<_>>();
++    files.sort_unstable();
++    files
++}
++
++#[test]
++fn single_chunk_matches_frozen_spill_path_at_thresholds_and_retains_requested_files() {
++    let root = std::env::temp_dir().join(format!(
++        "mintx-single-chunk-thresholds-{}",
++        std::process::id()
++    ));
++    let _ = std::fs::remove_dir_all(&root);
++    let mut scenario = 0;
++    for max_records in [1, 2, 3, 7, 31] {
++        for size in [
++            0,
++            max_records - 1,
++            max_records,
++            max_records + 1,
++            max_records * 2 + 1,
++        ] {
++            for keep_temps in [false, true] {
++                for thresholds in [
++                    (1, 1, 0, 0),
++                    (3, 2, 30, 1),
++                    (100, 2, 60, 2),
++                    (100, 100, 60, 100),
++                ] {
++                    scenario += 1;
++                    // Exercise both quality clamping and independent anchor bits.
++                    let values = (0..size)
++                        .map(|index| {
++                            let key = (index * 13 % 7) as u64;
++                            let raw = ((index * 29 + 3) % 256) as u64;
++                            (key << 8) | raw
++                        })
++                        .collect::<Vec<_>>();
++                    let (reference_dir, reference_path) =
++                        fixture(&root, &format!("reference-{scenario}"), &values, &[]);
++                    let (candidate_dir, candidate_path) =
++                        fixture(&root, &format!("candidate-{scenario}"), &values, &[]);
++                    let mut config = options(&root, max_records, keep_temps);
++                    config.min_count = thresholds.0;
++                    config.rescue_min_count = thresholds.1;
++                    config.rescue_min_mean_quality = thresholds.2;
++                    config.rescue_min_anchor_count = thresholds.3;
++                    let expected = finish_compact_narrow_bucket_reference(
++                        &config,
++                        &reference_dir,
++                        &reference_path,
++                        0,
++                    )
++                    .unwrap();
++                    let observed =
++                        finish_compact_narrow_bucket(&config, &candidate_dir, &candidate_path, 0)
++                            .unwrap();
++                    assert_eq!(observed, expected, "scenario={scenario}");
++                    assert_eq!(
++                        aggregates(&candidate_dir),
++                        aggregates(&reference_dir),
++                        "scenario={scenario}"
++                    );
++                }
++            }
++        }
++    }
++    std::fs::remove_dir_all(root).unwrap();
++}
++
++#[test]
++fn single_chunk_preserves_anchor_rescue_and_quality_boundaries() {
++    let root = std::env::temp_dir().join(format!(
++        "mintx-single-chunk-evidence-{}",
++        std::process::id()
++    ));
++    let _ = std::fs::remove_dir_all(&root);
++    let values = [
++        (1 << 8) | 0,
++        (1 << 8) | 1,
++        (1 << 8) | 2,
++        (2 << 8) | 40,
++        (2 << 8) | 40 | ANCHOR_EVIDENCE_TAG as u64,
++        (3 << 8) | 29,
++        (3 << 8) | 30 | ANCHOR_EVIDENCE_TAG as u64,
++        (4 << 8) | 30,
++        (4 << 8) | 30 | ANCHOR_EVIDENCE_TAG as u64,
++        (5 << 8) | 60,
++        (5 << 8) | 60,
++        (6 << 8) | 255,
++    ];
++    for max_records in [1, 2, values.len(), values.len() + 1] {
++        let (dir, path) = fixture(&root, &format!("records-{max_records}"), &values, &[]);
++        let result =
++            finish_compact_narrow_bucket(&options(&root, max_records, false), &dir, &path, 0)
++                .unwrap();
++        assert_eq!(
++            result,
++            vec![
++                KmerCount {
++                    bits: 1,
++                    count: 3,
++                    quality_sum: 3,
++                    anchor_count: 0
++                },
++                KmerCount {
++                    bits: 2,
++                    count: 2,
++                    quality_sum: 80,
++                    anchor_count: 1
++                },
++                KmerCount {
++                    bits: 4,
++                    count: 2,
++                    quality_sum: 60,
++                    anchor_count: 1
++                },
++            ]
++        );
++    }
++    std::fs::remove_dir_all(root).unwrap();
++}
++
++#[test]
++fn single_chunk_rejects_truncation_at_and_across_chunk_boundary() {
++    let root = std::env::temp_dir().join(format!(
++        "mintx-single-chunk-truncated-{}",
++        std::process::id()
++    ));
++    let _ = std::fs::remove_dir_all(&root);
++    for full_records in [0, 2, 3, 4] {
++        for tail_len in 1..COMPACT_OBSERVATION_BYTES {
++            for keep_temps in [false, true] {
++                let scenario = format!("n{full_records}-tail{tail_len}-keep{keep_temps}");
++                let values = vec![(42 << 8) | 40; full_records];
++                let tail = vec![0; tail_len];
++                let (reference_dir, reference_path) =
++                    fixture(&root, &format!("reference-{scenario}"), &values, &tail);
++                let (candidate_dir, candidate_path) =
++                    fixture(&root, &format!("candidate-{scenario}"), &values, &tail);
++                let config = options(&root, 3, keep_temps);
++                let expected = finish_compact_narrow_bucket_reference(
++                    &config,
++                    &reference_dir,
++                    &reference_path,
++                    0,
++                )
++                .unwrap_err();
++                let observed =
++                    finish_compact_narrow_bucket(&config, &candidate_dir, &candidate_path, 0)
++                        .unwrap_err();
++                assert_eq!(observed.to_string(), expected.to_string());
++                assert_eq!(
++                    observed.to_string(),
++                    "truncated compact k-mer observation record"
++                );
++                assert_eq!(aggregates(&candidate_dir), aggregates(&reference_dir));
++            }
++        }
++    }
++    std::fs::remove_dir_all(root).unwrap();
++}
++
++fn finish_compact_narrow_bucket_reference(
++    options: &CountOptions,
++    run_dir: &Path,
++    path: &Path,
++    bucket: usize,
++) -> Result<Vec<KmerCount>> {
++    let mut reader = BufReader::new(File::open(path)?);
++    let mut chunks = Vec::new();
++    loop {
++        let mut observations = Vec::<u64>::with_capacity(options.max_records_in_memory);
++        for _ in 0..options.max_records_in_memory {
++            match read_compact_observation(&mut reader)? {
++                Some(value) => observations.push(value),
++                None => break,
++            }
++        }
++        if observations.is_empty() {
++            break;
++        }
++        observations.sort_unstable();
++        let chunk = run_dir.join(format!("bucket-{bucket:05}-chunk-{:05}.agg", chunks.len()));
++        write_aggregated_compact_chunk(&chunk, &observations)?;
++        chunks.push(chunk);
++    }
++    let mut output = Vec::new();
++    merge_chunks(
++        &chunks,
++        &mut output,
++        options.min_count,
++        options.rescue_min_count,
++        options.rescue_min_mean_quality,
++        options.rescue_min_anchor_count,
++    )?;
++    if !options.keep_temps {
++        for chunk in chunks {
++            let _ = remove_file(chunk);
++        }
++    }
++    Ok(output)
++}

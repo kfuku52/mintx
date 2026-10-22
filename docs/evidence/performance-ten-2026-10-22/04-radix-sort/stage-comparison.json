@@ -1,0 +1,52 @@
+{
+  "count_initial_finish_ms": {
+    "baseline": 478.0,
+    "candidate": 487.0
+  },
+  "count_low_correction_finish_ms": {
+    "baseline": 270.0,
+    "candidate": 260.0
+  },
+  "count_primary_correction_finish_ms": {
+    "baseline": 277.0,
+    "candidate": 295.0
+  },
+  "count_ms": {
+    "baseline": 4957.0,
+    "candidate": 4680.0
+  },
+  "graph_ms": {
+    "baseline": 5685.0,
+    "candidate": 5575.0
+  },
+  "evidence_ms": {
+    "baseline": 284.0,
+    "candidate": 290.0
+  },
+  "inference_ms": {
+    "baseline": 2936.0,
+    "candidate": 2884.0
+  },
+  "total_ms": {
+    "baseline": 13779.0,
+    "candidate": 13386.0
+  },
+  "all_non_time_report_values_identical": true,
+  "paired_deltas": [
+    {
+      "iteration": 1,
+      "wall_reduction_percent": -1.6478837077322783,
+      "rss_reduction_percent": -2.8027783212678514
+    },
+    {
+      "iteration": 2,
+      "wall_reduction_percent": 3.891932446408164,
+      "rss_reduction_percent": -3.207980830358448
+    },
+    {
+      "iteration": 3,
+      "wall_reduction_percent": 2.88493124375222,
+      "rss_reduction_percent": 7.932818803718645
+    }
+  ]
+}

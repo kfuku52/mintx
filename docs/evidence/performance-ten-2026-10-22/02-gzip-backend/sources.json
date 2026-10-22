@@ -1,0 +1,10 @@
+[
+  {
+    "url": "https://docs.rs/flate2/1.1.9/flate2/",
+    "relevance": "Version-specific official backend selection, default miniz_oxide versus zlib-rs, multi-member semantics"
+  },
+  {
+    "url": "https://github.com/trifectatechfoundation/zlib-rs",
+    "relevance": "Upstream implementation, portability, unsafe code and validation notes"
+  }
+]

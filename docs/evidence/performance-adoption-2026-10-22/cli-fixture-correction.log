@@ -1,0 +1,8 @@
+paired-k3 identical
+paired-k27 identical
+paired-k28 identical
+paired-k29 identical
+Traceback (most recent call last):
+  File "/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/validate_cli.py", line 73, in <module>
+    assert (r.returncode == 0) == success, (name, variant, r.returncode, r.stderr)
+AssertionError: ('paired-k32', 'baseline', 1, 'Error: v2 minimum output length must be at least k\n')

@@ -1,0 +1,5 @@
+{
+  "crates/mintx-kmer/src/lib.rs": "19fd701aac13300142f78d8a77d45c63066339fa00a4536de896fb6464f9f5b9",
+  "crates/mintx-kmer/src/single_chunk_tests.rs": "0141ae5936c2ae98a824ff9a7bd196c1beb7c99512d547ffb3f13f9fcc5925b8",
+  "target/release/mintx-v2": "350a6dd85bd4d00a7a4a8a853a7d4adedb0755583c111a94ce7a52579b36e9ad"
+}

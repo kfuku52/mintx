@@ -1,0 +1,40 @@
+[
+  {
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "exit_code": 0,
+    "elapsed_s": 0.813618583
+  },
+  {
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--release",
+      "-p",
+      "mintx-cdbg",
+      "--all-targets"
+    ],
+    "exit_code": 0,
+    "elapsed_s": 5.383452500000001
+  },
+  {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "mintx-v2",
+      "--bin",
+      "mintx-v2"
+    ],
+    "exit_code": 0,
+    "elapsed_s": 15.507885458999999
+  }
+]

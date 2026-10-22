@@ -1,0 +1,26 @@
+[
+  {
+    "iteration": 1,
+    "baseline_s": 13.905101250000001,
+    "candidate_s": 14.173020000000001,
+    "change_percent": 1.926765905426242,
+    "abundance_ms_baseline": "114",
+    "abundance_ms_candidate": "111"
+  },
+  {
+    "iteration": 2,
+    "baseline_s": 13.082121708000003,
+    "candidate_s": 13.551901458000003,
+    "change_percent": 3.59100580537115,
+    "abundance_ms_baseline": "106",
+    "abundance_ms_candidate": "110"
+  },
+  {
+    "iteration": 3,
+    "baseline_s": 13.386077375,
+    "candidate_s": 13.989594957999998,
+    "change_percent": 4.5085469483923335,
+    "abundance_ms_baseline": "101",
+    "abundance_ms_candidate": "106"
+  }
+]

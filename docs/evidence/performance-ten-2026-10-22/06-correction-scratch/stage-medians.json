@@ -1,0 +1,26 @@
+{
+  "count_low_correction_ingest_ms": {
+    "baseline": 1623,
+    "candidate": 1762
+  },
+  "count_primary_correction_ingest_ms": {
+    "baseline": 1645,
+    "candidate": 1578
+  },
+  "count_ms": {
+    "baseline": 5013,
+    "candidate": 5155
+  },
+  "graph_ms": {
+    "baseline": 6103,
+    "candidate": 6301
+  },
+  "inference_ms": {
+    "baseline": 3021,
+    "candidate": 3016
+  },
+  "total_ms": {
+    "baseline": 14418,
+    "candidate": 14684
+  }
+}

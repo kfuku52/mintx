@@ -1,0 +1,5 @@
+Submodule 'lib/simde' (https://github.com/nemequ/simde.git) registered for path 'lib/simde'
+Cloning into '/private/tmp/mintx-adoption-20261022/tools/minimap2-v2.28/lib/simde'...
+From https://github.com/nemequ/simde
+ * branch            b30129b3b48a6823013da2b309c50a081177b6b8 -> FETCH_HEAD
+Submodule path 'lib/simde': checked out 'b30129b3b48a6823013da2b309c50a081177b6b8'

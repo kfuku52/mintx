@@ -1,0 +1,46 @@
+{
+  "nontiming_fields": 177,
+  "all_equal": true,
+  "rows": [
+    {
+      "name": "baseline",
+      "iteration": 0,
+      "differences": {}
+    },
+    {
+      "name": "candidate",
+      "iteration": 0,
+      "differences": {}
+    },
+    {
+      "name": "candidate",
+      "iteration": 1,
+      "differences": {}
+    },
+    {
+      "name": "baseline",
+      "iteration": 1,
+      "differences": {}
+    },
+    {
+      "name": "baseline",
+      "iteration": 2,
+      "differences": {}
+    },
+    {
+      "name": "candidate",
+      "iteration": 2,
+      "differences": {}
+    },
+    {
+      "name": "candidate",
+      "iteration": 3,
+      "differences": {}
+    },
+    {
+      "name": "baseline",
+      "iteration": 3,
+      "differences": {}
+    }
+  ]
+}

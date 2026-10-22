@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+    "compressed_bytes": 4435027,
+    "sha256": "b116415932858ef0ec2e03124b262bbbe7e69fb5e631d6770ea49091c33418b1"
+  },
+  {
+    "path": "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz",
+    "compressed_bytes": 4531209,
+    "sha256": "f31751613b54e992b7fe50544253ca62c566d3ed79f31f8901637d11cd28e743"
+  }
+]

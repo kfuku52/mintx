@@ -1,0 +1,9 @@
+{
+  "command": "python3 /tmp/mintx-perf-20261022/run_locked.py cargo test --locked -p mintx-io",
+  "cwd": "/tmp/mintx-perf-20261022/candidate-01",
+  "unit_tests_passed": 3,
+  "unit_tests_failed": 0,
+  "doc_tests": 0,
+  "fixtures_identical": ["multi.fq.gz", "truncated.fq.gz", "bad-crc.fq.gz", "single.fq.gz", "plain.fa"],
+  "format_check": "rustfmt was absent from the initial minimal toolchain; no formatting check result claimed"
+}

@@ -1,0 +1,1 @@
+The redundant shared-lock fmt job was cancelled with SIGTERM (exit 143) after the parent independently ran the changed-files rustfmt check and verified exit 0. See fmt-check-parent.log. No source was modified.

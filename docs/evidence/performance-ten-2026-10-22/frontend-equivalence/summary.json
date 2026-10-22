@@ -1,0 +1,17 @@
+{
+  "baseline": {
+    "wall_median_s": 15.345087125000006,
+    "wall_min_s": 15.345087125000006,
+    "wall_max_s": 15.345087125000006,
+    "rss_median_bytes": 371130368
+  },
+  "candidate": {
+    "wall_median_s": 14.753573959,
+    "wall_min_s": 14.753573959,
+    "wall_max_s": 14.753573959,
+    "rss_median_bytes": 371228672
+  },
+  "wall_reduction_percent": 3.854739703864707,
+  "rss_reduction_percent": -0.026487727352986212,
+  "all_output_hashes_identical": true
+}

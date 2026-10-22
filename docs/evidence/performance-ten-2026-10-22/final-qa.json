@@ -1,0 +1,134 @@
+{
+  "panels": [
+    {
+      "proposal": "01-gzip-buffer",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "02-gzip-backend",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "03-counter-io",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "04-radix-sort",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "05-u64-rolling",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "06-correction-scratch",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "07-placement-preallocate",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "07-placement-preallocate",
+      "panel": "ab1m-parent",
+      "runs": 4,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "08-terminal-bounds",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "08-terminal-bounds",
+      "panel": "ab1m-parent",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "09-em-workspace",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    },
+    {
+      "proposal": "10-single-chunk",
+      "panel": "ab100k",
+      "runs": 8,
+      "all_hashes_and_177_nontiming_fields_equal": true
+    }
+  ],
+  "output_files_rehashed": 644,
+  "binary_comparisons": 92,
+  "unique_files_hashed": 669,
+  "patches": [
+    {
+      "proposal": "01-gzip-buffer",
+      "sha256": "e5c675c49bd78a741caa17edd444d5240c424bc73a923cc709b4290ba549f60d",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "02-gzip-backend",
+      "sha256": "4be54e78868d71be66cc23b3d868e0fb7f3b658df140e70c2ec044fa8eeaebe8",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "03-counter-io",
+      "sha256": "8826c6d2377dfcd82c0fec804fd47d3aef1d9464d6281da4e6142037a1977cfd",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "04-radix-sort",
+      "sha256": "b8ca8a004fd855272bf8e48056573820eada905e0be3bff074cd6c91ca1214e9",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "05-u64-rolling",
+      "sha256": "8a57d8c9ee1e6faacee9a1056b138c8351db70f4507e688fe23ebc43dfe17a2f",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "06-correction-scratch",
+      "sha256": "1d57ce0d45259dd078ad6ebf43df9fe619816726c33f32a2716e4d1c1d693fba",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "07-placement-preallocate",
+      "sha256": "ebb9770d5f797fd61d4d72caa90d03e2c54152cdf278b823fc3a10bc4d35a5e3",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "08-terminal-bounds",
+      "sha256": "7d99154189c1c55a8ee947090a65af3302c657d4cc5b81d2142cfa64b35a6f69",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "09-em-workspace",
+      "sha256": "1f5d7020345d616850fa6fa2c1274701700a6fd83acb695944ded8cca4ba8a5e",
+      "applies_to_baseline": true
+    },
+    {
+      "proposal": "10-single-chunk",
+      "sha256": "6b498162221141147fb4e5c83629abc0c6427d41d1abd93ef3b321ec74a42dda",
+      "applies_to_baseline": true
+    }
+  ],
+  "all_10_patches_apply": true,
+  "product_source_unchanged": true,
+  "python_evidence_syntax_valid": true
+}

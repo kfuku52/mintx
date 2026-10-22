@@ -1,0 +1,22 @@
+[
+  {
+    "commit": "ac76499",
+    "patch_sha256": "4065dbee1e257767fd9a7937a511dadcd14743c94cd9b309a19e9276d1128726",
+    "applies_to_fresh_baseline_in_sequence": true
+  },
+  {
+    "commit": "16cd146",
+    "patch_sha256": "b4b371e92601e32ad945459dda0b282f2579382dcd11c282c5fbc6195dfded8b",
+    "applies_to_fresh_baseline_in_sequence": true
+  },
+  {
+    "commit": "b7998c9",
+    "patch_sha256": "783d3cee62eaf9835b9d4b6bc192d1249f1631c355b387649ffacab4dbc847c1",
+    "applies_to_fresh_baseline_in_sequence": true
+  },
+  {
+    "commit": "d45ceac",
+    "patch_sha256": "36b0539c7abe9ebb81f487e373aea05f9c08451a1f31cb303c8a1d052a5d8b59",
+    "applies_to_fresh_baseline_in_sequence": true
+  }
+]

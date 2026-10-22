@@ -1,0 +1,123 @@
+diff --git a/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/proposal10/pre-lightweight-helper/crates/mintx-kmer/src/lib.rs b/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-kmer/src/lib.rs
+index 3650959..01bbc78 100644
+--- a/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/proposal10/pre-lightweight-helper/crates/mintx-kmer/src/lib.rs
++++ b/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-kmer/src/lib.rs
+@@ -899,14 +899,7 @@ fn collect_compact_bucket_within_budget(
+     if max_output_entries == 0 {
+         return None;
+     }
+-    let mut retained = 0_usize;
+-    let fits = visit_retained_compact_entries(observations, options, |_| {
+-        retained += 1;
+-        retained <= max_output_entries
+-    });
+-    if !fits {
+-        return None;
+-    }
++    let retained = count_retained_compact_entries(observations, options, max_output_entries)?;
+     let mut output = Vec::with_capacity(retained);
+     // Vec may report extra allocator capacity; do not use it to grow the
+     // fastpath beyond the checked logical budget.
+@@ -920,6 +913,48 @@ fn collect_compact_bucket_within_budget(
+     Some(output)
+ }
+ 
++/// Count only enough retained groups to establish that the output fits. Most
++/// groups need only their length: evidence matters only for the rescue branch.
++fn count_retained_compact_entries(
++    observations: &[u64],
++    options: &CountOptions,
++    limit: usize,
++) -> Option<usize> {
++    let mut retained = 0_usize;
++    let mut index = 0;
++    while index < observations.len() {
++        let start = index;
++        let bits = observations[index] >> 8;
++        index += 1;
++        while index < observations.len() && observations[index] >> 8 == bits {
++            index += 1;
++        }
++        let count = (index - start).min(u32::MAX as usize) as u32;
++        let keep = if count >= options.min_count {
++            true
++        } else if count < options.rescue_min_count {
++            false
++        } else {
++            let mut quality_sum = 0_u64;
++            let mut anchor_count = 0_u32;
++            for observation in &observations[start..index] {
++                let (quality, anchored) = decode_observation_evidence((observation & 0xff) as u8);
++                quality_sum = quality_sum.saturating_add(quality as u64);
++                anchor_count = anchor_count.saturating_add(anchored as u32);
++            }
++            quality_sum as f64 / count.max(1) as f64 >= options.rescue_min_mean_quality as f64
++                && anchor_count >= options.rescue_min_anchor_count
++        };
++        if keep {
++            retained += 1;
++            if retained > limit {
++                return None;
++            }
++        }
++    }
++    Some(retained)
++}
++
+ fn visit_retained_compact_entries(
+     observations: &[u64],
+     options: &CountOptions,
+diff --git a/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/proposal10/pre-lightweight-helper/crates/mintx-kmer/src/single_chunk_tests.rs b/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-kmer/src/single_chunk_tests.rs
+index c6d9331..a848096 100644
+--- a/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/proposal10/pre-lightweight-helper/crates/mintx-kmer/src/single_chunk_tests.rs
++++ b/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-kmer/src/single_chunk_tests.rs
+@@ -346,3 +346,49 @@ fn compact_budget_and_spill_paths_match_public_counter_across_encoded_widths() {
+     }
+     std::fs::remove_dir_all(root).unwrap();
+ }
++
++#[test]
++fn compact_budget_tally_matches_frozen_filter_at_rescue_and_limit_boundaries() {
++    let root =
++        std::env::temp_dir().join(format!("mintx-single-chunk-tally-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&root);
++    let mut values = Vec::new();
++    for key in 0..64_u64 {
++        for evidence in 0..(key % 5 + 1) {
++            values.push((key << 8) | ((key * 29 + evidence * 13) % 256));
++        }
++    }
++    values.sort_unstable();
++    for (scenario, thresholds) in [
++        (0, 0, 0, 0),
++        (1, 2, 30, 1),
++        (2, 2, 30, 1),
++        (3, 2, 30, 1),
++        (u32::MAX, 0, 0, 0),
++        (u32::MAX, 2, 30, 1),
++        (u32::MAX, 2, 60, 2),
++        (u32::MAX, 2, 61, 0),
++        (u32::MAX, u32::MAX, 0, 0),
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let (dir, path) = fixture(&root, &format!("scenario-{scenario}"), &values, &[]);
++        let mut config = options(&root, 1000, false);
++        config.min_count = thresholds.0;
++        config.rescue_min_count = thresholds.1;
++        config.rescue_min_mean_quality = thresholds.2;
++        config.rescue_min_anchor_count = thresholds.3;
++        let expected = finish_compact_narrow_bucket_reference(&config, &dir, &path, 0)
++            .unwrap()
++            .len();
++        for limit in [0, 1, expected.saturating_sub(1), expected, expected + 1] {
++            assert_eq!(
++                count_retained_compact_entries(&values, &config, limit),
++                (expected <= limit).then_some(expected),
++                "scenario={scenario}, limit={limit}"
++            );
++        }
++    }
++    std::fs::remove_dir_all(root).unwrap();
++}

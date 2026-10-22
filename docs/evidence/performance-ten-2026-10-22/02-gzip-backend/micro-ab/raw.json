@@ -1,0 +1,162 @@
+{
+  "input": "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+  "input_sha256": "b116415932858ef0ec2e03124b262bbbe7e69fb5e631d6770ea49091c33418b1",
+  "rows": [
+    {
+      "name": "baseline",
+      "iteration": 0,
+      "warmup": true,
+      "wall_s": 1.1080703750000112,
+      "rss_bytes": 2375680,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-baseline/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "candidate",
+      "iteration": 0,
+      "warmup": true,
+      "wall_s": 0.9116642500000012,
+      "rss_bytes": 2342912,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-candidate/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "candidate",
+      "iteration": 1,
+      "warmup": false,
+      "wall_s": 0.9384508329999903,
+      "rss_bytes": 2326528,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-candidate/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "baseline",
+      "iteration": 1,
+      "warmup": false,
+      "wall_s": 1.0846179999999777,
+      "rss_bytes": 2359296,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-baseline/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "baseline",
+      "iteration": 2,
+      "warmup": false,
+      "wall_s": 1.0730776660000174,
+      "rss_bytes": 2342912,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-baseline/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "candidate",
+      "iteration": 2,
+      "warmup": false,
+      "wall_s": 0.923584916999971,
+      "rss_bytes": 2342912,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-candidate/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "candidate",
+      "iteration": 3,
+      "warmup": false,
+      "wall_s": 0.950099458000011,
+      "rss_bytes": 2408448,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-candidate/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "baseline",
+      "iteration": 3,
+      "warmup": false,
+      "wall_s": 1.0883221249999906,
+      "rss_bytes": 2359296,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-baseline/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "baseline",
+      "iteration": 4,
+      "warmup": false,
+      "wall_s": 1.128864042000032,
+      "rss_bytes": 2359296,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-baseline/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "candidate",
+      "iteration": 4,
+      "warmup": false,
+      "wall_s": 0.9852738339999974,
+      "rss_bytes": 2408448,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-candidate/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "candidate",
+      "iteration": 5,
+      "warmup": false,
+      "wall_s": 1.043177165999964,
+      "rss_bytes": 2408448,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-candidate/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    },
+    {
+      "name": "baseline",
+      "iteration": 5,
+      "warmup": false,
+      "wall_s": 1.128721166000048,
+      "rss_bytes": 2375680,
+      "output": "1000000 100000000 38d09f3a7d3b3901",
+      "cmd": [
+        "/private/tmp/mintx-perf-20261022/reader02-baseline/target/release/io_probe",
+        "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+        "10"
+      ]
+    }
+  ]
+}

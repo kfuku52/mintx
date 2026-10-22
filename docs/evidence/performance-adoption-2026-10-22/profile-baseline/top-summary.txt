@@ -1,0 +1,38 @@
+Sort by top of stack, same collapsed (when >= 5):
+        _RNvMs0_Csij5nYqG6DME_10mintx_cdbgNtB5_15BidirectedGraph9successor  (in mintx-v2)        10806
+        _RNvCs6f43eYCqMtK_10mintx_kmer30correct_isolated_substitutions  (in mintx-v2)        10229
+        semaphore_wait_trap  (in libsystem_kernel.dylib)        9685
+        write  (in libsystem_kernel.dylib)        4516
+        _RNvMs0_CsaV7kCZhbSru_14mintx_evidenceNtB5_14PlacementIndex15lookup_metadata  (in mintx-v2)        4103
+        _RNvCsaV7kCZhbSru_14mintx_evidence17enumerate_bridges  (in mintx-v2)        3365
+        _RNvMs4_Cs2wL8ULLc5SZ_8mintx_v2NtB5_16TerminalEndIndex3get  (in mintx-v2)        2005
+        _RNvMs0_Cs6f43eYCqMtK_10mintx_kmerNtB5_12ExactKmerSet8contains  (in mintx-v2)        1629
+        _RNvXs2_NtNtCsdnanKjkF2cC_3std4hash6randomNtB5_13DefaultHasherNtNtCs3bJEMBXHbwl_4core4hash6Hasher5write  (in mintx-v2)        1600
+        _RNvMs1_NtCsdnfh2UXVlgZ_9hashbrown3mapINtB5_7HashMapNtCsij5nYqG6DME_10mintx_cdbg14OrientedUnitiguNtNtNtCsdnanKjkF2cC_3std4hash6random11RandomStateE6insertCsaV7kCZhbSru_14mintx_evidence  (in mintx-v2)        1320
+        _RINvNtNtNtNtCs3bJEMBXHbwl_4core5slice4sort8unstable9quicksort9quicksortyNvYyNtNtBa_3cmp10PartialOrd2ltECs6f43eYCqMtK_10mintx_kmer  (in mintx-v2)        1251
+        _RINvYNtNtNtCsdnanKjkF2cC_3std4hash6random11RandomStateNtNtCs3bJEMBXHbwl_4core4hash11BuildHasher8hash_oneRNtCsij5nYqG6DME_10mintx_cdbg14OrientedUnitigECsaV7kCZhbSru_14mintx_evidence  (in mintx-v2)        941
+        _RNvMs0_CsaV7kCZhbSru_14mintx_evidenceNtB5_14PlacementIndex19thread_with_offsets  (in mintx-v2)        669
+        _RNvNtNtCsfQMXQ1dnWq9_11miniz_oxide7inflate4core8transfer  (in mintx-v2)        657
+        _RNvCs6f43eYCqMtK_10mintx_kmer13finish_bucket  (in mintx-v2)        655
+        _xzm_free_main  (in libsystem_malloc.dylib)        590
+        _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib)        581
+        read  (in libsystem_kernel.dylib)        503
+        _RNvNtNtCsfQMXQ1dnWq9_11miniz_oxide7inflate4core15decompress_fast  (in mintx-v2)        470
+        _RNvMso_CslnLFplKD3tR_11mintx_inferNtB5_12WitnessIndex10transition  (in mintx-v2)        465
+        _platform_memmove  (in libsystem_platform.dylib)        452
+        _platform_memcmp  (in libsystem_platform.dylib)        449
+        _RNvCs2wL8ULLc5SZ_8mintx_v236collect_paired_terminal_observations  (in mintx-v2)        431
+        _RNvCs2wL8ULLc5SZ_8mintx_v236extend_transcript_terminals_selected  (in mintx-v2)        389
+        _RNvCsij5nYqG6DME_10mintx_cdbg11walk_unitig  (in mintx-v2)        370
+        _RNCNvCslnLFplKD3tR_11mintx_infer20extend_path_variants0B3_  (in mintx-v2)        367
+        _RNvMs2_Cs6f43eYCqMtK_10mintx_kmerNtB5_18ExactBucketCounter6ingest  (in mintx-v2)        346
+        mach_absolute_time  (in libsystem_kernel.dylib)        313
+        _RNvMs9_NtNtCs8Hh7wWMBHrQ_5alloc11collections11binary_heapINtB5_10BinaryHeapINtNtCs3bJEMBXHbwl_4core3cmp7ReverseTojmymEEE3popCs6f43eYCqMtK_10mintx_kmer  (in mintx-v2)        297
+        __ulock_wait  (in libsystem_kernel.dylib)        286
+        _RNvCs6f43eYCqMtK_10mintx_kmer26two_anchor_window_evidence  (in mintx-v2)        273
+        _RNvMs2_Cs6f43eYCqMtK_10mintx_kmerNtB5_18ExactBucketCounter32ingest_window_evidence_excluding  (in mintx-v2)        272
+        _RNvCs6f43eYCqMtK_10mintx_kmer24minimum_window_qualities  (in mintx-v2)        250
+        _RNvMs2_Cs6f43eYCqMtK_10mintx_kmerNtB5_18ExactBucketCounter17write_observation  (in mintx-v2)        244
+
+Top-of-stack sampling counts include sleeping threads and are not CPU percentages.
+Full original sample is local only: sample.txt, SHA-256 fa89857ed43359f13c47ee53ac4a6ef8ead375a18e89884773607df06117aea6

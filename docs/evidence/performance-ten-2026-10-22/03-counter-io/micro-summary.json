@@ -1,0 +1,44 @@
+{
+  "8": {
+    "8192": {
+      "wall_median_s": 0.060300042,
+      "rss_median_bytes": 2523136,
+      "write_calls": 4921,
+      "hash": "3ffb514fbf57d41b774cdcd071fbda06ebd4a61cf2f08749cd1b14f98cdafb5b"
+    },
+    "65536": {
+      "wall_median_s": 0.025961083,
+      "rss_median_bytes": 6209536,
+      "write_calls": 640,
+      "hash": "3ffb514fbf57d41b774cdcd071fbda06ebd4a61cf2f08749cd1b14f98cdafb5b"
+    },
+    "262144": {
+      "wall_median_s": 0.02085875,
+      "rss_median_bytes": 18841600,
+      "write_calls": 192,
+      "hash": "3ffb514fbf57d41b774cdcd071fbda06ebd4a61cf2f08749cd1b14f98cdafb5b"
+    },
+    "hashes_identical": true
+  },
+  "17": {
+    "8192": {
+      "wall_median_s": 0.141815167,
+      "rss_median_bytes": 2523136,
+      "write_calls": 10428,
+      "hash": "60efbb0fb11523eea9feb1c694bd9831b8ad0254e5d1a3a83ab5d130c6581b03"
+    },
+    "65536": {
+      "wall_median_s": 0.046929458,
+      "rss_median_bytes": 6209536,
+      "write_calls": 1344,
+      "hash": "60efbb0fb11523eea9feb1c694bd9831b8ad0254e5d1a3a83ab5d130c6581b03"
+    },
+    "262144": {
+      "wall_median_s": 0.03482975,
+      "rss_median_bytes": 18874368,
+      "write_calls": 384,
+      "hash": "60efbb0fb11523eea9feb1c694bd9831b8ad0254e5d1a3a83ab5d130c6581b03"
+    },
+    "hashes_identical": true
+  }
+}

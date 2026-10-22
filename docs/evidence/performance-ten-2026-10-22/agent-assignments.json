@@ -1,0 +1,62 @@
+[
+  {
+    "proposal": 1,
+    "agent_task": "/root/proposal01_gzip_buffer",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 2,
+    "agent_task": "/root/proposal02_gzip_backend",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 3,
+    "agent_task": "/root/proposal03_counter_io",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 4,
+    "agent_task": "/root/proposal04_radix_sort",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 5,
+    "agent_task": "/root/proposal05_u64_rolling",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 6,
+    "agent_task": "/root/proposal06_correction_scratch",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 7,
+    "agent_task": "/root/proposal07_placement_preallocate",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 8,
+    "agent_task": "/root/proposal08_terminal_bounds",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 9,
+    "agent_task": "/root/proposal09_em_workspace",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  },
+  {
+    "proposal": 10,
+    "agent_task": "/root/proposal10_single_chunk",
+    "status": "completed",
+    "own_proposal_validation_completed": true
+  }
+]

@@ -1,0 +1,5 @@
+# Primary sources
+
+1. Axtmann, Witt, Ferizovic, Sanders. *Engineering In-place (Shared-memory) Sorting Algorithms* (2020; revised 2021). [Author manuscript](https://arxiv.org/abs/2009.13569). The study emphasizes testing across input distributions and finds that radix/comparison sorting tradeoffs depend on input and memory layout. This experiment is a small 8-bit LSD radix prototype, not a reimplementation of the paper's in-place algorithm; the paper's speedups are not attributed to MinTx.
+2. Rust 1.99 standard-library [`slice::sort_unstable`](https://doc.rust-lang.org/std/primitive.slice.html#method.sort_unstable). The existing baseline is in-place and adapts to sorted/repeated data. Our radix prototype's extra full-size array and eight passes must be compared with that implementation.
+3. Kokot, Długosz, Deorowicz. *KMC 3: counting and manipulating k-mer statistics* (2017). [Author preprint](https://arxiv.org/abs/1701.08022). Supports examining the sorting and I/O stages of exact counting; it does not establish that swapping one MinTx sort will improve end-to-end assembly.

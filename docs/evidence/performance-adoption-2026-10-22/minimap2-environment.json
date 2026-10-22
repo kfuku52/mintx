@@ -1,0 +1,23 @@
+{
+  "purpose": "Complete the optional live minimap2 strand/junction evaluation test skipped by the default PATH. Product and benchmarks do not depend on this temporary tool.",
+  "source_url": "https://github.com/lh3/minimap2/tree/v2.28",
+  "tag": "v2.28",
+  "source_commit": "8170693de39b667d11c8931d343c94a23a7690d2",
+  "simde_commit": "b30129b3b48a6823013da2b309c50a081177b6b8",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+  "build": [
+    "make",
+    "-f",
+    "Makefile.arm64",
+    "-j",
+    "4"
+  ],
+  "build_adapter": "Makefile.simde x86 -msse2/-msse4.1 options replaced with corresponding __SSE2__/__SSE4_1__ preprocessor guards; USE_SIMDE and native aliases retained. No alignment C code changed.",
+  "reason": "Apple arm64 clang rejects x86 target options; guards enable the existing SIMDe implementation rather than empty object files.",
+  "removal_condition": "Use upstream ARM-compatible build rules when supplied by the pinned tool version, or an independently available native binary.",
+  "version": "2.28-r1209",
+  "binary_type": "/tmp/mintx-adoption-20261022/tools/minimap2-v2.28/minimap2: Mach-O 64-bit executable arm64",
+  "binary_sha256": "dcdf6adafe9f2de2ca462b01a7fcad150675b3064d5ed16efe19aad98eeec0b9",
+  "test": "bench.test_evaluate_real_rnaseq_assemblies.RealRnaseqEvaluationTests.test_live_minimap2_transcript_and_reverse_complement_have_equal_junctions",
+  "test_passed": true
+}

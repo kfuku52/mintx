@@ -1,0 +1,35 @@
+   Compiling anyhow v1.0.103
+   Compiling mintx-kmer v0.3.0 (/tmp/mintx-perf-20261022/candidate-07/crates/mintx-kmer)
+   Compiling mintx-cdbg v0.3.0 (/tmp/mintx-perf-20261022/candidate-07/crates/mintx-cdbg)
+   Compiling mintx-evidence v0.3.0 (/tmp/mintx-perf-20261022/candidate-07/crates/mintx-evidence)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.61s
+     Running unittests src/lib.rs (/tmp/mintx-perf-20261022/candidate-07/target/debug/deps/mintx_evidence-4195dd3d80c2d98e)
+
+running 24 tests
+test tests::repeated_kmer_positions_are_ambiguous ... ok
+test tests::bcec_bins_preserve_pair_link_anchors ... ok
+test tests::exact_fragment_key_is_reverse_complement_canonical ... ok
+test tests::threaded_offsets_are_reverse_complement_symmetric ... ok
+test tests::overlapping_pair_span_uses_offsets_and_obeys_geometry ... ok
+test tests::shard_merge_preserves_support_links_and_maxima ... ok
+test tests::bcec_audit_is_observational_and_partitions_input_pairs ... ok
+test tests::canonical_classes_merge_reverse_paths ... ok
+test tests::estimated_fragment_span_uses_read_and_unitig_offsets ... ok
+test tests::merge_rejects_audit_presence_mismatch - should panic ... ok
+test tests::threads_unique_unitig_kmers ... ok
+test tests::bcec_bins_merge_nearby_geometry_but_exact_fragments_remain_distinct ... ok
+test thread_gaps::tests::exact_gap_positive_competing_routes_are_ambiguous ... ok
+test thread_gaps::tests::exact_gap_rejects_read_mismatch_n_and_backward_coordinates ... ok
+test thread_gaps::tests::exact_gap_same_unitig_return_requires_exact_repeat_distance ... ok
+test thread_gaps::tests::exact_gap_recovers_tiny_unitigs_with_forward_and_reverse_coordinates ... ok
+test tests::unique_pair_bridge_obeys_internal_base_limit ... ok
+test thread_gaps::tests::exact_gap_walk_budget_is_shared_across_gaps_and_all_merge_counters_saturate ... ok
+test thread_gaps::tests::exact_gap_zero_diamond_and_cycle_are_unphased_storage_not_two_biological_paths ... ok
+test thread_gaps::tests::exact_gap_zero_only_cycle_is_missing_and_dead_cycle_does_not_unphase_other_exit ... ok
+test thread_gaps::tests::exact_gap_unique_zero_chain_keeps_only_supported_storage_edges ... ok
+test tests::exact_reservation_preserves_empty_short_ambiguous_and_wide_placements ... ok
+test thread_gaps::tests::public_thread_gap_api_recovers_native_dense_boundary_chain ... ok
+test thread_gaps::tests::public_thread_gap_api_splits_same_unitig_offset_discontinuity_and_palindromic_seed ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

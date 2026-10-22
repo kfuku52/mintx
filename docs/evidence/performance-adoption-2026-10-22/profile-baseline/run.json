@@ -1,0 +1,22 @@
+{
+  "cmd": [
+    "/tmp/mintx-adoption-20261022/baseline/target/release/mintx-v2",
+    "--balanced",
+    "--threads",
+    "8",
+    "-1",
+    "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-1m-20260720/data/DRR016127.seed20260720.n1m_1.fq.gz",
+    "-2",
+    "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-1m-20260720/data/DRR016127.seed20260720.n1m_2.fq.gz",
+    "-o",
+    "/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/profile-baseline/transcripts.fa",
+    "--report",
+    "/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/profile-baseline/report.tsv",
+    "--work-dir",
+    "/opt/benchmark/user/repos/mintx/work/performance-adoption-20261022/profile-baseline/tmp"
+  ],
+  "exit_code": 0,
+  "sample_exit_code": 0,
+  "wall_with_profiler_s": 111.308013833,
+  "purpose": "CPU profile only; not used as before/after timing evidence"
+}

@@ -1,0 +1,222 @@
+{
+  "below-1024": {
+    "baseline": {
+      "finish_median_s": 0.001574416,
+      "finish_min_s": 0.000706333,
+      "finish_max_s": 0.002522042,
+      "rss_median_bytes": 2015232,
+      "entries": 3,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.000169208,
+      "finish_min_s": 8.3042e-05,
+      "finish_max_s": 0.000185833,
+      "rss_median_bytes": 1982464,
+      "entries": 3,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 89.25264987144439,
+    "fingerprints_equal": true
+  },
+  "at-1024": {
+    "baseline": {
+      "finish_median_s": 0.000795625,
+      "finish_min_s": 0.000479542,
+      "finish_max_s": 0.001248875,
+      "rss_median_bytes": 2015232,
+      "entries": 3,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.00013,
+      "finish_min_s": 0.000120125,
+      "finish_max_s": 0.000216666,
+      "rss_median_bytes": 2015232,
+      "entries": 3,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 83.66064414768263,
+    "fingerprints_equal": true
+  },
+  "above-1024": {
+    "baseline": {
+      "finish_median_s": 0.002374083,
+      "finish_min_s": 0.001174292,
+      "finish_max_s": 0.012974167,
+      "rss_median_bytes": 2015232,
+      "entries": 3,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.002222416,
+      "finish_min_s": 0.001474917,
+      "finish_max_s": 0.015193083,
+      "rss_median_bytes": 2031616,
+      "entries": 3,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 6.388445559822465,
+    "fingerprints_equal": true
+  },
+  "at-million": {
+    "baseline": {
+      "finish_median_s": 0.037022083,
+      "finish_min_s": 0.032915875,
+      "finish_max_s": 0.040300042,
+      "rss_median_bytes": 12255232,
+      "entries": 65535,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.029793125,
+      "finish_min_s": 0.022247583,
+      "finish_max_s": 0.032415,
+      "rss_median_bytes": 12206080,
+      "entries": 65535,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 19.526070426669396,
+    "fingerprints_equal": true
+  },
+  "above-million": {
+    "baseline": {
+      "finish_median_s": 0.032618833,
+      "finish_min_s": 0.03193975,
+      "finish_max_s": 0.042114458,
+      "rss_median_bytes": 12255232,
+      "entries": 65535,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.032004833,
+      "finish_min_s": 0.029624416,
+      "finish_max_s": 0.038316667,
+      "rss_median_bytes": 12255232,
+      "entries": 65535,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 1.8823481514497975,
+    "fingerprints_equal": true
+  },
+  "keep-million": {
+    "baseline": {
+      "finish_median_s": 0.033108917,
+      "finish_min_s": 0.029867333,
+      "finish_max_s": 0.036184833,
+      "rss_median_bytes": 12222464,
+      "entries": 65535,
+      "aggregate_files": 1,
+      "aggregate_bytes": 2097152
+    },
+    "candidate": {
+      "finish_median_s": 0.032846792,
+      "finish_min_s": 0.03172175,
+      "finish_max_s": 0.047887584,
+      "rss_median_bytes": 12238848,
+      "entries": 65535,
+      "aggregate_files": 1,
+      "aggregate_bytes": 2097152
+    },
+    "finish_reduction_percent": 0.7917051469850334,
+    "fingerprints_equal": true
+  },
+  "real-bucket-00000": {
+    "baseline": {
+      "finish_median_s": 0.007177167,
+      "finish_min_s": 0.005801583,
+      "finish_max_s": 0.011823166,
+      "rss_median_bytes": 3293184,
+      "entries": 6245,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.002913334,
+      "finish_min_s": 0.002857708,
+      "finish_max_s": 0.004233375,
+      "rss_median_bytes": 3260416,
+      "entries": 6245,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 59.408301353444884,
+    "fingerprints_equal": true
+  },
+  "real-bucket-00001": {
+    "baseline": {
+      "finish_median_s": 0.007227583,
+      "finish_min_s": 0.006181333,
+      "finish_max_s": 0.009781,
+      "rss_median_bytes": 3309568,
+      "entries": 6334,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.002761917,
+      "finish_min_s": 0.002506708,
+      "finish_max_s": 0.003451958,
+      "rss_median_bytes": 3260416,
+      "entries": 6334,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 61.78643676592852,
+    "fingerprints_equal": true
+  },
+  "real-bucket-00007": {
+    "baseline": {
+      "finish_median_s": 0.007585959,
+      "finish_min_s": 0.006169667,
+      "finish_max_s": 0.009636584,
+      "rss_median_bytes": 3227648,
+      "entries": 6343,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.004185958,
+      "finish_min_s": 0.0033955,
+      "finish_max_s": 0.006726208,
+      "rss_median_bytes": 3211264,
+      "entries": 6343,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 44.81965958423978,
+    "fingerprints_equal": true
+  },
+  "real-bucket-00031": {
+    "baseline": {
+      "finish_median_s": 0.00814525,
+      "finish_min_s": 0.007288625,
+      "finish_max_s": 0.010675291,
+      "rss_median_bytes": 3276800,
+      "entries": 6431,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "candidate": {
+      "finish_median_s": 0.0040495,
+      "finish_min_s": 0.003006125,
+      "finish_max_s": 0.004777709,
+      "rss_median_bytes": 3227648,
+      "entries": 6431,
+      "aggregate_files": 0,
+      "aggregate_bytes": 0
+    },
+    "finish_reduction_percent": 50.283907799023964,
+    "fingerprints_equal": true
+  }
+}

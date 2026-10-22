@@ -1,0 +1,58 @@
+{
+  "proposal": 2,
+  "title": "gzip展開をminiz_oxideからzlib-rsに切り替える",
+  "verdict": "not_adopt_for_balanced_profile",
+  "source_commit": "cdae89a3aa56bc2cda92ac84e33de74808d9d3a1",
+  "baseline_backend": "miniz_oxide 0.8.9 / flate2 1.1.9",
+  "candidate_backend": "zlib-rs 0.6.8 / flate2 1.1.9",
+  "micro": {
+    "baseline": {
+      "wall_median_s": 1.0883221249999906,
+      "wall_min_s": 1.0730776660000174,
+      "wall_max_s": 1.128864042000032,
+      "rss_median_bytes": 2359296
+    },
+    "candidate": {
+      "wall_median_s": 0.950099458000011,
+      "wall_min_s": 0.923584916999971,
+      "wall_max_s": 1.043177165999964,
+      "rss_median_bytes": 2408448
+    },
+    "all_outputs_equal": true,
+    "wall_reduction_percent": 12.700528990897864
+  },
+  "end_to_end_100k": {
+    "baseline": {
+      "wall_median_s": 14.254513834000022,
+      "wall_min_s": 14.059151792000023,
+      "wall_max_s": 14.705865249999988,
+      "rss_median_bytes": 334102528
+    },
+    "candidate": {
+      "wall_median_s": 14.977670457999977,
+      "wall_min_s": 14.609215874999961,
+      "wall_max_s": 16.114033249999977,
+      "rss_median_bytes": 333463552
+    },
+    "wall_reduction_percent": -5.073176345552199,
+    "rss_reduction_percent": 0.19125147116516583,
+    "all_output_hashes_identical": true
+  },
+  "all_semantic_report_fields_identical": true,
+  "report_fields_compared": 177,
+  "targeted_test_groups": [
+    3,
+    102,
+    5,
+    11
+  ],
+  "targeted_tests_passed": 121,
+  "gzip_compatibility_fixtures_pass": true,
+  "one_million_panel_run": false,
+  "limitations": [
+    "Other user workloads were running on this shared host; no isolated-machine confidence claim.",
+    "Only Arabidopsis DRR016127 100k paired reads and small gzip compatibility fixtures were evaluated.",
+    "Reader probe uses its own default Cargo release profile; E2E uses the identical workspace release profile for both variants.",
+    "No Linux/Windows portability measurement or full candidate-root CLI test run."
+  ]
+}
