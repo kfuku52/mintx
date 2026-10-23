@@ -1,0 +1,40 @@
+{
+  "cmd": [
+    "/opt/benchmark/user/repos/mintx/target/release/mintx",
+    "assemble",
+    "--engine",
+    "v2",
+    "--v2-balanced",
+    "--v2-threads",
+    "8",
+    "-1",
+    "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+    "-2",
+    "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz",
+    "-o",
+    "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/frontend/transcripts.fa",
+    "--report",
+    "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/frontend/report.tsv",
+    "--component-confidence",
+    "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/frontend/confidence.tsv",
+    "--v2-tier-prefix",
+    "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/frontend/tier",
+    "--work-dir",
+    "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/frontend/tmp"
+  ],
+  "exit_code": 0,
+  "output_hashes": {
+    "tier.path-validated.fa": "262a358b5abf1f615d6334ce8fad27a775c540356b6c154d8f3a16cefc06bd99",
+    "tier.high.fa": "b2c8894a3e9787c248e11f364f3277b1252808a41a54b293bab01920641ab634",
+    "tier.fragment.fa": "c5e5aae8ddc2d6e2770ef150c0c65fed0a0e86617dad907aedbe4d6130906388",
+    "confidence.tsv": "503b566168ddf878d41e620226b9d9b6067942f8b164f305723bbdab214a6b9d",
+    "tier.all.fa": "fbaa26d75bc35af1dd93ad484478427c130dd62caa03428d65ff33fa4676f664",
+    "tier.discovery.fa": "9d3f1e8a95e211b851a7e3b07d3b8782231640d1253d51461581454a2d7bc8d5",
+    "transcripts.fa": "c5cafaf43398b78ed5ff4a14950fea1cac3e43ad2f4d35dee159e6375e8d2274"
+  },
+  "semantic_report_fields": 177,
+  "all_identical": true,
+  "reference": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/combined-ab100k/candidate-0",
+  "binary_sha256": "fed2886362b4922382a3e05d9938dfa2f7583e9df3f511ffde0732c605d7e2d4",
+  "version": "mintx 0.3.3"
+}

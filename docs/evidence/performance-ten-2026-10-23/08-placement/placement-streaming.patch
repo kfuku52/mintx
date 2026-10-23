@@ -1,0 +1,313 @@
+--- a/crates/mintx-evidence/src/lib.rs
++++ b/crates/mintx-evidence/src/lib.rs
+@@ -4,6 +4,8 @@
+ use mintx_cdbg::{OrientedUnitig, UnitigGraph};
+ use mintx_kmer::for_each_canonical_kmer;
+ 
++#[cfg(test)]
++mod placement_streaming_tests;
+ mod thread_gaps;
+ pub use thread_gaps::{ThreadGapOptions, ThreadGapResult, ThreadGapStats};
+ 
+@@ -454,7 +456,14 @@
+     }
+ 
+     pub fn thread_with_offsets(&self, seq: &[u8], graph: &UnitigGraph) -> ThreadedRead {
+-        let mut hits = Vec::<PlacementHit>::new();
++        // Retain only the current and best compatible paths. The pending hit
++        // still coalesces repeated unitig hits across absent or ambiguous k-mers.
++        let mut path = Vec::new();
++        let mut best_path = Vec::new();
++        let mut first = None;
++        let mut best_first = None;
++        let mut best_last = None;
++        let mut pending = None::<PlacementHit>;
+         for_each_canonical_kmer(seq, self.k, |read_offset, canonical| {
+             let Some(metadata) = self.lookup(canonical.bits) else {
+                 return;
+@@ -470,33 +479,46 @@
+             } else {
+                 unitig_len.saturating_sub(self.k + placement.offset)
+             };
+-            if let Some(last) = hits.last_mut().filter(|hit| hit.unitig == unitig) {
++            if let Some(last) = pending.as_mut().filter(|hit| hit.unitig == unitig) {
+                 last.last_unitig_offset = unitig_offset;
+                 last.last_read_offset = read_offset;
+-            } else {
+-                hits.push(PlacementHit {
+-                    unitig,
+-                    first_unitig_offset: unitig_offset,
+-                    last_unitig_offset: unitig_offset,
+-                    first_read_offset: read_offset,
+-                    last_read_offset: read_offset,
+-                });
+-            }
++                return;
++            }
++            if let Some(previous) = pending {
++                if !graph.successors(previous.unitig).contains(&unitig) {
++                    // Strict comparison preserves the earliest segment on a tie.
++                    if path.len() > best_path.len() {
++                        std::mem::swap(&mut path, &mut best_path);
++                        best_first = first;
++                        best_last = Some(previous);
++                    }
++                    path.clear();
++                }
++            }
++            let next = PlacementHit {
++                unitig,
++                first_unitig_offset: unitig_offset,
++                last_unitig_offset: unitig_offset,
++                first_read_offset: read_offset,
++                last_read_offset: read_offset,
++            };
++            if path.is_empty() {
++                first = Some(next);
++            }
++            path.push(unitig);
++            pending = Some(next);
+         });
+-        let selected = longest_graph_compatible_segment(&hits, graph);
+-        let Some(first) = selected.first() else {
++        let (path, first, last) = if path.len() > best_path.len() {
++            (path, first, pending)
++        } else {
++            (best_path, best_first, best_last)
++        };
++        let (Some(first), Some(last)) = (first, last) else {
+             return ThreadedRead {
+                 read_len: seq.len(),
+                 ..ThreadedRead::default()
+             };
+         };
+-        let last = selected.last().unwrap();
+-        let mut path = Vec::new();
+-        for hit in selected {
+-            if path.last() != Some(&hit.unitig) {
+-                path.push(hit.unitig);
+-            }
+-        }
+         ThreadedRead {
+             path,
+             first_unitig_offset: first.first_unitig_offset,
+--- /dev/null
++++ b/crates/mintx-evidence/src/placement_streaming_tests.rs
+@@ -0,0 +1,217 @@
++use super::*;
++use mintx_cdbg::{spectrum_from_counts, BidirectedGraph, GraphOptions};
++use mintx_kmer::reverse_complement_sequence;
++
++fn frozen_thread(index: &PlacementIndex, seq: &[u8], graph: &UnitigGraph) -> ThreadedRead {
++    let mut hits = Vec::<PlacementHit>::new();
++    for_each_canonical_kmer(seq, index.k, |read_offset, canonical| {
++        let Some(metadata) = index.lookup(canonical.bits) else {
++            return;
++        };
++        let placement = decode_placement(metadata);
++        let unitig = OrientedUnitig {
++            id: placement.unitig,
++            forward: canonical.forward == placement.canonical_forward,
++        };
++        let unitig_len = graph.store.unitigs[unitig.id].len;
++        let unitig_offset = if unitig.forward {
++            placement.offset
++        } else {
++            unitig_len.saturating_sub(index.k + placement.offset)
++        };
++        if let Some(last) = hits.last_mut().filter(|hit| hit.unitig == unitig) {
++            last.last_unitig_offset = unitig_offset;
++            last.last_read_offset = read_offset;
++        } else {
++            hits.push(PlacementHit {
++                unitig,
++                first_unitig_offset: unitig_offset,
++                last_unitig_offset: unitig_offset,
++                first_read_offset: read_offset,
++                last_read_offset: read_offset,
++            });
++        }
++    });
++    let selected = longest_graph_compatible_segment(&hits, graph);
++    let Some(first) = selected.first() else {
++        return ThreadedRead {
++            read_len: seq.len(),
++            ..ThreadedRead::default()
++        };
++    };
++    let last = selected.last().unwrap();
++    let mut path = Vec::new();
++    for hit in selected {
++        if path.last() != Some(&hit.unitig) {
++            path.push(hit.unitig);
++        }
++    }
++    ThreadedRead {
++        path,
++        first_unitig_offset: first.first_unitig_offset,
++        last_unitig_offset: last.last_unitig_offset,
++        first_read_offset: first.first_read_offset,
++        last_read_offset: last.last_read_offset,
++        read_len: seq.len(),
++    }
++}
++
++fn compare(index: &PlacementIndex, graph: &UnitigGraph, sequence: &[u8]) {
++    let actual = index.thread_with_offsets(sequence, graph);
++    let expected = frozen_thread(index, sequence, graph);
++    assert_eq!(actual.path, expected.path, "path for read {:?}", sequence);
++    assert_eq!(
++        (
++            actual.first_unitig_offset,
++            actual.last_unitig_offset,
++            actual.first_read_offset,
++            actual.last_read_offset,
++            actual.read_len
++        ),
++        (
++            expected.first_unitig_offset,
++            expected.last_unitig_offset,
++            expected.first_read_offset,
++            expected.last_read_offset,
++            expected.read_len
++        ),
++        "offsets for read {:?}",
++        sequence
++    );
++}
++fn random_dna(state: &mut u64, len: usize) -> Vec<u8> {
++    (0..len)
++        .map(|_| {
++            *state ^= *state << 13;
++            *state ^= *state >> 7;
++            *state ^= *state << 17;
++            b"ACGT"[(*state >> 33) as usize & 3]
++        })
++        .collect()
++}
++fn graph_from_sequences(sequences: &[Vec<u8>], k: usize) -> UnitigGraph {
++    let counts = sequences
++        .iter()
++        .flat_map(|seq| seq.windows(k).map(|window| (window, 5)))
++        .collect::<Vec<_>>();
++    UnitigGraph::build(
++        &BidirectedGraph::from_spectrum(
++            &spectrum_from_counts(&counts, k),
++            k,
++            GraphOptions::default(),
++        )
++        .unwrap(),
++    )
++    .unwrap()
++}
++#[test]
++fn streaming_thread_matches_frozen_offsets_for_boundaries_gaps_and_repeated_hits() {
++    let mut state = 0xa76b_e579_84c6_233b;
++    let sequences = (0..64)
++        .map(|_| random_dna(&mut state, 96))
++        .collect::<Vec<_>>();
++    let graph = graph_from_sequences(&sequences, 27);
++    let index = PlacementIndex::build(&graph, 27);
++    let mut anchors = Vec::new();
++    for id in 0..graph.store.len() {
++        let sequence = graph.store.sequence(id, true);
++        for window in sequence.windows(27) {
++            let mut hit = false;
++            for_each_canonical_kmer(window, 27, |_, canonical| {
++                hit = index.lookup(canonical.bits).is_some();
++            });
++            if hit {
++                anchors.push(window.to_vec());
++                break;
++            }
++        }
++    }
++    assert!(anchors.len() > 32);
++    for count in [0, 1, 2, 3, 4, 5, 7, 8, 9, 16, 31, 32, 33, 64, 257] {
++        let mut read = Vec::new();
++        for n in 0..count {
++            if n > 0 {
++                read.push(b'N');
++            }
++            let anchor = &anchors[n % anchors.len()];
++            read.extend_from_slice(anchor);
++        }
++        compare(&index, &graph, &read);
++        compare(&index, &graph, &reverse_complement_sequence(&read));
++    }
++    // Repeated hits on the same unitig must still collapse across Ns.
++    let repeated = [anchors[0].as_slice(), b"NNNNN", anchors[0].as_slice()].concat();
++    compare(&index, &graph, &repeated);
++    // Equal-length disconnected segments choose the earliest, even when a later
++    // segment spans many more read bases.
++    let read = [anchors[0].as_slice(), b"NNN", sequences[1].as_slice()].concat();
++    compare(&index, &graph, &read);
++    for read in [
++        b"".as_slice(),
++        b"AC",
++        b"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
++        b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++    ] {
++        compare(&index, &graph, read);
++    }
++}
++#[test]
++fn streaming_thread_matches_frozen_dense_scattered_wide_and_ambiguous_reads() {
++    let mut state = 0x5b9d_e816_f12c_710b;
++    for k in [5, 15, 27, 32, 33, 63] {
++        let mut sequences = Vec::new();
++        for _ in 0..12 {
++            let sequence = random_dna(&mut state, 420);
++            let mut variant = sequence.clone();
++            for n in [75, 151, 215, 309] {
++                variant[n] = b"ACGT"[(variant[n] as usize + 1) & 3];
++            }
++            sequences.push(sequence);
++            sequences.push(variant);
++        }
++        // Repeated DNA ensures ambiguous keys are present in narrow and wide tables.
++        sequences.push(vec![b'A'; 420]);
++        sequences.push(vec![b'A'; 420]);
++        let graph = graph_from_sequences(&sequences, k);
++        let index = PlacementIndex::build(&graph, k);
++        assert!(match &index.placements {
++            PlacementTable::Narrow(entries) =>
++                entries.iter().any(|entry| entry.1 == AMBIGUOUS_PLACEMENT),
++            PlacementTable::Wide(entries) =>
++                entries.iter().any(|entry| entry.1 == AMBIGUOUS_PLACEMENT),
++        });
++        compare(&index, &graph, &[]);
++        compare(&index, &graph, &vec![b'N'; 100]);
++        for sequence in &sequences {
++            compare(&index, &graph, sequence);
++            compare(&index, &graph, &reverse_complement_sequence(sequence));
++            for len in [k - 1, k, k + 1, 100, 150, 300] {
++                for start in [0, 3, 63, 100] {
++                    compare(
++                        &index,
++                        &graph,
++                        &sequence[start..(start + len).min(sequence.len())],
++                    );
++                }
++            }
++            let mut scattered = sequence.clone();
++            for n in (k..scattered.len()).step_by(k + 2) {
++                scattered[n] = b'N';
++            }
++            compare(&index, &graph, &scattered);
++        }
++        for _ in 0..100 {
++            let mut read = random_dna(&mut state, 140);
++            for n in (0..read.len()).step_by(27) {
++                read[n] = b'N';
++            }
++            compare(&index, &graph, &read);
++        }
++        let long_read = sequences
++            .iter()
++            .flat_map(|seq| seq.iter().copied().chain([b'N']))
++            .collect::<Vec<_>>();
++        compare(&index, &graph, &long_read);
++        compare(&index, &graph, &reverse_complement_sequence(&long_read));
++    }
++}

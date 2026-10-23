@@ -1,0 +1,36 @@
+{
+  "hardware": {
+    "cpu": "Apple M2 Max",
+    "logical_cpus": 12,
+    "physical_memory_bytes": 68719476736
+  },
+  "hardware_command": "sysctl -n machdep.cpu.brand_string hw.memsize hw.logicalcpu",
+  "loadavg_1m_min": 282.69384765625,
+  "loadavg_1m_max": 294.3427734375,
+  "gzip": {
+    "baseline": {
+      "cpu_min_s": 0.66,
+      "cpu_max_s": 0.6900000000000001,
+      "instructions_median": 6775032393
+    },
+    "candidate": {
+      "cpu_min_s": 0.61,
+      "cpu_max_s": 0.64,
+      "instructions_median": 6034182880
+    },
+    "instructions_reduction_percent": 10.934995879362141
+  },
+  "plain": {
+    "baseline": {
+      "cpu_min_s": 0.38,
+      "cpu_max_s": 0.43,
+      "instructions_median": 4266511273
+    },
+    "candidate": {
+      "cpu_min_s": 0.33999999999999997,
+      "cpu_max_s": 0.37,
+      "instructions_median": 3528514023
+    },
+    "instructions_reduction_percent": 17.297440526415787
+  }
+}

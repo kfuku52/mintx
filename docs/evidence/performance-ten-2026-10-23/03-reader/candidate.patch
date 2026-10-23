@@ -1,0 +1,149 @@
+--- a/crates/mintx-io/src/lib.rs
++++ b/crates/mintx-io/src/lib.rs
+@@ -88,11 +88,12 @@
+         let id = first_token(header);
+         let mut seq = Vec::new();
+         loop {
+-            let Some(line) = self.read_line()? else {
++            if !self.read_line()? {
+                 break;
+-            };
++            }
++            let line = &self.line;
+             if line.starts_with('>') || line.starts_with('@') {
+-                self.pending_header = Some(line);
++                self.pending_header = Some(line.clone());
+                 break;
+             }
+             seq.extend_from_slice(line.trim().as_bytes());
+@@ -109,9 +110,10 @@
+         let id = first_token(header);
+         let mut seq = Vec::new();
+         loop {
+-            let line = self
+-                .read_line()?
+-                .with_context(|| format!("unexpected EOF in FASTQ sequence for {id}"))?;
++            if !self.read_line()? {
++                bail!("unexpected EOF in FASTQ sequence for {id}");
++            }
++            let line = &self.line;
+             if line.starts_with('+') {
+                 break;
+             }
+@@ -123,9 +125,10 @@
+ 
+         let mut qual = Vec::with_capacity(seq.len());
+         while qual.len() < seq.len() {
+-            let line = self
+-                .read_line()?
+-                .with_context(|| format!("unexpected EOF in FASTQ quality for {id}"))?;
++            if !self.read_line()? {
++                bail!("unexpected EOF in FASTQ quality for {id}");
++            }
++            let line = &self.line;
+             qual.extend_from_slice(line.as_bytes());
+         }
+         if qual.len() != seq.len() {
+@@ -148,14 +151,15 @@
+             return Ok(Some(header));
+         }
+         loop {
+-            let Some(line) = self.read_line()? else {
++            if !self.read_line()? {
+                 return Ok(None);
+-            };
++            }
++            let line = &self.line;
+             if line.trim().is_empty() {
+                 continue;
+             }
+             if line.starts_with('>') || line.starts_with('@') {
+-                return Ok(Some(line));
++                return Ok(Some(line.clone()));
+             }
+             bail!(
+                 "expected FASTA/FASTQ header at line {}, got {:?}",
+@@ -165,13 +169,15 @@
+         }
+     }
+ 
+-    fn read_line(&mut self) -> Result<Option<String>> {
++    fn read_line(&mut self) -> Result<bool> {
+         self.line.clear();
+         if self.input.read_line(&mut self.line)? == 0 {
+-            return Ok(None);
++            return Ok(false);
+         }
+         self.line_no += 1;
+-        Ok(Some(self.line.trim_end_matches(['\n', '\r']).to_string()))
++        let len = self.line.trim_end_matches(['\n', '\r']).len();
++        self.line.truncate(len);
++        Ok(true)
+     }
+ }
+ 
+@@ -261,4 +267,63 @@
+         let mut reader = reader(b"@r\nACGT\n+\n!!!\n");
+         assert!(reader.next_record().is_err());
+     }
+-}
++
++    #[test]
++    fn preserves_crlf_multiline_fastq_and_quality_whitespace() {
++        let mut reader = reader(b"\r\n@r comment\r\n acg \r\ntu\r\n+ r\r\n I\r\nI! \r\n");
++        let record = reader.next_record().unwrap().unwrap();
++        assert_eq!(record.id, "r");
++        assert_eq!(record.seq, b"ACGTT");
++        assert_eq!(record.qual.as_deref(), Some(&b" II! "[..]));
++        assert!(reader.next_record().unwrap().is_none());
++    }
++
++    #[test]
++    fn preserves_pending_headers_and_unterminated_last_line() {
++        let mut reader = reader(b"\n>one comment\r\nacg\r\n\r\ntu\r\n>two\r\n u ");
++        assert_eq!(
++            reader.next_record().unwrap().unwrap(),
++            Record {
++                id: "one".into(),
++                seq: b"ACGTT".to_vec(),
++                qual: None,
++            }
++        );
++        assert_eq!(reader.next_record().unwrap().unwrap().seq, b"T");
++        assert!(reader.next_record().unwrap().is_none());
++    }
++
++    #[test]
++    fn preserves_error_line_numbers_and_text() {
++        let mut invalid = reader(b"\n\r\ninvalid\r\n");
++        assert_eq!(
++            invalid.next_record().unwrap_err().to_string(),
++            "expected FASTA/FASTQ header at line 3, got \"invalid\""
++        );
++        let mut reader = reader(b"@r\nA\n+\n!\n\ninvalid\n");
++        reader.next_record().unwrap().unwrap();
++        assert_eq!(
++            reader.next_record().unwrap_err().to_string(),
++            "expected FASTA/FASTQ header at line 6, got \"invalid\""
++        );
++    }
++
++    #[test]
++    fn preserves_fastq_eof_and_length_errors() {
++        for (text, expected) in [
++            (&b"@r\nACG\n"[..], "unexpected EOF in FASTQ sequence for r"),
++            (&b"@r\n+\n"[..], "empty FASTQ sequence for r"),
++            (
++                &b"@r\nACG\n+\nII\n"[..],
++                "unexpected EOF in FASTQ quality for r",
++            ),
++            (
++                &b"@r\nACG\n+\nIIII\n"[..],
++                "FASTQ sequence/quality length mismatch for r: 3 != 4",
++            ),
++        ] {
++            let mut reader = reader(text);
++            assert_eq!(reader.next_record().unwrap_err().to_string(), expected);
++        }
++    }
++}

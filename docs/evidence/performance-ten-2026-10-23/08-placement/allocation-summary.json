@@ -1,0 +1,82 @@
+[
+  {
+    "case": "short-dense",
+    "baseline_peak_heap_bytes": 256,
+    "candidate_peak_heap_bytes": 64,
+    "heap_reduction_bytes": 192,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 1.0,
+    "baseline_reallocations_per_call": 0.0,
+    "candidate_reallocations_per_call": 0.0
+  },
+  {
+    "case": "short-scattered",
+    "baseline_peak_heap_bytes": 256,
+    "candidate_peak_heap_bytes": 64,
+    "heap_reduction_bytes": 192,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 1.0,
+    "baseline_reallocations_per_call": 0.0,
+    "candidate_reallocations_per_call": 0.0
+  },
+  {
+    "case": "nohit",
+    "baseline_peak_heap_bytes": 0,
+    "candidate_peak_heap_bytes": 0,
+    "heap_reduction_bytes": 0,
+    "baseline_allocations_per_call": 0.0,
+    "candidate_allocations_per_call": 0.0,
+    "baseline_reallocations_per_call": 0.0,
+    "candidate_reallocations_per_call": 0.0
+  },
+  {
+    "case": "3",
+    "baseline_peak_heap_bytes": 256,
+    "candidate_peak_heap_bytes": 128,
+    "heap_reduction_bytes": 128,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 2.0,
+    "baseline_reallocations_per_call": 0.0,
+    "candidate_reallocations_per_call": 0.0
+  },
+  {
+    "case": "4",
+    "baseline_peak_heap_bytes": 256,
+    "candidate_peak_heap_bytes": 128,
+    "heap_reduction_bytes": 128,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 2.0,
+    "baseline_reallocations_per_call": 0.0,
+    "candidate_reallocations_per_call": 0.0
+  },
+  {
+    "case": "5",
+    "baseline_peak_heap_bytes": 448,
+    "candidate_peak_heap_bytes": 128,
+    "heap_reduction_bytes": 320,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 2.0,
+    "baseline_reallocations_per_call": 1.0,
+    "candidate_reallocations_per_call": 0.0
+  },
+  {
+    "case": "long-dense",
+    "baseline_peak_heap_bytes": 1024,
+    "candidate_peak_heap_bytes": 256,
+    "heap_reduction_bytes": 768,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 1.0,
+    "baseline_reallocations_per_call": 3.703125,
+    "candidate_reallocations_per_call": 1.8515625
+  },
+  {
+    "case": "512",
+    "baseline_peak_heap_bytes": 24640,
+    "candidate_peak_heap_bytes": 128,
+    "heap_reduction_bytes": 24512,
+    "baseline_allocations_per_call": 2.0,
+    "candidate_allocations_per_call": 2.0,
+    "baseline_reallocations_per_call": 7.0,
+    "candidate_reallocations_per_call": 0.0
+  }
+]

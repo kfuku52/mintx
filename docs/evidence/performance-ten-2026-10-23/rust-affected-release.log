@@ -1,0 +1,335 @@
+   Compiling mintx-kmer v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-kmer)
+   Compiling mintx-io v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-io)
+   Compiling mintx-cdbg v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-cdbg)
+   Compiling mintx-store v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-store)
+   Compiling mintx-evidence v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-evidence)
+   Compiling mintx-infer v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-infer)
+   Compiling mintx-v2 v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-v2)
+    Finished `release` profile [optimized] target(s) in 30.49s
+     Running unittests src/lib.rs (target/release/deps/mintx_cdbg-34e21fe71c8e012a)
+
+running 21 tests
+test observed_lookup_reuse_tests::no_edges_cross_invalid_base_or_record_boundaries ... ok
+test tests::appended_terminal_bridge_has_both_orientations_and_normal_path_semantics ... ok
+test tests::branch_graph_exposes_oriented_links ... ok
+test tests::compacts_linear_bidirected_graph_once ... ok
+test tests::explicit_weak_tip_protection_preserves_canonical_nodes_and_empty_set_is_identical ... ok
+test tests::invalid_terminal_bridge_does_not_mutate_graph ... ok
+test observed_lookup_reuse_tests::branched_graph_retention_matches_exact_masks_and_reverse_arcs ... ok
+test lookup_refinement_tests::frozen_compaction_matches_empty_isolated_self_loop_cycle_palindrome_and_branch ... ok
+test tests::observed_edges_remove_unseen_recombinations_and_keep_reverse_arcs ... ok
+test tests::oriented_sequence_intervals_match_full_decode_and_validate_bounds ... ok
+test tests::owned_empty_entries_build_an_empty_graph ... ok
+test tests::owned_entries_build_the_same_graph_without_changing_capacity ... ok
+test tests::packed_store_roundtrips_both_orientations ... ok
+test tests::sparse_boundary_index_matches_dense_adjacency_on_branch_cycle_and_isolated_graphs ... ok
+test tests::terminal_bridge_batch_rejects_late_conflict_without_partial_mutation ... ok
+test tests::terminal_bridge_cycle_is_rejected_before_mutation ... ok
+test tests::weak_attached_tip_is_pruned_but_isolated_component_is_retained ... ok
+test observed_lookup_reuse_tests::exhaustive_short_inputs_match_in_branching_graph_and_pruned_masks ... ok
+test lookup_refinement_tests::frozen_weak_tip_matches_attachment_length_trust_and_missing_successor_boundaries ... ok
+test observed_lookup_reuse_tests::all_supported_k_exact_masks_gaps_orientations_and_missing_nodes ... ok
+test lookup_refinement_tests::frozen_compaction_matches_random_graphs_both_widths_threads_and_observed_pruning ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src/lib.rs (target/release/deps/mintx_evidence-ff2d4e696573c6a8)
+
+running 28 tests
+test canonical_path_tests::canonical_retained_classes_do_not_keep_spare_input_capacity ... ok
+test tests::bcec_bins_preserve_pair_link_anchors ... ok
+test tests::canonical_classes_merge_reverse_paths ... ok
+test tests::bcec_audit_is_observational_and_partitions_input_pairs ... ok
+test tests::estimated_fragment_span_uses_read_and_unitig_offsets ... ok
+test tests::overlapping_pair_span_uses_offsets_and_obeys_geometry ... ok
+test tests::bcec_bins_merge_nearby_geometry_but_exact_fragments_remain_distinct ... ok
+test tests::exact_fragment_key_is_reverse_complement_canonical ... ok
+test tests::merge_rejects_audit_presence_mismatch - should panic ... ok
+test tests::repeated_kmer_positions_are_ambiguous ... ok
+test tests::exact_reservation_preserves_empty_short_ambiguous_and_wide_placements ... ok
+test tests::reservation_preserves_zero_and_oversized_k_behavior ... ok
+test tests::shard_merge_preserves_support_links_and_maxima ... ok
+test tests::threaded_offsets_are_reverse_complement_symmetric ... ok
+test tests::threads_unique_unitig_kmers ... ok
+test thread_gaps::tests::exact_gap_positive_competing_routes_are_ambiguous ... ok
+test tests::unique_pair_bridge_obeys_internal_base_limit ... ok
+test thread_gaps::tests::exact_gap_recovers_tiny_unitigs_with_forward_and_reverse_coordinates ... ok
+test thread_gaps::tests::exact_gap_rejects_read_mismatch_n_and_backward_coordinates ... ok
+test thread_gaps::tests::exact_gap_same_unitig_return_requires_exact_repeat_distance ... ok
+test thread_gaps::tests::exact_gap_unique_zero_chain_keeps_only_supported_storage_edges ... ok
+test thread_gaps::tests::exact_gap_walk_budget_is_shared_across_gaps_and_all_merge_counters_saturate ... ok
+test thread_gaps::tests::exact_gap_zero_diamond_and_cycle_are_unphased_storage_not_two_biological_paths ... ok
+test thread_gaps::tests::exact_gap_zero_only_cycle_is_missing_and_dead_cycle_does_not_unphase_other_exit ... ok
+test thread_gaps::tests::public_thread_gap_api_splits_same_unitig_offset_discontinuity_and_palindromic_seed ... ok
+test thread_gaps::tests::public_thread_gap_api_recovers_native_dense_boundary_chain ... ok
+test canonical_path_tests::canonical_preserves_evidence_class_order_support_and_merge ... ok
+test canonical_path_tests::canonical_matches_allocating_reference_for_boundaries_and_random_paths ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/release/deps/mintx_infer-5fff91b8c39cf1ba)
+
+running 88 tests
+test phase_origin_tests::a_source_memo_cannot_consume_the_reserved_projection_publication_slot ... ok
+test phase_origin_tests::adjacent_informative_edges_preserve_identity_beyond_the_nearest_merge_context ... ok
+test phase_origin_tests::a_short_footprint_cannot_credit_a_pair_class_whose_full_interior_exceeds_fragment_span ... ok
+test phase_origin_tests::additive_entrypoint_requires_alternatives_and_preserves_unbranched_output ... ok
+test phase_origin_tests::an_earlier_rc_origin_cannot_vote_for_a_conflicting_new_ending_choice ... ok
+test phase_origin_tests::a_supported_pair_phase_can_replace_a_redundant_original_slot_within_four_variants ... ok
+test phase_origin_tests::a_failed_cached_query_invalidates_the_entire_inference_result ... ok
+test phase_origin_tests::a_local_recovery_unitig_cannot_authorize_unsupported_protected_baseline_joins ... ok
+test phase_origin_tests::aligned_overlap_identity_keeps_class_orientation_source_clip_and_exact_length ... ok
+test phase_origin_tests::an_origin_alignment_rejects_other_class_overlap_contradictions_in_both_orientations ... ok
+test phase_origin_tests::cached_association_limit_accepts_the_boundary_and_persists_failure ... ok
+test phase_origin_tests::cached_context_limit_accepts_the_exact_boundary_and_rejects_further_paths ... ok
+test phase_origin_tests::cached_metadata_and_live_summaries_share_the_reference_limit_before_publication ... ok
+test phase_origin_tests::changes_outside_all_observed_class_overlap_reuse_the_same_allocation_and_checks ... ok
+test phase_origin_tests::class_extension_beyond_a_candidate_boundary_preserves_read_start_invariance ... ok
+test phase_origin_tests::class_key_scratch_is_reserved_before_all_new_vector_and_dictionary_allocations ... ok
+test phase_origin_tests::complete_source_paths_are_retained_sparsely_and_compatible_queries_are_memoized ... ok
+test phase_origin_tests::distinct_local_contexts_share_source_sets_and_class_roots_but_charge_each_identity_query ... ok
+test phase_origin_tests::distinct_origin_keys_and_whole_gate_share_identical_tokens_without_sharing_votes ... ok
+test phase_origin_tests::component_admission_keeps_the_old_objective_without_inspecting_phase_sources ... ok
+test phase_origin_tests::distinct_overlapping_occurrence_sets_union_sorted_ids_once_and_preserve_weights ... ok
+test phase_origin_tests::finite_variant_pool_preserves_best_and_a_different_observed_phase ... ok
+test phase_origin_tests::empty_recovery_guards_preserve_metadata_and_unknown_unitigs_are_rejected ... ok
+test phase_origin_tests::graph_projection_rejects_disconnected_and_unknown_class_tokens ... ok
+test phase_origin_tests::identical_token_interning_at_limit_is_allowed_but_new_tokens_fail_persistently ... ok
+test phase_origin_tests::incomplete_pool_inspection_returns_an_error_without_a_partial_vote ... ok
+test phase_origin_tests::indexed_whole_class_anchor_is_a_cached_equality_and_never_bypasses_persistent_failure ... ok
+test phase_origin_tests::context_projection_has_exact_original_class_sets_weights_and_occurrence_or_semantics ... ok
+test phase_origin_tests::informative_phase_requires_the_actual_incoming_predecessor ... ok
+test phase_origin_tests::informative_short_class_survives_nonempty_whole_witness ... ok
+test phase_origin_tests::incomplete_whole_candidate_inspection_invalidates_earlier_cached_acceptance ... ok
+test phase_origin_tests::length_grouped_source_dictionary_preserves_every_original_posting_occurrence_and_horizon ... ok
+test phase_origin_tests::live_path_key_reference_limit_releases_summaries_without_resetting_source_work ... ok
+test phase_origin_tests::local_required_phase_can_combine_two_pair_classes_but_not_read_votes_with_one_pair ... ok
+test phase_origin_tests::long_context_bound_is_an_exclusion_and_not_a_shortened_certificate ... ok
+test phase_origin_tests::low_support_and_missing_discriminator_do_not_create_a_phase_vote ... ok
+test phase_origin_tests::minimum_marker_span_uses_materialized_interior_bases_and_the_explicit_fragment_limit ... ok
+test phase_origin_tests::phase_entrypoints_reject_an_unknown_physical_fragment_bound_before_indexing ... ok
+test phase_origin_tests::original_ranked_prefix_is_unchanged_when_adding_a_phase_choice ... ok
+test phase_origin_tests::phase_root_and_clip_query_overflow_is_persistent_even_for_previously_proven_strings ... ok
+test phase_origin_tests::position_interner_keeps_orientation_order_and_checks_live_scratch_before_publication ... ok
+test phase_origin_tests::read_only_classes_do_not_supply_new_phase_votes ... ok
+test phase_origin_tests::phase_longer_than_the_old_local_context_retains_the_chosen_predecessor ... ok
+test phase_origin_tests::repeated_and_reverse_aliases_do_not_duplicate_class_support ... ok
+test phase_origin_tests::reverse_complement_phase_has_the_same_supported_choices ... ok
+test phase_origin_tests::repeated_palindromic_source_anchors_and_reverse_clipping_match_the_full_class_oracle ... ok
+test phase_origin_tests::repeated_identical_occurrence_sets_share_one_arc_without_union_scratch ... ok
+test phase_origin_tests::shared_rope_leaves_cannot_bypass_the_joint_child_reference_bound ... ok
+test phase_origin_tests::source_clip_publication_rechecks_joint_room_after_new_rope_branches ... ok
+test phase_origin_tests::source_clip_root_reuses_the_exact_class_interval_for_different_candidates_and_class_ids ... ok
+test phase_origin_tests::source_position_arrays_share_exact_contents_without_merging_class_key_membership ... ok
+test phase_origin_tests::shorter_compatible_witness_is_not_removed_by_read_start_depth ... ok
+test phase_origin_tests::whole_phase_acceptance_uses_pair_class_mass_and_exact_full_overlap_in_both_orientations ... ok
+test phase_origin_tests::unsupported_new_phase_nominations_cannot_displace_original_seed_slots ... ok
+test phase_origin_tests::whole_phase_does_not_skip_missing_boundary_markers_or_over_64_token_windows ... ok
+test phase_origin_tests::short_transition_support_cannot_displace_old_slots_when_whole_phase_is_unresolved ... ok
+test phase_origin_tests::zero_advance_storage_alias_cannot_certify_a_complete_nearest_phase ... ok
+test tests::candidate_path_boundary_bits_and_usize_max_roundtrip_without_truncation ... ok
+test tests::abundance_compatibility_uses_unitig_postings_without_changing_matches ... ok
+test tests::bounded_pair_bridge_search_reaches_a_direct_target ... ok
+test tests::candidate_path_iterators_match_slice_cursor_and_double_ended_contract ... ok
+test tests::candidate_path_mixed_storage_dedup_preserves_metadata_and_canonical_order ... ok
+test tests::candidate_path_narrow_packing_discards_wide_spare_allocation ... ok
+test tests::candidate_path_rc_canonical_and_containment_match_original_vec ... ok
+test tests::candidate_path_order_equality_and_hash_stream_match_wide_vec ... ok
+test tests::candidate_path_short_context_support_matches_frozen_slice_oracle ... ok
+test tests::competitive_pruning_preserves_high_tier_and_drops_unexplained_discovery ... ok
+test tests::candidate_path_wide_fallback_preserves_original_buffer_and_large_ids ... ok
+test tests::coverage_fallback_requires_both_floor_and_dominance ... ok
+test tests::dominant_edge_requires_ratio_over_runner_up ... ok
+test tests::coverage_flow_emits_graph_valid_paths_from_oriented_sources ... ok
+test tests::joint_path_cover_charges_branch_specific_fragment_evidence_once ... ok
+test tests::candidate_path_span_and_transition_risk_match_frozen_graph_oracle ... ok
+test tests::linear_graph_emits_one_high_confidence_transcript ... ok
+test tests::path_deduplication_preserves_best_confidence_and_sums_support ... ok
+test tests::path_transition_support_reports_the_selected_and_competing_branches ... ok
+test tests::variant_search_keeps_only_alternatives_inside_the_dominance_margin ... ok
+test tests::parallel_candidate_extension_matches_serial_output ... ok
+test tests::variant_search_uses_coverage_fallback_when_phase_is_absent ... ok
+test tests::whole_path_witness_overrides_a_conflicting_short_context_majority ... ok
+test tests::candidate_path_serial_parallel_match_all_transcript_metadata_and_nontime_stats ... ok
+test tests::component_flow_selects_a_sparse_nonempty_branch_path_set ... ok
+test phase_origin_tests::balanced_rope_roots_are_exact_token_strings_across_lengths_and_orientations ... ok
+test contains_path_tests::containment_generated_cases_match_frozen_vector_oracle ... ok
+test contains_path_tests::containment_boundaries_orientations_repeats_and_partial_matches ... ok
+test tests::singleton_witness_states_reduce_retained_heap_without_changing_states ... ok
+test contains_path_tests::abundance_class_counts_and_f64_bits_match_frozen_algorithm ... ok
+test tests::inline_witness_transitions_match_complete_prefix_oracle ... ok
+
+test result: ok. 88 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src/lib.rs (target/release/deps/mintx_kmer-f2baedb24a974dfa)
+
+running 27 tests
+test single_chunk_tests::compact_budget_accepts_only_combined_input_and_output_within_original_chunk_bytes ... ok
+test single_chunk_tests::compact_budget_handles_empty_output_without_extra_allocation ... ok
+test tests::compact_exact_set_handles_zero_and_wide_keys ... ok
+test tests::correction_keeps_ambiguous_tied_alternatives_unchanged ... ok
+test tests::correction_hot_path_matches_reference_across_k_and_edge_cases ... ok
+test tests::minimum_window_qualities_match_fastq_phred_minima ... ok
+test tests::low_count_rescue_can_require_independent_anchor_evidence ... ok
+test tests::rolling_canonical_matches_direct_encoding ... ok
+test tests::spectral_correction_repairs_an_isolated_substitution ... ok
+test tests::k29_counter_keeps_the_nine_byte_narrow_record ... ok
+test tests::spectrum_merge_preserves_order_and_sums_shared_evidence ... ok
+test tests::rolling_scan_resets_on_invalid_bases ... ok
+test tests::two_anchor_hot_path_matches_reference_across_runs_and_invalid_bases ... ok
+test tests::two_anchor_leaves_edge_and_too_long_weak_runs_unrescued ... ok
+test tests::two_anchor_mercy_marks_only_the_internal_weak_run ... ok
+test tests::wide_kmer_roundtrip_and_canonicalization ... ok
+test tests::wide_counter_uses_wide_observation_records ... ok
+test tests::word_reverse_complement_matches_scalar_for_every_width_and_high_bits ... ok
+test tests::exact_bucket_counter_merges_chunks_and_quality ... ok
+test single_chunk_tests::single_chunk_preserves_anchor_rescue_and_quality_boundaries ... ok
+test quality_queue_tests::minimum_quality_queue_matches_legacy_randomized ... ok
+test single_chunk_tests::compact_budget_tally_matches_frozen_filter_at_rescue_and_limit_boundaries ... ok
+test quality_queue_tests::minimum_quality_queue_preserves_legacy_boundaries ... ok
+test single_chunk_tests::compact_budget_and_spill_paths_match_public_counter_across_encoded_widths ... ok
+test single_chunk_tests::single_chunk_rejects_truncation_at_and_across_chunk_boundary ... ok
+test tests::correction_matches_reference_for_wide_keys_and_randomized_boundaries ... ok
+test single_chunk_tests::single_chunk_matches_frozen_spill_path_at_thresholds_and_retains_requested_files ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running unittests src/lib.rs (target/release/deps/mintx_v2-b44133a86d8c5ea2)
+
+running 105 tests
+test active_regions::tests::low_complexity_rejects_poly_and_long_homopolymers ... ok
+test active_regions::tests::outward_anchor_must_be_unique_and_have_an_overhang ... ok
+test active_regions::tests::upstream_anchor_tolerates_errors_outside_one_exact_diagonal ... ok
+test active_regions::tests::pair_normalization_reverses_sequence_and_quality_together ... ok
+test active_regions::tests::explicit_left_reverse_complement_is_applied_once ... ok
+test fragment_validation::tests::background_phase_differences_are_irrelevant_but_one_sided_intersection_conflicts ... ok
+test fragment_validation::tests::chunked_union_seeds_equal_independent_context_selection_at_every_boundary ... ok
+test correction::tests::parallel_counter_errors_release_backpressured_workers_and_reader ... ok
+test correction::tests::parallel_reader_errors_propagate_after_queued_batches ... ok
+test fragment_validation::tests::complete_read_alignment_rejects_a_clipped_anchor_impostor ... ok
+test fragment_validation::tests::aligned_mismatch_cannot_supply_an_observed_site_transition ... ok
+test fragment_validation::tests::multi_edge_nomination_uses_materialized_k_overlap_coordinates ... ok
+test fragment_validation::tests::nomination_finds_appended_core_boundaries_without_reference_sequences ... ok
+test fragment_validation::tests::fully_enumerated_background_pair_has_no_votes_or_site_veto ... ok
+test fragment_validation::tests::individually_unique_mates_cannot_override_wrong_fr_geometry ... ok
+test fragment_validation::tests::critical_raw_explanation_and_fr_phase_are_compared_across_all_alternatives ... ok
+test fragment_validation::tests::cooptimal_critical_endpoint_interpretations_still_veto ... ok
+test fragment_validation::tests::isolated_substitution_outside_flanks_and_site_is_tolerated ... ok
+test fragment_validation::tests::pcr_duplicates_do_not_create_independent_fragment_support ... ok
+test fragment_validation::tests::short_internal_indel_outside_flanks_preserves_target_coordinates ... ok
+test fragment_validation::tests::schema_two_declares_critical_coordinates_ambiguity_partition_and_non_voting_scope ... ok
+test fragment_validation::tests::ambiguity_enumeration_limits_remain_unresolved_with_three_good_fragments ... ok
+test fragment_validation::tests::indel_traces_outside_and_inside_critical_scope_are_distinguished ... ok
+test fragment_validation::tests::shared_candidate_indexes_preserve_legacy_retrieval_diagonals_and_site_results ... ok
+test fragment_validation::tests::repeated_locally_irrelevant_ambiguous_pairs_cannot_replace_a_third_fragment ... ok
+test fragment_validation::tests::repetitive_flanks_and_placement_caps_remain_unresolved ... ok
+test local_repair::tests::exact_local_mates_must_directly_cover_both_unique_flanks ... ok
+test fragment_validation::tests::traceback_retains_every_homopolymer_optimum_without_repeating_dp_cells ... ok
+test local_repair::tests::graph_read_walk_budget_is_shared_and_cannot_certify_a_partial_search ... ok
+test local_repair::tests::local_transition_requires_all_base_qualities_in_both_raw_directions ... ok
+test local_repair::tests::low_quality_critical_bridge_base_cannot_borrow_high_read_mean_quality ... ok
+test fragment_validation::tests::uncertain_endpoints_outside_critical_scope_do_not_veto_or_vote ... ok
+test local_repair::tests::acyclic_same_component_shortcut_is_labeled_as_scope_exclusion ... ok
+test local_repair::tests::multiple_supported_alleles_stop_at_two_paths_without_pair_set_expansion ... ok
+test fragment_validation::tests::local_query_and_global_payload_or_alignment_budgets_never_pass ... ok
+test local_repair::tests::rotating_internal_low_quality_bases_cannot_certify_a_primary_transition ... ok
+test fragment_validation::tests::critical_low_quality_base_cannot_borrow_read_mean_quality ... ok
+test local_repair::tests::byte_and_posting_budgets_fail_explicitly_before_large_decode ... ok
+test low_terminal_mask_tests::both_disabled_low_support_gates_reject_all_but_disabled_discovery_gates_allow_low_support ... ok
+test low_terminal_mask_tests::boundary_and_deferred_merges_keep_original_partition_and_output_order ... ok
+test low_terminal_mask_tests::downstream_paired_overextension_preserves_same_parent_fields_and_counters ... ok
+test low_terminal_mask_tests::every_admissible_number_of_future_changes_is_bounded_and_unknowns_are_kept ... ok
+test low_terminal_mask_tests::high_k_bypasses_low_gates_for_terminal_swaps_and_one_unsupported_pair_bridges ... ok
+test low_terminal_mask_tests::extra_long_read_path_and_reverse_complement_records_keep_the_same_selected_metadata ... ok
+test low_terminal_mask_tests::low_mask_preserves_all_eligible_fields_and_merge_counters_order_duplicates ... ok
+test active_regions::tests::exact_fr_fragments_certify_a_missing_terminal_extension ... ok
+test local_repair::tests::duplicate_fragment_ids_do_not_certify_missing_connection ... ok
+test terminal_end_index_tests::narrow_and_wide_tables_match_frozen_keys_ranges_ends_slots_and_queries ... ok
+test local_repair::tests::mates_extending_beyond_linear_context_use_exact_existing_graph_paths ... ok
+test tests::accumulated_low_k_proposes_only_internally_two_anchor_bounded_windows ... ok
+test terminal_end_index_tests::private_invalid_k_mask_and_sequence_behavior_matches_frozen ... ok
+test tests::adaptive_high_k_bloom_preserves_every_inserted_window ... ok
+test tests::adaptive_high_k_pair_bridge_requires_surface_context_pair_and_risk_gates ... ok
+test tests::adaptive_high_k_terminal_swap_is_bounded_on_both_records ... ok
+test tests::adaptive_solid_uses_corrected_read_fraction_and_never_lowers_count ... ok
+test tests::certified_active_patches_extend_only_matching_primary_path_ends ... ok
+test local_repair::tests::competing_paralog_path_is_explicitly_ambiguous ... ok
+test low_terminal_mask_tests::no_eligible_targets_still_preserve_first_scan_errors_and_zero_iterations_skip_io ... ok
+test tests::correction_entry_release_preserves_membership_metadata_and_retry_counts ... ok
+test low_terminal_mask_tests::omitted_endpoints_with_shared_keys_do_not_change_surviving_consensus ... ok
+test tests::low_k_boundary_partition_defers_weak_pair_candidates ... ok
+test low_terminal_mask_tests::rejected_only_changes_can_stop_shadow_earlier_without_changing_any_eligible_value ... ok
+test tests::low_k_evidence_model_requires_both_graph_count_features ... ok
+test low_terminal_mask_tests::repeated_addition_future_bound_keeps_threshold_crossers_without_multiply_rounding ... ok
+test tests::low_k_thread_gap_configuration_is_rejected_before_input_io ... ok
+test local_repair::tests::missing_internal_interval_is_repaired_in_graph_and_read_threading ... ok
+test tests::low_k_thread_gap_missing_connection_and_budget_add_no_join_votes ... ok
+test local_repair::tests::query_budget_failures_and_missing_quality_remain_unresolved ... ok
+test tests::low_k_thread_gap_preserves_ambiguous_fr_bridge_competition ... ok
+test tests::low_k_thread_gap_raw_mismatch_does_not_receive_correction_overlay ... ok
+test tests::mate_two_path_is_oriented_into_the_fragment ... ok
+test tests::multi_k_rescue_requires_supported_safe_novel_sequences ... ok
+test tests::paired_terminal_extension_restores_only_overextended_parents ... ok
+test tests::paired_terminal_observation_requires_a_nearby_compatible_mate ... ok
+test tests::low_k_thread_gap_single_short_read_keeps_long_read_legacy ... ok
+test tests::low_k_thread_gap_k23_fr_orientation_and_parallel_tail_match ... ok
+test tests::primary_evidence_correction_restores_read_view_and_original_qualities ... ok
+test tests::primary_guard_preserves_high_tier_and_requires_discovery_evidence ... ok
+test tests::primary_thread_gap_options_are_explicit_and_bounded ... ok
+test tests::weak_tip_guard_projection_includes_certified_repair_endpoint_aliases ... ok
+test tests::weak_tip_recovery_bounds_accept_exact_limits_without_changing_default_validation ... ok
+test tests::bounded_terminal_mate_lookup_matches_frozen_full_scan ... ok
+test tests::weak_tip_recovery_requirements_fail_before_input_io ... ok
+test tests::weak_tip_recovery_bounds_fail_before_input_io_for_audit_and_apply ... ok
+test tests::weak_tip_audit_rejects_a_hard_link_to_input ... ok
+test tests::low_k_corrected_short_views_match_count_truth_in_both_orientations_and_workers ... ok
+test tests::parallel_pair_threading_preserves_serial_evidence ... ok
+test local_repair::tests::graph_extensions_reject_unexplained_raw_bases_and_deduplicate_signed_endpoints ... ok
+test fragment_validation::tests::true_physical_fr_fragments_preserve_both_flags_sequence_and_quality ... ok
+test weak_tip_support::tests::palindromic_attachment_does_not_choose_an_unobserved_direction ... ok
+test weak_tip_support::tests::a_solid_only_query_does_not_hide_missing_weak_seed_evidence ... ok
+test weak_tip_support::tests::palindromic_context_cannot_turn_both_mates_into_two_votes ... ok
+test weak_tip_support::tests::competing_weak_tips_sharing_one_trusted_attachment_are_unresolved ... ok
+test weak_tip_support::tests::exceeded_global_budget_fails_without_partial_protection ... ok
+test weak_tip_support::tests::merging_trusted_context_before_two_k_anchor_is_rejected ... ok
+test weak_tip_support::tests::both_directed_fragment_views_and_explicit_left_rc_are_supported ... ok
+test weak_tip_support::tests::per_region_query_limit_rejects_without_using_partial_pairs ... ok
+test weak_tip_support::tests::two_distinct_raw_pairs_protect_existing_nodes_without_certifying_unknown_tails ... ok
+test weak_tip_support::tests::one_pair_and_duplicate_fragment_endpoints_do_not_protect_tips ... ok
+test tests::early_store_preserves_raw_pairs_and_serial_counting_under_both_rc_flags ... ok
+test weak_tip_support::tests::raw_quality_and_mate_geometry_are_required ... ok
+test tests::low_k_thread_gap_additive_api_preserves_disabled_outputs_and_separate_report_scope ... ok
+test tests::end_to_end_single_transcript_smoke ... ok
+test tests::corrected_primary_pair_workers_match_truth_evidence_and_preserve_raw_store ... ok
+test correction::tests::bounded_workers_preserve_correction_counts_quality_anchors_and_high_k ... ok
+
+test result: ok. 105 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.96s
+
+     Running unittests src/bin/mintx-v2.rs (target/release/deps/mintx_v2-ce8c748d881227eb)
+
+running 5 tests
+test tests::weak_tip_protection_requires_a_store_and_keeps_other_recovery_off ... ok
+test tests::low_k_evidence_correction_is_an_independent_opt_in ... ok
+test tests::low_k_thread_gap_cli_flags_are_independent_and_default_off ... ok
+test tests::phase_origin_preservation_is_an_independent_opt_in ... ok
+test tests::weak_tip_apply_is_hidden_but_audit_is_public ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/mintx-v2-targeted-kmer-audit.rs (target/release/deps/mintx_v2_targeted_kmer_audit-3717a51763f3e254)
+
+running 11 tests
+test tests::longest_run_threshold_is_inclusive_and_missing_transition_splits_the_run ... ok
+test tests::repeats_ambiguous_bases_and_threshold_boundaries_are_explicit ... ok
+test tests::scope_conflicts_are_rejected_only_when_position_export_requests_scopes ... ok
+test tests::atomic_write_failure_preserves_destination_and_cleans_temporary_file ... ok
+test tests::two_mate_occurrences_of_a_transition_are_only_one_input_pair ... ok
+test tests::invalid_k_threshold_and_output_paths_are_rejected ... ok
+test tests::end_to_end_outputs_joinable_target_rows_and_read_counters ... ok
+test tests::paired_id_and_eof_failures_preserve_existing_destinations ... ok
+test tests::optional_position_counts_preserve_outputs_and_distinguish_invalid_from_absent ... ok
+test tests::output_aliases_detect_symlinks_hardlinks_and_parent_normalization ... ok
+test tests::pair_counts_deduplicate_mates_and_repeated_keys_without_changing_occurrences ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

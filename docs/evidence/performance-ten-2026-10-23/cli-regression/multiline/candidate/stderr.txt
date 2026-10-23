@@ -1,0 +1,1 @@
+MinTx v2: 1 records, 1 retained k-mers, 1 unitigs, 0 transcripts, 0.005s

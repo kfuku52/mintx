@@ -1,0 +1,45 @@
+{
+  "status": "formal root-lock recheck",
+  "candidate": "/tmp/mintx-perf-20261023/candidate-04",
+  "binary": "/tmp/mintx-perf-20261023/candidate-04/target/release/mintx-v2",
+  "binary_sha256": "31f02126019e05cd26a3c82690b8c21ace0361e7a0bf207b77735012c0f0f749",
+  "candidate_source_sha256": "ddc71a316aabfb658976443d7f4599079d333b0a39347530c785ced1a8f5dfda",
+  "candidate_patch_sha256": "c9a0e7beae99d0948e4fbe811017c759d58008479f8ef94731624383623361be",
+  "micro_binary": "/tmp/mintx-perf-20261023/micro-04-root-lock-target/release/observed_lookup_micro",
+  "micro_binary_sha256": "48b08178f7fa6685cea89438cb14b90e7cde791cf7609bc70de0ae66466d12f7",
+  "source_hashes": {
+    "Cargo.toml": "1e011949eb4c875e574794461bcb49171384c13e52873fc780a8949618e45db3",
+    "src/main.rs": "d5239dd93b776c64c13edc343524063c30f7254f7078b7d06e11ef7b0b01ef46",
+    "src/frozen.rs": "be4f4e02d83608ec34e596a3484f6bf45b24a153feefb2630700e77e78dfb7fe"
+  },
+  "sources_unchanged_from_screen": true,
+  "input_sha256": "15936cacb846c24ea48320ac611baaa2e0a3eab3a5791661674f676927615252",
+  "sources": [
+    "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+    "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+  ],
+  "reads_per_mate": 2000,
+  "root_lock_sha256": "777401c77183e8330dc5641e915fbb3d541cb284d9326d989f104927f73bd2f7",
+  "micro_lock_sha256": "1ca810f44e5cc05573f80b7e0ffe72fdd20fd92f4c8bc4608f5918e12650b991",
+  "all_relevant_dependencies_match_root": true,
+  "dependency_versions": {
+    "anyhow": {
+      "name": "anyhow",
+      "version": "1.0.103",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
+    },
+    "mintx-cdbg": {
+      "name": "mintx-cdbg",
+      "version": "0.3.0"
+    },
+    "mintx-kmer": {
+      "name": "mintx-kmer",
+      "version": "0.3.0"
+    }
+  },
+  "environment": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/environment.json",
+  "clock": "CLOCK_PROCESS_CPUTIME_ID=12 on macOS; excludes graph construction and warmup",
+  "repetitions": "1 warmup pair + 7 measured alternating pairs; each process additionally warms one complete pass",
+  "production_binary_and_affected_tests_rerun": false
+}

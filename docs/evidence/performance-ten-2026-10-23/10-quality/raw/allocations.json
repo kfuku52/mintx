@@ -1,0 +1,142 @@
+[
+  {
+    "case": "random150",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 35584,
+    "result": "baseline random150 172.292\u00b5s 13463"
+  },
+  {
+    "case": "random150",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 7936,
+    "result": "candidate random150 100.542\u00b5s 13463"
+  },
+  {
+    "case": "random300",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 49024,
+    "result": "baseline random300 211.042\u00b5s 25748"
+  },
+  {
+    "case": "random300",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 17280,
+    "result": "candidate random300 172.125\u00b5s 25748"
+  },
+  {
+    "case": "random63",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 70144,
+    "result": "baseline random63 112.417\u00b5s 2553"
+  },
+  {
+    "case": "random63",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 5632,
+    "result": "candidate random63 93.291\u00b5s 2553"
+  },
+  {
+    "case": "plateau",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 35584,
+    "result": "baseline plateau 46.292\u00b5s 317440"
+  },
+  {
+    "case": "plateau",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 7936,
+    "result": "candidate plateau 40.708\u00b5s 317440"
+  },
+  {
+    "case": "ascending",
+    "variant": "baseline",
+    "allocations": 192,
+    "bytes": 90880,
+    "result": "baseline ascending 56.417\u00b5s 76224"
+  },
+  {
+    "case": "ascending",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 7936,
+    "result": "candidate ascending 39.333\u00b5s 76224"
+  },
+  {
+    "case": "descending",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 35584,
+    "result": "baseline descending 52.042\u00b5s 80448"
+  },
+  {
+    "case": "descending",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 7936,
+    "result": "candidate descending 45.917\u00b5s 80448"
+  },
+  {
+    "case": "invalid",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 35584,
+    "result": "baseline invalid 106.625\u00b5s 60172"
+  },
+  {
+    "case": "invalid",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 7936,
+    "result": "candidate invalid 80.417\u00b5s 60172"
+  },
+  {
+    "case": "fasta",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 35584,
+    "result": "baseline fasta 40.541\u00b5s 317440"
+  },
+  {
+    "case": "fasta",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 7936,
+    "result": "candidate fasta 32.042\u00b5s 317440"
+  },
+  {
+    "case": "long",
+    "variant": "baseline",
+    "allocations": 128,
+    "bytes": 700544,
+    "result": "baseline long 6.610583ms 339338"
+  },
+  {
+    "case": "long",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 636032,
+    "result": "candidate long 5.272375ms 339338"
+  },
+  {
+    "case": "k1",
+    "variant": "baseline",
+    "allocations": 192,
+    "bytes": 14720,
+    "result": "baseline k1 74.917\u00b5s 289026"
+  },
+  {
+    "case": "k1",
+    "variant": "candidate",
+    "allocations": 64,
+    "bytes": 9600,
+    "result": "candidate k1 32.25\u00b5s 289026"
+  }
+]

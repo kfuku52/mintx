@@ -1,0 +1,29 @@
+{
+  "baseline": {
+    "wall_median_s": 21.001324540999974,
+    "wall_min_s": 18.02813791599999,
+    "wall_max_s": 23.283069000000012,
+    "cpu_median_s": 38.4,
+    "rss_median_bytes": 350388224
+  },
+  "candidate": {
+    "wall_median_s": 18.438844500000016,
+    "wall_min_s": 18.329603540999983,
+    "wall_max_s": 20.499140624999995,
+    "cpu_median_s": 37.370000000000005,
+    "rss_median_bytes": 349732864
+  },
+  "all_non_timing_reports_identical": true,
+  "extra_args": [],
+  "allowed_report_differences": [],
+  "non_timing_report_fields": 177,
+  "paired_wall_reduction_percent": [
+    -2.2781420128560326,
+    12.721678553103189,
+    11.956878944953587
+  ],
+  "cpu_reduction_percent": 2.6822916666666474,
+  "wall_reduction_percent": 12.201516318636664,
+  "rss_reduction_percent": 0.1870382493219913,
+  "all_output_hashes_identical": true
+}

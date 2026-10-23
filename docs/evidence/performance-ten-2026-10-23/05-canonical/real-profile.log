@@ -1,0 +1,7 @@
+   Compiling anyhow v1.0.103
+   Compiling mintx-kmer v0.3.0 (/tmp/mintx-perf-20261023/candidate-05/crates/mintx-kmer)
+   Compiling mintx-cdbg v0.3.0 (/tmp/mintx-perf-20261023/candidate-05/crates/mintx-cdbg)
+   Compiling mintx-evidence v0.3.0 (/tmp/mintx-perf-20261023/candidate-05/crates/mintx-evidence)
+   Compiling canonical05-profile v0.1.0 (/tmp/mintx-perf-20261023/canonical05-profile)
+    Finished `release` profile [optimized] target(s) in 6.96s
+     Running `/tmp/mintx-perf-20261023/canonical05-profile/target/release/canonical05-profile /opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/real-reads-20000.txt`

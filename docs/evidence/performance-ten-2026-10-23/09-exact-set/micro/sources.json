@@ -1,0 +1,10 @@
+{
+  "baseline": {
+    "original_source_sha256": "10502dd80f7325e928d14a31993c9fad8006aba0c030ee964348dcd765659549",
+    "micro_source_sha256": "257d340d6614aac69d2a896503db24cf0bd562df637b9191ef51a92554d65185"
+  },
+  "candidate": {
+    "original_source_sha256": "f6e6e4ae9f59c09a9d1b4748431777cd6c61f72329564d731ce35a3bbafaed91",
+    "micro_source_sha256": "72033910684f54443850c7ffaf2d0b5fd5778f0b98888f39043543cc504a573f"
+  }
+}

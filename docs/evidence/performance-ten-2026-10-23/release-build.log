@@ -1,0 +1,9 @@
+   Compiling mintx-kmer v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-kmer)
+   Compiling mintx-io v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-io)
+   Compiling mintx-cdbg v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-cdbg)
+   Compiling mintx-store v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-store)
+   Compiling mintx-evidence v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-evidence)
+   Compiling mintx-infer v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-infer)
+   Compiling mintx-v2 v0.3.0 (/opt/benchmark/user/repos/mintx/crates/mintx-v2)
+   Compiling mintx v0.3.3 (/opt/benchmark/user/repos/mintx)
+    Finished `release` profile [optimized] target(s) in 1m 51s

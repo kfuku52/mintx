@@ -1,0 +1,19 @@
+MinTx v2: 2000000 records, 10954831 retained k-mers, 229812 unitigs, 66674 transcripts, 154.467s
+      154.52 real       328.68 user        22.83 sys
+          1763786752  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              310996  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                1880  voluntary context switches
+              902290  involuntary context switches
+       1763553173421  instructions retired
+       1082993246193  cycles elapsed
+          1762412368  peak memory footprint

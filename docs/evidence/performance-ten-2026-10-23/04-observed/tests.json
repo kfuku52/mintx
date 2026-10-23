@@ -1,0 +1,20 @@
+{
+  "affected_tests_passed": 140,
+  "test_targets_passed": [
+    21,
+    103,
+    5,
+    11
+  ],
+  "new_tests": 4,
+  "fmt_check": "passed",
+  "release_build": "passed",
+  "git_apply_check": "passed against unchanged worktree at beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "candidate_patch_sha256": "c9a0e7beae99d0948e4fbe811017c759d58008479f8ef94731624383623361be",
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo test --locked -p mintx-cdbg -p mintx-v2 --all-targets",
+    "cargo build --locked --release -p mintx-v2 --bin mintx-v2"
+  ],
+  "serialized_runner": "python3 work/performance-ten-20261023/run_locked.py python3 work/performance-ten-20261023/04-observed/run_validation_micro.py"
+}

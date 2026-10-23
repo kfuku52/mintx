@@ -1,0 +1,3062 @@
+{
+  "environment": {
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "processor": "arm",
+    "binary_sha256": "5b82ede29ee00fefa3da034ab65789d07484f06167270e3972c0c50973c91964",
+    "candidate_source_sha256": "405eb302825d23f29c54ce9a70d5f7c170d113fb9252a13403293c4855f23f5d",
+    "baseline_function_sha256": "0f373179940b28f92e422a975e409208fe3063dc033e1a61419665ec39f3f9fa",
+    "baseline_commit": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+    "input_seed": "0x98de2301abc91234",
+    "truth_reads": 256,
+    "read_length": 150,
+    "min_gain": 2,
+    "min_solid_windows": 2,
+    "rustc_info": {
+      "rustc_fingerprint": 17609721100305995432,
+      "outputs": {
+        "4314439920076583967": {
+          "success": true,
+          "status": "",
+          "code": 0,
+          "stdout": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1\n",
+          "stderr": ""
+        },
+        "7971740275564407648": {
+          "success": true,
+          "status": "",
+          "code": 0,
+          "stdout": "___\nlib___.rlib\nlib___.dylib\nlib___.dylib\nlib___.a\nlib___.dylib\n/private/tmp/mintx-perf-20261022/tools/rustup/toolchains/stable-aarch64-apple-darwin\noff\npacked\nunpacked\n___\ndebug_assertions\npanic=\"unwind\"\nproc_macro\ntarget_abi=\"\"\ntarget_arch=\"aarch64\"\ntarget_endian=\"little\"\ntarget_env=\"\"\ntarget_family=\"unix\"\ntarget_feature=\"aes\"\ntarget_feature=\"crc\"\ntarget_feature=\"dit\"\ntarget_feature=\"dotprod\"\ntarget_feature=\"dpb\"\ntarget_feature=\"dpb2\"\ntarget_feature=\"fcma\"\ntarget_feature=\"fhm\"\ntarget_feature=\"flagm\"\ntarget_feature=\"fp16\"\ntarget_feature=\"frintts\"\ntarget_feature=\"jsconv\"\ntarget_feature=\"lor\"\ntarget_feature=\"lse\"\ntarget_feature=\"neon\"\ntarget_feature=\"paca\"\ntarget_feature=\"pacg\"\ntarget_feature=\"pan\"\ntarget_feature=\"pmuv3\"\ntarget_feature=\"ras\"\ntarget_feature=\"rcpc\"\ntarget_feature=\"rcpc2\"\ntarget_feature=\"rdm\"\ntarget_feature=\"sb\"\ntarget_feature=\"sha2\"\ntarget_feature=\"sha3\"\ntarget_feature=\"ssbs\"\ntarget_feature=\"vh\"\ntarget_has_atomic=\"128\"\ntarget_has_atomic=\"16\"\ntarget_has_atomic=\"32\"\ntarget_has_atomic=\"64\"\ntarget_has_atomic=\"8\"\ntarget_has_atomic=\"ptr\"\ntarget_has_atomic_primitive_alignment=\"128\"\ntarget_has_atomic_primitive_alignment=\"16\"\ntarget_has_atomic_primitive_alignment=\"32\"\ntarget_has_atomic_primitive_alignment=\"64\"\ntarget_has_atomic_primitive_alignment=\"8\"\ntarget_has_atomic_primitive_alignment=\"ptr\"\ntarget_os=\"macos\"\ntarget_pointer_width=\"64\"\ntarget_vendor=\"apple\"\nunix\n",
+          "stderr": ""
+        }
+      },
+      "successes": {}
+    },
+    "metadata_note": "Hashes and cargo cached rustc info added after run; the running harness version recorded only platform/processor. The reusable harness now records hashes/toolchain before runs."
+  },
+  "rows": [
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 501462375,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        300.1669921875,
+        311.34326171875,
+        237.73486328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 732040042,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5488640,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        300.1669921875,
+        311.34326171875,
+        237.73486328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 957159833,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        300.1669921875,
+        311.34326171875,
+        237.73486328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 659968000,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.45,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4964352,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        300.1669921875,
+        311.34326171875,
+        237.73486328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 792192750,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5472256,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        300.1669921875,
+        311.34326171875,
+        237.73486328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 612583917,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4931584,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        300.1669921875,
+        311.34326171875,
+        237.73486328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 659578334,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4915200,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 932452500,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.45,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4308992,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 672349375,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.46,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4374528,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 808922458,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.49,
+      "cpu_sys_s": 0.01,
+      "rss_bytes": 5472256,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 690355084,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.47,
+      "cpu_sys_s": 0.01,
+      "rss_bytes": 5472256,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 579970000,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4308992,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 618884833,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4325376,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        307.4404296875,
+        312.66552734375,
+        238.6328125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 531457250,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 678075209,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.46,
+      "cpu_sys_s": 0.01,
+      "rss_bytes": 4358144,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 0,
+      "loops": 834,
+      "reads": 213504,
+      "ns": 596193125,
+      "digest": 13463219965288617272,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.45,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "0",
+        "834"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 402204750,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 292390083,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.26,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 295039458,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.25,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 781623834,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4325376,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 371057708,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 322367000,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 469227333,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.26,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4915200,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        306.20361328125,
+        312.322265625,
+        238.9453125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 299898416,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 314640250,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 372315916,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.26,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4374528,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 288685584,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.25,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 323910291,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 295724459,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 267221958,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.25,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 256876667,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.24,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 1,
+      "loops": 186,
+      "reads": 47616,
+      "ns": 311975833,
+      "digest": 253863866040749404,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "1",
+        "186"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 450375583,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.32,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4947968,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 531585042,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4374528,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 362505000,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4964352,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 596093166,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4374528,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        301.30224609375,
+        311.20458984375,
+        238.98046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 717718416,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4947968,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 590778875,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 306770917,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.26,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 648198750,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4931584,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 694644667,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4947968,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 693690750,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4390912,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 475185375,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        300.23681640625,
+        310.8193359375,
+        239.267578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 796280292,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5472256,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 529850709,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4341760,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 604306584,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.27,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4390912,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 1036277083,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5521408,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 21,
+      "errors": 3,
+      "loops": 58,
+      "reads": 14848,
+      "ns": 478519167,
+      "digest": 16980233874136239074,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4358144,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "21",
+        "3",
+        "58"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 597625750,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4767744,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1144124250,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.01,
+      "rss_bytes": 4227072,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        296.6943359375,
+        309.9091796875,
+        239.365234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1034530125,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5275648,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        301.923828125,
+        310.77392578125,
+        240.08349609375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 854005792,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4243456,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        301.923828125,
+        310.77392578125,
+        240.08349609375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1242985584,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4767744,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        301.923828125,
+        310.77392578125,
+        240.08349609375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 924026500,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5242880,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        301.923828125,
+        310.77392578125,
+        240.08349609375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1329338583,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5242880,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        307.375,
+        311.7568359375,
+        240.84423828125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 829935375,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4227072,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        307.375,
+        311.7568359375,
+        240.84423828125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 648070875,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5259264,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        307.375,
+        311.7568359375,
+        240.84423828125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 778366250,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.39,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4210688,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        307.375,
+        311.7568359375,
+        240.84423828125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1030505250,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.39,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5275648,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        307.375,
+        311.7568359375,
+        240.84423828125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1604700958,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.46,
+      "cpu_sys_s": 0.01,
+      "rss_bytes": 4227072,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        313.5908203125,
+        312.97265625,
+        241.6884765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 1438819041,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.46,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4210688,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        313.5908203125,
+        312.97265625,
+        241.6884765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 892777583,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4227072,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        313.5908203125,
+        312.97265625,
+        241.6884765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 447657541,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.38,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4227072,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        313.5908203125,
+        312.97265625,
+        241.6884765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 1,
+      "loops": 190,
+      "reads": 48640,
+      "ns": 955240250,
+      "digest": 9830601962642261876,
+      "table_bytes": 532480,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4243456,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        313.5908203125,
+        312.97265625,
+        241.6884765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "1",
+        "190"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 637476292,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.34,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4718592,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        313.5908203125,
+        312.97265625,
+        241.6884765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 762986458,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.34,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5292032,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        317.06689453125,
+        313.703125,
+        242.36376953125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 361534083,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.33,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4734976,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        317.06689453125,
+        313.703125,
+        242.36376953125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 805149167,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.39,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5259264,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        317.06689453125,
+        313.703125,
+        242.36376953125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 1465450416,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.36,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5259264,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        317.06689453125,
+        313.703125,
+        242.36376953125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 1464418875,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.34,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4751360,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        317.06689453125,
+        313.703125,
+        242.36376953125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 913225500,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.34,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4718592,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        320.4248046875,
+        314.455078125,
+        243.046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 946928958,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.36,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4751360,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        320.4248046875,
+        314.455078125,
+        243.046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 867732000,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.37,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5750784,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        320.4248046875,
+        314.455078125,
+        243.046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 883097458,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.34,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5259264,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        320.4248046875,
+        314.455078125,
+        243.046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 581964167,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.32,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4718592,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        320.4248046875,
+        314.455078125,
+        243.046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 678685875,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.35,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4816896,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        320.4248046875,
+        314.455078125,
+        243.046875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 762443625,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.36,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5783552,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 834489625,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.33,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5275648,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 833376084,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.34,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 5259264,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 33,
+      "errors": 1,
+      "loops": 131,
+      "reads": 33536,
+      "ns": 739853708,
+      "digest": 16954390336604253842,
+      "table_bytes": 1056768,
+      "cpu_user_s": 0.36,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4718592,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "33",
+        "1",
+        "131"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 509291292,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.4,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3817472,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 613138458,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3817472,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 458007625,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.4,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3817472,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        322.15234375,
+        314.912109375,
+        243.62646484375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 989885875,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3801088,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        322.30029296875,
+        315.0625,
+        244.09716796875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 435985042,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3801088,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        322.30029296875,
+        315.0625,
+        244.09716796875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 445594417,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.4,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3817472,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        322.30029296875,
+        315.0625,
+        244.09716796875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 1026130500,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.01,
+      "rss_bytes": 3817472,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        322.30029296875,
+        315.0625,
+        244.09716796875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 783484500,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3833856,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        322.30029296875,
+        315.0625,
+        244.09716796875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 936095750,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4571136,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        322.30029296875,
+        315.0625,
+        244.09716796875
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 1334701750,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4210688,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        325.71923828125,
+        315.89111328125,
+        244.80517578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 1234377542,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3801088,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        325.71923828125,
+        315.89111328125,
+        244.80517578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 1523622084,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3784704,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        325.71923828125,
+        315.89111328125,
+        244.80517578125
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 1206588083,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4259840,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 952226708,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 3817472,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 501147500,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4587520,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 63,
+      "errors": 1,
+      "loops": 35,
+      "reads": 8960,
+      "ns": 483194958,
+      "digest": 5160697277500046418,
+      "table_bytes": 528384,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 4227072,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "63",
+        "1",
+        "35"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 484149583,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 384194875,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.31,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 0,
+      "warmup": true,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 322435375,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.3,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2031616,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 496517792,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 1998848,
+      "iteration": 1,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 497781792,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.44,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2048000,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        329.50537109375,
+        316.8388671875,
+        245.55615234375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 311321333,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 2,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 364589500,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2031616,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 461116041,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.42,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 1998848,
+      "iteration": 3,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 448265333,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.4,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2031616,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 317939042,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.29,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2048000,
+      "iteration": 4,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 352616875,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 1064807541,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.41,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 5,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 495975625,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.43,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 309782583,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.28,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2015232,
+      "iteration": 6,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "candidate",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 396502375,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.31,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 2048000,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        334.109375,
+        318.00341796875,
+        246.384765625
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "candidate",
+        "31",
+        "999",
+        "32"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "k": 31,
+      "errors": 999,
+      "loops": 32,
+      "reads": 8192,
+      "ns": 546017125,
+      "digest": 3272035107712508800,
+      "table_bytes": 72,
+      "cpu_user_s": 0.4,
+      "cpu_sys_s": 0.0,
+      "rss_bytes": 1998848,
+      "iteration": 7,
+      "warmup": false,
+      "loadavg": [
+        337.0634765625,
+        318.8828125,
+        247.11474609375
+      ],
+      "cmd": [
+        "/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench",
+        "baseline",
+        "31",
+        "999",
+        "32"
+      ]
+    }
+  ]
+}

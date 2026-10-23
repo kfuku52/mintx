@@ -1,0 +1,366 @@
+{
+  "equivalence_cases": 376064,
+  "solution_histogram": [
+    270345,
+    80853,
+    24866
+  ],
+  "environment": {
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "rows": [
+    {
+      "depth": 4,
+      "kind": "linear",
+      "baseline_median_ns": 1990.7110117184006,
+      "baseline_min_ns": 439.71210305036226,
+      "baseline_max_ns": 5333.224492351731,
+      "candidate_median_ns": 582.1957956883442,
+      "candidate_min_ns": 343.3014402003757,
+      "candidate_max_ns": 919.2310045621255,
+      "reduction_percent": 70.75437910067181
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "baseline_median_ns": 1312.4060812123566,
+      "baseline_min_ns": 485.20577035166116,
+      "baseline_max_ns": 3516.4108606955506,
+      "candidate_median_ns": 507.62094423936276,
+      "candidate_min_ns": 235.25032057509227,
+      "candidate_max_ns": 2201.393199922285,
+      "reduction_percent": 61.321350799408094
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "baseline_median_ns": 482.14396809286234,
+      "baseline_min_ns": 347.4970051320172,
+      "baseline_max_ns": 3352.0619844752905,
+      "candidate_median_ns": 770.7174817377382,
+      "candidate_min_ns": 405.866553257187,
+      "candidate_max_ns": 2752.8751447400396,
+      "reduction_percent": -59.85214640065679
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "baseline_median_ns": 459.5222319093287,
+      "baseline_min_ns": 442.28025679638586,
+      "baseline_max_ns": 3752.1134976618846,
+      "candidate_median_ns": 230.7501783308235,
+      "candidate_min_ns": 217.8145359435682,
+      "candidate_max_ns": 504.8446540382024,
+      "reduction_percent": 49.78476288904466
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "baseline_median_ns": 3157.7735366633183,
+      "baseline_min_ns": 1059.660974644629,
+      "baseline_max_ns": 9024.50817276961,
+      "candidate_median_ns": 889.0385352935805,
+      "candidate_min_ns": 306.8720360393267,
+      "candidate_max_ns": 2497.1945941009953,
+      "reduction_percent": 71.84603249816995
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "baseline_median_ns": 2391.7502824483286,
+      "baseline_min_ns": 826.06858510002,
+      "baseline_max_ns": 2986.71107197448,
+      "candidate_median_ns": 535.3143483750914,
+      "candidate_min_ns": 328.86399282248954,
+      "candidate_max_ns": 3089.228749916927,
+      "reduction_percent": 77.61830102818618
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "baseline_median_ns": 1262.738818094126,
+      "baseline_min_ns": 827.494872315581,
+      "baseline_max_ns": 2103.3215718129663,
+      "candidate_median_ns": 346.3799563385287,
+      "candidate_min_ns": 198.81728181956643,
+      "candidate_max_ns": 576.2510280753414,
+      "reduction_percent": 72.56915275153051
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "baseline_median_ns": 540.4477053930274,
+      "baseline_min_ns": 390.026715892451,
+      "baseline_max_ns": 776.0363118048416,
+      "candidate_median_ns": 126.54154593887279,
+      "candidate_min_ns": 125.86846122690594,
+      "candidate_max_ns": 406.49503068822634,
+      "reduction_percent": 76.58579272774439
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "baseline_median_ns": 4312.670970565708,
+      "baseline_min_ns": 1993.2022103074735,
+      "baseline_max_ns": 12037.27612430244,
+      "candidate_median_ns": 2058.440037203195,
+      "candidate_min_ns": 434.5251121566911,
+      "candidate_max_ns": 2686.1208556734873,
+      "reduction_percent": 52.269949382825686
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "baseline_median_ns": 2208.995278969957,
+      "baseline_min_ns": 1497.4429184549356,
+      "baseline_max_ns": 2942.3283261802576,
+      "candidate_median_ns": 609.3884120171674,
+      "candidate_min_ns": 501.806008583691,
+      "candidate_max_ns": 1094.0274678111589,
+      "reduction_percent": 72.41332211894441
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "baseline_median_ns": 1269.702842377261,
+      "baseline_min_ns": 1206.5391903531438,
+      "baseline_max_ns": 24525.624461670974,
+      "candidate_median_ns": 332.7950043066322,
+      "candidate_min_ns": 330.8217054263566,
+      "candidate_max_ns": 5946.20241171404,
+      "reduction_percent": 73.78953616552192
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "baseline_median_ns": 799.8027877766715,
+      "baseline_min_ns": 384.83892165122154,
+      "baseline_max_ns": 1990.2753312399482,
+      "candidate_median_ns": 125.67142528911697,
+      "candidate_min_ns": 125.55078501952976,
+      "candidate_max_ns": 1687.0465497434327,
+      "reduction_percent": 84.28719839318588
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "baseline_median_ns": 4114.129849564529,
+      "baseline_min_ns": 2450.0526524148854,
+      "baseline_max_ns": 27331.106492478226,
+      "candidate_median_ns": 1505.756927949327,
+      "candidate_min_ns": 786.7676167854315,
+      "candidate_max_ns": 10460.807600950118,
+      "reduction_percent": 63.40035480142397
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "baseline_median_ns": 8209.979388526279,
+      "baseline_min_ns": 2831.2149318676284,
+      "baseline_max_ns": 10917.725867399518,
+      "candidate_median_ns": 2271.899690827894,
+      "candidate_min_ns": 1004.0316042597045,
+      "candidate_max_ns": 5017.534066185733,
+      "reduction_percent": 72.32758350157431
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "baseline_median_ns": 8714.629980313115,
+      "baseline_min_ns": 2373.125058591919,
+      "baseline_max_ns": 22569.36889472204,
+      "candidate_median_ns": 896.0501546826662,
+      "candidate_min_ns": 673.4711727758507,
+      "candidate_max_ns": 3314.193306459173,
+      "reduction_percent": 89.71786344679121
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "baseline_median_ns": 909.2248837601853,
+      "baseline_min_ns": 387.5415010664907,
+      "baseline_max_ns": 3991.53841668329,
+      "candidate_median_ns": 602.0525419307318,
+      "candidate_min_ns": 127.33438703638345,
+      "candidate_max_ns": 1123.4092101830681,
+      "reduction_percent": 33.78397878411701
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "baseline_median_ns": 16078.507705856451,
+      "baseline_min_ns": 4620.596653456627,
+      "baseline_max_ns": 69437.63760457948,
+      "candidate_median_ns": 4985.468956406869,
+      "candidate_min_ns": 2158.1166886833994,
+      "candidate_max_ns": 28131.14619110524,
+      "reduction_percent": 68.99296223497808
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "baseline_median_ns": 14519.499029126213,
+      "baseline_min_ns": 5377.9126213592235,
+      "baseline_max_ns": 18546.279611650487,
+      "candidate_median_ns": 16509.304854368933,
+      "candidate_min_ns": 3171.116504854369,
+      "candidate_max_ns": 33321.03495145631,
+      "reduction_percent": -13.704369697956897
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "baseline_median_ns": 9251.550629447182,
+      "baseline_min_ns": 5082.877120963328,
+      "baseline_max_ns": 47978.63081554461,
+      "candidate_median_ns": 3927.0777230432404,
+      "candidate_min_ns": 2098.955391351943,
+      "candidate_max_ns": 8658.31964969896,
+      "reduction_percent": 57.552221456330074
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "baseline_median_ns": 2014.2251484839012,
+      "baseline_min_ns": 1255.8983276023757,
+      "baseline_max_ns": 2688.807049077837,
+      "candidate_median_ns": 127.95079712410127,
+      "candidate_min_ns": 127.24159112222569,
+      "candidate_max_ns": 1134.7315567364801,
+      "reduction_percent": 93.64764176336448
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "baseline_median_ns": 19594.972007147113,
+      "baseline_min_ns": 9128.846932698034,
+      "baseline_max_ns": 31247.74151280524,
+      "candidate_median_ns": 16523.922572960095,
+      "candidate_min_ns": 6007.469326980346,
+      "candidate_max_ns": 45180.41512805241,
+      "reduction_percent": 15.6726400684159
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "baseline_median_ns": 10618.814453125,
+      "baseline_min_ns": 10509.27734375,
+      "baseline_max_ns": 402037.841796875,
+      "candidate_median_ns": 10477.05078125,
+      "candidate_min_ns": 10388.509765625,
+      "candidate_max_ns": 38160.48046875,
+      "reduction_percent": 1.3350235330016558
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "baseline_median_ns": 14657.815328907664,
+      "baseline_min_ns": 8979.556427278214,
+      "baseline_max_ns": 58320.30778515389,
+      "candidate_median_ns": 6460.16898008449,
+      "candidate_min_ns": 5964.871454435727,
+      "candidate_max_ns": 21952.42426071213,
+      "reduction_percent": 55.926795125164695
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "baseline_median_ns": 1459.8572937522663,
+      "baseline_min_ns": 1161.3662877772697,
+      "baseline_max_ns": 2521.4747678579874,
+      "candidate_median_ns": 285.79874194006084,
+      "candidate_min_ns": 130.86530245463575,
+      "candidate_max_ns": 359.68217433116297,
+      "reduction_percent": 80.4228301517422
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "baseline_median_ns": 171925.993006993,
+      "baseline_min_ns": 17830.41958041958,
+      "baseline_max_ns": 390129.66433566436,
+      "candidate_median_ns": 64163.755244755244,
+      "candidate_min_ns": 19064.972027972028,
+      "candidate_max_ns": 395178.9020979021,
+      "reduction_percent": 62.67943309645714
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "baseline_median_ns": 20937.896226415094,
+      "baseline_min_ns": 20795.990566037737,
+      "baseline_max_ns": 452351.608490566,
+      "candidate_median_ns": 34705.58490566038,
+      "candidate_min_ns": 34492.33490566038,
+      "candidate_max_ns": 356784.78773584904,
+      "reduction_percent": -65.75488067361835
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "baseline_median_ns": 19623.198847262247,
+      "baseline_min_ns": 17723.193083573486,
+      "baseline_max_ns": 84687.71037463976,
+      "candidate_median_ns": 20006.99423631124,
+      "candidate_min_ns": 18902.497838616713,
+      "candidate_max_ns": 90533.71181556195,
+      "reduction_percent": -1.955824797150929
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "baseline_median_ns": 540.8244724833859,
+      "baseline_min_ns": 478.63648056840105,
+      "baseline_max_ns": 1397.621703978195,
+      "candidate_median_ns": 147.34609377392582,
+      "candidate_min_ns": 132.03354975040577,
+      "candidate_max_ns": 388.51522065353873,
+      "reduction_percent": 72.75528359555653
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "baseline_median_ns": 36403.28947368421,
+      "baseline_min_ns": 35844.22631578947,
+      "baseline_max_ns": 70677.48596491228,
+      "candidate_median_ns": 118147.58771929824,
+      "candidate_min_ns": 81539.47368421052,
+      "candidate_max_ns": 135058.6245614035,
+      "reduction_percent": -224.55195513225982
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "baseline_median_ns": 102342.54794520549,
+      "baseline_min_ns": 42111.79060665362,
+      "baseline_max_ns": 207550.71624266144,
+      "candidate_median_ns": 171982.2230919765,
+      "candidate_min_ns": 131352.90215264188,
+      "candidate_max_ns": 550516.8786692759,
+      "reduction_percent": -68.04567264052905
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "baseline_median_ns": 35811.96,
+      "baseline_min_ns": 35481.077647058824,
+      "baseline_max_ns": 278931.6658823529,
+      "candidate_median_ns": 162961.27294117646,
+      "candidate_min_ns": 102856.86352941177,
+      "candidate_max_ns": 260823.4305882353,
+      "reduction_percent": -355.0470651178446
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "baseline_median_ns": 641.0169563574533,
+      "baseline_min_ns": 400.83470306694375,
+      "baseline_max_ns": 6335.929135965741,
+      "candidate_median_ns": 137.43714969456514,
+      "candidate_min_ns": 126.78038604446124,
+      "candidate_max_ns": 277.21426097361297,
+      "reduction_percent": 78.5595141701797
+    }
+  ]
+}

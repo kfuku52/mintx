@@ -1,0 +1,21 @@
+# Ten-proposal performance validation evidence
+
+Baseline: `beee8d98e0fc83807243b20e7345155dbfc2ebc1`.
+Validated implementation: `54003519628378a2a629f367e2c3776fd7d355b5`.
+See the [Japanese result report](../../performance_ten_proposals_2026-10-23.md).
+
+Ten distinct subagents investigated proposals 01–10 against isolated copies of the same baseline. The parent adopted 01–07 and the limited 10 change. 08 and 09, general reverse-containment variants and shared ingest-ring variants remain rejected experiments. Agent reports describe their historical isolated stage; the parent report and final-qa.json describe the final integration. Do not interpret an isolated report's “not yet applied” as the final decision.
+
+`environment.json` records the platform, root-lock release profile and fixed input SHA-256. `integrated-source-sha256.json` identifies all measured final crate sources and Cargo files. `integrated.patch` is the complete final code/test difference from baseline. `final-qa.json` independently rehashes all 56 pipeline runs (392 emitted files), 18 CLI cases including retained spill bytes, the normal CLI frontend, input files, binaries, and final sources. All 177 non-timing report fields matched without an allowed-difference exception.
+
+The result JSONs preserve absolute original paths. Binaries and build trees were not copied. The harnesses are platform-specific review artifacts: adjust paths and macOS `/usr/bin/time -l` or process-CPU timing when reproducing elsewhere. Read inputs and emitted FASTA/GFA/confidence bodies are omitted; their hashes remain. Extraction/generation sources and frozen oracles remain where used. Public DRR016127 100k and 1M subsets are the same accession, not independent biological validation. Exact regeneration requires those subsets matching the hashes.
+
+Each final E2E panel has one warmup pair plus three measured alternating pairs. `raw.json` retains every sample; `summary.json` excludes warmup. All final E2E comparisons use the same root production lock/profile. Some initial standalone micro screens had a dependency mismatch or asymmetric inlining. `pre-root-lock`, `pre-root-lock-screen`, `initial`, `pre-refinement`, `initial-inline` and `cached-inline` retain these historical screens, not final evidence. Final 03/04 repeats use checked root-lock versions. 07's final wrappers use matched inline policy; its construction-time allocator instrumentation is not pure production timing. 05 reports insertion and class-lifecycle effects separately. Early fixture/harness failures and fixes are retained instead of rewriting the history.
+
+Own builds and timed work were serialized by a shared flock; unrelated host activity was not stopped. CPU is aggregate user+sys, wall is elapsed time, peak RSS is the macOS byte count. Capacity, requested-allocation bytes, stack-frame size and peak RSS are different metrics. Standard 100k RSS increased in all three pairs; its cause is unresolved. See `parent-memory-review.md`. Do not convert local reductions into global speed or RAM guarantees.
+
+`delivery-checks.json`, Rust/Python logs, `rust-registration-audit.json`, `cli-regression/results.json`, `frontend/result.json`, `cross-review-correctness.md`, `cross-review-methodology.md` and parent follow-up reports document verification and review. Final root tests contain 818 passing Rust tests, 292 affected release repeats, and 1,191 Python tests without skips. 08's new tests were initially not registered; corrected isolated logs prove registration before the final rejection. 02's queued child sessions were not transferable; the parent reran them and records that failure in the follow-up.
+
+The source below `01-*`…`10-*` includes frozen baselines and experiments for review; none is linked into the distributed product. Some intentionally rejected variants are included as patches. Raw patch context can contain trailing spaces representing empty context lines; preserve those verbatim rather than silently rewriting evidence. Source and prose passed separate whitespace checks.
+
+`collection.json` records copied file hashes/sizes; it omits generated README and manifest. `manifest-sha256.json` covers every file in this bundle except itself. No source changes were made after final verification.

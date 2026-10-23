@@ -1,0 +1,5 @@
+   Compiling mintx-cdbg v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-cdbg)
+   Compiling mintx-evidence v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-evidence)
+   Compiling mintx-infer v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-infer)
+   Compiling mintx-v2 v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-v2)
+    Finished `release` profile [optimized] target(s) in 29.83s

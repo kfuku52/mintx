@@ -1,0 +1,13 @@
+{
+  "recommendation": "reject",
+  "reason": "10-11% CPU lookup regression for 1.538% narrow-index allocation savings",
+  "baseline_commit": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "candidate_binary": "/tmp/mintx-perf-20261023/candidate-09/target/release/mintx-v2",
+  "binary_sha256": "719cd2fbe408b4dfd2ca82f7640d228bee66ae7bb476cbc48289d6f6a1428bf6",
+  "affected_tests_passed": 145,
+  "allowed_report_differences": [
+    "correction_index_bytes",
+    "low_k_evidence_correction_index_bytes"
+  ],
+  "no_pending_processes": true
+}

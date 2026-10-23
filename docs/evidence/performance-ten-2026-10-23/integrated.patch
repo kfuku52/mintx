@@ -1,0 +1,1755 @@
+diff --git a/crates/mintx-cdbg/src/lib.rs b/crates/mintx-cdbg/src/lib.rs
+index 609d25d..abfe983 100644
+--- a/crates/mintx-cdbg/src/lib.rs
++++ b/crates/mintx-cdbg/src/lib.rs
+@@ -107,25 +107,35 @@ impl<'a> ObservedEdgeIndex<'a> {
+     }
+ 
+     pub fn ingest(&mut self, sequence: &[u8]) {
+-        let mut previous: Option<(usize, mintx_kmer::Canonical)> = None;
++        let mut previous: Option<(usize, mintx_kmer::Canonical, Option<usize>)> = None;
+         for_each_canonical_kmer(sequence, self.k, |offset, current| {
+-            if let Some((previous_offset, previous_kmer)) = previous {
+-                if offset == previous_offset + 1 {
+-                    let source = self.lookup(previous_kmer.bits);
+-                    let target = self.lookup(current.bits);
+-                    if let (Some(source), Some(target)) = (source, target) {
+-                        let appended = mintx_kmer::encode_base(sequence[offset + self.k - 1]);
+-                        let first = mintx_kmer::encode_base(sequence[previous_offset]);
+-                        if let (Some(appended), Some(first)) = (appended, first) {
+-                            let source_orientation = usize::from(!previous_kmer.forward);
+-                            self.edges[source][source_orientation] |= 1 << appended;
+-                            let reverse_target_orientation = usize::from(current.forward);
+-                            self.edges[target][reverse_target_orientation] |= 1 << (first ^ 3);
+-                        }
++            let adjacent_previous =
++                previous.filter(|(previous_offset, _, _)| offset == previous_offset + 1);
++            // Query a run's first window only when another valid window follows.
++            // Later windows reuse this result, including a missing graph node.
++            let target = if adjacent_previous.is_some()
++                || sequence
++                    .get(offset + self.k)
++                    .and_then(|&base| mintx_kmer::encode_base(base))
++                    .is_some()
++            {
++                self.lookup(current.bits)
++            } else {
++                None
++            };
++            if let Some((previous_offset, previous_kmer, source)) = adjacent_previous {
++                if let (Some(source), Some(target)) = (source, target) {
++                    let appended = mintx_kmer::encode_base(sequence[offset + self.k - 1]);
++                    let first = mintx_kmer::encode_base(sequence[previous_offset]);
++                    if let (Some(appended), Some(first)) = (appended, first) {
++                        let source_orientation = usize::from(!previous_kmer.forward);
++                        self.edges[source][source_orientation] |= 1 << appended;
++                        let reverse_target_orientation = usize::from(current.forward);
++                        self.edges[target][reverse_target_orientation] |= 1 << (first ^ 3);
+                     }
+                 }
+             }
+-            previous = Some((offset, current));
++            previous = Some((offset, current, target));
+         });
+     }
+ 
+@@ -1729,3 +1739,6 @@ mod tests {
+ 
+ #[cfg(test)]
+ mod lookup_refinement_tests;
++
++#[cfg(test)]
++mod observed_lookup_reuse_tests;
+diff --git a/crates/mintx-cdbg/src/observed_lookup_reuse_tests.rs b/crates/mintx-cdbg/src/observed_lookup_reuse_tests.rs
+new file mode 100644
+index 0000000..a4f4113
+--- /dev/null
++++ b/crates/mintx-cdbg/src/observed_lookup_reuse_tests.rs
+@@ -0,0 +1,195 @@
++//! Compare lookup reuse with the exact pre-reuse ingestion algorithm.
++use super::*;
++
++fn frozen_ingest(index: &mut ObservedEdgeIndex<'_>, sequence: &[u8]) {
++    let mut previous: Option<(usize, mintx_kmer::Canonical)> = None;
++    for_each_canonical_kmer(sequence, index.k, |offset, current| {
++        if let Some((previous_offset, previous_kmer)) = previous {
++            if offset == previous_offset + 1 {
++                let source = index.lookup(previous_kmer.bits);
++                let target = index.lookup(current.bits);
++                if let (Some(source), Some(target)) = (source, target) {
++                    let appended = mintx_kmer::encode_base(sequence[offset + index.k - 1]);
++                    let first = mintx_kmer::encode_base(sequence[previous_offset]);
++                    if let (Some(appended), Some(first)) = (appended, first) {
++                        let source_orientation = usize::from(!previous_kmer.forward);
++                        index.edges[source][source_orientation] |= 1 << appended;
++                        let reverse_target_orientation = usize::from(current.forward);
++                        index.edges[target][reverse_target_orientation] |= 1 << (first ^ 3);
++                    }
++                }
++            }
++        }
++        previous = Some((offset, current));
++    });
++}
++
++fn random_sequence(length: usize, mut seed: u64) -> Vec<u8> {
++    (0..length)
++        .map(|_| {
++            seed ^= seed << 13;
++            seed ^= seed >> 7;
++            seed ^= seed << 17;
++            b"ACGT"[(seed >> 32) as usize & 3]
++        })
++        .collect()
++}
++
++fn graph_for(sequences: &[Vec<u8>], k: usize, stride: usize) -> BidirectedGraph {
++    let counts = sequences
++        .iter()
++        .flat_map(|sequence| sequence.windows(k))
++        .enumerate()
++        .filter(|(i, _)| i % stride == 0)
++        .map(|(_, window)| (window, 5))
++        .collect::<Vec<_>>();
++    BidirectedGraph::from_spectrum(
++        &spectrum_from_counts(&counts, k),
++        k,
++        GraphOptions::default(),
++    )
++    .unwrap()
++}
++
++fn compare_every_ingest(graph: &BidirectedGraph, sequences: &[Vec<u8>]) {
++    let mut frozen = ObservedEdgeIndex::new(graph).unwrap();
++    let mut candidate = ObservedEdgeIndex::new(graph).unwrap();
++    for sequence in sequences {
++        let mut fresh_frozen = ObservedEdgeIndex::new(graph).unwrap();
++        let mut fresh_candidate = ObservedEdgeIndex::new(graph).unwrap();
++        frozen_ingest(&mut fresh_frozen, sequence);
++        fresh_candidate.ingest(sequence);
++        assert_eq!(fresh_frozen.into_masks(), fresh_candidate.into_masks());
++        frozen_ingest(&mut frozen, sequence);
++        candidate.ingest(sequence);
++        assert_eq!(
++            frozen.edges, candidate.edges,
++            "k={} seq={sequence:?}",
++            graph.k
++        );
++        assert_eq!(frozen.memory_bytes(), candidate.memory_bytes());
++    }
++    assert_eq!(frozen.into_masks(), candidate.into_masks());
++}
++
++#[test]
++fn all_supported_k_exact_masks_gaps_orientations_and_missing_nodes() {
++    for k in 3..=63 {
++        let mut truth = (1..=4)
++            .map(|seed| random_sequence(k + 80, seed * 0x1234567))
++            .collect::<Vec<_>>();
++        if k % 2 == 0 {
++            let half = random_sequence(k / 2, 0xabc123);
++            let mut palindrome = half.clone();
++            palindrome.extend(reverse_complement_sequence(&half));
++            let mut sequence = random_sequence(k + 80, 0xdef456);
++            sequence[..k].copy_from_slice(&palindrome);
++            truth.push(sequence);
++        }
++        let mut inputs = vec![Vec::new(), vec![b'N'; k + 20], vec![b'A'; k - 1]];
++        for sequence in &truth {
++            inputs.push(sequence.clone());
++            inputs.push(reverse_complement_sequence(sequence));
++            inputs.push(sequence[..k].to_vec());
++            inputs.push(sequence[..k + 1].to_vec());
++            let mut lowercase_u = sequence.to_ascii_lowercase();
++            for base in &mut lowercase_u {
++                if *base == b't' {
++                    *base = b'u';
++                }
++            }
++            inputs.push(lowercase_u);
++            for position in [0, k - 1, k, k + 1, k + 20, sequence.len() - 1] {
++                let mut broken = sequence.clone();
++                broken[position] = b'N';
++                inputs.push(broken);
++            }
++            let mut singletons = sequence[..k].to_vec();
++            singletons.push(b'N');
++            singletons.extend_from_slice(&sequence[k..2 * k]);
++            singletons.extend_from_slice(b"!?-");
++            singletons.extend_from_slice(&sequence[..k]);
++            inputs.push(singletons);
++        }
++        // Dense and sparse tables exercise cached hits and cached misses.
++        for stride in [1, 3, 17] {
++            compare_every_ingest(&graph_for(&truth, k, stride), &inputs);
++        }
++        compare_every_ingest(&graph_for(&[], k, 1), &inputs);
++    }
++}
++
++#[test]
++fn no_edges_cross_invalid_base_or_record_boundaries() {
++    let graph = graph_for(&[b"AAAAAA".to_vec()], 3, 1);
++    let mut observed = ObservedEdgeIndex::new(&graph).unwrap();
++    for sequence in [b"AAA".as_slice(), b"AAANAAA", b"", b"AA", b"AAA!AAA"] {
++        observed.ingest(sequence);
++        assert!(observed.edges.iter().all(|mask| *mask == [0; 2]));
++    }
++    observed.ingest(b"AAAA");
++    assert!(observed.edges.iter().any(|mask| *mask != [0; 2]));
++}
++
++#[test]
++fn exhaustive_short_inputs_match_in_branching_graph_and_pruned_masks() {
++    let truth = [b"AACCGTTA".to_vec(), b"AACCATTA".to_vec()];
++    let graph = graph_for(&truth, 3, 1);
++    let mut frozen = ObservedEdgeIndex::new(&graph).unwrap();
++    let mut candidate = ObservedEdgeIndex::new(&graph).unwrap();
++    for value in 0..5_usize.pow(6) {
++        let mut value = value;
++        let sequence = (0..6)
++            .map(|_| {
++                let base = b"ACGTN"[value % 5];
++                value /= 5;
++                base
++            })
++            .collect::<Vec<_>>();
++        frozen_ingest(&mut frozen, &sequence);
++        candidate.ingest(&sequence);
++        assert_eq!(frozen.edges, candidate.edges, "{sequence:?}");
++    }
++    let frozen_masks = frozen.into_masks();
++    let candidate_masks = candidate.into_masks();
++    assert_eq!(frozen_masks, candidate_masks);
++    let mut frozen_graph = graph_for(&truth, 3, 1);
++    let mut candidate_graph = graph_for(&truth, 3, 1);
++    assert_eq!(
++        frozen_graph.retain_observed_edges(&frozen_masks),
++        candidate_graph.retain_observed_edges(&candidate_masks)
++    );
++    for (old, new) in frozen_graph.nodes.iter().zip(&candidate_graph.nodes) {
++        assert_eq!(
++            (old.bits, old.in_mask, old.out_mask),
++            (new.bits, new.in_mask, new.out_mask)
++        );
++    }
++}
++
++#[test]
++fn branched_graph_retention_matches_exact_masks_and_reverse_arcs() {
++    let truth = [b"AACCGTTA".to_vec(), b"AACCATTA".to_vec()];
++    let graph = graph_for(&truth, 3, 1);
++    let mut frozen = ObservedEdgeIndex::new(&graph).unwrap();
++    let mut candidate = ObservedEdgeIndex::new(&graph).unwrap();
++    for sequence in &truth {
++        frozen_ingest(&mut frozen, sequence);
++        candidate.ingest(sequence);
++    }
++    let frozen_masks = frozen.into_masks();
++    let candidate_masks = candidate.into_masks();
++    assert_eq!(frozen_masks, candidate_masks);
++    let mut old_graph = graph_for(&truth, 3, 1);
++    let mut new_graph = graph_for(&truth, 3, 1);
++    let old_stats = old_graph.retain_observed_edges(&frozen_masks);
++    let new_stats = new_graph.retain_observed_edges(&candidate_masks);
++    assert_eq!(old_stats, new_stats);
++    assert!(new_stats.pruned_oriented_arcs > 0);
++    for (old, new) in old_graph.nodes.iter().zip(&new_graph.nodes) {
++        assert_eq!(
++            (old.bits, old.in_mask, old.out_mask),
++            (new.bits, new.in_mask, new.out_mask)
++        );
++    }
++}
+diff --git a/crates/mintx-evidence/src/canonical_path_tests.rs b/crates/mintx-evidence/src/canonical_path_tests.rs
+new file mode 100644
+index 0000000..8679f01
+--- /dev/null
++++ b/crates/mintx-evidence/src/canonical_path_tests.rs
+@@ -0,0 +1,204 @@
++use super::*;
++
++fn reference(path: Vec<OrientedUnitig>) -> Vec<OrientedUnitig> {
++    let reverse = path.iter().rev().map(|u| u.reverse()).collect::<Vec<_>>();
++    if reverse < path {
++        reverse
++    } else {
++        path
++    }
++}
++
++fn reverse(path: &[OrientedUnitig]) -> Vec<OrientedUnitig> {
++    path.iter().rev().map(|u| u.reverse()).collect()
++}
++
++fn step(seed: &mut u64) -> u64 {
++    *seed ^= *seed << 13;
++    *seed ^= *seed >> 7;
++    *seed ^= *seed << 17;
++    *seed
++}
++
++#[test]
++fn canonical_matches_allocating_reference_for_boundaries_and_random_paths() {
++    let u = OrientedUnitig {
++        id: 0,
++        forward: false,
++    };
++    let v = OrientedUnitig {
++        id: usize::MAX,
++        forward: true,
++    };
++    let mut paths = vec![
++        vec![],
++        vec![u],
++        vec![u.reverse()],
++        vec![v],
++        vec![v.reverse()],
++        vec![u, u.reverse()],
++        vec![u, v, v.reverse(), u.reverse()],
++        vec![u; 64],
++        vec![v; 65],
++    ];
++    let mut seed = 0x1293_4567_89ab_cdef;
++    for i in 0..20_000 {
++        let len = i % 129;
++        paths.push(
++            (0..len)
++                .map(|_| {
++                    let n = step(&mut seed);
++                    OrientedUnitig {
++                        id: (n >> 1) as usize % 17,
++                        forward: n & 1 != 0,
++                    }
++                })
++                .collect(),
++        );
++    }
++    for path in paths {
++        let expected = reference(path.clone());
++        assert_eq!(canonical_path(path.clone()), expected);
++        assert_eq!(canonical_path(reverse(&path)), expected);
++        assert_eq!(canonical_path(expected.clone()), expected);
++        let mut spare = Vec::with_capacity(path.len() + 4096);
++        spare.extend_from_slice(&path);
++        assert_eq!(canonical_path(spare), expected);
++    }
++}
++
++#[derive(Default)]
++struct ReferenceGraph {
++    classes: Vec<EvidenceClass>,
++    stats: EvidenceStats,
++}
++
++impl ReferenceGraph {
++    fn class_mut(&mut self, path: Vec<OrientedUnitig>) -> &mut EvidenceClass {
++        let path = reference(path);
++        let index = if let Some(i) = self.classes.iter().position(|c| c.path == path) {
++            i
++        } else {
++            self.classes.push(EvidenceClass {
++                path,
++                ..EvidenceClass::default()
++            });
++            self.classes.len() - 1
++        };
++        &mut self.classes[index]
++    }
++    fn add(&mut self, path: Vec<OrientedUnitig>, kind: usize) {
++        if path.is_empty() {
++            if kind == 0 {
++                self.stats.unthreaded_reads += 1;
++            }
++            return;
++        }
++        match kind {
++            0 => self.stats.threaded_reads += 1,
++            1 => self.stats.threaded_long_reads += 1,
++            _ => (),
++        }
++        let class = self.class_mut(path);
++        match kind {
++            0 => class.read_support = class.read_support.saturating_add(1),
++            1 => class.long_support = class.long_support.saturating_add(1),
++            _ => class.pair_support = class.pair_support.saturating_add(1),
++        }
++    }
++    fn merge(&mut self, other: Self) {
++        for class in other.classes {
++            let target = self.class_mut(class.path);
++            target.read_support = target.read_support.saturating_add(class.read_support);
++            target.pair_support = target.pair_support.saturating_add(class.pair_support);
++            target.long_support = target.long_support.saturating_add(class.long_support);
++        }
++        self.stats.threaded_reads += other.stats.threaded_reads;
++        self.stats.unthreaded_reads += other.stats.unthreaded_reads;
++        self.stats.threaded_long_reads += other.stats.threaded_long_reads;
++    }
++    fn assert_matches(&self, actual: &EvidenceHypergraph) {
++        assert_eq!(self.classes.len(), actual.classes.len());
++        assert_eq!(self.stats, actual.stats);
++        for (index, (a, b)) in self.classes.iter().zip(&actual.classes).enumerate() {
++            assert_eq!(a.path, b.path);
++            assert_eq!(a.read_support, b.read_support);
++            assert_eq!(a.pair_support, b.pair_support);
++            assert_eq!(a.long_support, b.long_support);
++            assert_eq!(actual.class_index.get(&a.path), Some(&index));
++        }
++    }
++}
++
++#[test]
++fn canonical_preserves_evidence_class_order_support_and_merge() {
++    let mut actual = EvidenceHypergraph::default();
++    let mut expected = ReferenceGraph::default();
++    let mut seed = 0x9234_5678_abcdef12;
++    let paths: Vec<Vec<_>> = (0..512)
++        .map(|i| {
++            (0..i % 9)
++                .map(|_| {
++                    let n = step(&mut seed);
++                    OrientedUnitig {
++                        id: (n >> 1) as usize % 13,
++                        forward: n & 1 != 0,
++                    }
++                })
++                .collect()
++        })
++        .collect();
++    for shard in 0..5 {
++        let mut a = EvidenceHypergraph::default();
++        let mut e = ReferenceGraph::default();
++        for i in 0..4096 {
++            let original = &paths[(i * 17 + shard * 23) % paths.len()];
++            let path = if i % 2 == 0 {
++                original.clone()
++            } else {
++                reverse(original)
++            };
++            let kind = (i + shard) % 3;
++            e.add(path.clone(), kind);
++            match kind {
++                0 => a.add_read(path),
++                1 => a.add_long_read(path),
++                _ if !path.is_empty() => {
++                    let class = a.class_mut(path);
++                    class.pair_support = class.pair_support.saturating_add(1);
++                }
++                _ => (),
++            }
++        }
++        e.assert_matches(&a);
++        actual.merge(a);
++        expected.merge(e);
++        expected.assert_matches(&actual);
++    }
++    let path = paths.iter().find(|p| !p.is_empty()).unwrap();
++    actual.class_mut(path.clone()).read_support = u32::MAX;
++    expected.class_mut(path.clone()).read_support = u32::MAX;
++    actual.add_read(reverse(path));
++    expected.add(reverse(path), 0);
++    expected.assert_matches(&actual);
++}
++
++#[test]
++fn canonical_retained_classes_do_not_keep_spare_input_capacity() {
++    let mut evidence = EvidenceHypergraph::default();
++    for id in 0..8 {
++        for forward in [false, true] {
++            let mut path = Vec::with_capacity(4096);
++            path.push(OrientedUnitig { id, forward });
++            evidence.add_read(path);
++        }
++    }
++    assert_eq!(evidence.classes.len(), 8);
++    for class in &evidence.classes {
++        assert_eq!(class.path.capacity(), class.path.len());
++        assert_eq!(class.read_support, 2);
++    }
++    for path in evidence.class_index.keys() {
++        assert_eq!(path.capacity(), path.len());
++    }
++}
+diff --git a/crates/mintx-evidence/src/lib.rs b/crates/mintx-evidence/src/lib.rs
+index 5b9ac52..7b48e23 100644
+--- a/crates/mintx-evidence/src/lib.rs
++++ b/crates/mintx-evidence/src/lib.rs
+@@ -4,6 +4,8 @@ use std::time::Instant;
+ use mintx_cdbg::{OrientedUnitig, UnitigGraph};
+ use mintx_kmer::for_each_canonical_kmer;
+ 
++#[cfg(test)]
++mod canonical_path_tests;
+ mod thread_gaps;
+ pub use thread_gaps::{ThreadGapOptions, ThreadGapResult, ThreadGapStats};
+ 
+@@ -932,11 +934,14 @@ impl EvidenceHypergraph {
+     }
+ 
+     fn class_mut(&mut self, path: Vec<OrientedUnitig>) -> &mut EvidenceClass {
+-        let canonical = canonical_path(path);
++        let mut canonical = canonical_path(path);
+         let index = if let Some(&index) = self.class_index.get(&canonical) {
+             index
+         } else {
+             let index = self.classes.len();
++            // Paths are often grown from a short read. Compact only new classes
++            // so reversing in place does not retain their spare capacity.
++            canonical.shrink_to_fit();
+             self.class_index.insert(canonical.clone(), index);
+             self.classes.push(EvidenceClass {
+                 path: canonical,
+@@ -948,17 +953,20 @@ impl EvidenceHypergraph {
+     }
+ }
+ 
+-fn canonical_path(path: Vec<OrientedUnitig>) -> Vec<OrientedUnitig> {
+-    let reverse = path
++fn canonical_path(mut path: Vec<OrientedUnitig>) -> Vec<OrientedUnitig> {
++    if path
+         .iter()
+         .rev()
+         .map(|unitig| unitig.reverse())
+-        .collect::<Vec<_>>();
+-    if reverse < path {
+-        reverse
+-    } else {
+-        path
++        .cmp(path.iter().copied())
++        .is_lt()
++    {
++        path.reverse();
++        for unitig in &mut path {
++            *unitig = unitig.reverse();
++        }
+     }
++    path
+ }
+ 
+ #[derive(Debug)]
+@@ -1401,7 +1409,9 @@ fn unique_bridge(
+     }
+     let mut solutions = Vec::new();
+     let mut path = vec![start];
+-    let mut seen = HashSet::from([start]);
++    // Short searches already keep every visited node in path. Avoid allocating
++    // and hashing a second copy, while retaining constant-time lookup for long paths.
++    let mut seen = (max_hops > 32).then(|| HashSet::from([start]));
+     enumerate_bridges(
+         target,
+         graph,
+@@ -1424,7 +1434,7 @@ fn enumerate_bridges(
+     max_bases: usize,
+     internal_bases: usize,
+     path: &mut Vec<OrientedUnitig>,
+-    seen: &mut HashSet<OrientedUnitig>,
++    seen: &mut Option<HashSet<OrientedUnitig>>,
+     solutions: &mut Vec<Vec<OrientedUnitig>>,
+ ) {
+     if solutions.len() > 1 || path.len().saturating_sub(1) >= max_hops {
+@@ -1441,13 +1451,19 @@ fn enumerate_bridges(
+             }
+             continue;
+         }
+-        if !seen.insert(next) {
++        let already_seen = match seen {
++            Some(seen) => !seen.insert(next),
++            None => path.contains(&next),
++        };
++        if already_seen {
+             continue;
+         }
+         let next_internal_bases =
+             internal_bases.saturating_add(graph.store.unitigs[next.id].len.saturating_sub(k));
+         if next_internal_bases > max_bases {
+-            seen.remove(&next);
++            if let Some(seen) = seen {
++                seen.remove(&next);
++            }
+             continue;
+         }
+         path.push(next);
+@@ -1463,7 +1479,9 @@ fn enumerate_bridges(
+             solutions,
+         );
+         path.pop();
+-        seen.remove(&next);
++        if let Some(seen) = seen {
++            seen.remove(&next);
++        }
+     }
+ }
+ 
+@@ -1981,7 +1999,13 @@ mod tests {
+             })
+             .expect("test graph must contain a unique bridge with an internal unitig");
+         assert!(bridge.len() >= 3);
+-        assert!(unique_bridge(start, target, &graph, 3, 8, 0).is_none());
++        for max_hops in [8, 32, 33] {
++            assert_eq!(
++                unique_bridge(start, target, &graph, 3, max_hops, usize::MAX),
++                Some(bridge.clone())
++            );
++            assert!(unique_bridge(start, target, &graph, 3, max_hops, 0).is_none());
++        }
+ 
+         let left = ThreadedRead {
+             path: vec![start],
+diff --git a/crates/mintx-infer/src/contains_path_tests.rs b/crates/mintx-infer/src/contains_path_tests.rs
+new file mode 100644
+index 0000000..ea49136
+--- /dev/null
++++ b/crates/mintx-infer/src/contains_path_tests.rs
+@@ -0,0 +1,278 @@
++use super::*;
++
++// Frozen beee8d9 oracles keep comparisons independent from optimized code.
++pub(super) fn frozen_contains_path(
++    container: &[OrientedUnitig],
++    needle: &[OrientedUnitig],
++) -> bool {
++    if needle.is_empty() || needle.len() > container.len() {
++        return false;
++    }
++    if container
++        .windows(needle.len())
++        .any(|window| window == needle)
++    {
++        return true;
++    }
++    let reverse = needle
++        .iter()
++        .rev()
++        .map(|unitig| unitig.reverse())
++        .collect::<Vec<_>>();
++    container
++        .windows(reverse.len())
++        .any(|window| window == reverse)
++}
++
++fn frozen_fit_abundances(
++    transcripts: &mut [Transcript],
++    evidence: &EvidenceHypergraph,
++    iterations: usize,
++) -> usize {
++    if transcripts.is_empty() {
++        return 0;
++    }
++    let max_unitig = transcripts
++        .iter()
++        .flat_map(|transcript| transcript.path.iter().map(|unitig| unitig.id))
++        .max()
++        .unwrap_or(0);
++    let mut by_unitig = vec![Vec::<usize>::new(); max_unitig + 1];
++    for (transcript_index, transcript) in transcripts.iter().enumerate() {
++        let mut ids = transcript
++            .path
++            .iter()
++            .map(|unitig| unitig.id)
++            .collect::<Vec<_>>();
++        ids.sort_unstable();
++        ids.dedup();
++        for id in ids {
++            by_unitig[id].push(transcript_index);
++        }
++    }
++    let classes = evidence
++        .classes
++        .iter()
++        .filter_map(|class| {
++            // Containment requires every evidence unitig to occur in the
++            // transcript. Start from the rarest unitig's posting list rather
++            // than scanning every transcript for every evidence class.
++            let candidates = class
++                .path
++                .iter()
++                .filter_map(|unitig| by_unitig.get(unitig.id))
++                .min_by_key(|indices| indices.len())?;
++            let compatible = candidates
++                .iter()
++                .copied()
++                .filter(|&index| frozen_contains_path(&transcripts[index].path, &class.path))
++                .collect::<Vec<_>>();
++            (!compatible.is_empty()).then(|| (compatible, class.total_support() as f64))
++        })
++        .collect::<Vec<_>>();
++    let mut abundance = vec![1.0 / transcripts.len() as f64; transcripts.len()];
++    for _ in 0..iterations {
++        let mut next = vec![0.0; transcripts.len()];
++        for (compatible, count) in &classes {
++            let denominator = compatible
++                .iter()
++                .map(|&index| abundance[index])
++                .sum::<f64>();
++            if denominator <= f64::EPSILON {
++                continue;
++            }
++            for &index in compatible {
++                next[index] += count * abundance[index] / denominator;
++            }
++        }
++        let total = next.iter().sum::<f64>();
++        if total <= f64::EPSILON {
++            break;
++        }
++        for value in &mut next {
++            *value /= total;
++        }
++        abundance = next;
++    }
++    for (transcript, abundance) in transcripts.iter_mut().zip(abundance) {
++        transcript.abundance = abundance;
++    }
++    classes.len()
++}
++
++fn node(id: usize, forward: bool) -> OrientedUnitig {
++    OrientedUnitig { id, forward }
++}
++
++fn reverse(path: &[OrientedUnitig]) -> Vec<OrientedUnitig> {
++    path.iter().rev().map(|u| u.reverse()).collect()
++}
++
++fn random(state: &mut u64) -> u64 {
++    *state ^= *state << 13;
++    *state ^= *state >> 7;
++    *state ^= *state << 17;
++    *state
++}
++
++fn random_path(state: &mut u64, length: usize) -> Vec<OrientedUnitig> {
++    (0..length)
++        .map(|_| {
++            let value = random(state);
++            node((value % 9) as usize, value & 16 != 0)
++        })
++        .collect()
++}
++
++fn check(container: &[OrientedUnitig], needle: &[OrientedUnitig]) {
++    let expected = frozen_contains_path(container, needle);
++    assert_eq!(
++        contains_path(container, needle),
++        expected,
++        "container {container:?}, needle {needle:?}"
++    );
++    for path in [
++        CandidatePath::from(container.to_vec()),
++        CandidatePath::Wide(container.to_vec()),
++    ] {
++        assert_eq!(
++            path.contains_path(needle),
++            expected,
++            "candidate container {container:?}, needle {needle:?}"
++        );
++    }
++}
++
++#[test]
++fn containment_boundaries_orientations_repeats_and_partial_matches() {
++    let a = node(0, true);
++    let b = node(1, false);
++    let c = node(usize::MAX, true);
++    let d = node(usize::MAX / 2, false);
++    let paths = vec![
++        vec![],
++        vec![a],
++        vec![a.reverse()],
++        vec![a, b, c],
++        vec![a, b, b.reverse(), a.reverse()], // reverse palindrome
++        vec![a; 200],
++        vec![a, b, a, b, a, b],
++        vec![d, c, b, a],
++    ];
++    for container in &paths {
++        for needle in &paths {
++            check(container, needle);
++            check(container, &reverse(needle));
++        }
++        for start in 0..container.len() {
++            for end in start + 1..=container.len() {
++                check(container, &container[start..end]);
++                check(container, &reverse(&container[start..end]));
++            }
++        }
++    }
++    let mut partial = vec![a.reverse(); 127];
++    partial[0] = b;
++    check(&vec![a; 256], &partial);
++    partial[126] = d;
++    check(&vec![a; 256], &partial);
++    for position in [0, 63, 126] {
++        let mut partial = vec![a.reverse(); 127];
++        partial[position] = b;
++        check(&vec![a; 256], &partial);
++    }
++}
++
++#[test]
++fn containment_generated_cases_match_frozen_vector_oracle() {
++    let mut state = 0xc0ffee1234567;
++    for case in 0..12_000 {
++        let length = (random(&mut state) % 97) as usize;
++        let container = random_path(&mut state, length);
++        let needle_length = (random(&mut state) % 109) as usize;
++        let needle = random_path(&mut state, needle_length);
++        check(&container, &needle);
++        if !container.is_empty() {
++            let start = random(&mut state) as usize % container.len();
++            let end = start + 1 + random(&mut state) as usize % (container.len() - start);
++            let needle = &container[start..end];
++            check(&container, needle);
++            check(&container, &reverse(needle));
++            if case % 3 == 0 {
++                let mut partial = reverse(needle);
++                partial[0].id = usize::MAX;
++                check(&container, &partial);
++            }
++        }
++    }
++}
++
++fn transcript(path: Vec<OrientedUnitig>) -> Transcript {
++    Transcript {
++        path,
++        sequence: Vec::new(),
++        tier: ConfidenceTier::Discovery,
++        confidence: 0.5,
++        read_support: 0,
++        pair_support: 0,
++        long_support: 0,
++        ambiguous_transitions: 0,
++        min_ambiguous_transition_support: 0,
++        non_dominant_transitions: 0,
++        unsupported_ambiguous_transitions: 0,
++        abundance: 0.0,
++    }
++}
++
++#[test]
++fn abundance_class_counts_and_f64_bits_match_frozen_algorithm() {
++    let mut state = 0xabcdef012345;
++    for case in 0..160 {
++        let mut originals = Vec::new();
++        let mut evidence = EvidenceHypergraph::default();
++        for index in 0..24 {
++            let length = (random(&mut state) % 33) as usize;
++            let path = random_path(&mut state, length);
++            if !path.is_empty() {
++                let start = random(&mut state) as usize % path.len();
++                let end = start + 1 + random(&mut state) as usize % (path.len() - start);
++                let needle = if index % 2 == 0 {
++                    reverse(&path[start..end])
++                } else {
++                    path[start..end].to_vec()
++                };
++                for _ in 0..=index % 4 {
++                    evidence.add_read(needle.clone());
++                }
++            }
++            originals.push(transcript(path));
++        }
++        for _ in 0..48 {
++            let length = (random(&mut state) % 40) as usize;
++            evidence.add_read(random_path(&mut state, length));
++        }
++        if case % 5 == 0 {
++            originals.truncate(0);
++        }
++        if case % 7 == 0 {
++            evidence = EvidenceHypergraph::default();
++        }
++        for iterations in [0, 1, 2, 10, 100] {
++            let mut expected = originals.clone();
++            let mut actual = originals.clone();
++            assert_eq!(
++                fit_abundances(&mut actual, &evidence, iterations),
++                frozen_fit_abundances(&mut expected, &evidence, iterations)
++            );
++            let actual = actual
++                .iter()
++                .map(|x| x.abundance.to_bits())
++                .collect::<Vec<_>>();
++            let expected = expected
++                .iter()
++                .map(|x| x.abundance.to_bits())
++                .collect::<Vec<_>>();
++            assert_eq!(actual, expected, "case {case}, iterations {iterations}");
++        }
++    }
++}
+diff --git a/crates/mintx-infer/src/lib.rs b/crates/mintx-infer/src/lib.rs
+index 1c3dd11..1f52182 100644
+--- a/crates/mintx-infer/src/lib.rs
++++ b/crates/mintx-infer/src/lib.rs
+@@ -3934,6 +3934,9 @@ fn contains_path(container: &[OrientedUnitig], needle: &[OrientedUnitig]) -> boo
+     {
+         return true;
+     }
++    if needle.len() == 1 {
++        return container.contains(&needle[0].reverse());
++    }
+     let reverse = needle
+         .iter()
+         .rev()
+@@ -4208,7 +4211,7 @@ mod tests {
+                 for needle in &needles {
+                     assert_eq!(
+                         path.contains_path(needle),
+-                        contains_path(&original, needle),
++                        contains_path_tests::frozen_contains_path(&original, needle),
+                         "container {original:?}, query {needle:?}"
+                     );
+                 }
+@@ -5532,3 +5535,6 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod contains_path_tests;
+diff --git a/crates/mintx-io/src/lib.rs b/crates/mintx-io/src/lib.rs
+index d365daa..7313e95 100644
+--- a/crates/mintx-io/src/lib.rs
++++ b/crates/mintx-io/src/lib.rs
+@@ -88,11 +88,12 @@ impl Reader {
+         let id = first_token(header);
+         let mut seq = Vec::new();
+         loop {
+-            let Some(line) = self.read_line()? else {
++            if !self.read_line()? {
+                 break;
+-            };
++            }
++            let line = &self.line;
+             if line.starts_with('>') || line.starts_with('@') {
+-                self.pending_header = Some(line);
++                self.pending_header = Some(line.clone());
+                 break;
+             }
+             seq.extend_from_slice(line.trim().as_bytes());
+@@ -109,9 +110,10 @@ impl Reader {
+         let id = first_token(header);
+         let mut seq = Vec::new();
+         loop {
+-            let line = self
+-                .read_line()?
+-                .with_context(|| format!("unexpected EOF in FASTQ sequence for {id}"))?;
++            if !self.read_line()? {
++                bail!("unexpected EOF in FASTQ sequence for {id}");
++            }
++            let line = &self.line;
+             if line.starts_with('+') {
+                 break;
+             }
+@@ -123,9 +125,10 @@ impl Reader {
+ 
+         let mut qual = Vec::with_capacity(seq.len());
+         while qual.len() < seq.len() {
+-            let line = self
+-                .read_line()?
+-                .with_context(|| format!("unexpected EOF in FASTQ quality for {id}"))?;
++            if !self.read_line()? {
++                bail!("unexpected EOF in FASTQ quality for {id}");
++            }
++            let line = &self.line;
+             qual.extend_from_slice(line.as_bytes());
+         }
+         if qual.len() != seq.len() {
+@@ -148,14 +151,15 @@ impl Reader {
+             return Ok(Some(header));
+         }
+         loop {
+-            let Some(line) = self.read_line()? else {
++            if !self.read_line()? {
+                 return Ok(None);
+-            };
++            }
++            let line = &self.line;
+             if line.trim().is_empty() {
+                 continue;
+             }
+             if line.starts_with('>') || line.starts_with('@') {
+-                return Ok(Some(line));
++                return Ok(Some(line.clone()));
+             }
+             bail!(
+                 "expected FASTA/FASTQ header at line {}, got {:?}",
+@@ -165,13 +169,15 @@ impl Reader {
+         }
+     }
+ 
+-    fn read_line(&mut self) -> Result<Option<String>> {
++    fn read_line(&mut self) -> Result<bool> {
+         self.line.clear();
+         if self.input.read_line(&mut self.line)? == 0 {
+-            return Ok(None);
++            return Ok(false);
+         }
+         self.line_no += 1;
+-        Ok(Some(self.line.trim_end_matches(['\n', '\r']).to_string()))
++        let len = self.line.trim_end_matches(['\n', '\r']).len();
++        self.line.truncate(len);
++        Ok(true)
+     }
+ }
+ 
+@@ -261,4 +267,63 @@ mod tests {
+         let mut reader = reader(b"@r\nACGT\n+\n!!!\n");
+         assert!(reader.next_record().is_err());
+     }
++
++    #[test]
++    fn preserves_crlf_multiline_fastq_and_quality_whitespace() {
++        let mut reader = reader(b"\r\n@r comment\r\n acg \r\ntu\r\n+ r\r\n I\r\nI! \r\n");
++        let record = reader.next_record().unwrap().unwrap();
++        assert_eq!(record.id, "r");
++        assert_eq!(record.seq, b"ACGTT");
++        assert_eq!(record.qual.as_deref(), Some(&b" II! "[..]));
++        assert!(reader.next_record().unwrap().is_none());
++    }
++
++    #[test]
++    fn preserves_pending_headers_and_unterminated_last_line() {
++        let mut reader = reader(b"\n>one comment\r\nacg\r\n\r\ntu\r\n>two\r\n u ");
++        assert_eq!(
++            reader.next_record().unwrap().unwrap(),
++            Record {
++                id: "one".into(),
++                seq: b"ACGTT".to_vec(),
++                qual: None,
++            }
++        );
++        assert_eq!(reader.next_record().unwrap().unwrap().seq, b"T");
++        assert!(reader.next_record().unwrap().is_none());
++    }
++
++    #[test]
++    fn preserves_error_line_numbers_and_text() {
++        let mut invalid = reader(b"\n\r\ninvalid\r\n");
++        assert_eq!(
++            invalid.next_record().unwrap_err().to_string(),
++            "expected FASTA/FASTQ header at line 3, got \"invalid\""
++        );
++        let mut reader = reader(b"@r\nA\n+\n!\n\ninvalid\n");
++        reader.next_record().unwrap().unwrap();
++        assert_eq!(
++            reader.next_record().unwrap_err().to_string(),
++            "expected FASTA/FASTQ header at line 6, got \"invalid\""
++        );
++    }
++
++    #[test]
++    fn preserves_fastq_eof_and_length_errors() {
++        for (text, expected) in [
++            (&b"@r\nACG\n"[..], "unexpected EOF in FASTQ sequence for r"),
++            (&b"@r\n+\n"[..], "empty FASTQ sequence for r"),
++            (
++                &b"@r\nACG\n+\nII\n"[..],
++                "unexpected EOF in FASTQ quality for r",
++            ),
++            (
++                &b"@r\nACG\n+\nIIII\n"[..],
++                "FASTQ sequence/quality length mismatch for r: 3 != 4",
++            ),
++        ] {
++            let mut reader = reader(text);
++            assert_eq!(reader.next_record().unwrap_err().to_string(), expected);
++        }
++    }
+ }
+diff --git a/crates/mintx-kmer/src/lib.rs b/crates/mintx-kmer/src/lib.rs
+index 01bbc78..cbaebc1 100644
+--- a/crates/mintx-kmer/src/lib.rs
++++ b/crates/mintx-kmer/src/lib.rs
+@@ -278,27 +278,29 @@ pub fn correct_isolated_substitutions(
+         let mut ranked = [(0_usize, 0_u8); 3];
+         let mut ranked_len = 0;
+         for alternative in 0_u8..4 {
+-            if alternative == original {
+-                continue;
+-            }
+-            let mut score = 0_usize;
+-            for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
+-                let start = first_start + relative_start;
+-                let Some((window, reverse_window)) = *value else {
+-                    continue;
+-                };
+-                let offset = position - start;
+-                let shift = 2 * (k - 1 - offset);
+-                let substituted = (window & !(3_u128 << shift)) | ((alternative as u128) << shift);
+-                let reverse_shift = 2 * offset;
+-                let reverse_substituted = (reverse_window & !(3_u128 << reverse_shift))
+-                    | (((alternative ^ 3) as u128) << reverse_shift);
+-                score += usize::from(solid.contains(substituted.min(reverse_substituted)));
++            if alternative != original {
++                ranked[ranked_len].1 = alternative;
++                ranked_len += 1;
+             }
+-            ranked[ranked_len] = (score, alternative);
+-            ranked_len += 1;
+         }
+         debug_assert_eq!(ranked_len, ranked.len());
++        for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
++            let start = first_start + relative_start;
++            let Some((window, reverse_window)) = *value else {
++                continue;
++            };
++            let offset = position - start;
++            let shift = 2 * (k - 1 - offset);
++            let reverse_shift = 2 * offset;
++            let window = window & !(3_u128 << shift);
++            let reverse_window = reverse_window & !(3_u128 << reverse_shift);
++            for (score, alternative) in &mut ranked {
++                let substituted = window | ((*alternative as u128) << shift);
++                let reverse_substituted =
++                    reverse_window | (((*alternative ^ 3) as u128) << reverse_shift);
++                *score += usize::from(solid.contains(substituted.min(reverse_substituted)));
++            }
++        }
+         ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+         let (best_score, best_base) = ranked[0];
+         let runner_up = ranked[1].0;
+@@ -370,6 +372,48 @@ pub fn two_anchor_window_evidence(
+     (qualities, anchored, rescued)
+ }
+ 
++/// Fixed monotone queue for quality windows with k <= 63.
++/// Expire entries before insertion so the 64-slot ring always has a spare slot.
++struct WindowQualityMinima {
++    positions: [usize; 64],
++    qualities: [u8; 64],
++    head: usize,
++    tail: usize,
++}
++
++impl WindowQualityMinima {
++    fn new() -> Self {
++        Self {
++            positions: [0; 64],
++            qualities: [0; 64],
++            head: 0,
++            tail: 0,
++        }
++    }
++
++    fn clear(&mut self) {
++        self.head = 0;
++        self.tail = 0;
++    }
++
++    fn push(&mut self, position: usize, quality: u8, start: usize) -> u8 {
++        while self.head != self.tail && self.positions[self.head] < start {
++            self.head = (self.head + 1) & 63;
++        }
++        while self.head != self.tail {
++            let back = self.tail.wrapping_sub(1) & 63;
++            if self.qualities[back] < quality {
++                break;
++            }
++            self.tail = back;
++        }
++        self.positions[self.tail] = position;
++        self.qualities[self.tail] = quality;
++        self.tail = (self.tail + 1) & 63;
++        self.qualities[self.head]
++    }
++}
++
+ /// Return the minimum Phred score in every k-mer window.
+ ///
+ /// FASTQ qualities are ASCII+33, matching `ExactBucketCounter::ingest`. FASTA
+@@ -390,6 +434,24 @@ pub fn minimum_window_qualities(seq: &[u8], qual: Option<&[u8]>, k: usize) -> Re
+         return Ok(Vec::new());
+     }
+     let mut output = vec![0_u8; seq.len() - k + 1];
++    if (1..=63).contains(&k) {
++        let mut minima = WindowQualityMinima::new();
++        for (index, &base) in seq.iter().enumerate() {
++            if encode_base(base).is_none() {
++                minima.clear();
++                continue;
++            }
++            let quality = qual
++                .map(|values| values[index].saturating_sub(33).min(60))
++                .unwrap_or(40);
++            let start = index.saturating_add(1).saturating_sub(k);
++            let minimum = minima.push(index, quality, start);
++            if index + 1 >= k {
++                output[start] = minimum;
++            }
++        }
++        return Ok(output);
++    }
+     let mut minima = VecDeque::<(usize, u8)>::with_capacity(k);
+     for (index, &base) in seq.iter().enumerate() {
+         if encode_base(base).is_none() {
+@@ -2003,6 +2065,69 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn correction_matches_reference_for_wide_keys_and_randomized_boundaries() {
++        fn next(state: &mut u64) -> u64 {
++            *state ^= *state << 13;
++            *state ^= *state >> 7;
++            *state ^= *state << 17;
++            *state
++        }
++        let mut state = 0x98de_2301_abc9_1234;
++        for k in [3, 5, 21, 31, 32, 33, MAX_K] {
++            let truths = (0..16)
++                .map(|_| {
++                    (0..160)
++                        .map(|_| b"ACGT"[(next(&mut state) % 4) as usize])
++                        .collect::<Vec<_>>()
++                })
++                .collect::<Vec<_>>();
++            let borrowed = truths.iter().map(Vec::as_slice).collect::<Vec<_>>();
++            let sets = [
++                exact_set_from_sequences(k, &borrowed),
++                exact_set_from_sequences(k, &[]),
++            ];
++            for (set_index, set) in sets.iter().enumerate() {
++                for case in 0..40 {
++                    let len = match case % 10 {
++                        0 => 0,
++                        1 => k - 1,
++                        2 => k,
++                        3 => k + 1,
++                        _ => 150,
++                    };
++                    let mut sequence = truths[case % truths.len()][..len].to_vec();
++                    for _ in 0..case % 9 {
++                        if len > 0 {
++                            let position = (next(&mut state) % len as u64) as usize;
++                            sequence[position] =
++                                b"ACGTNacgtUuZ\xff"[(next(&mut state) % 13) as usize];
++                        }
++                    }
++                    for (gain, threshold) in [
++                        (0, 1),
++                        (1, 0),
++                        (1, 1),
++                        (1, 2),
++                        (2, 2),
++                        (2, k),
++                        (k, k + 1),
++                        (usize::MAX, 1),
++                        (1, usize::MAX),
++                    ] {
++                        assert_eq!(
++                            correct_isolated_substitutions(&sequence, set, gain, threshold),
++                            correct_isolated_substitutions_reference(
++                                &sequence, set, gain, threshold
++                            ),
++                            "k={k}, set={set_index}, case={case}, gain={gain}, threshold={threshold}"
++                        );
++                    }
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn correction_keeps_ambiguous_tied_alternatives_unchanged() {
+         let set = exact_set_from_sequences(3, &[b"CAA", b"GAA"]);
+@@ -2108,3 +2233,6 @@ mod tests {
+ 
+ #[cfg(test)]
+ mod single_chunk_tests;
++
++#[cfg(test)]
++mod quality_queue_tests;
+diff --git a/crates/mintx-kmer/src/quality_queue_tests.rs b/crates/mintx-kmer/src/quality_queue_tests.rs
+new file mode 100644
+index 0000000..7affefd
+--- /dev/null
++++ b/crates/mintx-kmer/src/quality_queue_tests.rs
+@@ -0,0 +1,115 @@
++use super::*;
++
++fn legacy_minimum_window_qualities(seq: &[u8], qual: Option<&[u8]>, k: usize) -> Result<Vec<u8>> {
++    if let Some(qual) = qual {
++        if qual.len() != seq.len() {
++            bail!(
++                "sequence/quality length mismatch: {} != {}",
++                seq.len(),
++                qual.len()
++            );
++        }
++    }
++    if seq.len() < k {
++        return Ok(Vec::new());
++    }
++    let mut output = vec![0_u8; seq.len() - k + 1];
++    let mut minima = VecDeque::<(usize, u8)>::with_capacity(k);
++    for (index, &base) in seq.iter().enumerate() {
++        if encode_base(base).is_none() {
++            minima.clear();
++            continue;
++        }
++        let quality = qual
++            .map(|values| values[index].saturating_sub(33).min(60))
++            .unwrap_or(40);
++        while minima.back().is_some_and(|&(_, value)| value >= quality) {
++            minima.pop_back();
++        }
++        minima.push_back((index, quality));
++        let start = index.saturating_add(1).saturating_sub(k);
++        while minima
++            .front()
++            .is_some_and(|&(position, _)| position < start)
++        {
++            minima.pop_front();
++        }
++        if index + 1 >= k {
++            output[start] = minima.front().map(|value| value.1).unwrap_or(0);
++        }
++    }
++    Ok(output)
++}
++
++fn random(state: &mut u64) -> u64 {
++    *state ^= *state << 13;
++    *state ^= *state >> 7;
++    *state ^= *state << 17;
++    *state
++}
++
++fn assert_legacy(seq: &[u8], qual: Option<&[u8]>, k: usize) {
++    assert_eq!(
++        legacy_minimum_window_qualities(seq, qual, k).map_err(|error| error.to_string()),
++        minimum_window_qualities(seq, qual, k).map_err(|error| error.to_string()),
++        "sequence length {}, k {k}",
++        seq.len()
++    );
++}
++
++#[test]
++fn minimum_quality_queue_preserves_legacy_boundaries() {
++    let mut state = 72859;
++    let alphabet = b"ACGTacgtUuNnX-";
++    for n in [0, 1, 2, 3, 26, 27, 31, 62, 63, 64, 65, 127, 150, 300, 10000] {
++        for style in 0..8 {
++            let seq: Vec<_> = (0..n)
++                .map(|i| match style {
++                    0 | 4 | 5 => b'A',
++                    1 => b'N',
++                    2 | 7 => alphabet[i % alphabet.len()],
++                    6 => b"ACGT"[(random(&mut state) % 4) as usize],
++                    _ => alphabet[(random(&mut state) % alphabet.len() as u64) as usize],
++                })
++                .collect();
++            let qual: Vec<_> = (0..n)
++                .map(|i| match style {
++                    0 => 73,
++                    1 => 0,
++                    2 => (i % 256) as u8,
++                    3 => 255,
++                    4 => 33 + (i % 61) as u8,
++                    5 => 93 - (i % 61) as u8,
++                    _ => random(&mut state) as u8,
++                })
++                .collect();
++            for k in (0..=65).chain([127, usize::MAX]) {
++                assert_legacy(&seq, None, k);
++                assert_legacy(&seq, Some(&qual), k);
++                let wrong = vec![33; n + 1];
++                assert_legacy(&seq, Some(&wrong), k);
++            }
++        }
++    }
++    // The public helper intentionally retains suffix minima after an invalid
++    // base even before k valid bases have accumulated again.
++    assert_eq!(
++        minimum_window_qualities(b"ANAAA", Some(b"II5?I"), 3).unwrap(),
++        vec![20, 20, 20]
++    );
++}
++
++#[test]
++fn minimum_quality_queue_matches_legacy_randomized() {
++    let mut state = 987651;
++    let alphabet = b"ACGTacgtUuNnX-";
++    for _ in 0..10000 {
++        let n = (random(&mut state) % 600) as usize;
++        let k = (random(&mut state) % 80) as usize;
++        let seq: Vec<_> = (0..n)
++            .map(|_| alphabet[(random(&mut state) % alphabet.len() as u64) as usize])
++            .collect();
++        let qual: Vec<_> = (0..n).map(|_| random(&mut state) as u8).collect();
++        assert_legacy(&seq, Some(&qual), k);
++    }
++}
+diff --git a/crates/mintx-v2/src/lib.rs b/crates/mintx-v2/src/lib.rs
+index a620de5..94560af 100644
+--- a/crates/mintx-v2/src/lib.rs
++++ b/crates/mintx-v2/src/lib.rs
+@@ -2631,13 +2631,48 @@ struct IndexedEnd {
+ 
+ #[derive(Debug, Default)]
+ struct TerminalEndIndex {
+-    keys: Vec<u128>,
++    keys: TerminalEndKeys,
+     ranges: Vec<(usize, usize)>,
+     ends: Vec<IndexedEnd>,
+     slots: Vec<u32>,
+     mask: usize,
+ }
+ 
++#[derive(Debug)]
++enum TerminalEndKeys {
++    Narrow(Vec<u64>),
++    Wide(Vec<u128>),
++}
++
++impl Default for TerminalEndKeys {
++    fn default() -> Self {
++        Self::Wide(Vec::new())
++    }
++}
++
++impl TerminalEndKeys {
++    fn len(&self) -> usize {
++        match self {
++            Self::Narrow(keys) => keys.len(),
++            Self::Wide(keys) => keys.len(),
++        }
++    }
++
++    fn push(&mut self, key: u128) {
++        match self {
++            Self::Narrow(keys) => keys.push(u64::try_from(key).unwrap()),
++            Self::Wide(keys) => keys.push(key),
++        }
++    }
++
++    fn bits(&self, index: usize) -> u128 {
++        match self {
++            Self::Narrow(keys) => keys[index] as u128,
++            Self::Wide(keys) => keys[index],
++        }
++    }
++}
++
+ impl TerminalEndIndex {
+     fn build(inference: &InferenceResult, k: usize) -> Self {
+         Self::build_selected(inference, k, None)
+@@ -2672,7 +2707,14 @@ impl TerminalEndIndex {
+             ));
+         }
+         raw.sort_unstable_by_key(|value| value.0);
+-        let mut index = Self::default();
++        let mut index = Self {
++            keys: if k <= 32 {
++                TerminalEndKeys::Narrow(Vec::new())
++            } else {
++                TerminalEndKeys::Wide(Vec::new())
++            },
++            ..Self::default()
++        };
+         let mut offset = 0;
+         while offset < raw.len() {
+             let key = raw[offset].0;
+@@ -2693,8 +2735,8 @@ impl TerminalEndIndex {
+         }
+         index.slots.resize(capacity, 0);
+         index.mask = capacity - 1;
+-        for (key_index, &key) in index.keys.iter().enumerate() {
+-            let mut slot = hash_terminal_bits(key) & index.mask;
++        for key_index in 0..index.keys.len() {
++            let mut slot = hash_terminal_bits(index.keys.bits(key_index)) & index.mask;
+             while index.slots[slot] != 0 {
+                 slot = (slot + 1) & index.mask;
+             }
+@@ -2704,14 +2746,30 @@ impl TerminalEndIndex {
+     }
+ 
+     fn get(&self, key: u128) -> &[IndexedEnd] {
+-        let mut slot = hash_terminal_bits(key) & self.mask;
++        match &self.keys {
++            TerminalEndKeys::Narrow(keys) => {
++                let Ok(key) = u64::try_from(key) else {
++                    return &[];
++                };
++                self.get_with_keys(keys, key)
++            }
++            TerminalEndKeys::Wide(keys) => self.get_with_keys(keys, key),
++        }
++    }
++
++    fn get_with_keys<Key: Copy + Into<u128> + PartialEq>(
++        &self,
++        keys: &[Key],
++        key: Key,
++    ) -> &[IndexedEnd] {
++        let mut slot = hash_terminal_bits(key.into()) & self.mask;
+         loop {
+             let encoded = self.slots[slot];
+             if encoded == 0 {
+                 return &[];
+             }
+             let index = encoded as usize - 1;
+-            if self.keys[index] == key {
++            if keys[index] == key {
+                 let (start, end) = self.ranges[index];
+                 return &self.ends[start..end];
+             }
+@@ -6366,6 +6424,9 @@ impl Drop for TemporaryPathGuard {
+ #[cfg(test)]
+ mod low_terminal_mask_tests;
+ 
++#[cfg(test)]
++mod terminal_end_index_tests;
++
+ #[cfg(test)]
+ mod tests {
+     use std::fs;
+diff --git a/crates/mintx-v2/src/low_terminal_mask_tests.rs b/crates/mintx-v2/src/low_terminal_mask_tests.rs
+index 659f895..7284fe8 100644
+--- a/crates/mintx-v2/src/low_terminal_mask_tests.rs
++++ b/crates/mintx-v2/src/low_terminal_mask_tests.rs
+@@ -543,7 +543,11 @@ fn extend_selected_transcript_terminals(
+ }
+ 
+ fn index_payload_bytes(index: &TerminalEndIndex) -> usize {
+-    index.keys.capacity() * std::mem::size_of::<u128>()
++    let keys_bytes = match &index.keys {
++        TerminalEndKeys::Narrow(keys) => keys.capacity() * std::mem::size_of::<u64>(),
++        TerminalEndKeys::Wide(keys) => keys.capacity() * std::mem::size_of::<u128>(),
++    };
++    keys_bytes
+         + index.ranges.capacity() * std::mem::size_of::<(usize, usize)>()
+         + index.ends.capacity() * std::mem::size_of::<IndexedEnd>()
+         + index.slots.capacity() * std::mem::size_of::<u32>()
+diff --git a/crates/mintx-v2/src/terminal_end_index_tests.rs b/crates/mintx-v2/src/terminal_end_index_tests.rs
+new file mode 100644
+index 0000000..0c2ea1e
+--- /dev/null
++++ b/crates/mintx-v2/src/terminal_end_index_tests.rs
+@@ -0,0 +1,222 @@
++use super::*;
++use mintx_cdbg::OrientedUnitig;
++
++// Frozen beee8d98e0fc83807243b20e7345155dbfc2ebc1 implementation.
++#[derive(Debug, Default)]
++struct FrozenTerminalEndIndex {
++    keys: Vec<u128>,
++    ranges: Vec<(usize, usize)>,
++    ends: Vec<IndexedEnd>,
++    slots: Vec<u32>,
++    mask: usize,
++}
++
++impl FrozenTerminalEndIndex {
++    fn build(inference: &InferenceResult, k: usize) -> Self {
++        Self::build_selected(inference, k, None)
++    }
++
++    fn build_selected(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) -> Self {
++        let targets = match selected {
++            Some(mask) => {
++                assert_eq!(mask.len(), inference.transcripts.len());
++                mask.iter().filter(|&&keep| keep).count()
++            }
++            None => inference.transcripts.len(),
++        };
++        let mut raw = Vec::<(u128, IndexedEnd)>::with_capacity(targets * 2);
++        for (transcript, value) in inference.transcripts.iter().enumerate() {
++            if selected.is_some_and(|mask| !mask[transcript]) || value.sequence.len() < k {
++                continue;
++            }
++            raw.push((
++                mintx_kmer::encode_kmer(&value.sequence[..k]).unwrap(),
++                IndexedEnd {
++                    transcript,
++                    side: EndSide::Prefix,
++                },
++            ));
++            raw.push((
++                mintx_kmer::encode_kmer(&value.sequence[value.sequence.len() - k..]).unwrap(),
++                IndexedEnd {
++                    transcript,
++                    side: EndSide::Suffix,
++                },
++            ));
++        }
++        raw.sort_unstable_by_key(|value| value.0);
++        let mut index = Self::default();
++        let mut offset = 0;
++        while offset < raw.len() {
++            let key = raw[offset].0;
++            let start = index.ends.len();
++            while offset < raw.len() && raw[offset].0 == key {
++                index.ends.push(raw[offset].1);
++                offset += 1;
++            }
++            index.keys.push(key);
++            index.ranges.push((start, index.ends.len()));
++        }
++        assert!(index.keys.len() < u32::MAX as usize);
++        let mut capacity = 8_usize;
++        while capacity.saturating_mul(7) / 10 < index.keys.len() {
++            capacity = capacity
++                .checked_mul(2)
++                .expect("terminal index is too large");
++        }
++        index.slots.resize(capacity, 0);
++        index.mask = capacity - 1;
++        for (key_index, &key) in index.keys.iter().enumerate() {
++            let mut slot = hash_terminal_bits(key) & index.mask;
++            while index.slots[slot] != 0 {
++                slot = (slot + 1) & index.mask;
++            }
++            index.slots[slot] = u32::try_from(key_index + 1).unwrap();
++        }
++        index
++    }
++
++    fn get(&self, key: u128) -> &[IndexedEnd] {
++        let mut slot = hash_terminal_bits(key) & self.mask;
++        loop {
++            let encoded = self.slots[slot];
++            if encoded == 0 {
++                return &[];
++            }
++            let index = encoded as usize - 1;
++            if self.keys[index] == key {
++                let (start, end) = self.ranges[index];
++                return &self.ends[start..end];
++            }
++            slot = (slot + 1) & self.mask;
++        }
++    }
++}
++
++fn fixture() -> InferenceResult {
++    let mut state = 711093_u64;
++    let mut sequences = vec![Vec::new(), b"AC".to_vec(), vec![b'T'; 140]];
++    for id in 0..512 {
++        let len = if id % 13 == 0 { 27 } else { 145 };
++        let sequence = (0..len)
++            .map(|_| {
++                state ^= state << 13;
++                state ^= state >> 7;
++                state ^= state << 17;
++                b"ACGT"[(state >> 20) as usize & 3]
++            })
++            .collect::<Vec<_>>();
++        sequences.push(sequence.clone());
++        if id % 7 == 0 {
++            sequences.push(sequence);
++        }
++    }
++    InferenceResult {
++        transcripts: sequences
++            .into_iter()
++            .enumerate()
++            .map(|(id, sequence)| Transcript {
++                path: vec![OrientedUnitig { id, forward: true }],
++                sequence,
++                tier: ConfidenceTier::Discovery,
++                confidence: 0.7,
++                read_support: 8,
++                pair_support: 4,
++                long_support: 3,
++                ambiguous_transitions: 2,
++                min_ambiguous_transition_support: 3,
++                non_dominant_transitions: 1,
++                unsupported_ambiguous_transitions: 0,
++                abundance: id as f64 / 100.0,
++            })
++            .collect(),
++        ..Default::default()
++    }
++}
++
++fn ends_signature(ends: &[IndexedEnd]) -> Vec<(usize, EndSide)> {
++    ends.iter().map(|end| (end.transcript, end.side)).collect()
++}
++
++fn compare(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) {
++    let actual = TerminalEndIndex::build_selected(inference, k, selected);
++    let frozen = FrozenTerminalEndIndex::build_selected(inference, k, selected);
++    assert_eq!(actual.keys.len(), frozen.keys.len(), "k={k}");
++    let actual_keys = (0..actual.keys.len())
++        .map(|index| actual.keys.bits(index))
++        .collect::<Vec<_>>();
++    assert_eq!(actual_keys, frozen.keys, "k={k}");
++    assert_eq!(actual.ranges, frozen.ranges, "k={k}");
++    assert_eq!(
++        ends_signature(&actual.ends),
++        ends_signature(&frozen.ends),
++        "k={k}"
++    );
++    assert_eq!(actual.slots, frozen.slots, "k={k}");
++    assert_eq!(actual.mask, frozen.mask, "k={k}");
++    assert_eq!(matches!(actual.keys, TerminalEndKeys::Narrow(_)), k <= 32);
++    for key in actual_keys.into_iter().chain([
++        0,
++        1,
++        u64::MAX as u128,
++        1_u128 << 64,
++        (1_u128 << 127) | 1,
++        u128::MAX,
++    ]) {
++        assert_eq!(
++            ends_signature(actual.get(key)),
++            ends_signature(frozen.get(key)),
++            "k={k}, key={key}"
++        );
++        if k <= 32 {
++            // A cast would alias this query to the stored low key.
++            assert!(actual.get(key | (1_u128 << 96)).is_empty());
++        }
++    }
++}
++
++#[test]
++fn narrow_and_wide_tables_match_frozen_keys_ranges_ends_slots_and_queries() {
++    let inference = fixture();
++    let empty = InferenceResult::default();
++    for k in [3, 27, 31, 32, 33, 63] {
++        compare(&inference, k, None);
++        compare(&empty, k, None);
++        for mask in [
++            vec![false; inference.transcripts.len()],
++            vec![true; inference.transcripts.len()],
++            (0..inference.transcripts.len())
++                .map(|i| i % 2 == 0)
++                .collect(),
++            (0..inference.transcripts.len())
++                .map(|i| i % 3 == 0)
++                .collect(),
++        ] {
++            compare(&inference, k, Some(&mask));
++        }
++    }
++}
++
++#[test]
++fn private_invalid_k_mask_and_sequence_behavior_matches_frozen() {
++    let inference = fixture();
++    for k in [0, 1, 2, 64, 65, 200] {
++        compare(&inference, k, None);
++    }
++    for k in [3, 32, 33, 63] {
++        let actual =
++            std::panic::catch_unwind(|| TerminalEndIndex::build_selected(&inference, k, Some(&[])));
++        let frozen = std::panic::catch_unwind(|| {
++            FrozenTerminalEndIndex::build_selected(&inference, k, Some(&[]))
++        });
++        assert_eq!(actual.is_err(), frozen.is_err());
++        let mut invalid = fixture();
++        invalid.transcripts[2].sequence[0] = b'N';
++        let actual = std::panic::catch_unwind(|| TerminalEndIndex::build(&invalid, k));
++        let frozen = std::panic::catch_unwind(|| FrozenTerminalEndIndex::build(&invalid, k));
++        assert_eq!(actual.is_err(), frozen.is_err());
++    }
++    let actual = std::panic::catch_unwind(|| TerminalEndIndex::default().get(0).len());
++    let frozen = std::panic::catch_unwind(|| FrozenTerminalEndIndex::default().get(0).len());
++    assert_eq!(actual.is_err(), frozen.is_err());
++}

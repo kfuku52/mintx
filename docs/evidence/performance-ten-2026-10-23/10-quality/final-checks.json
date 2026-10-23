@@ -1,0 +1,64 @@
+[
+  {
+    "log": "final-fmt.log",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all"
+    ],
+    "cwd": "/tmp/mintx-perf-20261023/candidate-10",
+    "exit_code": 0
+  },
+  {
+    "log": "final-fmt-check.log",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "cwd": "/tmp/mintx-perf-20261023/candidate-10",
+    "exit_code": 0
+  },
+  {
+    "log": "final-kmer-debug.log",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "mintx-kmer"
+    ],
+    "cwd": "/tmp/mintx-perf-20261023/candidate-10",
+    "exit_code": 0
+  },
+  {
+    "log": "final-kmer-release.log",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--release",
+      "-p",
+      "mintx-kmer"
+    ],
+    "cwd": "/tmp/mintx-perf-20261023/candidate-10",
+    "exit_code": 0
+  },
+  {
+    "log": "final-v2-release-build.log",
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "mintx-v2",
+      "--bin",
+      "mintx-v2"
+    ],
+    "cwd": "/tmp/mintx-perf-20261023/candidate-10",
+    "exit_code": 0
+  }
+]

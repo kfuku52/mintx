@@ -1,0 +1,632 @@
+[
+  {
+    "case": "k0",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.346836583,
+    "cpu": 0.34389,
+    "stdout": "baseline k0 342.591333ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.34129449999999995,
+    "cpu": 0.339083,
+    "stdout": "candidate k0 337.002708ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.34962479199999996,
+    "cpu": 0.345964,
+    "stdout": "candidate k0 345.671125ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.48494554099999987,
+    "cpu": 0.38360999999999995,
+    "stdout": "baseline k0 480.79825ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3468182499999999,
+    "cpu": 0.34421599999999986,
+    "stdout": "baseline k0 343.084667ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3470392499999999,
+    "cpu": 0.34299199999999985,
+    "stdout": "candidate k0 343.199ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3463569580000003,
+    "cpu": 0.3430219999999997,
+    "stdout": "candidate k0 342.134042ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3448619159999997,
+    "cpu": 0.34254900000000027,
+    "stdout": "baseline k0 340.751083ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.34910129099999976,
+    "cpu": 0.34543,
+    "stdout": "baseline k0 344.771333ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.36587274999999986,
+    "cpu": 0.3473600000000002,
+    "stdout": "candidate k0 355.557292ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.349187417,
+    "cpu": 0.34490299999999996,
+    "stdout": "candidate k0 344.934833ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3487216660000003,
+    "cpu": 0.3437079999999997,
+    "stdout": "baseline k0 343.558708ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.354384166,
+    "cpu": 0.3505670000000004,
+    "stdout": "baseline k0 350.160208ms 0"
+  },
+  {
+    "case": "k0",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3467549169999993,
+    "cpu": 0.34437799999999985,
+    "stdout": "candidate k0 342.66425ms 0"
+  },
+  {
+    "case": "fallback64",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8123713750000006,
+    "cpu": 0.8043779999999997,
+    "stdout": "baseline fallback64 807.711917ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.798785166,
+    "cpu": 0.7946169999999995,
+    "stdout": "candidate fallback64 794.514875ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.8095510840000006,
+    "cpu": 0.8054500000000003,
+    "stdout": "candidate fallback64 805.616709ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7987195419999988,
+    "cpu": 0.7935799999999997,
+    "stdout": "baseline fallback64 794.644458ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7884382500000005,
+    "cpu": 0.7853589999999997,
+    "stdout": "baseline fallback64 784.106375ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.7987149169999999,
+    "cpu": 0.789407,
+    "stdout": "candidate fallback64 794.600667ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.8081239580000013,
+    "cpu": 0.8030779999999995,
+    "stdout": "candidate fallback64 804.058584ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7963205000000002,
+    "cpu": 0.7920069999999991,
+    "stdout": "baseline fallback64 791.859792ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8044540419999997,
+    "cpu": 0.7953130000000012,
+    "stdout": "baseline fallback64 800.144625ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.8016153750000008,
+    "cpu": 0.7929109999999989,
+    "stdout": "candidate fallback64 797.88275ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.798546292000001,
+    "cpu": 0.7907659999999992,
+    "stdout": "candidate fallback64 794.128458ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.807156041999999,
+    "cpu": 0.7972880000000013,
+    "stdout": "baseline fallback64 802.741ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8197519170000014,
+    "cpu": 0.8126919999999989,
+    "stdout": "baseline fallback64 815.504708ms 24580000"
+  },
+  {
+    "case": "fallback64",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.8054831659999984,
+    "cpu": 0.8009280000000006,
+    "stdout": "candidate fallback64 801.299ms 24580000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8084119589999972,
+    "cpu": 0.8015940000000017,
+    "stdout": "baseline fallback127 804.478209ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.7908807079999995,
+    "cpu": 0.7876680000000016,
+    "stdout": "candidate fallback127 786.947208ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.7854613750000006,
+    "cpu": 0.7816779999999992,
+    "stdout": "candidate fallback127 781.386375ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.9551349159999987,
+    "cpu": 0.8203589999999992,
+    "stdout": "baseline fallback127 951.121959ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7746457910000011,
+    "cpu": 0.7705789999999976,
+    "stdout": "baseline fallback127 770.455625ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.7888891669999971,
+    "cpu": 0.7844430000000033,
+    "stdout": "candidate fallback127 784.850166ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.8045835409999995,
+    "cpu": 0.797759,
+    "stdout": "candidate fallback127 800.337167ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7796272080000008,
+    "cpu": 0.7740379999999968,
+    "stdout": "baseline fallback127 775.334458ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8035747919999991,
+    "cpu": 0.7964489999999992,
+    "stdout": "baseline fallback127 799.375792ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.774495709,
+    "cpu": 0.7701119999999996,
+    "stdout": "candidate fallback127 770.309791ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.7735931250000014,
+    "cpu": 0.7704180000000023,
+    "stdout": "candidate fallback127 769.318959ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7621216659999988,
+    "cpu": 0.7582120000000001,
+    "stdout": "baseline fallback127 757.8835ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7729087499999991,
+    "cpu": 0.7693169999999983,
+    "stdout": "baseline fallback127 768.858792ms 1400000"
+  },
+  {
+    "case": "fallback127",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.7753920839999999,
+    "cpu": 0.7718279999999995,
+    "stdout": "candidate fallback127 771.437625ms 1400000"
+  },
+  {
+    "case": "short",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10270704200000225,
+    "cpu": 0.10119999999999814,
+    "stdout": "baseline short 98.629125ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.1037398749999987,
+    "cpu": 0.10183200000000216,
+    "stdout": "candidate short 99.828583ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10315062500000138,
+    "cpu": 0.10128899999999795,
+    "stdout": "candidate short 99.321125ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10445800000000105,
+    "cpu": 0.1025360000000004,
+    "stdout": "baseline short 100.393334ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10311308300000022,
+    "cpu": 0.10131500000000002,
+    "stdout": "baseline short 99.236167ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.1043069999999986,
+    "cpu": 0.1024960000000015,
+    "stdout": "candidate short 100.426125ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10332066699999842,
+    "cpu": 0.10140500000000066,
+    "stdout": "candidate short 99.448542ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10460508399999924,
+    "cpu": 0.10225399999999815,
+    "stdout": "baseline short 100.216625ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.1035229159999993,
+    "cpu": 0.1014379999999995,
+    "stdout": "baseline short 99.397875ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10489120899999804,
+    "cpu": 0.10238700000000242,
+    "stdout": "candidate short 100.531334ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10395041700000007,
+    "cpu": 0.10172400000000156,
+    "stdout": "candidate short 99.177333ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.102878166,
+    "cpu": 0.10097299999999709,
+    "stdout": "baseline short 98.964042ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10287283299999928,
+    "cpu": 0.10100200000000142,
+    "stdout": "baseline short 98.777166ms 0"
+  },
+  {
+    "case": "short",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10344020899999862,
+    "cpu": 0.10103299999999649,
+    "stdout": "candidate short 99.331708ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.1035327499999994,
+    "cpu": 0.10129300000000135,
+    "stdout": "baseline empty 99.126667ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10278750000000159,
+    "cpu": 0.10065199999999788,
+    "stdout": "candidate empty 98.762833ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10389366699999769,
+    "cpu": 0.10114199999999879,
+    "stdout": "candidate empty 99.819208ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10343054200000168,
+    "cpu": 0.10120499999999877,
+    "stdout": "baseline empty 98.926375ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.1027750420000011,
+    "cpu": 0.10095700000000457,
+    "stdout": "baseline empty 98.975541ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10374066700000029,
+    "cpu": 0.10148899999999875,
+    "stdout": "candidate empty 99.527292ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10474570799999938,
+    "cpu": 0.10117899999999841,
+    "stdout": "candidate empty 99.265833ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.1036381249999998,
+    "cpu": 0.10175399999999904,
+    "stdout": "baseline empty 99.4935ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.1054276250000008,
+    "cpu": 0.10336999999999999,
+    "stdout": "baseline empty 100.810416ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.1052145830000022,
+    "cpu": 0.10290200000000041,
+    "stdout": "candidate empty 100.863333ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.10436599999999885,
+    "cpu": 0.10207799999999928,
+    "stdout": "candidate empty 100.992583ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10356512499999937,
+    "cpu": 0.10146099999999991,
+    "stdout": "baseline empty 99.825375ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 500000,
+    "wall": 0.10379370799999776,
+    "cpu": 0.1010810000000005,
+    "stdout": "baseline empty 99.829125ms 0"
+  },
+  {
+    "case": "empty",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 500000,
+    "wall": 0.1036228329999993,
+    "cpu": 0.10136299999999768,
+    "stdout": "candidate empty 99.104917ms 0"
+  }
+]

@@ -1,0 +1,70 @@
+--- a/crates/mintx-evidence/src/lib.rs
++++ b/crates/mintx-evidence/src/lib.rs
+@@ -1401,7 +1401,9 @@
+     }
+     let mut solutions = Vec::new();
+     let mut path = vec![start];
+-    let mut seen = HashSet::from([start]);
++    // Short searches already keep every visited node in path. Avoid allocating
++    // and hashing a second copy, while retaining constant-time lookup for long paths.
++    let mut seen = (max_hops > 32).then(|| HashSet::from([start]));
+     enumerate_bridges(
+         target,
+         graph,
+@@ -1424,7 +1426,7 @@
+     max_bases: usize,
+     internal_bases: usize,
+     path: &mut Vec<OrientedUnitig>,
+-    seen: &mut HashSet<OrientedUnitig>,
++    seen: &mut Option<HashSet<OrientedUnitig>>,
+     solutions: &mut Vec<Vec<OrientedUnitig>>,
+ ) {
+     if solutions.len() > 1 || path.len().saturating_sub(1) >= max_hops {
+@@ -1441,13 +1443,19 @@
+             }
+             continue;
+         }
+-        if !seen.insert(next) {
++        let already_seen = match seen {
++            Some(seen) => !seen.insert(next),
++            None => path.contains(&next),
++        };
++        if already_seen {
+             continue;
+         }
+         let next_internal_bases =
+             internal_bases.saturating_add(graph.store.unitigs[next.id].len.saturating_sub(k));
+         if next_internal_bases > max_bases {
+-            seen.remove(&next);
++            if let Some(seen) = seen {
++                seen.remove(&next);
++            }
+             continue;
+         }
+         path.push(next);
+@@ -1463,7 +1471,9 @@
+             solutions,
+         );
+         path.pop();
+-        seen.remove(&next);
++        if let Some(seen) = seen {
++            seen.remove(&next);
++        }
+     }
+ }
+ 
+@@ -1981,7 +1991,13 @@
+             })
+             .expect("test graph must contain a unique bridge with an internal unitig");
+         assert!(bridge.len() >= 3);
+-        assert!(unique_bridge(start, target, &graph, 3, 8, 0).is_none());
++        for max_hops in [8, 32, 33] {
++            assert_eq!(
++                unique_bridge(start, target, &graph, 3, max_hops, usize::MAX),
++                Some(bridge.clone())
++            );
++            assert!(unique_bridge(start, target, &graph, 3, max_hops, 0).is_none());
++        }
+ 
+         let left = ThreadedRead {
+             path: vec![start],

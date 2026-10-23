@@ -1,0 +1,10 @@
+perf: reduce v2 allocation and lookup overhead
+
+Share correction-window work, reuse Reader and observed-edge lookups,
+canonicalize evidence paths in place, and avoid small temporary allocations.
+Keep bounded bridge membership and terminal keys compact while preserving the
+long-path and wide-key behavior. Limit containment and quality changes to the
+validated cases.
+
+Validate with 818 workspace Rust tests, 292 affected release repeats, 1,191
+Python tests, CLI edge cases and paired real-input output comparisons.

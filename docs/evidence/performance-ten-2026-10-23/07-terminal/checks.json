@@ -1,0 +1,40 @@
+{
+  "status": "all checks and both benchmark rounds complete",
+  "baseline_commit": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "production_patch": "terminal-keys.patch",
+  "tests": [
+    {
+      "command": "cargo test --locked -p mintx-v2 terminal_end_index_tests --lib",
+      "passed": 2,
+      "log": "tests-initial.log"
+    },
+    {
+      "command": "cargo test --locked -p mintx-v2 --all-targets",
+      "passed": 121,
+      "log": "tests-all.log"
+    },
+    {
+      "command": "cargo build --locked --release -p mintx-v2 --bins",
+      "passed": true,
+      "log": "build-release.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "passed": true,
+      "log": "fmt.log"
+    },
+    {
+      "command": "cargo test --locked --release -p mintx-v2 terminal_end_index_tests --lib",
+      "passed": 2,
+      "log": "tests-release.log"
+    }
+  ],
+  "binary": "/tmp/mintx-perf-20261023/candidate-07/target/release/mintx-v2",
+  "binary_sha256": "a7563a7148b7572b8fad4aa285cb714c0383202e3a989fa70dd7d9dbfe8cd241",
+  "recommendation": "promising RAM candidate; parent must confirm narrow/wide pipeline equivalence and no CPU regression before adoption",
+  "micro_cases": 7,
+  "micro_measured_pairs_per_case": 7,
+  "micro_rounds": 2,
+  "production_refinements_after_initial": 0,
+  "benchmark_wrapper_refinements": 1
+}

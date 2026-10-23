@@ -1,0 +1,18 @@
+{
+  "candidate_binary": {
+    "path": "/private/tmp/mintx-perf-20261023/candidate-03/target/release/mintx-v2",
+    "sha256": "b361304cada15c858834e8963eb23dfe54b5bffe8427e063eb51acb33741b624",
+    "bytes": 2381520
+  },
+  "candidate_source": {
+    "path": "/private/tmp/mintx-perf-20261023/candidate-03/crates/mintx-io/src/lib.rs",
+    "sha256": "e56ca39cfc5531eadfa429c6ceac28f98ae42763f979b114e96d4b339add8a0d",
+    "bytes": 9617
+  },
+  "patch": {
+    "path": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/03-reader/candidate.patch",
+    "sha256": "c3de25fa6c3d7272ab1ccc537513875714543dfba6fb49aca0d11b9bb7cbbfa6",
+    "bytes": 5171
+  },
+  "patch_apply_check": 0
+}

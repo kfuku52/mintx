@@ -1,0 +1,4060 @@
+{
+  "equivalence_cases": 376064,
+  "solution_histogram": [
+    270345,
+    80853,
+    24866
+  ],
+  "rows": [
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 55895,
+      "seconds": 0.038554167,
+      "ns_per_call": 689.7605689238751
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 55895,
+      "seconds": 0.051380417,
+      "ns_per_call": 919.2310045621255
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 55895,
+      "seconds": 0.019188834,
+      "ns_per_call": 343.3014402003757
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 55895,
+      "seconds": 0.151527042,
+      "ns_per_call": 2710.9230163699795
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 55895,
+      "seconds": 0.111270792,
+      "ns_per_call": 1990.7110117184006
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 55895,
+      "seconds": 0.025925458,
+      "ns_per_call": 463.82427766347615
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 55895,
+      "seconds": 0.032541834,
+      "ns_per_call": 582.1957956883442
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 55895,
+      "seconds": 0.065490042,
+      "ns_per_call": 1171.6619017801233
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 55895,
+      "seconds": 0.121368666,
+      "ns_per_call": 2171.368923875123
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 55895,
+      "seconds": 0.031339792,
+      "ns_per_call": 560.6904374273191
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 55895,
+      "seconds": 0.045981083,
+      "ns_per_call": 822.6332051167367
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 55895,
+      "seconds": 0.024577708,
+      "ns_per_call": 439.71210305036226
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 55895,
+      "seconds": 0.298100583,
+      "ns_per_call": 5333.224492351731
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 55895,
+      "seconds": 0.038853292,
+      "ns_per_call": 695.1121209410502
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 51470,
+      "seconds": 0.024973541,
+      "ns_per_call": 485.20577035166116
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 51470,
+      "seconds": 0.012108334,
+      "ns_per_call": 235.25032057509227
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 51470,
+      "seconds": 0.113305708,
+      "ns_per_call": 2201.393199922285
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 51470,
+      "seconds": 0.045167375,
+      "ns_per_call": 877.5476005440062
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 51470,
+      "seconds": 0.180989667,
+      "ns_per_call": 3516.4108606955506
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 51470,
+      "seconds": 0.012206042,
+      "ns_per_call": 237.14866912764717
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 51470,
+      "seconds": 0.081736417,
+      "ns_per_call": 1588.0399650281718
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 51470,
+      "seconds": 0.163376333,
+      "ns_per_call": 3174.205032057509
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 51470,
+      "seconds": 0.139569167,
+      "ns_per_call": 2711.660520691665
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 51470,
+      "seconds": 0.01213575,
+      "ns_per_call": 235.7829803769186
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 51470,
+      "seconds": 0.072803375,
+      "ns_per_call": 1414.4817369341363
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 51470,
+      "seconds": 0.060117958,
+      "ns_per_call": 1168.0193899358849
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 51470,
+      "seconds": 0.067549541,
+      "ns_per_call": 1312.4060812123566
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 51470,
+      "seconds": 0.02612725,
+      "ns_per_call": 507.62094423936276
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 69953,
+      "seconds": 0.024312667,
+      "ns_per_call": 347.5571741026118
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 69953,
+      "seconds": 0.076354125,
+      "ns_per_call": 1091.5060826554973
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 69953,
+      "seconds": 0.192571875,
+      "ns_per_call": 2752.8751447400396
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 69953,
+      "seconds": 0.024308458,
+      "ns_per_call": 347.4970051320172
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 69953,
+      "seconds": 0.033727417,
+      "ns_per_call": 482.14396809286234
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 69953,
+      "seconds": 0.043296583,
+      "ns_per_call": 618.9381870684603
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 69953,
+      "seconds": 0.04637075,
+      "ns_per_call": 662.8843652166455
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 69953,
+      "seconds": 0.13419425,
+      "ns_per_call": 1918.3487484453844
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 69953,
+      "seconds": 0.02436575,
+      "ns_per_call": 348.31601217960633
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 69953,
+      "seconds": 0.081773708,
+      "ns_per_call": 1168.9807156233471
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 69953,
+      "seconds": 0.028391583,
+      "ns_per_call": 405.866553257187
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 69953,
+      "seconds": 0.086443,
+      "ns_per_call": 1235.729704229983
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 69953,
+      "seconds": 0.234486792,
+      "ns_per_call": 3352.0619844752905
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 69953,
+      "seconds": 0.053914,
+      "ns_per_call": 770.7174817377382
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 12617,
+      "seconds": 0.005586417,
+      "ns_per_call": 442.7690417690418
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 12617,
+      "seconds": 0.002749958,
+      "ns_per_call": 217.9565665372117
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 12617,
+      "seconds": 0.002748166,
+      "ns_per_call": 217.8145359435682
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 12617,
+      "seconds": 0.005596958,
+      "ns_per_call": 443.6045018625664
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 12617,
+      "seconds": 0.047340416,
+      "ns_per_call": 3752.1134976618846
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 12617,
+      "seconds": 0.003494917,
+      "ns_per_call": 277.00063406515017
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 12617,
+      "seconds": 0.003785792,
+      "ns_per_call": 300.0548466354918
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 12617,
+      "seconds": 0.005797792,
+      "ns_per_call": 459.5222319093287
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 12617,
+      "seconds": 0.017708458,
+      "ns_per_call": 1403.5395101846714
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 12617,
+      "seconds": 0.002911375,
+      "ns_per_call": 230.7501783308235
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 12617,
+      "seconds": 0.002884083,
+      "ns_per_call": 228.58706507093603
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 12617,
+      "seconds": 0.009061166,
+      "ns_per_call": 718.1711975905524
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 12617,
+      "seconds": 0.00558025,
+      "ns_per_call": 442.28025679638586
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 12617,
+      "seconds": 0.006369625,
+      "ns_per_call": 504.8446540382024
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 32853,
+      "seconds": 0.12365425,
+      "ns_per_call": 3763.8647916476425
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 32853,
+      "seconds": 0.082040334,
+      "ns_per_call": 2497.1945941009953
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 32853,
+      "seconds": 0.0368835,
+      "ns_per_call": 1122.6828600127842
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 32853,
+      "seconds": 0.034813042,
+      "ns_per_call": 1059.660974644629
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 32853,
+      "seconds": 0.103742334,
+      "ns_per_call": 3157.7735366633183
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 32853,
+      "seconds": 0.010081667,
+      "ns_per_call": 306.8720360393267
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 32853,
+      "seconds": 0.010138833,
+      "ns_per_call": 308.61209022007125
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 32853,
+      "seconds": 0.296482167,
+      "ns_per_call": 9024.50817276961
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 32853,
+      "seconds": 0.036006166,
+      "ns_per_call": 1095.9780233159834
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 32853,
+      "seconds": 0.04461575,
+      "ns_per_call": 1358.041883541838
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 32853,
+      "seconds": 0.029207583,
+      "ns_per_call": 889.0385352935805
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 32853,
+      "seconds": 0.108709292,
+      "ns_per_call": 3308.9608863726294
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 32853,
+      "seconds": 0.083206416,
+      "ns_per_call": 2532.688521596201
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 32853,
+      "seconds": 0.021684084,
+      "ns_per_call": 660.033604237056
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 30094,
+      "seconds": 0.069659625,
+      "ns_per_call": 2314.7346647172194
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 30094,
+      "seconds": 0.01610975,
+      "ns_per_call": 535.3143483750914
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 30094,
+      "seconds": 0.062823166,
+      "ns_per_call": 2087.5644979065596
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 30094,
+      "seconds": 0.085510417,
+      "ns_per_call": 2841.444042001728
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 30094,
+      "seconds": 0.071977333,
+      "ns_per_call": 2391.7502824483286
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 30094,
+      "seconds": 0.010542542,
+      "ns_per_call": 350.3203960922443
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 30094,
+      "seconds": 0.009896833,
+      "ns_per_call": 328.86399282248954
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 30094,
+      "seconds": 0.024859708,
+      "ns_per_call": 826.06858510002
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 30094,
+      "seconds": 0.089882083,
+      "ns_per_call": 2986.71107197448
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 30094,
+      "seconds": 0.061302542,
+      "ns_per_call": 2037.035355884894
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 30094,
+      "seconds": 0.010020291,
+      "ns_per_call": 332.9664052635077
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 30094,
+      "seconds": 0.075341042,
+      "ns_per_call": 2503.523692430385
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 30094,
+      "seconds": 0.025067334,
+      "ns_per_call": 832.9678341197581
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 30094,
+      "seconds": 0.09296725,
+      "ns_per_call": 3089.228749916927
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 39394,
+      "seconds": 0.061267667,
+      "ns_per_call": 1555.253769609585
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 39394,
+      "seconds": 0.011216,
+      "ns_per_call": 284.71340813321825
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 39394,
+      "seconds": 0.015553709,
+      "ns_per_call": 394.82431334721025
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 39394,
+      "seconds": 0.051147125,
+      "ns_per_call": 1298.3480986952327
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 39394,
+      "seconds": 0.08285825,
+      "ns_per_call": 2103.3215718129663
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 39394,
+      "seconds": 0.008172042,
+      "ns_per_call": 207.44382393257854
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 39394,
+      "seconds": 0.019078542,
+      "ns_per_call": 484.300705691222
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 39394,
+      "seconds": 0.049744333,
+      "ns_per_call": 1262.738818094126
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 39394,
+      "seconds": 0.04233925,
+      "ns_per_call": 1074.7639234401179
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 39394,
+      "seconds": 0.013645292,
+      "ns_per_call": 346.3799563385287
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 39394,
+      "seconds": 0.007832208,
+      "ns_per_call": 198.81728181956643
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 39394,
+      "seconds": 0.032598333,
+      "ns_per_call": 827.494872315581
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 39394,
+      "seconds": 0.042735375,
+      "ns_per_call": 1084.819388739402
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 39394,
+      "seconds": 0.022700833,
+      "ns_per_call": 576.2510280753414
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 64194,
+      "seconds": 0.044034,
+      "ns_per_call": 685.9519581269277
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 64194,
+      "seconds": 0.026094542,
+      "ns_per_call": 406.49503068822634
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 64194,
+      "seconds": 0.016259375,
+      "ns_per_call": 253.28496432688414
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 64194,
+      "seconds": 0.049816875,
+      "ns_per_call": 776.0363118048416
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 64194,
+      "seconds": 0.026556958,
+      "ns_per_call": 413.6984453375705
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 64194,
+      "seconds": 0.008100209,
+      "ns_per_call": 126.18327257999191
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 64194,
+      "seconds": 0.008123208,
+      "ns_per_call": 126.54154593887279
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 64194,
+      "seconds": 0.025063417,
+      "ns_per_call": 390.4323924354301
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 64194,
+      "seconds": 0.025037375,
+      "ns_per_call": 390.026715892451
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 64194,
+      "seconds": 0.008088541,
+      "ns_per_call": 126.00151104464591
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 64194,
+      "seconds": 0.00808,
+      "ns_per_call": 125.86846122690594
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 64194,
+      "seconds": 0.0346935,
+      "ns_per_call": 540.4477053930274
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 64194,
+      "seconds": 0.037094791,
+      "ns_per_call": 577.8544879583761
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 64194,
+      "seconds": 0.011698584,
+      "ns_per_call": 182.23796616506215
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 18278,
+      "seconds": 0.064185125,
+      "ns_per_call": 3511.605482000218
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 18278,
+      "seconds": 0.039271791,
+      "ns_per_call": 2148.582503556188
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 18278,
+      "seconds": 0.0450965,
+      "ns_per_call": 2467.255717255717
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 18278,
+      "seconds": 0.18135525,
+      "ns_per_call": 9922.051099682678
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 18278,
+      "seconds": 0.078827,
+      "ns_per_call": 4312.670970565708
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 18278,
+      "seconds": 0.013077125,
+      "ns_per_call": 715.4571069044754
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 18278,
+      "seconds": 0.049096917,
+      "ns_per_call": 2686.1208556734873
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 18278,
+      "seconds": 0.101653125,
+      "ns_per_call": 5561.501531896269
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 18278,
+      "seconds": 0.04740725,
+      "ns_per_call": 2593.678192362403
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 18278,
+      "seconds": 0.00794225,
+      "ns_per_call": 434.5251121566911
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 18278,
+      "seconds": 0.037624167,
+      "ns_per_call": 2058.440037203195
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 18278,
+      "seconds": 0.03643175,
+      "ns_per_call": 1993.2022103074735
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 18278,
+      "seconds": 0.220017333,
+      "ns_per_call": 12037.27612430244
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 18278,
+      "seconds": 0.023345042,
+      "ns_per_call": 1277.2208119050224
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 2330,
+      "seconds": 0.005146959,
+      "ns_per_call": 2208.995278969957
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 2330,
+      "seconds": 0.001169208,
+      "ns_per_call": 501.806008583691
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 2330,
+      "seconds": 0.001419875,
+      "ns_per_call": 609.3884120171674
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 2330,
+      "seconds": 0.005192917,
+      "ns_per_call": 2228.71974248927
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 2330,
+      "seconds": 0.005696542,
+      "ns_per_call": 2444.8678111587983
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 2330,
+      "seconds": 0.001762458,
+      "ns_per_call": 756.4197424892703
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 2330,
+      "seconds": 0.002549084,
+      "ns_per_call": 1094.0274678111589
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 2330,
+      "seconds": 0.006855625,
+      "ns_per_call": 2942.3283261802576
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 2330,
+      "seconds": 0.004890542,
+      "ns_per_call": 2098.9450643776822
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 2330,
+      "seconds": 0.002412917,
+      "ns_per_call": 1035.58669527897
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 2330,
+      "seconds": 0.001174167,
+      "ns_per_call": 503.93433476394847
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 2330,
+      "seconds": 0.003490833,
+      "ns_per_call": 1498.2115879828327
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 2330,
+      "seconds": 0.003489042,
+      "ns_per_call": 1497.4429184549356
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 2330,
+      "seconds": 0.001174791,
+      "ns_per_call": 504.2021459227468
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1161,
+      "seconds": 0.005459917,
+      "ns_per_call": 4702.770887166236
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1161,
+      "seconds": 0.00038575,
+      "ns_per_call": 332.2566752799311
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1161,
+      "seconds": 0.000384084,
+      "ns_per_call": 330.8217054263566
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1161,
+      "seconds": 0.001400792,
+      "ns_per_call": 1206.5391903531438
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1161,
+      "seconds": 0.001413458,
+      "ns_per_call": 1217.448751076658
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1161,
+      "seconds": 0.000386375,
+      "ns_per_call": 332.7950043066322
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1161,
+      "seconds": 0.000385542,
+      "ns_per_call": 332.07751937984494
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1161,
+      "seconds": 0.001409084,
+      "ns_per_call": 1213.6813092161929
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1161,
+      "seconds": 0.001474125,
+      "ns_per_call": 1269.702842377261
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1161,
+      "seconds": 0.000403125,
+      "ns_per_call": 347.22222222222223
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1161,
+      "seconds": 0.000424917,
+      "ns_per_call": 365.9922480620155
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1161,
+      "seconds": 0.014440459,
+      "ns_per_call": 12437.94918173988
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1161,
+      "seconds": 0.02847425,
+      "ns_per_call": 24525.624461670974
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1161,
+      "seconds": 0.006903541,
+      "ns_per_call": 5946.20241171404
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 65285,
+      "seconds": 0.052215125,
+      "ns_per_call": 799.8027877766715
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 65285,
+      "seconds": 0.008196583,
+      "ns_per_call": 125.55078501952976
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 65285,
+      "seconds": 0.008204459,
+      "ns_per_call": 125.67142528911697
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 65285,
+      "seconds": 0.025124209,
+      "ns_per_call": 384.83892165122154
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 65285,
+      "seconds": 0.080731458,
+      "ns_per_call": 1236.6004135712644
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 65285,
+      "seconds": 0.0260455,
+      "ns_per_call": 398.9507543846213
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 65285,
+      "seconds": 0.008199,
+      "ns_per_call": 125.58780730642567
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 65285,
+      "seconds": 0.025195417,
+      "ns_per_call": 385.9296469326798
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 65285,
+      "seconds": 0.025151041,
+      "ns_per_call": 385.2499195833652
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 65285,
+      "seconds": 0.008275125,
+      "ns_per_call": 126.75384851037757
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 65285,
+      "seconds": 0.008202542,
+      "ns_per_call": 125.64206172934058
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 65285,
+      "seconds": 0.129935125,
+      "ns_per_call": 1990.2753312399482
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 65285,
+      "seconds": 0.089913584,
+      "ns_per_call": 1377.247208393965
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 65285,
+      "seconds": 0.110138834,
+      "ns_per_call": 1687.0465497434327
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 2526,
+      "seconds": 0.069038375,
+      "ns_per_call": 27331.106492478226
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 2526,
+      "seconds": 0.006138458,
+      "ns_per_call": 2430.1100554235945
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 2526,
+      "seconds": 0.001987375,
+      "ns_per_call": 786.7676167854315
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 2526,
+      "seconds": 0.010392292,
+      "ns_per_call": 4114.129849564529
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 2526,
+      "seconds": 0.006210542,
+      "ns_per_call": 2458.6468725257323
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 2526,
+      "seconds": 0.026424,
+      "ns_per_call": 10460.807600950118
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 2526,
+      "seconds": 0.010498875,
+      "ns_per_call": 4156.324228028504
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 2526,
+      "seconds": 0.014995292,
+      "ns_per_call": 5936.378463974664
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 2526,
+      "seconds": 0.034761584,
+      "ns_per_call": 13761.513855898655
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 2526,
+      "seconds": 0.003803542,
+      "ns_per_call": 1505.756927949327
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 2526,
+      "seconds": 0.003720416,
+      "ns_per_call": 1472.848772763262
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 2526,
+      "seconds": 0.00641275,
+      "ns_per_call": 2538.697545526524
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 2526,
+      "seconds": 0.006188833,
+      "ns_per_call": 2450.0526524148854
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 2526,
+      "seconds": 0.0020085,
+      "ns_per_call": 795.1306413301662
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 8733,
+      "seconds": 0.092571167,
+      "ns_per_call": 10600.156532692088
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 8733,
+      "seconds": 0.023587041,
+      "ns_per_call": 2700.9093095156304
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 8733,
+      "seconds": 0.030231291,
+      "ns_per_call": 3461.7303332188253
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 8733,
+      "seconds": 0.026060542,
+      "ns_per_call": 2984.145425397916
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 8733,
+      "seconds": 0.07169775,
+      "ns_per_call": 8209.979388526279
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 8733,
+      "seconds": 0.043818125,
+      "ns_per_call": 5017.534066185733
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 8733,
+      "seconds": 0.0198405,
+      "ns_per_call": 2271.899690827894
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 8733,
+      "seconds": 0.055790042,
+      "ns_per_call": 6388.416580785526
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 8733,
+      "seconds": 0.0953445,
+      "ns_per_call": 10917.725867399518
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 8733,
+      "seconds": 0.008850625,
+      "ns_per_call": 1013.4690255353257
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 8733,
+      "seconds": 0.008835917,
+      "ns_per_call": 1011.7848391159968
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 8733,
+      "seconds": 0.07412575,
+      "ns_per_call": 8488.005267376617
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 8733,
+      "seconds": 0.024725,
+      "ns_per_call": 2831.2149318676284
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 8733,
+      "seconds": 0.008768208,
+      "ns_per_call": 1004.0316042597045
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 10667,
+      "seconds": 0.092958958,
+      "ns_per_call": 8714.629980313115
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 10667,
+      "seconds": 0.031406084,
+      "ns_per_call": 2944.2283678635044
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 10667,
+      "seconds": 0.012487625,
+      "ns_per_call": 1170.6782600543734
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 10667,
+      "seconds": 0.025314125,
+      "ns_per_call": 2373.125058591919
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 10667,
+      "seconds": 0.07697125,
+      "ns_per_call": 7215.829192837724
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 10667,
+      "seconds": 0.0353525,
+      "ns_per_call": 3314.193306459173
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 10667,
+      "seconds": 0.0073745,
+      "ns_per_call": 691.3377706946658
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 10667,
+      "seconds": 0.097083708,
+      "ns_per_call": 9101.31320896222
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 10667,
+      "seconds": 0.240747458,
+      "ns_per_call": 22569.36889472204
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 10667,
+      "seconds": 0.007583833,
+      "ns_per_call": 710.9621261835567
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 10667,
+      "seconds": 0.009558167,
+      "ns_per_call": 896.0501546826662
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 10667,
+      "seconds": 0.102032042,
+      "ns_per_call": 9565.205024842973
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 10667,
+      "seconds": 0.084471666,
+      "ns_per_call": 7918.971219649386
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 10667,
+      "seconds": 0.007183917,
+      "ns_per_call": 673.4711727758507
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 65167,
+      "seconds": 0.033802584,
+      "ns_per_call": 518.7070756671321
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 65167,
+      "seconds": 0.073209208,
+      "ns_per_call": 1123.4092101830681
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 65167,
+      "seconds": 0.01095325,
+      "ns_per_call": 168.07970291712064
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 65167,
+      "seconds": 0.025324166,
+      "ns_per_call": 388.6041401322755
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 65167,
+      "seconds": 0.260116584,
+      "ns_per_call": 3991.53841668329
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 65167,
+      "seconds": 0.048356833,
+      "ns_per_call": 742.0447926097564
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 65167,
+      "seconds": 0.039233958,
+      "ns_per_call": 602.0525419307318
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 65167,
+      "seconds": 0.093118083,
+      "ns_per_call": 1428.914680743321
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 65167,
+      "seconds": 0.059251458,
+      "ns_per_call": 909.2248837601853
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 65167,
+      "seconds": 0.050678542,
+      "ns_per_call": 777.671858455967
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 65167,
+      "seconds": 0.008298,
+      "ns_per_call": 127.33438703638345
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 65167,
+      "seconds": 0.025254917,
+      "ns_per_call": 387.5415010664907
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 65167,
+      "seconds": 0.149780958,
+      "ns_per_call": 2298.4172664078446
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 65167,
+      "seconds": 0.013765083,
+      "ns_per_call": 211.22781469148495
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 2271,
+      "seconds": 0.036514291,
+      "ns_per_call": 16078.507705856451
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 2271,
+      "seconds": 0.063885833,
+      "ns_per_call": 28131.14619110524
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 2271,
+      "seconds": 0.006224958,
+      "ns_per_call": 2741.0647291941877
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 2271,
+      "seconds": 0.073994625,
+      "ns_per_call": 32582.397622192868
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 2271,
+      "seconds": 0.039255166,
+      "ns_per_call": 17285.40995156319
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 2271,
+      "seconds": 0.004901083,
+      "ns_per_call": 2158.1166886833994
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 2271,
+      "seconds": 0.004939084,
+      "ns_per_call": 2174.849845882871
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 2271,
+      "seconds": 0.010493375,
+      "ns_per_call": 4620.596653456627
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 2271,
+      "seconds": 0.157692875,
+      "ns_per_call": 69437.63760457948
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 2271,
+      "seconds": 0.013109584,
+      "ns_per_call": 5772.604139145751
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 2271,
+      "seconds": 0.011322,
+      "ns_per_call": 4985.468956406869
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 2271,
+      "seconds": 0.025950208,
+      "ns_per_call": 11426.775869660942
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 2271,
+      "seconds": 0.027371083,
+      "ns_per_call": 12052.436371642449
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 2271,
+      "seconds": 0.011992666,
+      "ns_per_call": 5280.786437692646
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 515,
+      "seconds": 0.007477542,
+      "ns_per_call": 14519.499029126213
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 515,
+      "seconds": 0.01224625,
+      "ns_per_call": 23779.126213592233
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 515,
+      "seconds": 0.008502292,
+      "ns_per_call": 16509.304854368933
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 515,
+      "seconds": 0.002778042,
+      "ns_per_call": 5394.2563106796115
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 515,
+      "seconds": 0.002808208,
+      "ns_per_call": 5452.831067961165
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 515,
+      "seconds": 0.00166475,
+      "ns_per_call": 3232.5242718446602
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 515,
+      "seconds": 0.001633125,
+      "ns_per_call": 3171.116504854369
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 515,
+      "seconds": 0.009264041,
+      "ns_per_call": 17988.429126213592
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 515,
+      "seconds": 0.002769625,
+      "ns_per_call": 5377.9126213592235
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 515,
+      "seconds": 0.013782583,
+      "ns_per_call": 26762.29708737864
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 515,
+      "seconds": 0.017160333,
+      "ns_per_call": 33321.03495145631
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 515,
+      "seconds": 0.008258125,
+      "ns_per_call": 16035.194174757282
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 515,
+      "seconds": 0.009551334,
+      "ns_per_call": 18546.279611650487
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 515,
+      "seconds": 0.002712042,
+      "ns_per_call": 5266.1009708737865
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 3654,
+      "seconds": 0.087196208,
+      "ns_per_call": 23863.2205801861
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 3654,
+      "seconds": 0.02193025,
+      "ns_per_call": 6001.710454296661
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 3654,
+      "seconds": 0.013170667,
+      "ns_per_call": 3604.451833607006
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 3654,
+      "seconds": 0.033805166,
+      "ns_per_call": 9251.550629447182
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 3654,
+      "seconds": 0.032646834,
+      "ns_per_call": 8934.546798029556
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 3654,
+      "seconds": 0.014349542,
+      "ns_per_call": 3927.0777230432404
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 3654,
+      "seconds": 0.014573458,
+      "ns_per_call": 3988.3574165298305
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 3654,
+      "seconds": 0.175313917,
+      "ns_per_call": 47978.63081554461
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 3654,
+      "seconds": 0.10495275,
+      "ns_per_call": 28722.701149425287
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 3654,
+      "seconds": 0.0316375,
+      "ns_per_call": 8658.31964969896
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 3654,
+      "seconds": 0.007669583,
+      "ns_per_call": 2098.955391351943
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 3654,
+      "seconds": 0.018572833,
+      "ns_per_call": 5082.877120963328
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 3654,
+      "seconds": 0.019301916,
+      "ns_per_call": 5282.407224958949
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 3654,
+      "seconds": 0.008450125,
+      "ns_per_call": 2312.5684181718666
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 63980,
+      "seconds": 0.12254925,
+      "ns_per_call": 1915.4306033135356
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 63980,
+      "seconds": 0.072600125,
+      "ns_per_call": 1134.7315567364801
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 63980,
+      "seconds": 0.008186292,
+      "ns_per_call": 127.95079712410127
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 63980,
+      "seconds": 0.080352375,
+      "ns_per_call": 1255.8983276023757
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 63980,
+      "seconds": 0.1649445,
+      "ns_per_call": 2578.0634573304155
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 63980,
+      "seconds": 0.008153375,
+      "ns_per_call": 127.43630822131915
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 63980,
+      "seconds": 0.008140917,
+      "ns_per_call": 127.24159112222569
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 63980,
+      "seconds": 0.172029875,
+      "ns_per_call": 2688.807049077837
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 63980,
+      "seconds": 0.128870125,
+      "ns_per_call": 2014.2251484839012
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 63980,
+      "seconds": 0.008214833,
+      "ns_per_call": 128.39688965301656
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 63980,
+      "seconds": 0.008182166,
+      "ns_per_call": 127.88630822131915
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 63980,
+      "seconds": 0.161450666,
+      "ns_per_call": 2523.4552360112534
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 63980,
+      "seconds": 0.094057208,
+      "ns_per_call": 1470.103282275711
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 63980,
+      "seconds": 0.049921917,
+      "ns_per_call": 780.2737886839637
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1679,
+      "seconds": 0.045521666,
+      "ns_per_call": 27112.368076235856
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1679,
+      "seconds": 0.016564791,
+      "ns_per_call": 9865.867182846932
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1679,
+      "seconds": 0.028789333,
+      "ns_per_call": 17146.714115544968
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1679,
+      "seconds": 0.015327334,
+      "ns_per_call": 9128.846932698034
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1679,
+      "seconds": 0.033397125,
+      "ns_per_call": 19891.081000595594
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1679,
+      "seconds": 0.010086541,
+      "ns_per_call": 6007.469326980346
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1679,
+      "seconds": 0.075857917,
+      "ns_per_call": 45180.41512805241
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1679,
+      "seconds": 0.019752042,
+      "ns_per_call": 11764.17033948779
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1679,
+      "seconds": 0.032899958,
+      "ns_per_call": 19594.972007147113
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1679,
+      "seconds": 0.023057542,
+      "ns_per_call": 13732.901727218583
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1679,
+      "seconds": 0.027743666,
+      "ns_per_call": 16523.922572960095
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1679,
+      "seconds": 0.029865,
+      "ns_per_call": 17787.373436569385
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1679,
+      "seconds": 0.052464958,
+      "ns_per_call": 31247.74151280524
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1679,
+      "seconds": 0.043603541,
+      "ns_per_call": 25969.946992257297
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 512,
+      "seconds": 0.205843375,
+      "ns_per_call": 402037.841796875
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 512,
+      "seconds": 0.019538166,
+      "ns_per_call": 38160.48046875
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 512,
+      "seconds": 0.005318917,
+      "ns_per_call": 10388.509765625
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 512,
+      "seconds": 0.005412125,
+      "ns_per_call": 10570.556640625
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 512,
+      "seconds": 0.00538075,
+      "ns_per_call": 10509.27734375
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 512,
+      "seconds": 0.00536425,
+      "ns_per_call": 10477.05078125
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 512,
+      "seconds": 0.005369,
+      "ns_per_call": 10486.328125
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 512,
+      "seconds": 0.005436833,
+      "ns_per_call": 10618.814453125
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 512,
+      "seconds": 0.005431792,
+      "ns_per_call": 10608.96875
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 512,
+      "seconds": 0.005342167,
+      "ns_per_call": 10433.919921875
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 512,
+      "seconds": 0.005348208,
+      "ns_per_call": 10445.71875
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 512,
+      "seconds": 0.121020583,
+      "ns_per_call": 236368.326171875
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 512,
+      "seconds": 0.005584083,
+      "ns_per_call": 10906.412109375
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 512,
+      "seconds": 0.009456375,
+      "ns_per_call": 18469.482421875
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1657,
+      "seconds": 0.026235417,
+      "ns_per_call": 15833.082076041039
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1657,
+      "seconds": 0.015184375,
+      "ns_per_call": 9163.774894387447
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1657,
+      "seconds": 0.028724667,
+      "ns_per_call": 17335.3452021726
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1657,
+      "seconds": 0.029698333,
+      "ns_per_call": 17922.952926976464
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1657,
+      "seconds": 0.01632325,
+      "ns_per_call": 9851.086300543151
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1657,
+      "seconds": 0.0107045,
+      "ns_per_call": 6460.16898008449
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1657,
+      "seconds": 0.009894375,
+      "ns_per_call": 5971.258298129149
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1657,
+      "seconds": 0.09663675,
+      "ns_per_call": 58320.30778515389
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1657,
+      "seconds": 0.019997792,
+      "ns_per_call": 12068.673506336752
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1657,
+      "seconds": 0.010177333,
+      "ns_per_call": 6142.023536511768
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1657,
+      "seconds": 0.036375167,
+      "ns_per_call": 21952.42426071213
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1657,
+      "seconds": 0.024288,
+      "ns_per_call": 14657.815328907664
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1657,
+      "seconds": 0.014879125,
+      "ns_per_call": 8979.556427278214
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1657,
+      "seconds": 0.009883792,
+      "ns_per_call": 5964.871454435727
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 63431,
+      "seconds": 0.159939666,
+      "ns_per_call": 2521.4747678579874
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 63431,
+      "seconds": 0.008300917,
+      "ns_per_call": 130.86530245463575
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 63431,
+      "seconds": 0.017765708,
+      "ns_per_call": 280.0792672352635
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 63431,
+      "seconds": 0.088471792,
+      "ns_per_call": 1394.7721461115227
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 63431,
+      "seconds": 0.073666625,
+      "ns_per_call": 1161.3662877772697
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 63431,
+      "seconds": 0.019104959,
+      "ns_per_call": 301.1927764027053
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 63431,
+      "seconds": 0.011784625,
+      "ns_per_call": 185.7865239393987
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 63431,
+      "seconds": 0.080264084,
+      "ns_per_call": 1265.3762986552317
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 63431,
+      "seconds": 0.132018833,
+      "ns_per_call": 2081.2983083981017
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 63431,
+      "seconds": 0.021602333,
+      "ns_per_call": 340.564282448645
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 63431,
+      "seconds": 0.022815,
+      "ns_per_call": 359.68217433116297
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 63431,
+      "seconds": 0.102253667,
+      "ns_per_call": 1612.045640144409
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 63431,
+      "seconds": 0.092600208,
+      "ns_per_call": 1459.8572937522663
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 63431,
+      "seconds": 0.0181285,
+      "ns_per_call": 285.79874194006084
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 143,
+      "seconds": 0.024585417,
+      "ns_per_call": 171925.993006993
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 143,
+      "seconds": 0.009175417,
+      "ns_per_call": 64163.755244755244
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 143,
+      "seconds": 0.003298792,
+      "ns_per_call": 23068.475524475525
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 143,
+      "seconds": 0.009927083,
+      "ns_per_call": 69420.16083916085
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 143,
+      "seconds": 0.026747875,
+      "ns_per_call": 187048.07692307694
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 143,
+      "seconds": 0.008916458,
+      "ns_per_call": 62352.853146853144
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 143,
+      "seconds": 0.02232775,
+      "ns_per_call": 156138.1118881119
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 143,
+      "seconds": 0.002568042,
+      "ns_per_call": 17958.335664335664
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 143,
+      "seconds": 0.00254975,
+      "ns_per_call": 17830.41958041958
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 143,
+      "seconds": 0.002726291,
+      "ns_per_call": 19064.972027972028
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 143,
+      "seconds": 0.009621875,
+      "ns_per_call": 67285.83916083915
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 143,
+      "seconds": 0.055788542,
+      "ns_per_call": 390129.66433566436
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 143,
+      "seconds": 0.043911834,
+      "ns_per_call": 307075.7622377622
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 143,
+      "seconds": 0.056510583,
+      "ns_per_call": 395178.9020979021
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 212,
+      "seconds": 0.00446575,
+      "ns_per_call": 21064.85849056604
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 212,
+      "seconds": 0.075638375,
+      "ns_per_call": 356784.78773584904
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 212,
+      "seconds": 0.007339542,
+      "ns_per_call": 34620.481132075474
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 212,
+      "seconds": 0.004438834,
+      "ns_per_call": 20937.896226415094
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 212,
+      "seconds": 0.004421333,
+      "ns_per_call": 20855.344339622643
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 212,
+      "seconds": 0.007312375,
+      "ns_per_call": 34492.33490566038
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 212,
+      "seconds": 0.007338916,
+      "ns_per_call": 34617.52830188679
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 212,
+      "seconds": 0.00440875,
+      "ns_per_call": 20795.990566037737
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 212,
+      "seconds": 0.095898541,
+      "ns_per_call": 452351.608490566
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 212,
+      "seconds": 0.007908666,
+      "ns_per_call": 37305.02830188679
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 212,
+      "seconds": 0.00830225,
+      "ns_per_call": 39161.55660377359
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 212,
+      "seconds": 0.005391292,
+      "ns_per_call": 25430.622641509435
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 212,
+      "seconds": 0.004431833,
+      "ns_per_call": 20904.872641509435
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 212,
+      "seconds": 0.007357584,
+      "ns_per_call": 34705.58490566038
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1388,
+      "seconds": 0.117546542,
+      "ns_per_call": 84687.71037463976
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1388,
+      "seconds": 0.125660792,
+      "ns_per_call": 90533.71181556195
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1388,
+      "seconds": 0.058699875,
+      "ns_per_call": 42290.97622478386
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1388,
+      "seconds": 0.037181042,
+      "ns_per_call": 26787.49423631124
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1388,
+      "seconds": 0.024599792,
+      "ns_per_call": 17723.193083573486
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1388,
+      "seconds": 0.027769708,
+      "ns_per_call": 20006.99423631124
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1388,
+      "seconds": 0.027122916,
+      "ns_per_call": 19541.00576368876
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1388,
+      "seconds": 0.025216667,
+      "ns_per_call": 18167.62752161383
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1388,
+      "seconds": 0.031273917,
+      "ns_per_call": 22531.640489913545
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1388,
+      "seconds": 0.029449125,
+      "ns_per_call": 21216.948847262247
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1388,
+      "seconds": 0.026236667,
+      "ns_per_call": 18902.497838616713
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1388,
+      "seconds": 0.027237,
+      "ns_per_call": 19623.198847262247
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1388,
+      "seconds": 0.024938958,
+      "ns_per_call": 17967.548991354466
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1388,
+      "seconds": 0.026332208,
+      "ns_per_call": 18971.331412103747
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 65306,
+      "seconds": 0.035319083,
+      "ns_per_call": 540.8244724833859
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 65306,
+      "seconds": 0.011907667,
+      "ns_per_call": 182.33649281842403
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 65306,
+      "seconds": 0.008622583,
+      "ns_per_call": 132.03354975040577
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 65306,
+      "seconds": 0.051641292,
+      "ns_per_call": 790.758766422687
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 65306,
+      "seconds": 0.034966292,
+      "ns_per_call": 535.4223501669065
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 65306,
+      "seconds": 0.008793708,
+      "ns_per_call": 134.65390622607418
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 65306,
+      "seconds": 0.009276625,
+      "ns_per_call": 142.04858665359998
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 65306,
+      "seconds": 0.035594041,
+      "ns_per_call": 545.0347747527027
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 65306,
+      "seconds": 0.091273083,
+      "ns_per_call": 1397.621703978195
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 65306,
+      "seconds": 0.025372375,
+      "ns_per_call": 388.51522065353873
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 65306,
+      "seconds": 0.009622584,
+      "ns_per_call": 147.34609377392582
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 65306,
+      "seconds": 0.034109125,
+      "ns_per_call": 522.2969558692922
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 65306,
+      "seconds": 0.031257834,
+      "ns_per_call": 478.63648056840105
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 65306,
+      "seconds": 0.016023583,
+      "ns_per_call": 245.36157474045265
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 570,
+      "seconds": 0.020749875,
+      "ns_per_call": 36403.28947368421
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 570,
+      "seconds": 0.0464775,
+      "ns_per_call": 81539.47368421052
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 570,
+      "seconds": 0.047280917,
+      "ns_per_call": 82948.97719298245
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 570,
+      "seconds": 0.020698667,
+      "ns_per_call": 36313.45087719298
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 570,
+      "seconds": 0.020625083,
+      "ns_per_call": 36184.35614035088
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 570,
+      "seconds": 0.071930875,
+      "ns_per_call": 126194.51754385965
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 570,
+      "seconds": 0.058874375,
+      "ns_per_call": 103288.37719298246
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 570,
+      "seconds": 0.020431209,
+      "ns_per_call": 35844.22631578947
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 570,
+      "seconds": 0.028808167,
+      "ns_per_call": 50540.64385964912
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 570,
+      "seconds": 0.068927625,
+      "ns_per_call": 120925.65789473684
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 570,
+      "seconds": 0.067344125,
+      "ns_per_call": 118147.58771929824
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 570,
+      "seconds": 0.040286167,
+      "ns_per_call": 70677.48596491228
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 570,
+      "seconds": 0.02142025,
+      "ns_per_call": 37579.38596491228
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 570,
+      "seconds": 0.076983416,
+      "ns_per_call": 135058.6245614035
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 511,
+      "seconds": 0.027536125,
+      "ns_per_call": 53886.741682974556
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 511,
+      "seconds": 0.067121333,
+      "ns_per_call": 131352.90215264188
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 511,
+      "seconds": 0.087882916,
+      "ns_per_call": 171982.2230919765
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 511,
+      "seconds": 0.0729435,
+      "ns_per_call": 142746.57534246575
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 511,
+      "seconds": 0.052297042,
+      "ns_per_call": 102342.54794520549
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 511,
+      "seconds": 0.097264792,
+      "ns_per_call": 190342.05870841487
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 511,
+      "seconds": 0.071353541,
+      "ns_per_call": 139635.1095890411
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 511,
+      "seconds": 0.021542709,
+      "ns_per_call": 42157.94324853229
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 511,
+      "seconds": 0.021519125,
+      "ns_per_call": 42111.79060665362
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 511,
+      "seconds": 0.069957834,
+      "ns_per_call": 136903.78473581214
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 511,
+      "seconds": 0.158611708,
+      "ns_per_call": 310394.73189823877
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 511,
+      "seconds": 0.106058416,
+      "ns_per_call": 207550.71624266144
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 511,
+      "seconds": 0.068740375,
+      "ns_per_call": 134521.28180039139
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 511,
+      "seconds": 0.281314125,
+      "ns_per_call": 550516.8786692759
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 425,
+      "seconds": 0.029448458,
+      "ns_per_call": 69290.4894117647
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 425,
+      "seconds": 0.050653833,
+      "ns_per_call": 119185.4894117647
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 425,
+      "seconds": 0.043714167,
+      "ns_per_call": 102856.86352941177
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 425,
+      "seconds": 0.015220083,
+      "ns_per_call": 35811.96
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 425,
+      "seconds": 0.118545958,
+      "ns_per_call": 278931.6658823529
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 425,
+      "seconds": 0.06626075,
+      "ns_per_call": 155907.64705882352
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 425,
+      "seconds": 0.078482791,
+      "ns_per_call": 184665.39058823528
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 425,
+      "seconds": 0.019061625,
+      "ns_per_call": 44850.882352941175
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 425,
+      "seconds": 0.015101542,
+      "ns_per_call": 35533.04
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 425,
+      "seconds": 0.069258541,
+      "ns_per_call": 162961.27294117646
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 425,
+      "seconds": 0.106792083,
+      "ns_per_call": 251275.48941176472
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 425,
+      "seconds": 0.015198542,
+      "ns_per_call": 35761.275294117644
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 425,
+      "seconds": 0.015079458,
+      "ns_per_call": 35481.077647058824
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 425,
+      "seconds": 0.110849958,
+      "ns_per_call": 260823.4305882353
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 63516,
+      "seconds": 0.027842791,
+      "ns_per_call": 438.358697021223
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 63516,
+      "seconds": 0.008729458,
+      "ns_per_call": 137.43714969456514
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 63516,
+      "seconds": 0.013349666,
+      "ns_per_call": 210.1780023930978
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 63516,
+      "seconds": 0.025519708,
+      "ns_per_call": 401.783928458971
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 63516,
+      "seconds": 0.040714833,
+      "ns_per_call": 641.0169563574533
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 63516,
+      "seconds": 0.008064,
+      "ns_per_call": 126.96013602871717
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 63516,
+      "seconds": 0.008052583,
+      "ns_per_call": 126.78038604446124
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 63516,
+      "seconds": 0.025459417,
+      "ns_per_call": 400.83470306694375
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 63516,
+      "seconds": 0.171285125,
+      "ns_per_call": 2696.7240537817243
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 63516,
+      "seconds": 0.008759583,
+      "ns_per_call": 137.91143963725676
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 63516,
+      "seconds": 0.008070834,
+      "ns_per_call": 127.06773096542605
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 63516,
+      "seconds": 0.402432875,
+      "ns_per_call": 6335.929135965741
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 63516,
+      "seconds": 0.105090459,
+      "ns_per_call": 1654.5509635367466
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 63516,
+      "seconds": 0.017607541,
+      "ns_per_call": 277.21426097361297
+    }
+  ],
+  "metadata": {
+    "binary": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/02-bridge/bridge_micro",
+    "binary_sha256": "1d3e3cc74c018d57c399437c399e194f9fa8abbdf52689dae708d381ba37ed4a",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "loadavg": [
+      333.337890625,
+      286.56787109375,
+      180.0888671875
+    ],
+    "compiler": [
+      "rustc",
+      "-O",
+      "--edition=2021"
+    ],
+    "warmups": 2,
+    "repeats": 7,
+    "target_seconds_per_batch": 0.025
+  }
+}

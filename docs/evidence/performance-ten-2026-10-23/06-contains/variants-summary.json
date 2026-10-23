@@ -1,0 +1,107 @@
+[
+  {
+    "case": "partial_middle_long",
+    "variant": "baseline",
+    "cpu_s": 0.271087,
+    "ratio": 1.0,
+    "wall_s": 0.30041725
+  },
+  {
+    "case": "partial_middle_long",
+    "variant": "candidate-06",
+    "cpu_s": 0.293564,
+    "ratio": 1.0829143411524713,
+    "wall_s": 0.338034125
+  },
+  {
+    "case": "partial_middle_long",
+    "variant": "eq",
+    "cpu_s": 0.288489,
+    "ratio": 1.0641934139224676,
+    "wall_s": 0.367348125
+  },
+  {
+    "case": "partial_middle_long",
+    "variant": "bitand",
+    "cpu_s": 0.295625,
+    "ratio": 1.0905170664768138,
+    "wall_s": 0.33160175
+  },
+  {
+    "case": "partial_middle_long",
+    "variant": "iter-eq",
+    "cpu_s": 0.256796,
+    "ratio": 0.947282606690841,
+    "wall_s": 0.312552834
+  },
+  {
+    "case": "forward_long",
+    "variant": "baseline",
+    "cpu_s": 0.272535,
+    "ratio": 1.0,
+    "wall_s": 0.314002
+  },
+  {
+    "case": "forward_long",
+    "variant": "candidate-06",
+    "cpu_s": 0.271241,
+    "ratio": 0.9952519859834515,
+    "wall_s": 0.301183125
+  },
+  {
+    "case": "forward_long",
+    "variant": "eq",
+    "cpu_s": 0.265802,
+    "ratio": 0.9752949162492889,
+    "wall_s": 0.300922208
+  },
+  {
+    "case": "forward_long",
+    "variant": "bitand",
+    "cpu_s": 0.263183,
+    "ratio": 0.9656851413579907,
+    "wall_s": 0.283016209
+  },
+  {
+    "case": "forward_long",
+    "variant": "iter-eq",
+    "cpu_s": 0.251778,
+    "ratio": 0.9238373053002366,
+    "wall_s": 0.280167042
+  },
+  {
+    "case": "reverse_short",
+    "variant": "baseline",
+    "cpu_s": 0.144153,
+    "ratio": 1.0,
+    "wall_s": 0.161090291
+  },
+  {
+    "case": "reverse_short",
+    "variant": "candidate-06",
+    "cpu_s": 0.095049,
+    "ratio": 0.6593619279515515,
+    "wall_s": 0.110698208
+  },
+  {
+    "case": "reverse_short",
+    "variant": "eq",
+    "cpu_s": 0.084312,
+    "ratio": 0.5848785665230692,
+    "wall_s": 0.087957334
+  },
+  {
+    "case": "reverse_short",
+    "variant": "bitand",
+    "cpu_s": 0.085541,
+    "ratio": 0.5934042302276055,
+    "wall_s": 0.092377208
+  },
+  {
+    "case": "reverse_short",
+    "variant": "iter-eq",
+    "cpu_s": 0.089789,
+    "ratio": 0.6228729197449931,
+    "wall_s": 0.108582666
+  }
+]

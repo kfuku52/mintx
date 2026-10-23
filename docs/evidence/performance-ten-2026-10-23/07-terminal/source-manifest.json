@@ -1,0 +1,14 @@
+{
+  "crates/mintx-v2/src/lib.rs": {
+    "baseline_sha256": "1e55cd50f39d6093d0d3585b3616483437e805c77f93e132cad9daf67e014f30",
+    "candidate_sha256": "4a91ce5ce415b9a006828b887bd42fd49203b26d5ddc213404971b136f463124"
+  },
+  "crates/mintx-v2/src/low_terminal_mask_tests.rs": {
+    "baseline_sha256": "595912c12b5050a96145be7544c2e593b4480e498741b9aa64d08fd073d6067c",
+    "candidate_sha256": "abfb1e6a6b644ef4b25d66f6a6b6af9c5ba0f0d4029274ed0413c5029d398f21"
+  },
+  "crates/mintx-v2/src/terminal_end_index_tests.rs": {
+    "baseline_sha256": null,
+    "candidate_sha256": "0f0584be35b68900504f5f6a3d3e8c1d4c3cdf034966cd0a6260a1cf7fb6c979"
+  }
+}

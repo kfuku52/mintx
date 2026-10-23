@@ -1,0 +1,38 @@
+{
+  "passed": 818,
+  "failed": 0,
+  "ignored": 0,
+  "targets": 10,
+  "baseline_passed": 799,
+  "registered_new_tests": {
+    "observed_lookup_reuse_tests::": [
+      "test observed_lookup_reuse_tests::no_edges_cross_invalid_base_or_record_boundaries ... ok",
+      "test observed_lookup_reuse_tests::branched_graph_retention_matches_exact_masks_and_reverse_arcs ... ok",
+      "test observed_lookup_reuse_tests::exhaustive_short_inputs_match_in_branching_graph_and_pruned_masks ... ok",
+      "test observed_lookup_reuse_tests::all_supported_k_exact_masks_gaps_orientations_and_missing_nodes ... ok"
+    ],
+    "canonical_path_tests::": [
+      "test canonical_path_tests::canonical_retained_classes_do_not_keep_spare_input_capacity ... ok",
+      "test canonical_path_tests::canonical_preserves_evidence_class_order_support_and_merge ... ok",
+      "test canonical_path_tests::canonical_matches_allocating_reference_for_boundaries_and_random_paths ... ok"
+    ],
+    "contains_path_tests::": [
+      "test contains_path_tests::containment_generated_cases_match_frozen_vector_oracle ... ok",
+      "test contains_path_tests::abundance_class_counts_and_f64_bits_match_frozen_algorithm ... ok",
+      "test contains_path_tests::containment_boundaries_orientations_repeats_and_partial_matches ... ok"
+    ],
+    "quality_queue_tests::": [
+      "test quality_queue_tests::minimum_quality_queue_matches_legacy_randomized ... ok",
+      "test quality_queue_tests::minimum_quality_queue_preserves_legacy_boundaries ... ok"
+    ],
+    "terminal_end_index_tests::": [
+      "test terminal_end_index_tests::private_invalid_k_mask_and_sequence_behavior_matches_frozen ... ok",
+      "test terminal_end_index_tests::narrow_and_wide_tables_match_frozen_keys_ranges_ends_slots_and_queries ... ok"
+    ]
+  },
+  "permanent_bridge_boundary_executed": true,
+  "notes": [
+    "Initial audit expected 817; actual 818 because contains_path_tests has three tests, not two. No product test failed."
+  ],
+  "added_tests": 19
+}

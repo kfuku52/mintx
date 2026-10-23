@@ -1,0 +1,4 @@
+[
+  "crates/mintx-evidence/src/lib.rs",
+  "crates/mintx-evidence/src/canonical_path_tests.rs"
+]

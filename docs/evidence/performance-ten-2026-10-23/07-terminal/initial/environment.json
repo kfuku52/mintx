@@ -1,0 +1,10 @@
+{
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "machine": "arm64",
+  "python": "3.9.6",
+  "probe_sha256": "52cc73757a027e1dd2164322d5e57a10584055c894827d3566359b7959d9135b",
+  "source_sha256": "c689ae75ee0cd13e2520b6586d6c80a0a0ec98fee8659ab9a28d142f61ea18bd",
+  "baseline_commit": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "clock": "C clock() CPU time; Instant wall; global allocator logical live/peak; /usr/bin/time -l RSS",
+  "run_order": "per case: 1 warmup per mode, then alternating 7 A/B pairs; shared lock per process"
+}

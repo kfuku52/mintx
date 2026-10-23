@@ -1,0 +1,102 @@
+warning: variable does not need to be mutable
+  --> /opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/canonical-batched.rs:79:13
+   |
+79 |         let mut out=canonical_path(p);
+   |             ----^^^
+   |             |
+   |             help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: 1 warning emitted
+
+classes-repeated 0 baseline 1.695924167
+classes-repeated 0 candidate 1.397954542
+classes-repeated 1 candidate 1.284671208
+classes-repeated 1 baseline 1.818182208
+classes-repeated 2 baseline 1.8095250840000001
+classes-repeated 2 candidate 1.4793825
+classes-repeated 3 candidate 1.48004775
+classes-repeated 3 baseline 1.857135333
+classes-repeated 4 baseline 2.015511584
+classes-repeated 4 candidate 1.3599125
+classes-repeated 5 candidate 1.686309583
+classes-repeated 5 baseline 1.989522625
+classes-unique 0 baseline 2.7021246249999997
+classes-unique 0 candidate 2.328256375
+classes-unique 1 candidate 2.71977075
+classes-unique 1 baseline 2.610197667
+classes-unique 2 baseline 2.842532333
+classes-unique 2 candidate 2.583371208
+classes-unique 3 candidate 2.3858734999999998
+classes-unique 3 baseline 2.869464
+classes-unique 4 baseline 2.682868291
+classes-unique 4 candidate 2.3550705
+classes-unique 5 candidate 2.570547875
+classes-unique 5 baseline 2.720718084
+{
+  "classes-repeated": {
+    "baseline": {
+      "elapsed_s": 1.857135333,
+      "wall_s": 1.8743953749999989,
+      "cpu_s": 1.7,
+      "rss_bytes": 2965504,
+      "elapsed_min_s": 1.8095250840000001,
+      "elapsed_max_s": 2.015511584,
+      "hash": 10227419520,
+      "retained_capacity_elements_sum": 69140
+    },
+    "candidate": {
+      "elapsed_s": 1.4793825,
+      "wall_s": 1.4895407079999998,
+      "cpu_s": 1.28,
+      "rss_bytes": 2965504,
+      "elapsed_min_s": 1.284671208,
+      "elapsed_max_s": 1.686309583,
+      "hash": 10227419520,
+      "retained_capacity_elements_sum": 51200
+    },
+    "elapsed_reduction_percent": 20.34061957077632,
+    "cpu_reduction_percent": 24.705882352941178,
+    "paired_cpu_reduction_percent": [
+      30.58823529411765,
+      25.0,
+      22.352941176470587,
+      26.436781609195403,
+      28.143712574850298
+    ],
+    "hashes_identical": true
+  },
+  "classes-unique": {
+    "baseline": {
+      "elapsed_s": 2.720718084,
+      "wall_s": 2.732437083999997,
+      "cpu_s": 2.42,
+      "rss_bytes": 281657344,
+      "elapsed_min_s": 2.610197667,
+      "elapsed_max_s": 2.869464,
+      "hash": 562496250000,
+      "retained_capacity_elements_sum": 25319800
+    },
+    "candidate": {
+      "elapsed_s": 2.570547875,
+      "wall_s": 2.5842075830000013,
+      "cpu_s": 2.3,
+      "rss_bytes": 281100288,
+      "elapsed_min_s": 2.3550705,
+      "elapsed_max_s": 2.71977075,
+      "hash": 562496250000,
+      "retained_capacity_elements_sum": 18750000
+    },
+    "elapsed_reduction_percent": 5.5195064083677465,
+    "cpu_reduction_percent": 4.958677685950419,
+    "paired_cpu_reduction_percent": [
+      2.9288702928870203,
+      8.000000000000007,
+      8.264462809917351,
+      10.526315789473673,
+      1.2820512820512886
+    ],
+    "hashes_identical": true
+  }
+}

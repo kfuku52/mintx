@@ -1,0 +1,1874 @@
+[
+  {
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.483777333,
+    "cpu_s": 0.44,
+    "rss_bytes": 2064384,
+    "loadavg": [
+      261.359375,
+      306.54931640625,
+      283.60205078125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.474590208,
+    "retained_capacity_elements_sum": 27007812,
+    "hash": 61347299384
+  },
+  {
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.47797187500000005,
+    "cpu_s": 0.22,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.230638791,
+    "retained_capacity_elements_sum": 32000000,
+    "hash": 61347299384
+  },
+  {
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.25569083400000003,
+    "cpu_s": 0.23,
+    "rss_bytes": 2015232,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.249234958,
+    "retained_capacity_elements_sum": 32000000,
+    "hash": 61347299384
+  },
+  {
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.43402991600000007,
+    "cpu_s": 0.41,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.42677525,
+    "retained_capacity_elements_sum": 27007812,
+    "hash": 61347299384
+  },
+  {
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.4722852499999999,
+    "cpu_s": 0.44,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.464640542,
+    "retained_capacity_elements_sum": 27007812,
+    "hash": 61347299384
+  },
+  {
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.22515462500000005,
+    "cpu_s": 0.21,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.218394875,
+    "retained_capacity_elements_sum": 32000000,
+    "hash": 61347299384
+  },
+  {
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.2500985419999999,
+    "cpu_s": 0.22,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.24235675,
+    "retained_capacity_elements_sum": 32000000,
+    "hash": 61347299384
+  },
+  {
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.45683133300000023,
+    "cpu_s": 0.42,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.445187917,
+    "retained_capacity_elements_sum": 27007812,
+    "hash": 61347299384
+  },
+  {
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.44409849999999995,
+    "cpu_s": 0.42,
+    "rss_bytes": 2015232,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.438384834,
+    "retained_capacity_elements_sum": 27007812,
+    "hash": 61347299384
+  },
+  {
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.3283130409999999,
+    "cpu_s": 0.25,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.322223125,
+    "retained_capacity_elements_sum": 32000000,
+    "hash": 61347299384
+  },
+  {
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.2445285410000002,
+    "cpu_s": 0.23,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.236894167,
+    "retained_capacity_elements_sum": 32000000,
+    "hash": 61347299384
+  },
+  {
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.41438516599999975,
+    "cpu_s": 0.4,
+    "rss_bytes": 1998848,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "short",
+      "8000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "short",
+    "iterations": 8000000,
+    "elapsed_s": 0.408606,
+    "retained_capacity_elements_sum": 27007812,
+    "hash": 61347299384
+  },
+  {
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.1641787920000004,
+    "cpu_s": 0.15,
+    "rss_bytes": 2719744,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.158545542,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.0941682909999999,
+    "cpu_s": 0.08,
+    "rss_bytes": 2441216,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.088553875,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.0991180000000007,
+    "cpu_s": 0.09,
+    "rss_bytes": 2572288,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.093486125,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.16917062500000046,
+    "cpu_s": 0.16,
+    "rss_bytes": 2703360,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.163144833,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.16550745899999963,
+    "cpu_s": 0.15,
+    "rss_bytes": 2719744,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.15969425,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.09216325000000047,
+    "cpu_s": 0.08,
+    "rss_bytes": 2457600,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.086243792,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.090783375,
+    "cpu_s": 0.08,
+    "rss_bytes": 2457600,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.084575,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.1520836250000004,
+    "cpu_s": 0.14,
+    "rss_bytes": 2588672,
+    "loadavg": [
+      257.56689453125,
+      305.0126953125,
+      283.19384765625
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.146299208,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.16253316699999942,
+    "cpu_s": 0.15,
+    "rss_bytes": 2703360,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.156337,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.09319537500000052,
+    "cpu_s": 0.08,
+    "rss_bytes": 2457600,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.087691375,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.09068741699999983,
+    "cpu_s": 0.08,
+    "rss_bytes": 2457600,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.084796084,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.15021316600000034,
+    "cpu_s": 0.14,
+    "rss_bytes": 2588672,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "mixed",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "mixed",
+    "iterations": 2000000,
+    "elapsed_s": 0.144626542,
+    "retained_capacity_elements_sum": 56500000,
+    "hash": 22437738304
+  },
+  {
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.23338008300000013,
+    "cpu_s": 0.22,
+    "rss_bytes": 4063232,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.227335625,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.16962916700000008,
+    "cpu_s": 0.16,
+    "rss_bytes": 4030464,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.162647042,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.1686181659999999,
+    "cpu_s": 0.16,
+    "rss_bytes": 4046848,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.162721125,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.23476970900000005,
+    "cpu_s": 0.22,
+    "rss_bytes": 4063232,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.22840975,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.2497275830000003,
+    "cpu_s": 0.23,
+    "rss_bytes": 4046848,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.241952125,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.17036629099999967,
+    "cpu_s": 0.16,
+    "rss_bytes": 4030464,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.163680417,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.18281716699999961,
+    "cpu_s": 0.16,
+    "rss_bytes": 4014080,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.176842167,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.23830874999999985,
+    "cpu_s": 0.22,
+    "rss_bytes": 4046848,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.230676333,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.40401795799999984,
+    "cpu_s": 0.24,
+    "rss_bytes": 4046848,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.397278875,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.16835537500000086,
+    "cpu_s": 0.15,
+    "rss_bytes": 4030464,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.160832834,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.1655161249999999,
+    "cpu_s": 0.15,
+    "rss_bytes": 4030464,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.15874,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.2375929999999986,
+    "cpu_s": 0.22,
+    "rss_bytes": 4079616,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "palindrome",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "palindrome",
+    "iterations": 1000000,
+    "elapsed_s": 0.230332916,
+    "retained_capacity_elements_sum": 128000000,
+    "hash": 24072574720
+  },
+  {
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.28503645799999866,
+    "cpu_s": 0.27,
+    "rss_bytes": 2195456,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.278974708,
+    "retained_capacity_elements_sum": 5105768601,
+    "hash": 15336136718
+  },
+  {
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.23099279100000025,
+    "cpu_s": 0.21,
+    "rss_bytes": 2097152,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.224067792,
+    "retained_capacity_elements_sum": 8192000000,
+    "hash": 15336136718
+  },
+  {
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.22271379100000033,
+    "cpu_s": 0.21,
+    "rss_bytes": 2080768,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.216472709,
+    "retained_capacity_elements_sum": 8192000000,
+    "hash": 15336136718
+  },
+  {
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.26384104100000094,
+    "cpu_s": 0.25,
+    "rss_bytes": 2097152,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.25788725,
+    "retained_capacity_elements_sum": 5105768601,
+    "hash": 15336136718
+  },
+  {
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.2716470409999996,
+    "cpu_s": 0.26,
+    "rss_bytes": 2146304,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.266127375,
+    "retained_capacity_elements_sum": 5105768601,
+    "hash": 15336136718
+  },
+  {
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.22370237499999845,
+    "cpu_s": 0.21,
+    "rss_bytes": 2097152,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.21802975,
+    "retained_capacity_elements_sum": 8192000000,
+    "hash": 15336136718
+  },
+  {
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.22221412499999893,
+    "cpu_s": 0.21,
+    "rss_bytes": 2048000,
+    "loadavg": [
+      245.4296875,
+      301.70849609375,
+      282.1552734375
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.216011916,
+    "retained_capacity_elements_sum": 8192000000,
+    "hash": 15336136718
+  },
+  {
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.2651430829999999,
+    "cpu_s": 0.25,
+    "rss_bytes": 2097152,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.259005792,
+    "retained_capacity_elements_sum": 5105768601,
+    "hash": 15336136718
+  },
+  {
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.26025320799999996,
+    "cpu_s": 0.25,
+    "rss_bytes": 2064384,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.25451425,
+    "retained_capacity_elements_sum": 5105768601,
+    "hash": 15336136718
+  },
+  {
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.22084929099999862,
+    "cpu_s": 0.21,
+    "rss_bytes": 2097152,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.214514583,
+    "retained_capacity_elements_sum": 8192000000,
+    "hash": 15336136718
+  },
+  {
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.22080949999999966,
+    "cpu_s": 0.21,
+    "rss_bytes": 2097152,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.214791709,
+    "retained_capacity_elements_sum": 8192000000,
+    "hash": 15336136718
+  },
+  {
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.2794994580000001,
+    "cpu_s": 0.26,
+    "rss_bytes": 2162688,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "overcap",
+      "2000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "overcap",
+    "iterations": 2000000,
+    "elapsed_s": 0.273128333,
+    "retained_capacity_elements_sum": 5105768601,
+    "hash": 15336136718
+  },
+  {
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.0909319170000007,
+    "cpu_s": 0.08,
+    "rss_bytes": 2539520,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.083350958,
+    "retained_capacity_elements_sum": 3457,
+    "hash": 511370976
+  },
+  {
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.06358933299999947,
+    "cpu_s": 0.05,
+    "rss_bytes": 2473984,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.057442417,
+    "retained_capacity_elements_sum": 2560,
+    "hash": 511370976
+  },
+  {
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.061835333000001214,
+    "cpu_s": 0.05,
+    "rss_bytes": 2473984,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.055580042,
+    "retained_capacity_elements_sum": 2560,
+    "hash": 511370976
+  },
+  {
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.08956225000000018,
+    "cpu_s": 0.08,
+    "rss_bytes": 2523136,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.083418,
+    "retained_capacity_elements_sum": 3457,
+    "hash": 511370976
+  },
+  {
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.08671491700000011,
+    "cpu_s": 0.07,
+    "rss_bytes": 2506752,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.080245958,
+    "retained_capacity_elements_sum": 3457,
+    "hash": 511370976
+  },
+  {
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.06471849999999968,
+    "cpu_s": 0.05,
+    "rss_bytes": 2441216,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.058392875,
+    "retained_capacity_elements_sum": 2560,
+    "hash": 511370976
+  },
+  {
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.06648041699999929,
+    "cpu_s": 0.06,
+    "rss_bytes": 2473984,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.060506916,
+    "retained_capacity_elements_sum": 2560,
+    "hash": 511370976
+  },
+  {
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.08915341700000035,
+    "cpu_s": 0.08,
+    "rss_bytes": 2523136,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.08316625,
+    "retained_capacity_elements_sum": 3457,
+    "hash": 511370976
+  },
+  {
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.08459666599999949,
+    "cpu_s": 0.07,
+    "rss_bytes": 2506752,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.078729208,
+    "retained_capacity_elements_sum": 3457,
+    "hash": 511370976
+  },
+  {
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.06132787499999992,
+    "cpu_s": 0.05,
+    "rss_bytes": 2457600,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.055401875,
+    "retained_capacity_elements_sum": 2560,
+    "hash": 511370976
+  },
+  {
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.06349991699999968,
+    "cpu_s": 0.05,
+    "rss_bytes": 2490368,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.057799125,
+    "retained_capacity_elements_sum": 2560,
+    "hash": 511370976
+  },
+  {
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.08439550000000118,
+    "cpu_s": 0.07,
+    "rss_bytes": 2523136,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-repeated",
+      "1000000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-repeated",
+    "iterations": 1000000,
+    "elapsed_s": 0.078676792,
+    "retained_capacity_elements_sum": 3457,
+    "hash": 511370976
+  },
+  {
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.04487537500000016,
+    "cpu_s": 0.03,
+    "rss_bytes": 40337408,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.034270791,
+    "retained_capacity_elements_sum": 506396,
+    "hash": 11249925000
+  },
+  {
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.05480829200000059,
+    "cpu_s": 0.04,
+    "rss_bytes": 38469632,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.041489333,
+    "retained_capacity_elements_sum": 375000,
+    "hash": 11249925000
+  },
+  {
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.04848787499999929,
+    "cpu_s": 0.04,
+    "rss_bytes": 38469632,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.036686333,
+    "retained_capacity_elements_sum": 375000,
+    "hash": 11249925000
+  },
+  {
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.04507458299999989,
+    "cpu_s": 0.03,
+    "rss_bytes": 38846464,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.034310416,
+    "retained_capacity_elements_sum": 506396,
+    "hash": 11249925000
+  },
+  {
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.046996874999999605,
+    "cpu_s": 0.03,
+    "rss_bytes": 38895616,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.036491375,
+    "retained_capacity_elements_sum": 506396,
+    "hash": 11249925000
+  },
+  {
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.04819479099999846,
+    "cpu_s": 0.04,
+    "rss_bytes": 38502400,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.037189167,
+    "retained_capacity_elements_sum": 375000,
+    "hash": 11249925000
+  },
+  {
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.05220062500000111,
+    "cpu_s": 0.04,
+    "rss_bytes": 39469056,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.040133667,
+    "retained_capacity_elements_sum": 375000,
+    "hash": 11249925000
+  },
+  {
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.04360166699999901,
+    "cpu_s": 0.03,
+    "rss_bytes": 38846464,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.033268042,
+    "retained_capacity_elements_sum": 506396,
+    "hash": 11249925000
+  },
+  {
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.04850254199999959,
+    "cpu_s": 0.04,
+    "rss_bytes": 38862848,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.03665525,
+    "retained_capacity_elements_sum": 506396,
+    "hash": 11249925000
+  },
+  {
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.0481794579999999,
+    "cpu_s": 0.04,
+    "rss_bytes": 38502400,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.036865833,
+    "retained_capacity_elements_sum": 375000,
+    "hash": 11249925000
+  },
+  {
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.050449041999998556,
+    "cpu_s": 0.04,
+    "rss_bytes": 38502400,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/candidate",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "095f32900ab3da38e036a6e8bcbef64c8df03510cdf5610985a5cd5c180c3b57",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.038245625,
+    "retained_capacity_elements_sum": 375000,
+    "hash": 11249925000
+  },
+  {
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.04983370799999953,
+    "cpu_s": 0.04,
+    "rss_bytes": 39780352,
+    "loadavg": [
+      237.30712890625,
+      299.08984375,
+      281.345703125
+    ],
+    "cmd": [
+      "/usr/bin/time",
+      "-l",
+      "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/05-canonical/micro/baseline",
+      "classes-unique",
+      "150000"
+    ],
+    "binary_sha256": "0f05d6a18bae4aed9f2aa1b43ddaa93206fa0b7b3b695cd1a86c242769a8f623",
+    "mode": "classes-unique",
+    "iterations": 150000,
+    "elapsed_s": 0.038104875,
+    "retained_capacity_elements_sum": 506396,
+    "hash": 11249925000
+  }
+]

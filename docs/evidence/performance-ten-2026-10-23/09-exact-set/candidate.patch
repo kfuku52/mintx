@@ -1,0 +1,232 @@
+--- a/crates/mintx-kmer/src/lib.rs
++++ b/crates/mintx-kmer/src/lib.rs
+@@ -57,6 +57,10 @@
+ 
+ #[derive(Debug)]
+ enum ExactKeyTable {
++    NarrowSentinel {
++        keys: Vec<u64>,
++        mask: usize,
++    },
+     Narrow {
+         keys: Vec<u64>,
+         occupied: Vec<u64>,
+@@ -85,8 +89,24 @@
+                 .checked_mul(2)
+                 .ok_or_else(|| anyhow::anyhow!("exact k-mer membership table is too large"))?;
+         }
+-        let occupied = vec![0_u64; capacity.div_ceil(64)];
+-        let table = if k <= 32 {
++        let table = if k <= 32
++            && !spectrum
++                .entries
++                .iter()
++                .any(|entry| entry.bits as u64 == u64::MAX)
++        {
++            let mut keys = vec![u64::MAX; capacity];
++            for entry in &spectrum.entries {
++                insert_narrow_sentinel(&mut keys, entry.bits as u64);
++            }
++            ExactKeyTable::NarrowSentinel {
++                keys,
++                mask: capacity - 1,
++            }
++        } else if k <= 32 {
++            // Spectrum is public and may contain arbitrary bits. Preserve the
++            // original truncating membership semantics when the sentinel occurs.
++            let occupied = vec![0_u64; capacity.div_ceil(64)];
+             let mut keys = vec![0_u64; capacity];
+             let mut occupied = occupied;
+             for entry in &spectrum.entries {
+@@ -99,7 +119,7 @@
+             }
+         } else {
+             let mut keys = vec![0_u128; capacity];
+-            let mut occupied = occupied;
++            let mut occupied = vec![0_u64; capacity.div_ceil(64)];
+             for entry in &spectrum.entries {
+                 insert_wide(&mut keys, &mut occupied, entry.bits);
+             }
+@@ -114,6 +134,9 @@
+ 
+     pub fn contains(&self, bits: u128) -> bool {
+         match &self.table {
++            ExactKeyTable::NarrowSentinel { keys, mask } => {
++                contains_narrow_sentinel(keys, *mask, bits as u64)
++            }
+             ExactKeyTable::Narrow {
+                 keys,
+                 occupied,
+@@ -129,6 +152,7 @@
+ 
+     pub fn memory_bytes(&self) -> usize {
+         match &self.table {
++            ExactKeyTable::NarrowSentinel { keys, .. } => keys.capacity() * size_of::<u64>(),
+             ExactKeyTable::Narrow { keys, occupied, .. } => {
+                 keys.capacity() * size_of::<u64>() + occupied.capacity() * size_of::<u64>()
+             }
+@@ -140,6 +164,35 @@
+ 
+     pub fn k(&self) -> usize {
+         self.k
++    }
++}
++
++fn insert_narrow_sentinel(keys: &mut [u64], key: u64) {
++    let mask = keys.len() - 1;
++    let mut slot = hash_bits(key as u128) & mask;
++    loop {
++        if keys[slot] == u64::MAX {
++            keys[slot] = key;
++            return;
++        }
++        if keys[slot] == key {
++            return;
++        }
++        slot = (slot + 1) & mask;
++    }
++}
++
++fn contains_narrow_sentinel(keys: &[u64], mask: usize, key: u64) -> bool {
++    let mut slot = hash_bits(key as u128) & mask;
++    loop {
++        let stored = keys[slot];
++        if stored == u64::MAX {
++            return false;
++        }
++        if stored == key {
++            return true;
++        }
++        slot = (slot + 1) & mask;
+     }
+ }
+ 
+@@ -1917,6 +1970,128 @@
+     }
+ 
+     #[test]
++    fn exact_set_sentinel_matches_bitmap_for_public_spectrum_inputs() {
++        // The frozen bitmap construction also acts as the oracle for arbitrary
++        // public Spectrum input, including u128 keys truncated for k <= 32.
++        for k in [3, 27, 31, 32, 33, 63] {
++            for len in [0, 1, 5, 6, 11, 22, 44, 89, 179, 358, 716] {
++                for include_sentinel in [false, true] {
++                    let mut state = 0x1234_5678_9abc_def0_u64;
++                    let mut bits = vec![0_u128; len];
++                    for item in &mut bits {
++                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
++                        *item = (u128::from(state) << 64) | u128::from(state.rotate_left(17));
++                    }
++                    if len > 0 {
++                        bits[0] = 0;
++                    }
++                    if include_sentinel {
++                        bits.extend([u128::from(u64::MAX), u128::MAX]);
++                    }
++                    // Duplicates and truncation aliases must not consume slots.
++                    bits.extend(bits.clone());
++                    if len > 0 {
++                        bits.push(1_u128 << 100);
++                    }
++                    let spectrum = Spectrum {
++                        entries: bits
++                            .iter()
++                            .map(|&bits| KmerCount {
++                                bits,
++                                count: 1,
++                                quality_sum: 0,
++                                anchor_count: 0,
++                            })
++                            .collect(),
++                        ..Spectrum::default()
++                    };
++                    let mut capacity = 8_usize;
++                    while capacity * 7 / 10 < spectrum.entries.len() {
++                        capacity *= 2;
++                    }
++                    let mut occupied = vec![0_u64; capacity.div_ceil(64)];
++                    let mut narrow = vec![0_u64; capacity];
++                    let mut wide = vec![0_u128; capacity];
++                    for &key in &bits {
++                        if k <= 32 {
++                            insert_narrow(&mut narrow, &mut occupied, key as u64);
++                        } else {
++                            insert_wide(&mut wide, &mut occupied, key);
++                        }
++                    }
++                    let set = ExactKmerSet::from_spectrum(&spectrum, k).unwrap();
++                    let queries = bits
++                        .iter()
++                        .copied()
++                        .chain([
++                            0,
++                            1,
++                            u128::from(u64::MAX),
++                            u128::MAX,
++                            1_u128 << 100,
++                            0xfeed_cafe_babe_beef,
++                            0x1234_5678_9abc_def0,
++                        ])
++                        .chain((0..1024).map(|i| u128::from(i as u64) * 0x1_0000_0001));
++                    for query in queries {
++                        let expected = if k <= 32 {
++                            contains_narrow(&narrow, &occupied, capacity - 1, query as u64)
++                        } else {
++                            contains_wide(&wide, &occupied, capacity - 1, query)
++                        };
++                        assert_eq!(
++                            set.contains(query),
++                            expected,
++                            "k={k} len={len} sentinel={include_sentinel} query={query}"
++                        );
++                    }
++                    let expected_bytes = if k <= 32 {
++                        capacity * size_of::<u64>()
++                            + if include_sentinel {
++                                occupied.len() * size_of::<u64>()
++                            } else {
++                                0
++                            }
++                    } else {
++                        capacity * size_of::<u128>() + occupied.len() * size_of::<u64>()
++                    };
++                    assert_eq!(set.memory_bytes(), expected_bytes);
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn exact_set_sentinel_handles_linear_probe_clusters_near_load_limit() {
++        for k in [3, 27, 31, 32] {
++            // Five keys share one starting slot at the smallest capacity. A miss
++            // must stop at an empty slot after traversing the cluster.
++            let keys = (0_u64..)
++                .filter(|&key| hash_bits(u128::from(key)) & 7 == 7)
++                .take(6)
++                .collect::<Vec<_>>();
++            let spectrum = Spectrum {
++                entries: keys[..5]
++                    .iter()
++                    .map(|&bits| KmerCount {
++                        bits: u128::from(bits),
++                        count: 1,
++                        quality_sum: 0,
++                        anchor_count: 0,
++                    })
++                    .collect(),
++                ..Spectrum::default()
++            };
++            let set = ExactKmerSet::from_spectrum(&spectrum, k).unwrap();
++            for &key in &keys[..5] {
++                assert!(set.contains(u128::from(key)));
++            }
++            assert!(!set.contains(u128::from(keys[5])));
++            assert!(!set.contains(u128::from(u64::MAX)));
++        }
++    }
++
++    #[test]
+     fn spectral_correction_repairs_an_isolated_substitution() {
+         let truth = b"AACCGTTAGGCA";
+         let entries = truth

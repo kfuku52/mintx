@@ -1,0 +1,18 @@
+{
+  "status": "pass",
+  "baseline_patch_apply_check": true,
+  "candidate_source_matches_manifest": true,
+  "production_binary_matches_checks_manifest": true,
+  "probe_and_source_match_environment_manifest": true,
+  "python_syntax_check": true,
+  "all_spawned_exec_sessions_completed": true,
+  "artifact_sha256": {
+    "terminal-keys.patch": "00bcea00530571bcefd9acdf8f4f9da4e253175d14ec8898918cb8bc8e08e80f",
+    "report.md": "fc05e5e4c00f78bcfc54b8936efd2b43d7ae9265bbd203c84726b3ad888e3f20",
+    "source-manifest.json": "ac8a6d3d01ed591f4832a19724efaa0c3dc67baf5d8373496237eda87d1e503f",
+    "micro-raw.json": "a38b59dafd913156e2d08af0e26ee72b2b0381457b2146f56ff0094623f0d390",
+    "micro-summary.json": "f0b42af9d9b9e2aa038315773f4094bafab795b6621259f50e0b15a2f9b854b4",
+    "environment.json": "2bdb6a0d4eb66d09d50b975b0595e0e6a4ff7577f63d9897bfdab64bcf1340f0",
+    "checks.json": "e36291c857c253cc57a263b3a3d42a830cb20aaaa2cec83de93266ee511a6eb8"
+  }
+}

@@ -1,0 +1,4509 @@
+{
+  "equivalence_cases": 376064,
+  "solution_histogram": [
+    270345,
+    80853,
+    24866
+  ],
+  "rows": [
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 11428,
+      "cpu_seconds": 0.004973,
+      "wall_seconds": 0.0049731670000000006,
+      "ns_per_call": 435.15925796289815
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 11428,
+      "cpu_seconds": 0.002716,
+      "wall_seconds": 0.002986625,
+      "ns_per_call": 237.66188309415472
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 11428,
+      "cpu_seconds": 0.0026060000000000002,
+      "wall_seconds": 0.0026067910000000002,
+      "ns_per_call": 228.03640182009104
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 11428,
+      "cpu_seconds": 0.005054,
+      "wall_seconds": 0.005057833,
+      "ns_per_call": 442.2471123556178
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 11428,
+      "cpu_seconds": 0.005018,
+      "wall_seconds": 0.0050880000000000005,
+      "ns_per_call": 439.0969548477424
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 11428,
+      "cpu_seconds": 0.0026490000000000003,
+      "wall_seconds": 0.002648708,
+      "ns_per_call": 231.79908995449776
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 11428,
+      "cpu_seconds": 0.0026200000000000004,
+      "wall_seconds": 0.0026198750000000002,
+      "ns_per_call": 229.2614630731537
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 11428,
+      "cpu_seconds": 0.0049900000000000005,
+      "wall_seconds": 0.005010583000000001,
+      "ns_per_call": 436.64683234161714
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 11428,
+      "cpu_seconds": 0.0049770000000000005,
+      "wall_seconds": 0.0049765420000000005,
+      "ns_per_call": 435.5092754637733
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 11428,
+      "cpu_seconds": 0.002882,
+      "wall_seconds": 0.002954042,
+      "ns_per_call": 252.187609380469
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 11428,
+      "cpu_seconds": 0.003393,
+      "wall_seconds": 0.003392417,
+      "ns_per_call": 296.9023451172559
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 11428,
+      "cpu_seconds": 0.006249,
+      "wall_seconds": 0.006304000000000001,
+      "ns_per_call": 546.8148407420371
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 11428,
+      "cpu_seconds": 0.006084,
+      "wall_seconds": 0.006124541000000001,
+      "ns_per_call": 532.3766188309415
+    },
+    {
+      "depth": 4,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 11428,
+      "cpu_seconds": 0.0032210000000000003,
+      "wall_seconds": 0.0032243750000000002,
+      "ns_per_call": 281.851592579629
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 8490,
+      "cpu_seconds": 0.005346,
+      "wall_seconds": 0.005397916,
+      "ns_per_call": 629.6819787985866
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 8490,
+      "cpu_seconds": 0.00255,
+      "wall_seconds": 0.0025506250000000004,
+      "ns_per_call": 300.35335689045934
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 8490,
+      "cpu_seconds": 0.0025900000000000003,
+      "wall_seconds": 0.002590667,
+      "ns_per_call": 305.0647820965843
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 8490,
+      "cpu_seconds": 0.005346,
+      "wall_seconds": 0.0053864590000000006,
+      "ns_per_call": 629.6819787985866
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 8490,
+      "cpu_seconds": 0.005373,
+      "wall_seconds": 0.005372334,
+      "ns_per_call": 632.8621908127209
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 8490,
+      "cpu_seconds": 0.002589,
+      "wall_seconds": 0.00264525,
+      "ns_per_call": 304.9469964664311
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 8490,
+      "cpu_seconds": 0.0025900000000000003,
+      "wall_seconds": 0.0025895000000000002,
+      "ns_per_call": 305.0647820965843
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 8490,
+      "cpu_seconds": 0.005311000000000001,
+      "wall_seconds": 0.005311125000000001,
+      "ns_per_call": 625.5594817432275
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 8490,
+      "cpu_seconds": 0.005298000000000001,
+      "wall_seconds": 0.005297375,
+      "ns_per_call": 624.0282685512368
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 8490,
+      "cpu_seconds": 0.002575,
+      "wall_seconds": 0.002575417,
+      "ns_per_call": 303.2979976442874
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 8490,
+      "cpu_seconds": 0.0024270000000000003,
+      "wall_seconds": 0.00242625,
+      "ns_per_call": 285.8657243816255
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 8490,
+      "cpu_seconds": 0.004209,
+      "wall_seconds": 0.00420925,
+      "ns_per_call": 495.75971731448766
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 8490,
+      "cpu_seconds": 0.00419,
+      "wall_seconds": 0.004190791,
+      "ns_per_call": 493.5217903415783
+    },
+    {
+      "depth": 4,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 8490,
+      "cpu_seconds": 0.001993,
+      "wall_seconds": 0.001993166,
+      "ns_per_call": 234.74676089517078
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 14382,
+      "cpu_seconds": 0.00515,
+      "wall_seconds": 0.005413834,
+      "ns_per_call": 358.08649701015156
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 14382,
+      "cpu_seconds": 0.0018130000000000002,
+      "wall_seconds": 0.001811667,
+      "ns_per_call": 126.06035321930192
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 14382,
+      "cpu_seconds": 0.0017970000000000002,
+      "wall_seconds": 0.001796541,
+      "ns_per_call": 124.94785148101795
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 14382,
+      "cpu_seconds": 0.0050030000000000005,
+      "wall_seconds": 0.005058916,
+      "ns_per_call": 347.8653872896677
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 14382,
+      "cpu_seconds": 0.004998000000000001,
+      "wall_seconds": 0.00499825,
+      "ns_per_call": 347.51773049645396
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 14382,
+      "cpu_seconds": 0.0018080000000000001,
+      "wall_seconds": 0.0018073750000000002,
+      "ns_per_call": 125.71269642608819
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 14382,
+      "cpu_seconds": 0.0018180000000000002,
+      "wall_seconds": 0.0018778750000000002,
+      "ns_per_call": 126.40801001251566
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 14382,
+      "cpu_seconds": 0.0050100000000000006,
+      "wall_seconds": 0.005010958,
+      "ns_per_call": 348.35210680016695
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 14382,
+      "cpu_seconds": 0.005,
+      "wall_seconds": 0.005000666,
+      "ns_per_call": 347.6567932137394
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 14382,
+      "cpu_seconds": 0.0018020000000000002,
+      "wall_seconds": 0.0018027920000000001,
+      "ns_per_call": 125.2955082742317
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 14382,
+      "cpu_seconds": 0.001814,
+      "wall_seconds": 0.0018127500000000001,
+      "ns_per_call": 126.12988457794465
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 14382,
+      "cpu_seconds": 0.005,
+      "wall_seconds": 0.005,
+      "ns_per_call": 347.6567932137394
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 14382,
+      "cpu_seconds": 0.005026,
+      "wall_seconds": 0.00502675,
+      "ns_per_call": 349.4646085384508
+    },
+    {
+      "depth": 4,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 14382,
+      "cpu_seconds": 0.001793,
+      "wall_seconds": 0.001792792,
+      "ns_per_call": 124.66972604644695
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 11106,
+      "cpu_seconds": 0.005052,
+      "wall_seconds": 0.005052208000000001,
+      "ns_per_call": 454.8892490545651
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 11106,
+      "cpu_seconds": 0.00264,
+      "wall_seconds": 0.00264525,
+      "ns_per_call": 237.70934629929766
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 11106,
+      "cpu_seconds": 0.002653,
+      "wall_seconds": 0.002689667,
+      "ns_per_call": 238.8798847469836
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 11106,
+      "cpu_seconds": 0.004994,
+      "wall_seconds": 0.005003291,
+      "ns_per_call": 449.66684674950477
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 11106,
+      "cpu_seconds": 0.0050420000000000005,
+      "wall_seconds": 0.005042167,
+      "ns_per_call": 453.9888348640375
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 11106,
+      "cpu_seconds": 0.002651,
+      "wall_seconds": 0.0026510410000000002,
+      "ns_per_call": 238.69980190887807
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 11106,
+      "cpu_seconds": 0.002689,
+      "wall_seconds": 0.002737916,
+      "ns_per_call": 242.12137583288313
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 11106,
+      "cpu_seconds": 0.0050290000000000005,
+      "wall_seconds": 0.00502975,
+      "ns_per_call": 452.8182964163516
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 11106,
+      "cpu_seconds": 0.005067,
+      "wall_seconds": 0.00510175,
+      "ns_per_call": 456.23987034035656
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 11106,
+      "cpu_seconds": 0.002679,
+      "wall_seconds": 0.002679083,
+      "ns_per_call": 241.2209616423555
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 11106,
+      "cpu_seconds": 0.00269,
+      "wall_seconds": 0.0026900830000000002,
+      "ns_per_call": 242.2114172519359
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 11106,
+      "cpu_seconds": 0.005045,
+      "wall_seconds": 0.005230375000000001,
+      "ns_per_call": 454.25895912119574
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 11106,
+      "cpu_seconds": 0.005641,
+      "wall_seconds": 0.006293417000000001,
+      "ns_per_call": 507.92364487664327
+    },
+    {
+      "depth": 4,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 11106,
+      "cpu_seconds": 0.002728,
+      "wall_seconds": 0.0028071660000000003,
+      "ns_per_call": 245.63299117594093
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 6547,
+      "cpu_seconds": 0.005348,
+      "wall_seconds": 0.005904959,
+      "ns_per_call": 816.862685199328
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 6547,
+      "cpu_seconds": 0.002078,
+      "wall_seconds": 0.002171959,
+      "ns_per_call": 317.39728119749503
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 6547,
+      "cpu_seconds": 0.0020970000000000003,
+      "wall_seconds": 0.00227075,
+      "ns_per_call": 320.2993737589736
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 6547,
+      "cpu_seconds": 0.004935,
+      "wall_seconds": 0.005126833,
+      "ns_per_call": 753.7803574156102
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 6547,
+      "cpu_seconds": 0.0049570000000000005,
+      "wall_seconds": 0.0049570000000000005,
+      "ns_per_call": 757.1406751183749
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 6547,
+      "cpu_seconds": 0.0020900000000000003,
+      "wall_seconds": 0.0024490420000000002,
+      "ns_per_call": 319.2301817626394
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 6547,
+      "cpu_seconds": 0.0020440000000000002,
+      "wall_seconds": 0.002044167,
+      "ns_per_call": 312.2040629295861
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 6547,
+      "cpu_seconds": 0.004867000000000001,
+      "wall_seconds": 0.004868291,
+      "ns_per_call": 743.3939208797924
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 6547,
+      "cpu_seconds": 0.0049440000000000005,
+      "wall_seconds": 0.005140375,
+      "ns_per_call": 755.1550328394686
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 6547,
+      "cpu_seconds": 0.002022,
+      "wall_seconds": 0.002021292,
+      "ns_per_call": 308.84374522682145
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 6547,
+      "cpu_seconds": 0.002023,
+      "wall_seconds": 0.002022583,
+      "ns_per_call": 308.99648694058345
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 6547,
+      "cpu_seconds": 0.004875,
+      "wall_seconds": 0.004874958,
+      "ns_per_call": 744.6158545898885
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 6547,
+      "cpu_seconds": 0.004871,
+      "wall_seconds": 0.004871584,
+      "ns_per_call": 744.0048877348404
+    },
+    {
+      "depth": 8,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 6547,
+      "cpu_seconds": 0.002039,
+      "wall_seconds": 0.002039458,
+      "ns_per_call": 311.4403543607759
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 5878,
+      "cpu_seconds": 0.0049830000000000004,
+      "wall_seconds": 0.00522825,
+      "ns_per_call": 847.7373256209595
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 5878,
+      "cpu_seconds": 0.0019500000000000001,
+      "wall_seconds": 0.001950625,
+      "ns_per_call": 331.7454916638313
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 5878,
+      "cpu_seconds": 0.0019560000000000003,
+      "wall_seconds": 0.001956958,
+      "ns_per_call": 332.7662470227969
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 5878,
+      "cpu_seconds": 0.004976,
+      "wall_seconds": 0.004980083000000001,
+      "ns_per_call": 846.5464443688329
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 5878,
+      "cpu_seconds": 0.005045,
+      "wall_seconds": 0.005131166,
+      "ns_per_call": 858.2851309969377
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 5878,
+      "cpu_seconds": 0.001922,
+      "wall_seconds": 0.001921041,
+      "ns_per_call": 326.9819666553249
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 5878,
+      "cpu_seconds": 0.0019320000000000001,
+      "wall_seconds": 0.002011541,
+      "ns_per_call": 328.6832255869344
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 5878,
+      "cpu_seconds": 0.005011000000000001,
+      "wall_seconds": 0.0050207080000000005,
+      "ns_per_call": 852.500850629466
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 5878,
+      "cpu_seconds": 0.005342,
+      "wall_seconds": 0.005451084,
+      "ns_per_call": 908.8125212657367
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 5878,
+      "cpu_seconds": 0.0019760000000000003,
+      "wall_seconds": 0.001978417,
+      "ns_per_call": 336.1687648860157
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 5878,
+      "cpu_seconds": 0.001962,
+      "wall_seconds": 0.0019616250000000003,
+      "ns_per_call": 333.78700238176253
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 5878,
+      "cpu_seconds": 0.005022,
+      "wall_seconds": 0.005053584000000001,
+      "ns_per_call": 854.3722354542361
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 5878,
+      "cpu_seconds": 0.00502,
+      "wall_seconds": 0.0050203750000000005,
+      "ns_per_call": 854.0319836679142
+    },
+    {
+      "depth": 8,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 5878,
+      "cpu_seconds": 0.001974,
+      "wall_seconds": 0.001973917,
+      "ns_per_call": 335.8285130996938
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 7529,
+      "cpu_seconds": 0.005501000000000001,
+      "wall_seconds": 0.0064206670000000006,
+      "ns_per_call": 730.6415194580954
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 7529,
+      "cpu_seconds": 0.0018290000000000001,
+      "wall_seconds": 0.002154791,
+      "ns_per_call": 242.9273475893213
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 7529,
+      "cpu_seconds": 0.0016790000000000002,
+      "wall_seconds": 0.001788417,
+      "ns_per_call": 223.0043830521982
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 7529,
+      "cpu_seconds": 0.0050030000000000005,
+      "wall_seconds": 0.0054695,
+      "ns_per_call": 664.4972771948467
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 7529,
+      "cpu_seconds": 0.004863,
+      "wall_seconds": 0.004863041,
+      "ns_per_call": 645.9025102935317
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 7529,
+      "cpu_seconds": 0.001677,
+      "wall_seconds": 0.0018275000000000001,
+      "ns_per_call": 222.7387435250365
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 7529,
+      "cpu_seconds": 0.001618,
+      "wall_seconds": 0.0018117500000000002,
+      "ns_per_call": 214.9023774737681
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 7529,
+      "cpu_seconds": 0.004904,
+      "wall_seconds": 0.0049140830000000005,
+      "ns_per_call": 651.3481206003453
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 7529,
+      "cpu_seconds": 0.004868,
+      "wall_seconds": 0.004867375,
+      "ns_per_call": 646.5666091114358
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 7529,
+      "cpu_seconds": 0.0016580000000000002,
+      "wall_seconds": 0.0018403330000000002,
+      "ns_per_call": 220.21516801700096
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 7529,
+      "cpu_seconds": 0.001628,
+      "wall_seconds": 0.001628417,
+      "ns_per_call": 216.2305751095763
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 7529,
+      "cpu_seconds": 0.0049380000000000005,
+      "wall_seconds": 0.0049383330000000005,
+      "ns_per_call": 655.8639925620934
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 7529,
+      "cpu_seconds": 0.005011000000000001,
+      "wall_seconds": 0.005567792,
+      "ns_per_call": 665.5598353034933
+    },
+    {
+      "depth": 8,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 7529,
+      "cpu_seconds": 0.0015910000000000002,
+      "wall_seconds": 0.0015910840000000002,
+      "ns_per_call": 211.31624385708596
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 13368,
+      "cpu_seconds": 0.00517,
+      "wall_seconds": 0.005187083,
+      "ns_per_call": 386.7444643925793
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 13368,
+      "cpu_seconds": 0.0017640000000000002,
+      "wall_seconds": 0.0017646250000000001,
+      "ns_per_call": 131.95691202872533
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 13368,
+      "cpu_seconds": 0.0017330000000000002,
+      "wall_seconds": 0.001733375,
+      "ns_per_call": 129.63794135248355
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 13368,
+      "cpu_seconds": 0.005137,
+      "wall_seconds": 0.0051369580000000005,
+      "ns_per_call": 384.2758827049671
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 13368,
+      "cpu_seconds": 0.005197,
+      "wall_seconds": 0.005599541,
+      "ns_per_call": 388.7642130460802
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 13368,
+      "cpu_seconds": 0.001753,
+      "wall_seconds": 0.001757875,
+      "ns_per_call": 131.1340514661879
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 13368,
+      "cpu_seconds": 0.001848,
+      "wall_seconds": 0.00196325,
+      "ns_per_call": 138.24057450628365
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 13368,
+      "cpu_seconds": 0.005119,
+      "wall_seconds": 0.005160667000000001,
+      "ns_per_call": 382.92938360263315
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 13368,
+      "cpu_seconds": 0.005072,
+      "wall_seconds": 0.005072666,
+      "ns_per_call": 379.4135248354279
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 13368,
+      "cpu_seconds": 0.00175,
+      "wall_seconds": 0.0017505,
+      "ns_per_call": 130.90963494913225
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 13368,
+      "cpu_seconds": 0.0017410000000000001,
+      "wall_seconds": 0.001740917,
+      "ns_per_call": 130.2363853979653
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 13368,
+      "cpu_seconds": 0.005113,
+      "wall_seconds": 0.005113292,
+      "ns_per_call": 382.48055056852183
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 13368,
+      "cpu_seconds": 0.005109000000000001,
+      "wall_seconds": 0.005109334,
+      "ns_per_call": 382.181328545781
+    },
+    {
+      "depth": 8,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 13368,
+      "cpu_seconds": 0.0017660000000000002,
+      "wall_seconds": 0.0022998330000000003,
+      "ns_per_call": 132.10652304009577
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 3620,
+      "cpu_seconds": 0.004922,
+      "wall_seconds": 0.0053520830000000005,
+      "ns_per_call": 1359.6685082872928
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 3620,
+      "cpu_seconds": 0.001704,
+      "wall_seconds": 0.00170475,
+      "ns_per_call": 470.7182320441989
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 3620,
+      "cpu_seconds": 0.001704,
+      "wall_seconds": 0.001703833,
+      "ns_per_call": 470.7182320441989
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 3620,
+      "cpu_seconds": 0.0050810000000000004,
+      "wall_seconds": 0.006169625000000001,
+      "ns_per_call": 1403.5911602209944
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 3620,
+      "cpu_seconds": 0.004887000000000001,
+      "wall_seconds": 0.004886667,
+      "ns_per_call": 1350.0000000000002
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 3620,
+      "cpu_seconds": 0.0017150000000000002,
+      "wall_seconds": 0.0017375420000000001,
+      "ns_per_call": 473.7569060773481
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 3620,
+      "cpu_seconds": 0.0016950000000000001,
+      "wall_seconds": 0.0016955000000000002,
+      "ns_per_call": 468.23204419889504
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 3620,
+      "cpu_seconds": 0.004919000000000001,
+      "wall_seconds": 0.004919583,
+      "ns_per_call": 1358.839779005525
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 3620,
+      "cpu_seconds": 0.004889,
+      "wall_seconds": 0.004889541000000001,
+      "ns_per_call": 1350.5524861878453
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 3620,
+      "cpu_seconds": 0.0017120000000000002,
+      "wall_seconds": 0.001712125,
+      "ns_per_call": 472.92817679558016
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 3620,
+      "cpu_seconds": 0.001709,
+      "wall_seconds": 0.0017094590000000002,
+      "ns_per_call": 472.09944751381215
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 3620,
+      "cpu_seconds": 0.0049110000000000004,
+      "wall_seconds": 0.004911208,
+      "ns_per_call": 1356.6298342541436
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 3620,
+      "cpu_seconds": 0.0049640000000000005,
+      "wall_seconds": 0.005021291000000001,
+      "ns_per_call": 1371.2707182320444
+    },
+    {
+      "depth": 16,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 3620,
+      "cpu_seconds": 0.0017070000000000002,
+      "wall_seconds": 0.001707125,
+      "ns_per_call": 471.5469613259669
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 3279,
+      "cpu_seconds": 0.006564,
+      "wall_seconds": 0.008853167,
+      "ns_per_call": 2001.8298261665143
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 3279,
+      "cpu_seconds": 0.002569,
+      "wall_seconds": 0.002627625,
+      "ns_per_call": 783.4705702958219
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 3279,
+      "cpu_seconds": 0.001734,
+      "wall_seconds": 0.001993458,
+      "ns_per_call": 528.8197621225984
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 3279,
+      "cpu_seconds": 0.004961,
+      "wall_seconds": 0.004961417,
+      "ns_per_call": 1512.9612686794756
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 3279,
+      "cpu_seconds": 0.0049700000000000005,
+      "wall_seconds": 0.004969875,
+      "ns_per_call": 1515.7060079292467
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 3279,
+      "cpu_seconds": 0.00169,
+      "wall_seconds": 0.001690583,
+      "ns_per_call": 515.4010369014943
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 3279,
+      "cpu_seconds": 0.00169,
+      "wall_seconds": 0.0016887500000000001,
+      "ns_per_call": 515.4010369014943
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 3279,
+      "cpu_seconds": 0.00581,
+      "wall_seconds": 0.006065792,
+      "ns_per_call": 1771.881671241232
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 3279,
+      "cpu_seconds": 0.005359,
+      "wall_seconds": 0.0071937500000000005,
+      "ns_per_call": 1634.3397377249162
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 3279,
+      "cpu_seconds": 0.0016890000000000002,
+      "wall_seconds": 0.0016895830000000001,
+      "ns_per_call": 515.0960658737421
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 3279,
+      "cpu_seconds": 0.0016890000000000002,
+      "wall_seconds": 0.0016882910000000002,
+      "ns_per_call": 515.0960658737421
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 3279,
+      "cpu_seconds": 0.005515,
+      "wall_seconds": 0.006060834,
+      "ns_per_call": 1681.9152180542849
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 3279,
+      "cpu_seconds": 0.0050100000000000006,
+      "wall_seconds": 0.0053950000000000005,
+      "ns_per_call": 1527.9048490393416
+    },
+    {
+      "depth": 16,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 3279,
+      "cpu_seconds": 0.0017920000000000002,
+      "wall_seconds": 0.001990417,
+      "ns_per_call": 546.5080817322355
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 3920,
+      "cpu_seconds": 0.006027,
+      "wall_seconds": 0.006358959,
+      "ns_per_call": 1537.5
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 3920,
+      "cpu_seconds": 0.001363,
+      "wall_seconds": 0.0014205840000000001,
+      "ns_per_call": 347.7040816326531
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 3920,
+      "cpu_seconds": 0.0013520000000000001,
+      "wall_seconds": 0.001352125,
+      "ns_per_call": 344.89795918367355
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 3920,
+      "cpu_seconds": 0.004899000000000001,
+      "wall_seconds": 0.005026208,
+      "ns_per_call": 1249.7448979591838
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 3920,
+      "cpu_seconds": 0.005242,
+      "wall_seconds": 0.0060971670000000006,
+      "ns_per_call": 1337.2448979591836
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 3920,
+      "cpu_seconds": 0.0013670000000000002,
+      "wall_seconds": 0.001367916,
+      "ns_per_call": 348.72448979591843
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 3920,
+      "cpu_seconds": 0.001389,
+      "wall_seconds": 0.001404667,
+      "ns_per_call": 354.33673469387753
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 3920,
+      "cpu_seconds": 0.004976,
+      "wall_seconds": 0.0050315,
+      "ns_per_call": 1269.3877551020407
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 3920,
+      "cpu_seconds": 0.0055060000000000005,
+      "wall_seconds": 0.005616208,
+      "ns_per_call": 1404.5918367346942
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 3920,
+      "cpu_seconds": 0.001376,
+      "wall_seconds": 0.0014018330000000001,
+      "ns_per_call": 351.0204081632653
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 3920,
+      "cpu_seconds": 0.0013650000000000001,
+      "wall_seconds": 0.001364125,
+      "ns_per_call": 348.2142857142857
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 3920,
+      "cpu_seconds": 0.004973,
+      "wall_seconds": 0.0053048750000000006,
+      "ns_per_call": 1268.6224489795918
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 3920,
+      "cpu_seconds": 0.004948,
+      "wall_seconds": 0.005930333,
+      "ns_per_call": 1262.2448979591836
+    },
+    {
+      "depth": 16,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 3920,
+      "cpu_seconds": 0.001608,
+      "wall_seconds": 0.0021377500000000003,
+      "ns_per_call": 410.2040816326531
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 12487,
+      "cpu_seconds": 0.0049050000000000005,
+      "wall_seconds": 0.004904375,
+      "ns_per_call": 392.80852086169625
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 12487,
+      "cpu_seconds": 0.0016350000000000002,
+      "wall_seconds": 0.001634917,
+      "ns_per_call": 130.9361736205654
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 12487,
+      "cpu_seconds": 0.0016270000000000002,
+      "wall_seconds": 0.001627208,
+      "ns_per_call": 130.29550732762075
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 12487,
+      "cpu_seconds": 0.005132,
+      "wall_seconds": 0.005321042000000001,
+      "ns_per_call": 410.98742692400094
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 12487,
+      "cpu_seconds": 0.004786,
+      "wall_seconds": 0.004786917,
+      "ns_per_call": 383.2786097541443
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 12487,
+      "cpu_seconds": 0.0016350000000000002,
+      "wall_seconds": 0.001640458,
+      "ns_per_call": 130.9361736205654
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 12487,
+      "cpu_seconds": 0.00161,
+      "wall_seconds": 0.0016101660000000001,
+      "ns_per_call": 128.9340914551133
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 12487,
+      "cpu_seconds": 0.005071,
+      "wall_seconds": 0.005757417000000001,
+      "ns_per_call": 406.10234644029794
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 12487,
+      "cpu_seconds": 0.004891,
+      "wall_seconds": 0.005215125,
+      "ns_per_call": 391.687354849043
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 12487,
+      "cpu_seconds": 0.001621,
+      "wall_seconds": 0.0016210830000000002,
+      "ns_per_call": 129.81500760791224
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 12487,
+      "cpu_seconds": 0.0016120000000000002,
+      "wall_seconds": 0.001612291,
+      "ns_per_call": 129.09425802834951
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 12487,
+      "cpu_seconds": 0.0048330000000000005,
+      "wall_seconds": 0.004996166000000001,
+      "ns_per_call": 387.04252422519426
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 12487,
+      "cpu_seconds": 0.004809,
+      "wall_seconds": 0.00480925,
+      "ns_per_call": 385.12052534636024
+    },
+    {
+      "depth": 16,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 12487,
+      "cpu_seconds": 0.0016090000000000002,
+      "wall_seconds": 0.001608875,
+      "ns_per_call": 128.85400816849526
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1989,
+      "cpu_seconds": 0.004927,
+      "wall_seconds": 0.004926708,
+      "ns_per_call": 2477.124183006536
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1989,
+      "cpu_seconds": 0.0049900000000000005,
+      "wall_seconds": 0.005047666,
+      "ns_per_call": 2508.798391151333
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1989,
+      "cpu_seconds": 0.004958000000000001,
+      "wall_seconds": 0.004988584,
+      "ns_per_call": 2492.709904474611
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1989,
+      "cpu_seconds": 0.004912000000000001,
+      "wall_seconds": 0.005001125,
+      "ns_per_call": 2469.582704876823
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1989,
+      "cpu_seconds": 0.005233000000000001,
+      "wall_seconds": 0.005389667000000001,
+      "ns_per_call": 2630.9703368526903
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1989,
+      "cpu_seconds": 0.005411,
+      "wall_seconds": 0.0058290830000000005,
+      "ns_per_call": 2720.462543991956
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1989,
+      "cpu_seconds": 0.00525,
+      "wall_seconds": 0.005455375,
+      "ns_per_call": 2639.517345399698
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1989,
+      "cpu_seconds": 0.005299000000000001,
+      "wall_seconds": 0.005398167000000001,
+      "ns_per_call": 2664.1528406234293
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1989,
+      "cpu_seconds": 0.005087,
+      "wall_seconds": 0.005671083,
+      "ns_per_call": 2557.566616390146
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1989,
+      "cpu_seconds": 0.004971000000000001,
+      "wall_seconds": 0.004971916000000001,
+      "ns_per_call": 2499.245852187029
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1989,
+      "cpu_seconds": 0.00498,
+      "wall_seconds": 0.004980334,
+      "ns_per_call": 2503.7707390648566
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1989,
+      "cpu_seconds": 0.004939000000000001,
+      "wall_seconds": 0.005011583,
+      "ns_per_call": 2483.157365510307
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1989,
+      "cpu_seconds": 0.004907,
+      "wall_seconds": 0.00490575,
+      "ns_per_call": 2467.0688788335847
+    },
+    {
+      "depth": 32,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1989,
+      "cpu_seconds": 0.005132,
+      "wall_seconds": 0.005314292,
+      "ns_per_call": 2580.191050779286
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1610,
+      "cpu_seconds": 0.00461,
+      "wall_seconds": 0.004667083000000001,
+      "ns_per_call": 2863.354037267081
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1610,
+      "cpu_seconds": 0.004609,
+      "wall_seconds": 0.004608625,
+      "ns_per_call": 2862.7329192546586
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1610,
+      "cpu_seconds": 0.004754,
+      "wall_seconds": 0.005299375,
+      "ns_per_call": 2952.795031055901
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1610,
+      "cpu_seconds": 0.004537,
+      "wall_seconds": 0.004537375000000001,
+      "ns_per_call": 2818.0124223602484
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1610,
+      "cpu_seconds": 0.0049310000000000005,
+      "wall_seconds": 0.0053273750000000005,
+      "ns_per_call": 3062.732919254659
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1610,
+      "cpu_seconds": 0.005128000000000001,
+      "wall_seconds": 0.005392584000000001,
+      "ns_per_call": 3185.093167701864
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1610,
+      "cpu_seconds": 0.004666,
+      "wall_seconds": 0.0046652080000000005,
+      "ns_per_call": 2898.136645962733
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1610,
+      "cpu_seconds": 0.004632000000000001,
+      "wall_seconds": 0.0046325410000000004,
+      "ns_per_call": 2877.0186335403732
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1610,
+      "cpu_seconds": 0.004664000000000001,
+      "wall_seconds": 0.004669208,
+      "ns_per_call": 2896.8944099378887
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1610,
+      "cpu_seconds": 0.004648,
+      "wall_seconds": 0.004776708,
+      "ns_per_call": 2886.9565217391305
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1610,
+      "cpu_seconds": 0.004596,
+      "wall_seconds": 0.0047675,
+      "ns_per_call": 2854.658385093168
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1610,
+      "cpu_seconds": 0.004687,
+      "wall_seconds": 0.004788083,
+      "ns_per_call": 2911.1801242236024
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1610,
+      "cpu_seconds": 0.005583,
+      "wall_seconds": 0.006125417,
+      "ns_per_call": 3467.7018633540374
+    },
+    {
+      "depth": 32,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1610,
+      "cpu_seconds": 0.006691000000000001,
+      "wall_seconds": 0.007125916,
+      "ns_per_call": 4155.900621118013
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1909,
+      "cpu_seconds": 0.004481000000000001,
+      "wall_seconds": 0.004481667,
+      "ns_per_call": 2347.3022524882144
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1909,
+      "cpu_seconds": 0.00449,
+      "wall_seconds": 0.004490584000000001,
+      "ns_per_call": 2352.016762702986
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1909,
+      "cpu_seconds": 0.004509,
+      "wall_seconds": 0.0045137910000000005,
+      "ns_per_call": 2361.9696176008383
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1909,
+      "cpu_seconds": 0.004503,
+      "wall_seconds": 0.005123333000000001,
+      "ns_per_call": 2358.82661079099
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1909,
+      "cpu_seconds": 0.004488000000000001,
+      "wall_seconds": 0.004527416,
+      "ns_per_call": 2350.9690937663704
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1909,
+      "cpu_seconds": 0.0044870000000000005,
+      "wall_seconds": 0.004487166,
+      "ns_per_call": 2350.4452592980624
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1909,
+      "cpu_seconds": 0.00449,
+      "wall_seconds": 0.004490625000000001,
+      "ns_per_call": 2352.016762702986
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1909,
+      "cpu_seconds": 0.004511,
+      "wall_seconds": 0.0045107920000000004,
+      "ns_per_call": 2363.0172865374543
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1909,
+      "cpu_seconds": 0.004502,
+      "wall_seconds": 0.005726625,
+      "ns_per_call": 2358.302776322682
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1909,
+      "cpu_seconds": 0.004468000000000001,
+      "wall_seconds": 0.004680334,
+      "ns_per_call": 2340.49240440021
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1909,
+      "cpu_seconds": 0.004627,
+      "wall_seconds": 0.004687625,
+      "ns_per_call": 2423.7820848611836
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1909,
+      "cpu_seconds": 0.004567,
+      "wall_seconds": 0.004566792,
+      "ns_per_call": 2392.352016762703
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1909,
+      "cpu_seconds": 0.004561,
+      "wall_seconds": 0.004767250000000001,
+      "ns_per_call": 2389.209009952855
+    },
+    {
+      "depth": 32,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1909,
+      "cpu_seconds": 0.004825,
+      "wall_seconds": 0.005159333,
+      "ns_per_call": 2527.501309586171
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 13027,
+      "cpu_seconds": 0.005059,
+      "wall_seconds": 0.005609833000000001,
+      "ns_per_call": 388.34727872879404
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 13027,
+      "cpu_seconds": 0.005024000000000001,
+      "wall_seconds": 0.005024333000000001,
+      "ns_per_call": 385.6605511629693
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 13027,
+      "cpu_seconds": 0.005051,
+      "wall_seconds": 0.005573584,
+      "ns_per_call": 387.7331695708912
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 13027,
+      "cpu_seconds": 0.005025,
+      "wall_seconds": 0.005025667,
+      "ns_per_call": 385.7373148077071
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 13027,
+      "cpu_seconds": 0.005622,
+      "wall_seconds": 0.0069465410000000005,
+      "ns_per_call": 431.56521071620483
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 13027,
+      "cpu_seconds": 0.005296,
+      "wall_seconds": 0.006098583,
+      "ns_per_call": 406.540262531665
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 13027,
+      "cpu_seconds": 0.005481000000000001,
+      "wall_seconds": 0.006202084,
+      "ns_per_call": 420.7415368081677
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 13027,
+      "cpu_seconds": 0.005118,
+      "wall_seconds": 0.0053966660000000005,
+      "ns_per_call": 392.8763337683273
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 13027,
+      "cpu_seconds": 0.005087,
+      "wall_seconds": 0.00524225,
+      "ns_per_call": 390.4966607814539
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 13027,
+      "cpu_seconds": 0.005071,
+      "wall_seconds": 0.00530175,
+      "ns_per_call": 389.26844246564826
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 13027,
+      "cpu_seconds": 0.0051080000000000006,
+      "wall_seconds": 0.005295333,
+      "ns_per_call": 392.10869732094886
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 13027,
+      "cpu_seconds": 0.005097,
+      "wall_seconds": 0.005150333,
+      "ns_per_call": 391.26429722883245
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 13027,
+      "cpu_seconds": 0.005141000000000001,
+      "wall_seconds": 0.005545625,
+      "ns_per_call": 394.641897597298
+    },
+    {
+      "depth": 32,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 13027,
+      "cpu_seconds": 0.0052190000000000005,
+      "wall_seconds": 0.005587208000000001,
+      "ns_per_call": 400.62946188685044
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1046,
+      "cpu_seconds": 0.004868,
+      "wall_seconds": 0.004867042,
+      "ns_per_call": 4653.919694072658
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1046,
+      "cpu_seconds": 0.005034,
+      "wall_seconds": 0.005196500000000001,
+      "ns_per_call": 4812.619502868069
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1046,
+      "cpu_seconds": 0.004968,
+      "wall_seconds": 0.00499475,
+      "ns_per_call": 4749.521988527725
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1046,
+      "cpu_seconds": 0.0049770000000000005,
+      "wall_seconds": 0.005034833000000001,
+      "ns_per_call": 4758.126195028682
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1046,
+      "cpu_seconds": 0.005005,
+      "wall_seconds": 0.005005208000000001,
+      "ns_per_call": 4784.894837476099
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1046,
+      "cpu_seconds": 0.005057000000000001,
+      "wall_seconds": 0.005104625000000001,
+      "ns_per_call": 4834.608030592735
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1046,
+      "cpu_seconds": 0.00495,
+      "wall_seconds": 0.004949833000000001,
+      "ns_per_call": 4732.313575525813
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1046,
+      "cpu_seconds": 0.005034,
+      "wall_seconds": 0.005285792,
+      "ns_per_call": 4812.619502868069
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1046,
+      "cpu_seconds": 0.005024000000000001,
+      "wall_seconds": 0.005034292,
+      "ns_per_call": 4803.059273422563
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1046,
+      "cpu_seconds": 0.004989,
+      "wall_seconds": 0.005104291,
+      "ns_per_call": 4769.5984703632885
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1046,
+      "cpu_seconds": 0.004965000000000001,
+      "wall_seconds": 0.0049648750000000005,
+      "ns_per_call": 4746.653919694074
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1046,
+      "cpu_seconds": 0.005253000000000001,
+      "wall_seconds": 0.0054696250000000005,
+      "ns_per_call": 5021.988527724667
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1046,
+      "cpu_seconds": 0.004967,
+      "wall_seconds": 0.0050172920000000005,
+      "ns_per_call": 4748.565965583174
+    },
+    {
+      "depth": 64,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1046,
+      "cpu_seconds": 0.0050940000000000004,
+      "wall_seconds": 0.005630250000000001,
+      "ns_per_call": 4869.980879541109
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 909,
+      "cpu_seconds": 0.0050550000000000005,
+      "wall_seconds": 0.0050758750000000005,
+      "ns_per_call": 5561.056105610561
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 909,
+      "cpu_seconds": 0.005282,
+      "wall_seconds": 0.0056417920000000005,
+      "ns_per_call": 5810.781078107811
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 909,
+      "cpu_seconds": 0.005188,
+      "wall_seconds": 0.00531575,
+      "ns_per_call": 5707.3707370737075
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 909,
+      "cpu_seconds": 0.005079,
+      "wall_seconds": 0.005128792,
+      "ns_per_call": 5587.458745874587
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 909,
+      "cpu_seconds": 0.0051210000000000006,
+      "wall_seconds": 0.0051920000000000004,
+      "ns_per_call": 5633.663366336635
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 909,
+      "cpu_seconds": 0.005012,
+      "wall_seconds": 0.005011167,
+      "ns_per_call": 5513.751375137514
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 909,
+      "cpu_seconds": 0.005025,
+      "wall_seconds": 0.005029708,
+      "ns_per_call": 5528.052805280528
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 909,
+      "cpu_seconds": 0.0051530000000000005,
+      "wall_seconds": 0.005593209,
+      "ns_per_call": 5668.866886688669
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 909,
+      "cpu_seconds": 0.005195,
+      "wall_seconds": 0.005415125000000001,
+      "ns_per_call": 5715.071507150715
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 909,
+      "cpu_seconds": 0.005066,
+      "wall_seconds": 0.005231459,
+      "ns_per_call": 5573.157315731573
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 909,
+      "cpu_seconds": 0.005028,
+      "wall_seconds": 0.005038208000000001,
+      "ns_per_call": 5531.353135313531
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 909,
+      "cpu_seconds": 0.004986,
+      "wall_seconds": 0.005171417,
+      "ns_per_call": 5485.148514851485
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 909,
+      "cpu_seconds": 0.004962,
+      "wall_seconds": 0.004970042,
+      "ns_per_call": 5458.745874587459
+    },
+    {
+      "depth": 64,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 909,
+      "cpu_seconds": 0.005019,
+      "wall_seconds": 0.005096833,
+      "ns_per_call": 5521.452145214522
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 1065,
+      "cpu_seconds": 0.004971000000000001,
+      "wall_seconds": 0.005043167,
+      "ns_per_call": 4667.6056338028175
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 1065,
+      "cpu_seconds": 0.005022,
+      "wall_seconds": 0.005490458,
+      "ns_per_call": 4715.492957746479
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 1065,
+      "cpu_seconds": 0.004915,
+      "wall_seconds": 0.007076916000000001,
+      "ns_per_call": 4615.023474178403
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 1065,
+      "cpu_seconds": 0.004981,
+      "wall_seconds": 0.0052562500000000005,
+      "ns_per_call": 4676.99530516432
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 1065,
+      "cpu_seconds": 0.004935,
+      "wall_seconds": 0.004942542,
+      "ns_per_call": 4633.802816901409
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 1065,
+      "cpu_seconds": 0.004924,
+      "wall_seconds": 0.004957333,
+      "ns_per_call": 4623.474178403756
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 1065,
+      "cpu_seconds": 0.004912000000000001,
+      "wall_seconds": 0.0049274160000000004,
+      "ns_per_call": 4612.206572769954
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 1065,
+      "cpu_seconds": 0.0048590000000000005,
+      "wall_seconds": 0.004859416,
+      "ns_per_call": 4562.441314553991
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 1065,
+      "cpu_seconds": 0.004922,
+      "wall_seconds": 0.00493425,
+      "ns_per_call": 4621.596244131455
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 1065,
+      "cpu_seconds": 0.0050030000000000005,
+      "wall_seconds": 0.005013875,
+      "ns_per_call": 4697.652582159625
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 1065,
+      "cpu_seconds": 0.0049510000000000005,
+      "wall_seconds": 0.004959459,
+      "ns_per_call": 4648.826291079813
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 1065,
+      "cpu_seconds": 0.0049250000000000006,
+      "wall_seconds": 0.0050307500000000005,
+      "ns_per_call": 4624.413145539907
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 1065,
+      "cpu_seconds": 0.004895,
+      "wall_seconds": 0.004905708,
+      "ns_per_call": 4596.244131455399
+    },
+    {
+      "depth": 64,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 1065,
+      "cpu_seconds": 0.004912000000000001,
+      "wall_seconds": 0.00491225,
+      "ns_per_call": 4612.206572769954
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 12994,
+      "cpu_seconds": 0.005084,
+      "wall_seconds": 0.005083875000000001,
+      "ns_per_call": 391.25750346313686
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 12994,
+      "cpu_seconds": 0.005084,
+      "wall_seconds": 0.005312833,
+      "ns_per_call": 391.25750346313686
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 12994,
+      "cpu_seconds": 0.005136,
+      "wall_seconds": 0.005135041,
+      "ns_per_call": 395.25935046944744
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 12994,
+      "cpu_seconds": 0.005344000000000001,
+      "wall_seconds": 0.005885250000000001,
+      "ns_per_call": 411.26673849468995
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 12994,
+      "cpu_seconds": 0.0057220000000000005,
+      "wall_seconds": 0.00638875,
+      "ns_per_call": 440.357087886717
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 12994,
+      "cpu_seconds": 0.005377000000000001,
+      "wall_seconds": 0.005816708,
+      "ns_per_call": 413.80637217177167
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 12994,
+      "cpu_seconds": 0.006316,
+      "wall_seconds": 0.008870667,
+      "ns_per_call": 486.0704940741881
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 12994,
+      "cpu_seconds": 0.006481000000000001,
+      "wall_seconds": 0.007502375,
+      "ns_per_call": 498.7686624595968
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 12994,
+      "cpu_seconds": 0.005205,
+      "wall_seconds": 0.005351667,
+      "ns_per_call": 400.56949361243653
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 12994,
+      "cpu_seconds": 0.005254,
+      "wall_seconds": 0.00593075,
+      "ns_per_call": 404.34046482992153
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 12994,
+      "cpu_seconds": 0.005840000000000001,
+      "wall_seconds": 0.007158792000000001,
+      "ns_per_call": 449.4382022471911
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 12994,
+      "cpu_seconds": 0.005712,
+      "wall_seconds": 0.006003541,
+      "ns_per_call": 439.5875019239649
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 12994,
+      "cpu_seconds": 0.0050680000000000005,
+      "wall_seconds": 0.005187958,
+      "ns_per_call": 390.0261659227336
+    },
+    {
+      "depth": 64,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 12994,
+      "cpu_seconds": 0.005668,
+      "wall_seconds": 0.006265709,
+      "ns_per_call": 436.20132368785596
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 536,
+      "cpu_seconds": 0.004945000000000001,
+      "wall_seconds": 0.00494625,
+      "ns_per_call": 9225.746268656718
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 536,
+      "cpu_seconds": 0.005019,
+      "wall_seconds": 0.005745125,
+      "ns_per_call": 9363.805970149253
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 536,
+      "cpu_seconds": 0.0049050000000000005,
+      "wall_seconds": 0.004905416,
+      "ns_per_call": 9151.119402985076
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 536,
+      "cpu_seconds": 0.005919000000000001,
+      "wall_seconds": 0.006693167000000001,
+      "ns_per_call": 11042.910447761196
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 536,
+      "cpu_seconds": 0.004915,
+      "wall_seconds": 0.0051713340000000005,
+      "ns_per_call": 9169.776119402984
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 536,
+      "cpu_seconds": 0.004975,
+      "wall_seconds": 0.005612959000000001,
+      "ns_per_call": 9281.716417910447
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 536,
+      "cpu_seconds": 0.005131,
+      "wall_seconds": 0.005185292,
+      "ns_per_call": 9572.76119402985
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 536,
+      "cpu_seconds": 0.005205,
+      "wall_seconds": 0.005371084,
+      "ns_per_call": 9710.820895522387
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 536,
+      "cpu_seconds": 0.005537,
+      "wall_seconds": 0.009751334,
+      "ns_per_call": 10330.223880597016
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 536,
+      "cpu_seconds": 0.00502,
+      "wall_seconds": 0.005231042,
+      "ns_per_call": 9365.671641791045
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 536,
+      "cpu_seconds": 0.005193000000000001,
+      "wall_seconds": 0.006152709,
+      "ns_per_call": 9688.432835820897
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 536,
+      "cpu_seconds": 0.004985000000000001,
+      "wall_seconds": 0.005000542,
+      "ns_per_call": 9300.37313432836
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 536,
+      "cpu_seconds": 0.005285000000000001,
+      "wall_seconds": 0.008513084,
+      "ns_per_call": 9860.074626865673
+    },
+    {
+      "depth": 128,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 536,
+      "cpu_seconds": 0.005332,
+      "wall_seconds": 0.0073380830000000005,
+      "ns_per_call": 9947.76119402985
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 462,
+      "cpu_seconds": 0.004965000000000001,
+      "wall_seconds": 0.020822708000000002,
+      "ns_per_call": 10746.75324675325
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 462,
+      "cpu_seconds": 0.005845,
+      "wall_seconds": 0.034723583,
+      "ns_per_call": 12651.515151515152
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 462,
+      "cpu_seconds": 0.005039,
+      "wall_seconds": 0.005914125,
+      "ns_per_call": 10906.926406926406
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 462,
+      "cpu_seconds": 0.00596,
+      "wall_seconds": 0.0075475,
+      "ns_per_call": 12900.432900432901
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 462,
+      "cpu_seconds": 0.0063750000000000005,
+      "wall_seconds": 0.010724375000000001,
+      "ns_per_call": 13798.701298701299
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 462,
+      "cpu_seconds": 0.0065520000000000005,
+      "wall_seconds": 0.008483458000000001,
+      "ns_per_call": 14181.818181818184
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 462,
+      "cpu_seconds": 0.004867000000000001,
+      "wall_seconds": 0.0048668750000000005,
+      "ns_per_call": 10534.632034632037
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 462,
+      "cpu_seconds": 0.004917,
+      "wall_seconds": 0.005203959,
+      "ns_per_call": 10642.857142857143
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 462,
+      "cpu_seconds": 0.004887000000000001,
+      "wall_seconds": 0.004887125,
+      "ns_per_call": 10577.92207792208
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 462,
+      "cpu_seconds": 0.0051530000000000005,
+      "wall_seconds": 0.007385041,
+      "ns_per_call": 11153.679653679654
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 462,
+      "cpu_seconds": 0.005011000000000001,
+      "wall_seconds": 0.007964167000000001,
+      "ns_per_call": 10846.320346320348
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 462,
+      "cpu_seconds": 0.005004000000000001,
+      "wall_seconds": 0.005289334000000001,
+      "ns_per_call": 10831.168831168834
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 462,
+      "cpu_seconds": 0.005283,
+      "wall_seconds": 0.007046500000000001,
+      "ns_per_call": 11435.064935064935
+    },
+    {
+      "depth": 128,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 462,
+      "cpu_seconds": 0.005071,
+      "wall_seconds": 0.00537125,
+      "ns_per_call": 10976.190476190477
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 459,
+      "cpu_seconds": 0.004381,
+      "wall_seconds": 0.006669792000000001,
+      "ns_per_call": 9544.662309368192
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 459,
+      "cpu_seconds": 0.004188,
+      "wall_seconds": 0.004333041,
+      "ns_per_call": 9124.183006535948
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 459,
+      "cpu_seconds": 0.004118,
+      "wall_seconds": 0.0041539160000000006,
+      "ns_per_call": 8971.677559912854
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 459,
+      "cpu_seconds": 0.004218,
+      "wall_seconds": 0.004675292,
+      "ns_per_call": 9189.54248366013
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 459,
+      "cpu_seconds": 0.004536,
+      "wall_seconds": 0.006516584000000001,
+      "ns_per_call": 9882.35294117647
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 459,
+      "cpu_seconds": 0.004252000000000001,
+      "wall_seconds": 0.004266584,
+      "ns_per_call": 9263.616557734207
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 459,
+      "cpu_seconds": 0.004294,
+      "wall_seconds": 0.004605125000000001,
+      "ns_per_call": 9355.119825708061
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 459,
+      "cpu_seconds": 0.00419,
+      "wall_seconds": 0.004589875,
+      "ns_per_call": 9128.540305010893
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 459,
+      "cpu_seconds": 0.004499,
+      "wall_seconds": 0.004552833,
+      "ns_per_call": 9801.742919389979
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 459,
+      "cpu_seconds": 0.004236,
+      "wall_seconds": 0.004236333,
+      "ns_per_call": 9228.758169934641
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 459,
+      "cpu_seconds": 0.004154000000000001,
+      "wall_seconds": 0.004153917,
+      "ns_per_call": 9050.108932461875
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 459,
+      "cpu_seconds": 0.004156,
+      "wall_seconds": 0.004184958,
+      "ns_per_call": 9054.46623093682
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 459,
+      "cpu_seconds": 0.00415,
+      "wall_seconds": 0.004149708,
+      "ns_per_call": 9041.394335511983
+    },
+    {
+      "depth": 128,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 459,
+      "cpu_seconds": 0.004205,
+      "wall_seconds": 0.004342375,
+      "ns_per_call": 9161.220043572985
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 12278,
+      "cpu_seconds": 0.005051,
+      "wall_seconds": 0.005743125,
+      "ns_per_call": 411.3862192539502
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 12278,
+      "cpu_seconds": 0.004981,
+      "wall_seconds": 0.005593916,
+      "ns_per_call": 405.6849649780095
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 12278,
+      "cpu_seconds": 0.005294,
+      "wall_seconds": 0.006004792,
+      "ns_per_call": 431.17771624043
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 12278,
+      "cpu_seconds": 0.00491,
+      "wall_seconds": 0.005018084,
+      "ns_per_call": 399.90226421241243
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 12278,
+      "cpu_seconds": 0.00492,
+      "wall_seconds": 0.004920375,
+      "ns_per_call": 400.7167291089754
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 12278,
+      "cpu_seconds": 0.004981,
+      "wall_seconds": 0.005289292,
+      "ns_per_call": 405.6849649780095
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 12278,
+      "cpu_seconds": 0.005012,
+      "wall_seconds": 0.005153459,
+      "ns_per_call": 408.2098061573546
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 12278,
+      "cpu_seconds": 0.004924,
+      "wall_seconds": 0.004922584000000001,
+      "ns_per_call": 401.04251506760056
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 12278,
+      "cpu_seconds": 0.00496,
+      "wall_seconds": 0.004960125,
+      "ns_per_call": 403.9745886952272
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 12278,
+      "cpu_seconds": 0.004998000000000001,
+      "wall_seconds": 0.0051807500000000005,
+      "ns_per_call": 407.0695553021666
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 12278,
+      "cpu_seconds": 0.004963,
+      "wall_seconds": 0.0050857920000000004,
+      "ns_per_call": 404.21892816419614
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 12278,
+      "cpu_seconds": 0.004831,
+      "wall_seconds": 0.004831542,
+      "ns_per_call": 393.4679915295651
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 12278,
+      "cpu_seconds": 0.004874000000000001,
+      "wall_seconds": 0.004873458000000001,
+      "ns_per_call": 396.9701905847859
+    },
+    {
+      "depth": 128,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 12278,
+      "cpu_seconds": 0.004886000000000001,
+      "wall_seconds": 0.004896958000000001,
+      "ns_per_call": 397.94754846066144
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 241,
+      "cpu_seconds": 0.005174000000000001,
+      "wall_seconds": 0.008501542,
+      "ns_per_call": 21468.879668049798
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 241,
+      "cpu_seconds": 0.004318000000000001,
+      "wall_seconds": 0.004317834,
+      "ns_per_call": 17917.012448132784
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 241,
+      "cpu_seconds": 0.004339,
+      "wall_seconds": 0.004339334,
+      "ns_per_call": 18004.14937759336
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 241,
+      "cpu_seconds": 0.0045460000000000006,
+      "wall_seconds": 0.004545583000000001,
+      "ns_per_call": 18863.07053941909
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 241,
+      "cpu_seconds": 0.0044210000000000005,
+      "wall_seconds": 0.004813292,
+      "ns_per_call": 18344.39834024896
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 241,
+      "cpu_seconds": 0.004405,
+      "wall_seconds": 0.004907792,
+      "ns_per_call": 18278.008298755187
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 241,
+      "cpu_seconds": 0.00438,
+      "wall_seconds": 0.004379333,
+      "ns_per_call": 18174.273858921162
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 241,
+      "cpu_seconds": 0.005864,
+      "wall_seconds": 0.011790584000000002,
+      "ns_per_call": 24331.95020746888
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 241,
+      "cpu_seconds": 0.006269,
+      "wall_seconds": 0.008014834,
+      "ns_per_call": 26012.448132780082
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 241,
+      "cpu_seconds": 0.004824,
+      "wall_seconds": 0.006561417000000001,
+      "ns_per_call": 20016.597510373445
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 241,
+      "cpu_seconds": 0.004979,
+      "wall_seconds": 0.006943417,
+      "ns_per_call": 20659.7510373444
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 241,
+      "cpu_seconds": 0.005658000000000001,
+      "wall_seconds": 0.009478916,
+      "ns_per_call": 23477.178423236517
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 241,
+      "cpu_seconds": 0.005416000000000001,
+      "wall_seconds": 0.008276084000000001,
+      "ns_per_call": 22473.029045643158
+    },
+    {
+      "depth": 256,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 241,
+      "cpu_seconds": 0.004665,
+      "wall_seconds": 0.00501575,
+      "ns_per_call": 19356.846473029047
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 229,
+      "cpu_seconds": 0.005124,
+      "wall_seconds": 0.005460125000000001,
+      "ns_per_call": 22375.545851528383
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 229,
+      "cpu_seconds": 0.004805,
+      "wall_seconds": 0.004813167,
+      "ns_per_call": 20982.5327510917
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 229,
+      "cpu_seconds": 0.004978000000000001,
+      "wall_seconds": 0.005157958000000001,
+      "ns_per_call": 21737.99126637555
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 229,
+      "cpu_seconds": 0.005065,
+      "wall_seconds": 0.0056313330000000005,
+      "ns_per_call": 22117.903930131004
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 229,
+      "cpu_seconds": 0.005822000000000001,
+      "wall_seconds": 0.006589917000000001,
+      "ns_per_call": 25423.580786026207
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 229,
+      "cpu_seconds": 0.005397000000000001,
+      "wall_seconds": 0.0067636250000000005,
+      "ns_per_call": 23567.685589519653
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 229,
+      "cpu_seconds": 0.005057000000000001,
+      "wall_seconds": 0.005675250000000001,
+      "ns_per_call": 22082.969432314414
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 229,
+      "cpu_seconds": 0.004941,
+      "wall_seconds": 0.005324042,
+      "ns_per_call": 21576.4192139738
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 229,
+      "cpu_seconds": 0.0053,
+      "wall_seconds": 0.0074839170000000005,
+      "ns_per_call": 23144.10480349345
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 229,
+      "cpu_seconds": 0.004937,
+      "wall_seconds": 0.004976417,
+      "ns_per_call": 21558.951965065502
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 229,
+      "cpu_seconds": 0.004994,
+      "wall_seconds": 0.007225041000000001,
+      "ns_per_call": 21807.860262008733
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 229,
+      "cpu_seconds": 0.00527,
+      "wall_seconds": 0.0054812920000000005,
+      "ns_per_call": 23013.100436681223
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 229,
+      "cpu_seconds": 0.005052,
+      "wall_seconds": 0.005605875000000001,
+      "ns_per_call": 22061.13537117904
+    },
+    {
+      "depth": 256,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 229,
+      "cpu_seconds": 0.004772,
+      "wall_seconds": 0.004772584000000001,
+      "ns_per_call": 20838.427947598255
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 271,
+      "cpu_seconds": 0.004771,
+      "wall_seconds": 0.004889917000000001,
+      "ns_per_call": 17605.166051660515
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 271,
+      "cpu_seconds": 0.0054800000000000005,
+      "wall_seconds": 0.008157417,
+      "ns_per_call": 20221.402214022142
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 271,
+      "cpu_seconds": 0.0053950000000000005,
+      "wall_seconds": 0.0063568750000000005,
+      "ns_per_call": 19907.74907749078
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 271,
+      "cpu_seconds": 0.004922,
+      "wall_seconds": 0.005909042000000001,
+      "ns_per_call": 18162.361623616238
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 271,
+      "cpu_seconds": 0.005686,
+      "wall_seconds": 0.007583917000000001,
+      "ns_per_call": 20981.549815498154
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 271,
+      "cpu_seconds": 0.004897,
+      "wall_seconds": 0.005773541,
+      "ns_per_call": 18070.110701107013
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 271,
+      "cpu_seconds": 0.0053430000000000005,
+      "wall_seconds": 0.0058205,
+      "ns_per_call": 19715.86715867159
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 271,
+      "cpu_seconds": 0.005174000000000001,
+      "wall_seconds": 0.0167,
+      "ns_per_call": 19092.25092250923
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 271,
+      "cpu_seconds": 0.005116,
+      "wall_seconds": 0.023530250000000003,
+      "ns_per_call": 18878.228782287824
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 271,
+      "cpu_seconds": 0.004877,
+      "wall_seconds": 0.007783750000000001,
+      "ns_per_call": 17996.30996309963
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 271,
+      "cpu_seconds": 0.0049830000000000004,
+      "wall_seconds": 0.009614375000000001,
+      "ns_per_call": 18387.453874538747
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 271,
+      "cpu_seconds": 0.005131,
+      "wall_seconds": 0.006812084,
+      "ns_per_call": 18933.579335793358
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 271,
+      "cpu_seconds": 0.004901,
+      "wall_seconds": 0.005061375,
+      "ns_per_call": 18084.870848708488
+    },
+    {
+      "depth": 256,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 271,
+      "cpu_seconds": 0.005105,
+      "wall_seconds": 0.047782958,
+      "ns_per_call": 18837.638376383762
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 10448,
+      "cpu_seconds": 0.006185,
+      "wall_seconds": 0.022590417,
+      "ns_per_call": 591.97932618683
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 10448,
+      "cpu_seconds": 0.004746,
+      "wall_seconds": 0.006270833,
+      "ns_per_call": 454.24961715160794
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 10448,
+      "cpu_seconds": 0.004679,
+      "wall_seconds": 0.00608075,
+      "ns_per_call": 447.83690658499233
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 10448,
+      "cpu_seconds": 0.0042250000000000005,
+      "wall_seconds": 0.004253959,
+      "ns_per_call": 404.3836140888208
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 10448,
+      "cpu_seconds": 0.004215,
+      "wall_seconds": 0.005347166,
+      "ns_per_call": 403.42649310872895
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 10448,
+      "cpu_seconds": 0.0042910000000000005,
+      "wall_seconds": 0.004292084000000001,
+      "ns_per_call": 410.70061255742735
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 10448,
+      "cpu_seconds": 0.004418,
+      "wall_seconds": 0.008322833,
+      "ns_per_call": 422.8560490045942
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 10448,
+      "cpu_seconds": 0.004175,
+      "wall_seconds": 0.004306750000000001,
+      "ns_per_call": 399.5980091883614
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 10448,
+      "cpu_seconds": 0.004187000000000001,
+      "wall_seconds": 0.004260209,
+      "ns_per_call": 400.7465543644717
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 10448,
+      "cpu_seconds": 0.004261,
+      "wall_seconds": 0.004824167000000001,
+      "ns_per_call": 407.8292496171516
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 10448,
+      "cpu_seconds": 0.004224,
+      "wall_seconds": 0.0049495,
+      "ns_per_call": 404.28790199081163
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 10448,
+      "cpu_seconds": 0.0041470000000000005,
+      "wall_seconds": 0.00470875,
+      "ns_per_call": 396.91807044410416
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 10448,
+      "cpu_seconds": 0.004105,
+      "wall_seconds": 0.004170416000000001,
+      "ns_per_call": 392.89816232771824
+    },
+    {
+      "depth": 256,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 10448,
+      "cpu_seconds": 0.004169,
+      "wall_seconds": 0.0042809580000000005,
+      "ns_per_call": 399.0237366003063
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 132,
+      "cpu_seconds": 0.00489,
+      "wall_seconds": 0.004937292,
+      "ns_per_call": 37045.454545454544
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 132,
+      "cpu_seconds": 0.005103,
+      "wall_seconds": 0.005526708,
+      "ns_per_call": 38659.09090909091
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 132,
+      "cpu_seconds": 0.005145,
+      "wall_seconds": 0.005763917,
+      "ns_per_call": 38977.27272727273
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 132,
+      "cpu_seconds": 0.0047940000000000005,
+      "wall_seconds": 0.006034459000000001,
+      "ns_per_call": 36318.18181818182
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 132,
+      "cpu_seconds": 0.005112,
+      "wall_seconds": 0.005290583000000001,
+      "ns_per_call": 38727.27272727273
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 132,
+      "cpu_seconds": 0.004912000000000001,
+      "wall_seconds": 0.00526725,
+      "ns_per_call": 37212.121212121216
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 132,
+      "cpu_seconds": 0.004852,
+      "wall_seconds": 0.004852167,
+      "ns_per_call": 36757.57575757576
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 132,
+      "cpu_seconds": 0.004907,
+      "wall_seconds": 0.005005667,
+      "ns_per_call": 37174.242424242424
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 132,
+      "cpu_seconds": 0.004802000000000001,
+      "wall_seconds": 0.004800667000000001,
+      "ns_per_call": 36378.78787878789
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 132,
+      "cpu_seconds": 0.004808000000000001,
+      "wall_seconds": 0.005391917,
+      "ns_per_call": 36424.24242424243
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 132,
+      "cpu_seconds": 0.0061860000000000005,
+      "wall_seconds": 0.007269500000000001,
+      "ns_per_call": 46863.63636363637
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 132,
+      "cpu_seconds": 0.005174000000000001,
+      "wall_seconds": 0.0053269580000000006,
+      "ns_per_call": 39196.9696969697
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 132,
+      "cpu_seconds": 0.0055390000000000005,
+      "wall_seconds": 0.008442042,
+      "ns_per_call": 41962.121212121216
+    },
+    {
+      "depth": 512,
+      "kind": "linear",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 132,
+      "cpu_seconds": 0.004881,
+      "wall_seconds": 0.0049870420000000006,
+      "ns_per_call": 36977.27272727273
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 128,
+      "cpu_seconds": 0.005967,
+      "wall_seconds": 0.008015792,
+      "ns_per_call": 46617.1875
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 128,
+      "cpu_seconds": 0.005982,
+      "wall_seconds": 0.007854125,
+      "ns_per_call": 46734.375
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 128,
+      "cpu_seconds": 0.005377000000000001,
+      "wall_seconds": 0.00537725,
+      "ns_per_call": 42007.81250000001
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 128,
+      "cpu_seconds": 0.006243,
+      "wall_seconds": 0.007129125,
+      "ns_per_call": 48773.4375
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 128,
+      "cpu_seconds": 0.005339,
+      "wall_seconds": 0.005354500000000001,
+      "ns_per_call": 41710.9375
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 128,
+      "cpu_seconds": 0.006142000000000001,
+      "wall_seconds": 0.006417125,
+      "ns_per_call": 47984.37500000001
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 128,
+      "cpu_seconds": 0.005658000000000001,
+      "wall_seconds": 0.006869333,
+      "ns_per_call": 44203.12500000001
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 128,
+      "cpu_seconds": 0.005938000000000001,
+      "wall_seconds": 0.0073103330000000005,
+      "ns_per_call": 46390.62500000001
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 128,
+      "cpu_seconds": 0.006261,
+      "wall_seconds": 0.006847417000000001,
+      "ns_per_call": 48914.0625
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 128,
+      "cpu_seconds": 0.005672,
+      "wall_seconds": 0.006222167000000001,
+      "ns_per_call": 44312.5
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 128,
+      "cpu_seconds": 0.005556,
+      "wall_seconds": 0.0061985830000000006,
+      "ns_per_call": 43406.25
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 128,
+      "cpu_seconds": 0.005524,
+      "wall_seconds": 0.005523583,
+      "ns_per_call": 43156.25
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 128,
+      "cpu_seconds": 0.006446,
+      "wall_seconds": 0.007233667,
+      "ns_per_call": 50359.375
+    },
+    {
+      "depth": 512,
+      "kind": "cycle",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 128,
+      "cpu_seconds": 0.0054410000000000005,
+      "wall_seconds": 0.005475375,
+      "ns_per_call": 42507.81250000001
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 130,
+      "cpu_seconds": 0.004861,
+      "wall_seconds": 0.005198,
+      "ns_per_call": 37392.307692307695
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 130,
+      "cpu_seconds": 0.004914,
+      "wall_seconds": 0.004914583,
+      "ns_per_call": 37800
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 130,
+      "cpu_seconds": 0.0046500000000000005,
+      "wall_seconds": 0.004648959,
+      "ns_per_call": 35769.23076923077
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 130,
+      "cpu_seconds": 0.0046890000000000005,
+      "wall_seconds": 0.004688625,
+      "ns_per_call": 36069.230769230766
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 130,
+      "cpu_seconds": 0.004802000000000001,
+      "wall_seconds": 0.004832083,
+      "ns_per_call": 36938.461538461546
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 130,
+      "cpu_seconds": 0.0048070000000000005,
+      "wall_seconds": 0.004946583,
+      "ns_per_call": 36976.923076923085
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 130,
+      "cpu_seconds": 0.004913000000000001,
+      "wall_seconds": 0.0050663750000000006,
+      "ns_per_call": 37792.3076923077
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 130,
+      "cpu_seconds": 0.004868,
+      "wall_seconds": 0.005116833,
+      "ns_per_call": 37446.153846153844
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 130,
+      "cpu_seconds": 0.004723000000000001,
+      "wall_seconds": 0.005063542000000001,
+      "ns_per_call": 36330.76923076924
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 130,
+      "cpu_seconds": 0.004741,
+      "wall_seconds": 0.005001584,
+      "ns_per_call": 36469.230769230766
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 130,
+      "cpu_seconds": 0.004705,
+      "wall_seconds": 0.004705375,
+      "ns_per_call": 36192.307692307695
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 130,
+      "cpu_seconds": 0.004871,
+      "wall_seconds": 0.005192333,
+      "ns_per_call": 37469.230769230766
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 130,
+      "cpu_seconds": 0.004876,
+      "wall_seconds": 0.00487625,
+      "ns_per_call": 37507.692307692305
+    },
+    {
+      "depth": 512,
+      "kind": "absent",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 130,
+      "cpu_seconds": 0.004838,
+      "wall_seconds": 0.004868750000000001,
+      "ns_per_call": 37215.38461538462
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 0,
+      "iterations": 12337,
+      "cpu_seconds": 0.005359,
+      "wall_seconds": 0.005872708000000001,
+      "ns_per_call": 434.3843722136662
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 0,
+      "iterations": 12337,
+      "cpu_seconds": 0.004973,
+      "wall_seconds": 0.0049730830000000005,
+      "ns_per_call": 403.0963767528573
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 1,
+      "iterations": 12337,
+      "cpu_seconds": 0.005749000000000001,
+      "wall_seconds": 0.006042125000000001,
+      "ns_per_call": 465.9965956067116
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 1,
+      "iterations": 12337,
+      "cpu_seconds": 0.004915,
+      "wall_seconds": 0.0049454170000000006,
+      "ns_per_call": 398.39507173543
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 2,
+      "iterations": 12337,
+      "cpu_seconds": 0.005431,
+      "wall_seconds": 0.006320875,
+      "ns_per_call": 440.22047499392073
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 2,
+      "iterations": 12337,
+      "cpu_seconds": 0.005001,
+      "wall_seconds": 0.005000166,
+      "ns_per_call": 405.3659722785118
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 3,
+      "iterations": 12337,
+      "cpu_seconds": 0.0050030000000000005,
+      "wall_seconds": 0.005067083,
+      "ns_per_call": 405.52808624463006
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 3,
+      "iterations": 12337,
+      "cpu_seconds": 0.0049900000000000005,
+      "wall_seconds": 0.00500975,
+      "ns_per_call": 404.47434546486187
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 4,
+      "iterations": 12337,
+      "cpu_seconds": 0.005358,
+      "wall_seconds": 0.0055008750000000006,
+      "ns_per_call": 434.3033152306071
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 4,
+      "iterations": 12337,
+      "cpu_seconds": 0.004915,
+      "wall_seconds": 0.004914792,
+      "ns_per_call": 398.39507173543
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 5,
+      "iterations": 12337,
+      "cpu_seconds": 0.005678000000000001,
+      "wall_seconds": 0.005996166000000001,
+      "ns_per_call": 460.2415498095162
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 5,
+      "iterations": 12337,
+      "cpu_seconds": 0.005458,
+      "wall_seconds": 0.005879167,
+      "ns_per_call": 442.40901353651617
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "baseline",
+      "repeat": 6,
+      "iterations": 12337,
+      "cpu_seconds": 0.004916,
+      "wall_seconds": 0.005197209,
+      "ns_per_call": 398.4761287184891
+    },
+    {
+      "depth": 512,
+      "kind": "base_limited",
+      "version": "candidate",
+      "repeat": 6,
+      "iterations": 12337,
+      "cpu_seconds": 0.004924,
+      "wall_seconds": 0.004923042000000001,
+      "ns_per_call": 399.1245845829618
+    }
+  ],
+  "metadata": {
+    "binary": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/02-bridge/bridge_micro_hybrid_cpu",
+    "binary_sha256": "7946bdf95934f2eb284efaaffca8384ef4e7381131a5601c85600c4cbd80782a",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "loadavg": [
+      221.4013671875,
+      293.66552734375,
+      279.62890625
+    ],
+    "compiler": [
+      "rustc",
+      "-O",
+      "--edition=2021"
+    ],
+    "warmups": 2,
+    "repeats": 7,
+    "target_seconds_per_batch": 0.005,
+    "clock": "process_cpu"
+  }
+}

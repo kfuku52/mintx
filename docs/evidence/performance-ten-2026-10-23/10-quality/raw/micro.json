@@ -1,0 +1,1262 @@
+[
+  {
+    "case": "random150",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8098230419999999,
+    "cpu": 0.8060529999999999,
+    "stdout": "baseline random150 805.903583ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6594343330000001,
+    "cpu": 0.647424,
+    "stdout": "candidate random150 655.494625ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6308771249999998,
+    "cpu": 0.6273650000000003,
+    "stdout": "candidate random150 626.871042ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.817887958,
+    "cpu": 0.8138399999999999,
+    "stdout": "baseline random150 813.601625ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8153997500000001,
+    "cpu": 0.8053119999999996,
+    "stdout": "baseline random150 811.326125ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6334551669999997,
+    "cpu": 0.6286050000000002,
+    "stdout": "candidate random150 629.727792ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6362562079999998,
+    "cpu": 0.6336179999999997,
+    "stdout": "candidate random150 632.022792ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8222172919999995,
+    "cpu": 0.8168750000000001,
+    "stdout": "baseline random150 818.341458ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7767408329999999,
+    "cpu": 0.7738910000000001,
+    "stdout": "baseline random150 772.697583ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.607041583,
+    "cpu": 0.6023479999999999,
+    "stdout": "candidate random150 602.930542ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5997943339999994,
+    "cpu": 0.5977709999999995,
+    "stdout": "candidate random150 595.997042ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7816715409999997,
+    "cpu": 0.7791840000000017,
+    "stdout": "baseline random150 778.052375ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7618612909999989,
+    "cpu": 0.7594159999999986,
+    "stdout": "baseline random150 757.978125ms 134630000"
+  },
+  {
+    "case": "random150",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6162971249999991,
+    "cpu": 0.6134660000000012,
+    "stdout": "candidate random150 612.064833ms 134630000"
+  },
+  {
+    "case": "random300",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8567127499999998,
+    "cpu": 0.853949,
+    "stdout": "baseline random300 852.95825ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.705454249999999,
+    "cpu": 0.702697000000001,
+    "stdout": "candidate random300 701.615917ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.6867032919999989,
+    "cpu": 0.6842910000000006,
+    "stdout": "candidate random300 682.583625ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8381859159999987,
+    "cpu": 0.8356629999999988,
+    "stdout": "baseline random300 834.266542ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8515594170000007,
+    "cpu": 0.8487489999999996,
+    "stdout": "baseline random300 847.59775ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.7156022499999999,
+    "cpu": 0.7122230000000015,
+    "stdout": "candidate random300 711.486292ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.7179015409999998,
+    "cpu": 0.7153199999999983,
+    "stdout": "candidate random300 713.952792ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8767245829999997,
+    "cpu": 0.8735140000000011,
+    "stdout": "baseline random300 873.01075ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8790896659999987,
+    "cpu": 0.8759050000000003,
+    "stdout": "baseline random300 875.025458ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.7072559590000012,
+    "cpu": 0.7046439999999998,
+    "stdout": "candidate random300 703.299208ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.717291000000003,
+    "cpu": 0.7141310000000002,
+    "stdout": "candidate random300 713.066583ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8800274160000008,
+    "cpu": 0.8759649999999971,
+    "stdout": "baseline random300 876.224541ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 5000,
+    "wall": 0.8825792089999993,
+    "cpu": 0.8794730000000002,
+    "stdout": "baseline random300 878.922583ms 128740000"
+  },
+  {
+    "case": "random300",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 5000,
+    "wall": 0.7153424579999985,
+    "cpu": 0.7113390000000008,
+    "stdout": "candidate random300 711.387417ms 128740000"
+  },
+  {
+    "case": "random63",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.9664600419999978,
+    "cpu": 0.8391890000000015,
+    "stdout": "baseline random63 962.8805ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6583191249999985,
+    "cpu": 0.6509650000000001,
+    "stdout": "candidate random63 653.898042ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6184458339999992,
+    "cpu": 0.6142790000000018,
+    "stdout": "candidate random63 614.574375ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8254245420000004,
+    "cpu": 0.8081809999999992,
+    "stdout": "baseline random63 820.515625ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8025027909999984,
+    "cpu": 0.7978339999999993,
+    "stdout": "baseline random63 798.633042ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.662754875000001,
+    "cpu": 0.6542260000000004,
+    "stdout": "candidate random63 657.7585ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6802311660000022,
+    "cpu": 0.6660809999999994,
+    "stdout": "candidate random63 675.356375ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.822472083000001,
+    "cpu": 0.8169789999999981,
+    "stdout": "baseline random63 816.23625ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8206065420000002,
+    "cpu": 0.8173289999999996,
+    "stdout": "baseline random63 816.735333ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6612418749999982,
+    "cpu": 0.6538640000000026,
+    "stdout": "candidate random63 657.328833ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.655478875,
+    "cpu": 0.6490149999999997,
+    "stdout": "candidate random63 651.381625ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8096417080000009,
+    "cpu": 0.8048679999999989,
+    "stdout": "baseline random63 805.702875ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.8261205000000018,
+    "cpu": 0.8154030000000005,
+    "stdout": "baseline random63 821.819334ms 25530000"
+  },
+  {
+    "case": "random63",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.6372737499999985,
+    "cpu": 0.6342930000000017,
+    "stdout": "candidate random63 633.261667ms 25530000"
+  },
+  {
+    "case": "plateau",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3626920000000027,
+    "cpu": 0.359778000000002,
+    "stdout": "baseline plateau 358.748042ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.29744808299999903,
+    "cpu": 0.29458199999999835,
+    "stdout": "candidate plateau 293.480792ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.2925207499999942,
+    "cpu": 0.2905570000000004,
+    "stdout": "candidate plateau 288.615792ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3626260000000059,
+    "cpu": 0.35977400000000276,
+    "stdout": "baseline plateau 358.472333ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3597118339999952,
+    "cpu": 0.3572659999999954,
+    "stdout": "baseline plateau 355.772208ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.29452979200000584,
+    "cpu": 0.292252000000003,
+    "stdout": "candidate plateau 290.475541ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.29792766599999965,
+    "cpu": 0.2953349999999946,
+    "stdout": "candidate plateau 293.603208ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3633625000000009,
+    "cpu": 0.3605790000000082,
+    "stdout": "baseline plateau 359.5865ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3606363329999951,
+    "cpu": 0.3578079999999936,
+    "stdout": "baseline plateau 356.407625ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.30038687500000094,
+    "cpu": 0.2971580000000008,
+    "stdout": "candidate plateau 296.318917ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.29588829099999714,
+    "cpu": 0.2932360000000013,
+    "stdout": "candidate plateau 291.922042ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.36569833299999743,
+    "cpu": 0.36241399999999174,
+    "stdout": "baseline plateau 361.670083ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3685868750000054,
+    "cpu": 0.36572400000000477,
+    "stdout": "baseline plateau 364.439958ms 3174400000"
+  },
+  {
+    "case": "plateau",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.295897250000003,
+    "cpu": 0.2933009999999979,
+    "stdout": "candidate plateau 291.942417ms 3174400000"
+  },
+  {
+    "case": "ascending",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.4609255000000019,
+    "cpu": 0.45815200000000367,
+    "stdout": "baseline ascending 457.123375ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3234272920000052,
+    "cpu": 0.32101600000000324,
+    "stdout": "candidate ascending 319.10625ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.32400674999999524,
+    "cpu": 0.3221089999999984,
+    "stdout": "candidate ascending 320.101958ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.46026204200000365,
+    "cpu": 0.45760699999999255,
+    "stdout": "baseline ascending 456.237625ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.45902079100000037,
+    "cpu": 0.4563840000000046,
+    "stdout": "baseline ascending 455.115542ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.32566012499999886,
+    "cpu": 0.32296199999999564,
+    "stdout": "candidate ascending 321.657459ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.32778295800000024,
+    "cpu": 0.3250560000000029,
+    "stdout": "candidate ascending 323.619917ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.45752925000000033,
+    "cpu": 0.45560999999999513,
+    "stdout": "baseline ascending 453.570292ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.4776287910000008,
+    "cpu": 0.4668109999999969,
+    "stdout": "baseline ascending 473.554709ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.32559912500000365,
+    "cpu": 0.3226670000000081,
+    "stdout": "candidate ascending 321.593ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3242107080000025,
+    "cpu": 0.3214459999999961,
+    "stdout": "candidate ascending 320.185833ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.45858941599999525,
+    "cpu": 0.45571800000000195,
+    "stdout": "baseline ascending 454.175ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.46886329199999466,
+    "cpu": 0.4607769999999939,
+    "stdout": "baseline ascending 464.350458ms 762240000"
+  },
+  {
+    "case": "ascending",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3481625420000043,
+    "cpu": 0.3357130000000037,
+    "stdout": "candidate ascending 343.067334ms 762240000"
+  },
+  {
+    "case": "descending",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.4168089579999972,
+    "cpu": 0.4099380000000029,
+    "stdout": "baseline descending 409.624083ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5055336249999982,
+    "cpu": 0.3466050000000037,
+    "stdout": "candidate descending 501.392375ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3292394999999999,
+    "cpu": 0.326480999999997,
+    "stdout": "candidate descending 325.275584ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.4089167079999996,
+    "cpu": 0.4067539999999986,
+    "stdout": "baseline descending 404.580334ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.41155783300000337,
+    "cpu": 0.4084839999999996,
+    "stdout": "baseline descending 407.814667ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.34118720899999744,
+    "cpu": 0.32723300000000205,
+    "stdout": "candidate descending 336.821666ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.32928508400000567,
+    "cpu": 0.32642699999999936,
+    "stdout": "candidate descending 325.049875ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.41829249999999973,
+    "cpu": 0.411576999999994,
+    "stdout": "baseline descending 414.278917ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.4086519159999966,
+    "cpu": 0.40638900000000266,
+    "stdout": "baseline descending 404.78175ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3290770830000014,
+    "cpu": 0.3265060000000044,
+    "stdout": "candidate descending 325.240083ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3283445409999999,
+    "cpu": 0.3244539999999986,
+    "stdout": "candidate descending 324.199834ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.41209087499999697,
+    "cpu": 0.40830100000000313,
+    "stdout": "baseline descending 407.784375ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.4172919589999964,
+    "cpu": 0.41436800000000146,
+    "stdout": "baseline descending 413.492166ms 804480000"
+  },
+  {
+    "case": "descending",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.3310713750000005,
+    "cpu": 0.3271809999999967,
+    "stdout": "candidate descending 325.366584ms 804480000"
+  },
+  {
+    "case": "invalid",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.6933060409999996,
+    "cpu": 0.6876509999999976,
+    "stdout": "baseline invalid 689.626708ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5548242079999994,
+    "cpu": 0.5500799999999987,
+    "stdout": "candidate invalid 550.805334ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5530457079999991,
+    "cpu": 0.5503130000000014,
+    "stdout": "candidate invalid 549.421291ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.6895363329999995,
+    "cpu": 0.6860930000000027,
+    "stdout": "baseline invalid 685.285917ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.6856974999999963,
+    "cpu": 0.6822499999999997,
+    "stdout": "baseline invalid 682.049042ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5637312910000034,
+    "cpu": 0.5602440000000004,
+    "stdout": "candidate invalid 559.415667ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5470961660000029,
+    "cpu": 0.5410770000000003,
+    "stdout": "candidate invalid 542.746667ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.6846614170000009,
+    "cpu": 0.6761149999999967,
+    "stdout": "baseline invalid 680.338833ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.7142057920000013,
+    "cpu": 0.701656000000004,
+    "stdout": "baseline invalid 710.12325ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5647277079999995,
+    "cpu": 0.5602539999999985,
+    "stdout": "candidate invalid 560.064083ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5692847500000013,
+    "cpu": 0.5646269999999975,
+    "stdout": "candidate invalid 564.372458ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.6856810410000023,
+    "cpu": 0.6817260000000012,
+    "stdout": "baseline invalid 681.628125ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.6943543749999961,
+    "cpu": 0.6878530000000054,
+    "stdout": "baseline invalid 690.272125ms 601720000"
+  },
+  {
+    "case": "invalid",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.5710210830000051,
+    "cpu": 0.5646889999999973,
+    "stdout": "candidate invalid 566.092917ms 601720000"
+  },
+  {
+    "case": "fasta",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.30945529199999555,
+    "cpu": 0.3062580000000026,
+    "stdout": "baseline fasta 305.298959ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.24747791700000477,
+    "cpu": 0.2449480000000041,
+    "stdout": "candidate fasta 243.274375ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.24819854100000072,
+    "cpu": 0.2443320000000005,
+    "stdout": "candidate fasta 244.095584ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.30850462499999765,
+    "cpu": 0.3056279999999994,
+    "stdout": "baseline fasta 303.910917ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.32437416599999835,
+    "cpu": 0.3088780000000019,
+    "stdout": "baseline fasta 319.784959ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.44702641700000356,
+    "cpu": 0.26479799999999837,
+    "stdout": "candidate fasta 442.473459ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.24930783299999604,
+    "cpu": 0.2446629999999969,
+    "stdout": "candidate fasta 243.403333ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3085067909999992,
+    "cpu": 0.30548500000000395,
+    "stdout": "baseline fasta 304.320208ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.31254133300000575,
+    "cpu": 0.30837900000000373,
+    "stdout": "baseline fasta 308.705166ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.24712300000000198,
+    "cpu": 0.244601999999995,
+    "stdout": "candidate fasta 242.922167ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.24696600000000046,
+    "cpu": 0.24334800000000167,
+    "stdout": "candidate fasta 242.956458ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3101828750000024,
+    "cpu": 0.3055229999999937,
+    "stdout": "baseline fasta 305.96775ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.3113879170000047,
+    "cpu": 0.30751799999999857,
+    "stdout": "baseline fasta 307.166875ms 3174400000"
+  },
+  {
+    "case": "fasta",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.24795941699999702,
+    "cpu": 0.2449739999999992,
+    "stdout": "candidate fasta 243.238625ms 3174400000"
+  },
+  {
+    "case": "long",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.9576179999999965,
+    "cpu": 0.948786000000003,
+    "stdout": "baseline long 950.290833ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.8090414579999958,
+    "cpu": 0.7979039999999951,
+    "stdout": "candidate long 802.185292ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.804961917,
+    "cpu": 0.7963140000000016,
+    "stdout": "candidate long 797.806708ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.9544792080000022,
+    "cpu": 0.9430980000000043,
+    "stdout": "baseline long 947.487292ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.963168207999999,
+    "cpu": 0.9506300000000003,
+    "stdout": "baseline long 954.169792ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.7956441669999919,
+    "cpu": 0.790752999999998,
+    "stdout": "candidate long 788.543833ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.7940277090000052,
+    "cpu": 0.7894410000000116,
+    "stdout": "candidate long 786.902459ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.9566611670000071,
+    "cpu": 0.9467169999999947,
+    "stdout": "baseline long 949.460709ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.9551105409999963,
+    "cpu": 0.9450729999999934,
+    "stdout": "baseline long 948.16275ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.7987771250000009,
+    "cpu": 0.7920180000000061,
+    "stdout": "candidate long 791.579417ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.797188332999994,
+    "cpu": 0.7906599999999944,
+    "stdout": "candidate long 790.339708ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.9517289580000039,
+    "cpu": 0.94193799999999,
+    "stdout": "baseline long 944.586958ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 150,
+    "wall": 0.953734666999992,
+    "cpu": 0.9452039999999982,
+    "stdout": "baseline long 946.748875ms 50900700"
+  },
+  {
+    "case": "long",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 150,
+    "wall": 0.8037785000000071,
+    "cpu": 0.7945860000000062,
+    "stdout": "candidate long 794.98525ms 50900700"
+  },
+  {
+    "case": "k1",
+    "pair": 0,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5802792920000002,
+    "cpu": 0.5742180000000009,
+    "stdout": "baseline k1 575.60925ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 0,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.2791017080000131,
+    "cpu": 0.271815000000016,
+    "stdout": "candidate k1 275.113292ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 1,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.2782101250000011,
+    "cpu": 0.2721009999999989,
+    "stdout": "candidate k1 274.157916ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 1,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5915032919999987,
+    "cpu": 0.5766059999999995,
+    "stdout": "baseline k1 587.183291ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 2,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5809736249999986,
+    "cpu": 0.5750070000000042,
+    "stdout": "baseline k1 576.657541ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 2,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.27004429200000857,
+    "cpu": 0.2670190000000064,
+    "stdout": "candidate k1 265.8655ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 3,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.27530570800000476,
+    "cpu": 0.2710659999999948,
+    "stdout": "candidate k1 271.106667ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 3,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5754635419999943,
+    "cpu": 0.5713840000000132,
+    "stdout": "baseline k1 571.327417ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 4,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5814222919999992,
+    "cpu": 0.5750659999999994,
+    "stdout": "baseline k1 577.274625ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 4,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.2703872089999919,
+    "cpu": 0.26695700000000183,
+    "stdout": "candidate k1 266.245416ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 5,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.26865229199999874,
+    "cpu": 0.2663380000000095,
+    "stdout": "candidate k1 264.273625ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 5,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5939498330000106,
+    "cpu": 0.5794599999999898,
+    "stdout": "baseline k1 588.9965ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 6,
+    "variant": "baseline",
+    "loops": 10000,
+    "wall": 0.5830211669999983,
+    "cpu": 0.5764710000000062,
+    "stdout": "baseline k1 576.482791ms 2890260000"
+  },
+  {
+    "case": "k1",
+    "pair": 6,
+    "variant": "candidate",
+    "loops": 10000,
+    "wall": 0.2782312080000082,
+    "cpu": 0.2689889999999893,
+    "stdout": "candidate k1 273.946042ms 2890260000"
+  }
+]

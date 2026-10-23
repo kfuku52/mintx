@@ -1,0 +1,19 @@
+{
+  "commit": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "source": "/tmp/mintx-perf-20261023/baseline",
+  "unrelated_untracked": [
+    "docs/assets/readme-header-320.png",
+    "docs/assets/readme-header-compact-source.png",
+    "docs/assets/readme-header-font-a.png",
+    "docs/assets/readme-header-font-b.png",
+    "docs/assets/readme-header-font-c.png",
+    "docs/assets/readme-header-font-d.png",
+    "docs/assets/readme-header-font-tech-e.png",
+    "docs/assets/readme-header-font-tech-f.png",
+    "docs/assets/readme-header-font-tech-g.png",
+    "docs/assets/readme-header-font-tech-h.png",
+    "docs/assets/readme-header-v2.png",
+    "mintx_latest_performance_comparison_2026-07-22.pptx",
+    "mintx_latest_performance_comparison_2026-07-22_4x3_en.pptx"
+  ]
+}

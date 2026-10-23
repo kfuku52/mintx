@@ -1,0 +1,218 @@
+[
+  {
+    "name": "baseline",
+    "mode": "short",
+    "results": [
+      {
+        "mode": "short",
+        "iterations": 100000,
+        "elapsed_s": 0.005652,
+        "retained_capacity_elements_sum": 337598,
+        "hash": 766811428
+      },
+      {
+        "allocs": 200000,
+        "reallocs": 0,
+        "allocated_bytes": 10400000
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "mode": "short",
+    "results": [
+      {
+        "mode": "short",
+        "iterations": 100000,
+        "elapsed_s": 0.002763708,
+        "retained_capacity_elements_sum": 400000,
+        "hash": 766811428
+      },
+      {
+        "allocs": 100000,
+        "reallocs": 0,
+        "allocated_bytes": 6400000
+      }
+    ]
+  },
+  {
+    "name": "baseline",
+    "mode": "mixed",
+    "results": [
+      {
+        "mode": "mixed",
+        "iterations": 100000,
+        "elapsed_s": 0.007172208,
+        "retained_capacity_elements_sum": 2825000,
+        "hash": 1121874316
+      },
+      {
+        "allocs": 200000,
+        "reallocs": 0,
+        "allocated_bytes": 90400000
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "mode": "mixed",
+    "results": [
+      {
+        "mode": "mixed",
+        "iterations": 100000,
+        "elapsed_s": 0.004710292,
+        "retained_capacity_elements_sum": 2825000,
+        "hash": 1121874316
+      },
+      {
+        "allocs": 100000,
+        "reallocs": 0,
+        "allocated_bytes": 45200000
+      }
+    ]
+  },
+  {
+    "name": "baseline",
+    "mode": "palindrome",
+    "results": [
+      {
+        "mode": "palindrome",
+        "iterations": 100000,
+        "elapsed_s": 0.022553041,
+        "retained_capacity_elements_sum": 12800000,
+        "hash": 2407195144
+      },
+      {
+        "allocs": 200000,
+        "reallocs": 0,
+        "allocated_bytes": 409600000
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "mode": "palindrome",
+    "results": [
+      {
+        "mode": "palindrome",
+        "iterations": 100000,
+        "elapsed_s": 0.015677583,
+        "retained_capacity_elements_sum": 12800000,
+        "hash": 2407195144
+      },
+      {
+        "allocs": 100000,
+        "reallocs": 0,
+        "allocated_bytes": 204800000
+      }
+    ]
+  },
+  {
+    "name": "baseline",
+    "mode": "overcap",
+    "results": [
+      {
+        "mode": "overcap",
+        "iterations": 100000,
+        "elapsed_s": 0.013487875,
+        "retained_capacity_elements_sum": 255285566,
+        "hash": 766811428
+      },
+      {
+        "allocs": 200000,
+        "reallocs": 0,
+        "allocated_bytes": 6557600000
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "mode": "overcap",
+    "results": [
+      {
+        "mode": "overcap",
+        "iterations": 100000,
+        "elapsed_s": 0.0106235,
+        "retained_capacity_elements_sum": 409600000,
+        "hash": 766811428
+      },
+      {
+        "allocs": 100000,
+        "reallocs": 0,
+        "allocated_bytes": 6553600000
+      }
+    ]
+  },
+  {
+    "name": "baseline",
+    "mode": "classes-repeated",
+    "results": [
+      {
+        "mode": "classes-repeated",
+        "iterations": 100000,
+        "elapsed_s": 0.007897458,
+        "retained_capacity_elements_sum": 3457,
+        "hash": 51031728
+      },
+      {
+        "allocs": 201035,
+        "reallocs": 8,
+        "allocated_bytes": 10641484
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "mode": "classes-repeated",
+    "results": [
+      {
+        "mode": "classes-repeated",
+        "iterations": 100000,
+        "elapsed_s": 0.005609125,
+        "retained_capacity_elements_sum": 2560,
+        "hash": 51031728
+      },
+      {
+        "allocs": 101035,
+        "reallocs": 776,
+        "allocated_bytes": 6666060
+      }
+    ]
+  },
+  {
+    "name": "baseline",
+    "mode": "classes-unique",
+    "results": [
+      {
+        "mode": "classes-unique",
+        "iterations": 100000,
+        "elapsed_s": 0.020213458,
+        "retained_capacity_elements_sum": 337598,
+        "hash": 4999950000
+      },
+      {
+        "allocs": 300017,
+        "reallocs": 15,
+        "allocated_bytes": 31439228
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "mode": "classes-unique",
+    "results": [
+      {
+        "mode": "classes-unique",
+        "iterations": 100000,
+        "elapsed_s": 0.020823417,
+        "retained_capacity_elements_sum": 250000,
+        "hash": 4999950000
+      },
+      {
+        "allocs": 200017,
+        "reallocs": 75015,
+        "allocated_bytes": 29839228
+      }
+    ]
+  }
+]

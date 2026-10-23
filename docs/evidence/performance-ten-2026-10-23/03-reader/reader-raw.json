@@ -1,0 +1,802 @@
+[
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 1.672311042000004,
+    "rss_bytes": 2424832,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.69,
+    "sys_s": 0.01,
+    "cpu_s": 0.7,
+    "stderr": "        1.65 real         0.69 user         0.01 sys\n             2424832  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 328  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1528  involuntary context switches\n          6816473925  instructions retired\n          2190308934  cycles elapsed\n             1753544  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      294.3427734375,
+      252.58740234375,
+      145.0830078125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 2.056871084000001,
+    "rss_bytes": 2342912,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.63,
+    "sys_s": 0.01,
+    "cpu_s": 0.64,
+    "stderr": "        2.03 real         0.63 user         0.01 sys\n             2342912  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 323  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1636  involuntary context switches\n          6044828290  instructions retired\n          2024263719  cycles elapsed\n             1671600  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      294.3427734375,
+      252.58740234375,
+      145.0830078125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 1.609837958,
+    "rss_bytes": 2359296,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.6,
+    "sys_s": 0.01,
+    "cpu_s": 0.61,
+    "stderr": "        1.60 real         0.60 user         0.01 sys\n             2359296  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 324  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 910  involuntary context switches\n          6033829970  instructions retired\n          1952705306  cycles elapsed\n             1687984  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      291.91259765625,
+      252.77685546875,
+      145.77978515625
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 1.4708159159999994,
+    "rss_bytes": 2342912,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.66,
+    "sys_s": 0.01,
+    "cpu_s": 0.67,
+    "stderr": "        1.46 real         0.66 user         0.01 sys\n             2342912  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 323  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 803  involuntary context switches\n          6885220486  instructions retired\n          2129196506  cycles elapsed\n             1655216  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      291.91259765625,
+      252.77685546875,
+      145.77978515625
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 1.7561408749999998,
+    "rss_bytes": 2310144,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.65,
+    "sys_s": 0.01,
+    "cpu_s": 0.66,
+    "stderr": "        1.75 real         0.65 user         0.01 sys\n             2310144  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 323  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 945  involuntary context switches\n          6766161442  instructions retired\n          2108334768  cycles elapsed\n             1622448  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      291.91259765625,
+      252.77685546875,
+      145.77978515625
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.7684525000000022,
+    "rss_bytes": 2359296,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.61,
+    "sys_s": 0.01,
+    "cpu_s": 0.62,
+    "stderr": "        0.76 real         0.61 user         0.01 sys\n             2359296  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 324  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 726  involuntary context switches\n          6032575981  instructions retired\n          1955559089  cycles elapsed\n             1687984  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      288.95654296875,
+      252.8134765625,
+      146.41943359375
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 1.3295438330000025,
+    "rss_bytes": 2277376,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.63,
+    "sys_s": 0.01,
+    "cpu_s": 0.64,
+    "stderr": "        1.32 real         0.63 user         0.01 sys\n             2277376  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 319  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1144  involuntary context switches\n          6037547452  instructions retired\n          2001767606  cycles elapsed\n             1606064  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      288.95654296875,
+      252.8134765625,
+      146.41943359375
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 1.3098043330000024,
+    "rss_bytes": 2375680,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.67,
+    "sys_s": 0.01,
+    "cpu_s": 0.68,
+    "stderr": "        1.30 real         0.67 user         0.01 sys\n             2375680  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 325  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1176  involuntary context switches\n          6889223738  instructions retired\n          2156685382  cycles elapsed\n             1687984  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      288.95654296875,
+      252.8134765625,
+      146.41943359375
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.9473215829999972,
+    "rss_bytes": 2310144,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.66,
+    "sys_s": 0.01,
+    "cpu_s": 0.67,
+    "stderr": "        0.93 real         0.66 user         0.01 sys\n             2310144  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 321  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1180  involuntary context switches\n          6770852380  instructions retired\n          2128074513  cycles elapsed\n             1622448  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      288.95654296875,
+      252.8134765625,
+      146.41943359375
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.8746597920000028,
+    "rss_bytes": 2359296,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.61,
+    "sys_s": 0.01,
+    "cpu_s": 0.62,
+    "stderr": "        0.86 real         0.61 user         0.01 sys\n             2359296  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 324  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 783  involuntary context switches\n          6033293316  instructions retired\n          1964579547  cycles elapsed\n             1687984  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      288.95654296875,
+      252.8134765625,
+      146.41943359375
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 1.050192250000002,
+    "rss_bytes": 2359296,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.6,
+    "sys_s": 0.01,
+    "cpu_s": 0.61,
+    "stderr": "        1.04 real         0.60 user         0.01 sys\n             2359296  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 326  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 891  involuntary context switches\n          6034182880  instructions retired\n          1951662375  cycles elapsed\n             1687984  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      289.4404296875,
+      253.513671875,
+      147.28955078125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 1.2044668750000014,
+    "rss_bytes": 2342912,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.68,
+    "sys_s": 0.01,
+    "cpu_s": 0.6900000000000001,
+    "stderr": "        1.19 real         0.68 user         0.01 sys\n             2342912  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 323  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 952  involuntary context switches\n          6887418749  instructions retired\n          2156379912  cycles elapsed\n             1655216  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      289.4404296875,
+      253.513671875,
+      147.28955078125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 6,
+    "warmup": false,
+    "wall_s": 1.485674166999999,
+    "rss_bytes": 2375680,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.68,
+    "sys_s": 0.01,
+    "cpu_s": 0.6900000000000001,
+    "stderr": "        1.47 real         0.68 user         0.01 sys\n             2375680  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 325  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1591  involuntary context switches\n          6775032393  instructions retired\n          2160461800  cycles elapsed\n             1687984  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      289.4404296875,
+      253.513671875,
+      147.28955078125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 6,
+    "warmup": false,
+    "wall_s": 1.199360457999994,
+    "rss_bytes": 2342912,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.62,
+    "sys_s": 0.01,
+    "cpu_s": 0.63,
+    "stderr": "        1.19 real         0.62 user         0.01 sys\n             2342912  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 323  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 881  involuntary context switches\n          6034988104  instructions retired\n          1970231255  cycles elapsed\n             1671600  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      289.4404296875,
+      253.513671875,
+      147.28955078125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "candidate",
+    "iteration": 7,
+    "warmup": false,
+    "wall_s": 1.5404682090000037,
+    "rss_bytes": 2342912,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.61,
+    "sys_s": 0.01,
+    "cpu_s": 0.62,
+    "stderr": "        1.53 real         0.61 user         0.01 sys\n             2342912  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 323  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1495  involuntary context switches\n          6041563046  instructions retired\n          1972854795  cycles elapsed\n             1671600  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      285.80126953125,
+      253.35546875,
+      147.85595703125
+    ]
+  },
+  {
+    "mode": "gzip",
+    "name": "baseline",
+    "iteration": 7,
+    "warmup": false,
+    "wall_s": 1.1906939160000007,
+    "rss_bytes": 2310144,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.66,
+    "sys_s": 0.01,
+    "cpu_s": 0.67,
+    "stderr": "        1.18 real         0.66 user         0.01 sys\n             2310144  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 313  page reclaims\n                   8  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1129  involuntary context switches\n          6768621539  instructions retired\n          2122383875  cycles elapsed\n             1622448  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_1.fq.gz",
+      "/opt/benchmark/user/repos/mintx/work/real-rnaseq-drr016127-3m-20260720/data/pilot100k/reads_2.fq.gz"
+    ],
+    "loadavg": [
+      285.80126953125,
+      253.35546875,
+      147.85595703125
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.7674327919999939,
+    "rss_bytes": 2113536,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.37,
+    "sys_s": 0.04,
+    "cpu_s": 0.41,
+    "stderr": "        0.76 real         0.37 user         0.04 sys\n             2113536  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 309  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   4  voluntary context switches\n                1281  involuntary context switches\n          4285016679  instructions retired\n          1305081842  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      285.80126953125,
+      253.35546875,
+      147.85595703125
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 0,
+    "warmup": true,
+    "wall_s": 0.572140625000003,
+    "rss_bytes": 2080768,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.32,
+    "sys_s": 0.03,
+    "cpu_s": 0.35,
+    "stderr": "        0.56 real         0.32 user         0.03 sys\n             2080768  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 307  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 637  involuntary context switches\n          3528171728  instructions retired\n          1112216490  cycles elapsed\n             1409432  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      285.80126953125,
+      253.35546875,
+      147.85595703125
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.7607589160000003,
+    "rss_bytes": 2080768,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.31,
+    "sys_s": 0.03,
+    "cpu_s": 0.33999999999999997,
+    "stderr": "        0.72 real         0.31 user         0.03 sys\n             2080768  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 307  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 765  involuntary context switches\n          3530513845  instructions retired\n          1121857709  cycles elapsed\n             1409432  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      285.80126953125,
+      253.35546875,
+      147.85595703125
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 1,
+    "warmup": false,
+    "wall_s": 0.785726375000003,
+    "rss_bytes": 2146304,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.37,
+    "sys_s": 0.03,
+    "cpu_s": 0.4,
+    "stderr": "        0.76 real         0.37 user         0.03 sys\n             2146304  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 311  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 539  involuntary context switches\n          4378387097  instructions retired\n          1289454330  cycles elapsed\n             1458584  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.5187335000000033,
+    "rss_bytes": 2113536,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.37,
+    "sys_s": 0.03,
+    "cpu_s": 0.4,
+    "stderr": "        0.50 real         0.37 user         0.03 sys\n             2113536  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 309  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 604  involuntary context switches\n          4259105798  instructions retired\n          1258771968  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 2,
+    "warmup": false,
+    "wall_s": 0.4653629999999964,
+    "rss_bytes": 2080768,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.32,
+    "sys_s": 0.03,
+    "cpu_s": 0.35,
+    "stderr": "        0.46 real         0.32 user         0.03 sys\n             2080768  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 309  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 575  involuntary context switches\n          3527071073  instructions retired\n          1106427407  cycles elapsed\n             1409432  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.8356499579999976,
+    "rss_bytes": 2080768,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.32,
+    "sys_s": 0.03,
+    "cpu_s": 0.35,
+    "stderr": "        0.82 real         0.32 user         0.03 sys\n             2080768  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 307  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 526  involuntary context switches\n          3528514023  instructions retired\n          1108827919  cycles elapsed\n             1409432  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 3,
+    "warmup": false,
+    "wall_s": 0.5475549579999992,
+    "rss_bytes": 2113536,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.36,
+    "sys_s": 0.02,
+    "cpu_s": 0.38,
+    "stderr": "        0.54 real         0.36 user         0.02 sys\n             2113536  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 311  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 473  involuntary context switches\n          4256449540  instructions retired\n          1241374211  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.8745329579999961,
+    "rss_bytes": 2146304,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.38,
+    "sys_s": 0.03,
+    "cpu_s": 0.41000000000000003,
+    "stderr": "        0.86 real         0.38 user         0.03 sys\n             2146304  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 311  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 647  involuntary context switches\n          4380014456  instructions retired\n          1293127971  cycles elapsed\n             1458584  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 4,
+    "warmup": false,
+    "wall_s": 0.823657292,
+    "rss_bytes": 2080768,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.33,
+    "sys_s": 0.04,
+    "cpu_s": 0.37,
+    "stderr": "        0.80 real         0.33 user         0.04 sys\n             2080768  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   8  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1271  involuntary context switches\n          3538104743  instructions retired\n          1165561772  cycles elapsed\n             1409432  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.6666383750000051,
+    "rss_bytes": 2080768,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.32,
+    "sys_s": 0.03,
+    "cpu_s": 0.35,
+    "stderr": "        0.66 real         0.32 user         0.03 sys\n             2080768  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 307  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 594  involuntary context switches\n          3527701951  instructions retired\n          1120071038  cycles elapsed\n             1409432  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      282.69384765625,
+      253.24951171875,
+      148.4365234375
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 5,
+    "warmup": false,
+    "wall_s": 0.9627035419999999,
+    "rss_bytes": 2113536,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.36,
+    "sys_s": 0.03,
+    "cpu_s": 0.39,
+    "stderr": "        0.95 real         0.36 user         0.03 sys\n             2113536  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 309  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 996  involuntary context switches\n          4264850305  instructions retired\n          1284134125  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      288.72412109375,
+      254.98828125,
+      149.6640625
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 6,
+    "warmup": false,
+    "wall_s": 1.0716673330000006,
+    "rss_bytes": 2113536,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.38,
+    "sys_s": 0.04,
+    "cpu_s": 0.42,
+    "stderr": "        1.06 real         0.38 user         0.04 sys\n             2113536  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 309  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1207  involuntary context switches\n          4267534848  instructions retired\n          1308202365  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      288.72412109375,
+      254.98828125,
+      149.6640625
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 6,
+    "warmup": false,
+    "wall_s": 0.7734902920000053,
+    "rss_bytes": 2097152,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.31,
+    "sys_s": 0.03,
+    "cpu_s": 0.33999999999999997,
+    "stderr": "        0.76 real         0.31 user         0.03 sys\n             2097152  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 308  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 583  involuntary context switches\n          3527330281  instructions retired\n          1103933323  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      288.72412109375,
+      254.98828125,
+      149.6640625
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "candidate",
+    "iteration": 7,
+    "warmup": false,
+    "wall_s": 1.0488902919999958,
+    "rss_bytes": 2097152,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.33,
+    "sys_s": 0.03,
+    "cpu_s": 0.36,
+    "stderr": "        1.03 real         0.33 user         0.03 sys\n             2097152  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 308  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 768  involuntary context switches\n          3529866710  instructions retired\n          1132901123  cycles elapsed\n             1425816  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/candidate-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      288.72412109375,
+      254.98828125,
+      149.6640625
+    ]
+  },
+  {
+    "mode": "plain",
+    "name": "baseline",
+    "iteration": 7,
+    "warmup": false,
+    "wall_s": 1.1575220830000035,
+    "rss_bytes": 2129920,
+    "stdout": "600000 60600000 c1e2f9ba996ec3cc\n",
+    "user_s": 0.39,
+    "sys_s": 0.04,
+    "cpu_s": 0.43,
+    "stderr": "        1.15 real         0.39 user         0.04 sys\n             2129920  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 310  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                1104  involuntary context switches\n          4266511273  instructions retired\n          1320574422  cycles elapsed\n             1442200  peak memory footprint\n",
+    "cmd": [
+      "/tmp/mintx-perf-20261023/reader03-data/baseline-scan",
+      "scan",
+      "3",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_1.fq",
+      "/tmp/mintx-perf-20261023/reader03-data/reads_2.fq"
+    ],
+    "loadavg": [
+      288.72412109375,
+      254.98828125,
+      149.6640625
+    ]
+  }
+]

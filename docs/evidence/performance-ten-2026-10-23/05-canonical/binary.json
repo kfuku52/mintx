@@ -1,0 +1,10 @@
+{
+  "path": "/tmp/mintx-perf-20261023/candidate-05/target/release/mintx-v2",
+  "sha256": "16ae3a102a2e524784e64824aa3c7b4182ef38f01f74c0a9ae05025f6d4fca59",
+  "bytes": 2382576,
+  "baseline": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "source_hashes": {
+    "crates/mintx-evidence/src/lib.rs": "5362f6f3f1ade04edeba9c8ce1dbd42272882ebc9b5a59482a1f2fd142d6f399",
+    "crates/mintx-evidence/src/canonical_path_tests.rs": "806b0afe8192d8d08de18f3b1401902ae1fde5a7e4673e6467b8681bb04ea071"
+  }
+}

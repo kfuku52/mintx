@@ -1,0 +1,15 @@
+Command: python3 /opt/benchmark/user/repos/mintx/work/performance-ten-20261023/run_locked.py cargo test --locked --offline -p mintx-io
+CWD: /tmp/mintx-perf-20261023/candidate-03
+Finished `test` profile [unoptimized + debuginfo] target(s) in 3.54s
+
+running 7 tests
+test tests::preserves_crlf_multiline_fastq_and_quality_whitespace ... ok
+test tests::preserves_error_line_numbers_and_text ... ok
+test tests::preserves_fastq_eof_and_length_errors ... ok
+test tests::preserves_pending_headers_and_unterminated_last_line ... ok
+test tests::preserves_quality_and_multiline_fastq ... ok
+test tests::rejects_quality_length_mismatch ... ok
+test tests::reverse_complement_reverses_quality ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests mintx_io: 0 passed; 0 failed

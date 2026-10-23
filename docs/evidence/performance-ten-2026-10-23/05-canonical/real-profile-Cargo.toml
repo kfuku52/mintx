@@ -1,0 +1,13 @@
+[package]
+name = "canonical05-profile"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+mintx-cdbg = { path = "../candidate-05/crates/mintx-cdbg" }
+mintx-evidence = { path = "../candidate-05/crates/mintx-evidence" }
+mintx-kmer = { path = "../candidate-05/crates/mintx-kmer" }
+[profile.release]
+lto="thin"
+codegen-units=1
+panic="abort"

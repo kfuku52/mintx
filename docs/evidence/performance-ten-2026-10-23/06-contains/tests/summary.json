@@ -1,0 +1,58 @@
+[
+  {
+    "command": [
+      "cargo",
+      "fmt",
+      "--all"
+    ],
+    "wall_s": 0.8358612080000001,
+    "returncode": 0,
+    "log": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/06-contains/tests/00.log"
+  },
+  {
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "wall_s": 0.88194525,
+    "returncode": 0,
+    "log": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/06-contains/tests/01.log"
+  },
+  {
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "mintx-infer"
+    ],
+    "wall_s": 2.7034810840000008,
+    "returncode": 0,
+    "log": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/06-contains/tests/02.log"
+  },
+  {
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--release",
+      "-p",
+      "mintx-infer"
+    ],
+    "wall_s": 13.040626416000002,
+    "returncode": 0,
+    "log": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/06-contains/tests/03.log"
+  },
+  {
+    "command": [
+      "rustc",
+      "--version"
+    ],
+    "wall_s": 0.03512666700000011,
+    "returncode": 0,
+    "log": "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/06-contains/tests/04.log"
+  }
+]

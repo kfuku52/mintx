@@ -1,0 +1,24 @@
+[
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all"
+    ],
+    "returncode": 0,
+    "seconds": 2.598220375
+  },
+  {
+    "name": "tests",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "mintx-evidence"
+    ],
+    "returncode": 101,
+    "seconds": 9.305506042
+  }
+]

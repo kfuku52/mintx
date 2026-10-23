@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/opt/benchmark/user/repos/mintx/work/performance-ten-20261023/01-correction/run_micro.py", line 14, in <module>
+    validation=subprocess.run([str(binary),'validate'],text=True,capture_output=True,check=True)
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['/tmp/mintx-perf-20261023/candidate-01/target/release/examples/correction_bench', 'validate']' died with <Signals.SIGABRT: 6>.

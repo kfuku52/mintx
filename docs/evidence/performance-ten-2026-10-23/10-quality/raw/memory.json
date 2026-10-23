@@ -1,0 +1,162 @@
+[
+  {
+    "case": "random150",
+    "repeat": 0,
+    "variant": "baseline",
+    "peak_rss_bytes": 1998848,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1998848  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 286  page reclaims\n                  16  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  42  involuntary context switches\n            97753513  instructions retired\n            36780657  cycles elapsed\n             1360280  peak memory footprint\n",
+    "stdout": "baseline random150 9.171875ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 0,
+    "variant": "candidate",
+    "peak_rss_bytes": 1982464,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1982464  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 301  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  12  involuntary context switches\n            78548453  instructions retired\n            29146705  cycles elapsed\n             1343896  peak memory footprint\n",
+    "stdout": "candidate random150 7.111292ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 1,
+    "variant": "candidate",
+    "peak_rss_bytes": 1982464,
+    "stderr": "        0.00 real         0.00 user         0.00 sys\n             1982464  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  14  involuntary context switches\n            78573369  instructions retired\n            27957171  cycles elapsed\n             1343896  peak memory footprint\n",
+    "stdout": "candidate random150 6.437208ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 1,
+    "variant": "baseline",
+    "peak_rss_bytes": 1998848,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1998848  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  17  involuntary context switches\n            95880310  instructions retired\n            33509306  cycles elapsed\n             1360280  peak memory footprint\n",
+    "stdout": "baseline random150 8.576167ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 2,
+    "variant": "baseline",
+    "peak_rss_bytes": 1998848,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1998848  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  17  involuntary context switches\n            95896904  instructions retired\n            34708639  cycles elapsed\n             1360280  peak memory footprint\n",
+    "stdout": "baseline random150 9.085667ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 2,
+    "variant": "candidate",
+    "peak_rss_bytes": 1982464,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1982464  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  19  involuntary context switches\n            78603115  instructions retired\n            29065491  cycles elapsed\n             1343896  peak memory footprint\n",
+    "stdout": "candidate random150 7.399208ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 3,
+    "variant": "candidate",
+    "peak_rss_bytes": 1982464,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1982464  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  15  involuntary context switches\n            78577626  instructions retired\n            29276160  cycles elapsed\n             1343896  peak memory footprint\n",
+    "stdout": "candidate random150 7.0955ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 3,
+    "variant": "baseline",
+    "peak_rss_bytes": 1998848,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1998848  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  14  involuntary context switches\n            95868284  instructions retired\n            35481155  cycles elapsed\n             1360280  peak memory footprint\n",
+    "stdout": "baseline random150 8.882ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 4,
+    "variant": "baseline",
+    "peak_rss_bytes": 1998848,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1998848  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 302  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  16  involuntary context switches\n            96077469  instructions retired\n            36271776  cycles elapsed\n             1360280  peak memory footprint\n",
+    "stdout": "baseline random150 9.13075ms 1346300\n"
+  },
+  {
+    "case": "random150",
+    "repeat": 4,
+    "variant": "candidate",
+    "peak_rss_bytes": 1982464,
+    "stderr": "        0.01 real         0.00 user         0.00 sys\n             1982464  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 301  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                  24  involuntary context switches\n            78668358  instructions retired\n            28702853  cycles elapsed\n             1343896  peak memory footprint\n",
+    "stdout": "candidate random150 7.265333ms 1346300\n"
+  },
+  {
+    "case": "long",
+    "repeat": 0,
+    "variant": "baseline",
+    "peak_rss_bytes": 3358720,
+    "stderr": "        0.62 real         0.62 user         0.00 sys\n             3358720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 386  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 171  involuntary context switches\n          5109218388  instructions retired\n          2040329068  cycles elapsed\n             2703744  peak memory footprint\n",
+    "stdout": "baseline long 618.927208ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 0,
+    "variant": "candidate",
+    "peak_rss_bytes": 3342336,
+    "stderr": "        0.52 real         0.52 user         0.00 sys\n             3342336  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 385  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 257  involuntary context switches\n          4114446353  instructions retired\n          1714644853  cycles elapsed\n             2703768  peak memory footprint\n",
+    "stdout": "candidate long 522.827375ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 1,
+    "variant": "candidate",
+    "peak_rss_bytes": 3358720,
+    "stderr": "        0.52 real         0.52 user         0.00 sys\n             3358720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 385  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 219  involuntary context switches\n          4114174950  instructions retired\n          1711895196  cycles elapsed\n             2720152  peak memory footprint\n",
+    "stdout": "candidate long 518.768083ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 1,
+    "variant": "baseline",
+    "peak_rss_bytes": 3375104,
+    "stderr": "        0.62 real         0.62 user         0.00 sys\n             3375104  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 386  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 314  involuntary context switches\n          5110721232  instructions retired\n          2041818462  cycles elapsed\n             2736536  peak memory footprint\n",
+    "stdout": "baseline long 622.367834ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 2,
+    "variant": "baseline",
+    "peak_rss_bytes": 3358720,
+    "stderr": "        0.63 real         0.62 user         0.00 sys\n             3358720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 385  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 369  involuntary context switches\n          5111653050  instructions retired\n          2045034384  cycles elapsed\n             2720152  peak memory footprint\n",
+    "stdout": "baseline long 624.413125ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 2,
+    "variant": "candidate",
+    "peak_rss_bytes": 3358720,
+    "stderr": "        0.52 real         0.51 user         0.00 sys\n             3358720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 385  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 108  involuntary context switches\n          4113093842  instructions retired\n          1711083131  cycles elapsed\n             2703744  peak memory footprint\n",
+    "stdout": "candidate long 516.429416ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 3,
+    "variant": "candidate",
+    "peak_rss_bytes": 3358720,
+    "stderr": "        0.53 real         0.52 user         0.00 sys\n             3358720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 385  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 326  involuntary context switches\n          4115164178  instructions retired\n          1717796356  cycles elapsed\n             2720152  peak memory footprint\n",
+    "stdout": "candidate long 525.407209ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 3,
+    "variant": "baseline",
+    "peak_rss_bytes": 3358720,
+    "stderr": "        0.63 real         0.62 user         0.00 sys\n             3358720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 385  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 395  involuntary context switches\n          5112290711  instructions retired\n          2048138220  cycles elapsed\n             2720152  peak memory footprint\n",
+    "stdout": "baseline long 626.839167ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 4,
+    "variant": "baseline",
+    "peak_rss_bytes": 3375104,
+    "stderr": "        0.63 real         0.62 user         0.00 sys\n             3375104  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 386  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 389  involuntary context switches\n          5112699734  instructions retired\n          2049893890  cycles elapsed\n             2736536  peak memory footprint\n",
+    "stdout": "baseline long 625.788792ms 33933800\n"
+  },
+  {
+    "case": "long",
+    "repeat": 4,
+    "variant": "candidate",
+    "peak_rss_bytes": 3342336,
+    "stderr": "        0.52 real         0.52 user         0.00 sys\n             3342336  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                 384  page reclaims\n                   0  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n                   0  voluntary context switches\n                 217  involuntary context switches\n          4114505850  instructions retired\n          1714907795  cycles elapsed\n             2703768  peak memory footprint\n",
+    "stdout": "candidate long 521.255167ms 33933800\n"
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "random150": {
+    "baseline": 1998848,
+    "candidate": 1982464
+  },
+  "long": {
+    "baseline": 3358720,
+    "candidate": 3358720
+  }
+}

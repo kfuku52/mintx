@@ -1,0 +1,212 @@
+{
+  "rna-dense-k31": {
+    "old": {
+      "wall_s": 0.287559959,
+      "cpu_s": 0.286686,
+      "rss_bytes": 28311552,
+      "wall_min_s": 0.256668125,
+      "wall_max_s": 0.341507333
+    },
+    "new": {
+      "wall_s": 0.278344,
+      "cpu_s": 0.276701,
+      "rss_bytes": 28311552,
+      "wall_min_s": 0.231243208,
+      "wall_max_s": 0.285965708
+    },
+    "cpu_reduction_percent": 3.482904641314899,
+    "wall_reduction_percent": 3.204882568508083,
+    "paired_cpu_reduction_percent": [
+      12.629886387315691,
+      17.804534468186073,
+      13.387662927415988,
+      13.772210711370626,
+      13.487684360260532,
+      -0.23274002259392468,
+      -7.897507486897926
+    ],
+    "paired_cpu_median_reduction_percent": 13.387662927415988,
+    "paired_cpu_positive_count": 5,
+    "identical_digest": true,
+    "identical_index_bytes": true,
+    "lookups_old": 559968,
+    "lookups_new": 283984,
+    "nodes": 204263,
+    "rounds": 41
+  },
+  "rna-sparse-k31": {
+    "old": {
+      "wall_s": 0.249981375,
+      "cpu_s": 0.248845,
+      "rss_bytes": 13484032,
+      "wall_min_s": 0.247504208,
+      "wall_max_s": 0.25340675
+    },
+    "new": {
+      "wall_s": 0.231310792,
+      "cpu_s": 0.230981,
+      "rss_bytes": 13484032,
+      "wall_min_s": 0.227752541,
+      "wall_max_s": 0.26075025
+    },
+    "cpu_reduction_percent": 7.178765898450845,
+    "wall_reduction_percent": 7.468789624827055,
+    "paired_cpu_reduction_percent": [
+      7.708002173081951,
+      8.940649105855892,
+      8.402539713195889,
+      7.669305328616527,
+      5.9615423255440225,
+      6.575067647641742,
+      3.5454904794796738
+    ],
+    "paired_cpu_median_reduction_percent": 7.669305328616527,
+    "paired_cpu_positive_count": 7,
+    "identical_digest": true,
+    "identical_index_bytes": true,
+    "lookups_old": 559968,
+    "lookups_new": 283984,
+    "nodes": 40853,
+    "rounds": 33
+  },
+  "rna-empty-k31": {
+    "old": {
+      "wall_s": 0.218209042,
+      "cpu_s": 0.21774,
+      "rss_bytes": 10518528,
+      "wall_min_s": 0.217145375,
+      "wall_max_s": 0.2283715
+    },
+    "new": {
+      "wall_s": 0.17807625,
+      "cpu_s": 0.175602,
+      "rss_bytes": 10518528,
+      "wall_min_s": 0.17592875,
+      "wall_max_s": 0.190385375
+    },
+    "cpu_reduction_percent": 19.352438688343888,
+    "wall_reduction_percent": 18.391901468501015,
+    "paired_cpu_reduction_percent": [
+      19.2175865190961,
+      17.49869478236362,
+      19.598730030556343,
+      20.532372733320358,
+      18.344814916873332,
+      19.37006932823332,
+      19.702051602969583
+    ],
+    "paired_cpu_median_reduction_percent": 19.37006932823332,
+    "paired_cpu_positive_count": 7,
+    "identical_digest": true,
+    "identical_index_bytes": true,
+    "lookups_old": 559968,
+    "lookups_new": 283984,
+    "nodes": 0,
+    "rounds": 139
+  },
+  "rna-n-rich-k31": {
+    "old": {
+      "wall_s": 0.24455775,
+      "cpu_s": 0.242675,
+      "rss_bytes": 28311552,
+      "wall_min_s": 0.236665958,
+      "wall_max_s": 0.580368333
+    },
+    "new": {
+      "wall_s": 0.238512667,
+      "cpu_s": 0.237814,
+      "rss_bytes": 28295168,
+      "wall_min_s": 0.230363208,
+      "wall_max_s": 0.267176958
+    },
+    "cpu_reduction_percent": 2.0030905532090304,
+    "wall_reduction_percent": 2.4718427447095737,
+    "paired_cpu_reduction_percent": [
+      0.9322980020995408,
+      10.851083280007323,
+      9.756792963516991,
+      4.666019127316201,
+      0.5468218811167214,
+      33.915356772865046,
+      0.4104968704903511
+    ],
+    "paired_cpu_median_reduction_percent": 4.666019127316201,
+    "paired_cpu_positive_count": 7,
+    "identical_digest": true,
+    "identical_index_bytes": true,
+    "lookups_old": 79968,
+    "lookups_new": 47984,
+    "nodes": 204263,
+    "rounds": 139
+  },
+  "rna-dense-k63": {
+    "old": {
+      "wall_s": 0.249128791,
+      "cpu_s": 0.247801,
+      "rss_bytes": 18956288,
+      "wall_min_s": 0.241338125,
+      "wall_max_s": 0.259646167
+    },
+    "new": {
+      "wall_s": 0.22515925,
+      "cpu_s": 0.224752,
+      "rss_bytes": 18939904,
+      "wall_min_s": 0.222182333,
+      "wall_max_s": 0.249039083
+    },
+    "cpu_reduction_percent": 9.301415248526034,
+    "wall_reduction_percent": 9.621345210156774,
+    "paired_cpu_reduction_percent": [
+      1.2843204361262184,
+      12.35566363351115,
+      8.9968959253382,
+      9.301415248526034,
+      6.532504653017812,
+      9.9384079397838,
+      7.245560832035791
+    ],
+    "paired_cpu_median_reduction_percent": 8.9968959253382,
+    "paired_cpu_positive_count": 7,
+    "identical_digest": true,
+    "identical_index_bytes": true,
+    "lookups_old": 303968,
+    "lookups_new": 155984,
+    "nodes": 125914,
+    "rounds": 59
+  },
+  "rna-singletons-k31": {
+    "old": {
+      "wall_s": 0.249272708,
+      "cpu_s": 0.248453,
+      "rss_bytes": 28344320,
+      "wall_min_s": 0.246017166,
+      "wall_max_s": 0.256581959
+    },
+    "new": {
+      "wall_s": 0.250719083,
+      "cpu_s": 0.247176,
+      "rss_bytes": 28344320,
+      "wall_min_s": 0.243990792,
+      "wall_max_s": 0.257817708
+    },
+    "cpu_reduction_percent": 0.513980511404577,
+    "wall_reduction_percent": -0.580238009850631,
+    "paired_cpu_reduction_percent": [
+      1.284885886907372,
+      -0.09336020611370177,
+      -2.427771064484241,
+      -1.909817953496229,
+      1.351264552388587,
+      0.6191801090400184,
+      0.12608806704155207
+    ],
+    "paired_cpu_median_reduction_percent": 0.12608806704155207,
+    "paired_cpu_positive_count": 4,
+    "identical_digest": true,
+    "identical_index_bytes": true,
+    "lookups_old": 0,
+    "lookups_new": 0,
+    "nodes": 204263,
+    "rounds": 551
+  }
+}

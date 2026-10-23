@@ -1,0 +1,32 @@
+   Compiling anyhow v1.0.103
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling unicode-ident v1.0.24
+   Compiling crc32fast v1.5.0
+   Compiling simd-adler32 v0.3.9
+   Compiling utf8parse v0.2.2
+   Compiling mintx-kmer v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-kmer)
+   Compiling cfg-if v1.0.4
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling anstyle-parse v1.0.0
+   Compiling colorchoice v1.0.5
+   Compiling anstyle-query v1.1.5
+   Compiling anstyle v1.0.14
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling flate2 v1.1.9
+   Compiling anstream v1.0.0
+   Compiling syn v2.0.118
+   Compiling mintx-cdbg v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-cdbg)
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.0
+   Compiling mintx-evidence v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-evidence)
+   Compiling clap_builder v4.6.0
+   Compiling mintx-io v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-io)
+   Compiling mintx-store v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-store)
+   Compiling clap_derive v4.6.1
+   Compiling mintx-infer v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-infer)
+   Compiling clap v4.6.1
+   Compiling mintx-v2 v0.3.0 (/private/tmp/mintx-perf-20261023/candidate-04/crates/mintx-v2)
+    Finished `release` profile [optimized] target(s) in 38.37s

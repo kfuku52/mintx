@@ -1,0 +1,6 @@
+The original explicit two-edit fixture used k=5 on a repeated 58-base sequence. Baseline and candidate agreed, but the fixture assumption that both edits must pass the unique-solid threshold was false. The failure was assertion result.1 >= 2 at example line 197, after all 80,640 randomized baseline/candidate comparisons passed. Replaced by deterministic 150-base truth, k=21, edits at positions 40 and 110; now both exact sequence and two-edit count are required. No production-code change was needed.
+
+Observed stderr from the standalone retry:
+thread 'main' (30624347) panicked at crates/mintx-kmer/examples/correction_bench.rs:197:5:
+assertion failed: result.1 >= 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

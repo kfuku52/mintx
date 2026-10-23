@@ -1,0 +1,6 @@
+fmt 0 1.05
+rust-all 0 35.08
+release-build 0 111.45
+rust-affected-release 0 72.33
+python-compileall 0 28.54
+python-unittest 0 67.23
