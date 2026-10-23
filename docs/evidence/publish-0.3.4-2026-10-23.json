@@ -1,0 +1,129 @@
+{
+  "purpose": "Push main; user explicitly canceled deployment",
+  "destination": "origin refs/heads/main",
+  "pre_push_remote_sha": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
+  "version_before": "0.3.3",
+  "version_after": "0.3.4",
+  "implementation_commit": "54003519628378a2a629f367e2c3776fd7d355b5",
+  "evidence_commit": "a1f1dc0c0b221bb7b6785ed733cf9fe7a3cfd6dd",
+  "source_hashes": {
+    "Cargo.toml": "c32e4cf1b385dc51654158ec01347ca582bbb7e3e0a58dcb33a2638522525497",
+    "Cargo.lock": "1dbe3f5fa46dc9c82bdbf92b99fcc1cf2f4b55b6fb5cea9594e568b5bd994856",
+    "crates/mintx-cdbg/src/lib.rs": "ddc71a316aabfb658976443d7f4599079d333b0a39347530c785ced1a8f5dfda",
+    "crates/mintx-cdbg/src/lookup_refinement_tests.rs": "15c36479f62a3ee3718b5c1643567f279a37abdba28e5ded2d3bc4779f8c1892",
+    "crates/mintx-cdbg/src/observed_lookup_reuse_tests.rs": "3044b2ce50d47fe2ff3980ff3a3d6e1092b7a72f6ad1b979e8048958c1b6e9cb",
+    "crates/mintx-evidence/src/canonical_path_tests.rs": "806b0afe8192d8d08de18f3b1401902ae1fde5a7e4673e6467b8681bb04ea071",
+    "crates/mintx-evidence/src/lib.rs": "133fa1713951059c92dc923ab98b0a312815e6e147424fa08f41087a2927d025",
+    "crates/mintx-evidence/src/thread_gaps.rs": "2b0d4e79558697a746b294a4bc70cc7865d210d04693d48ad32769deeb010a26",
+    "crates/mintx-evidence/src/thread_gaps_tests.rs": "e0ced22eae459f8c672f70afac8e74970914d54d91337074400e5a220a0b5fed",
+    "crates/mintx-infer/src/contains_path_tests.rs": "fb109bbb67044c083235d33f563f953b663b8ba4275fc5ce8f9bef3fbb1bf91f",
+    "crates/mintx-infer/src/lib.rs": "48aa284f939c4982b3e07fde46ba433a1f30d61a8868db8bb63dc4909f5deb86",
+    "crates/mintx-infer/src/phase_origin_tests.rs": "1a22c864f47eb49c2c840a92d2f8cabc1af7f176a7624ad5e7be57885dd21d3a",
+    "crates/mintx-io/src/lib.rs": "e56ca39cfc5531eadfa429c6ceac28f98ae42763f979b114e96d4b339add8a0d",
+    "crates/mintx-kmer/src/lib.rs": "ea509858533b71414427bd222173a7dfd13c695f7031d02b8251a140612740f8",
+    "crates/mintx-kmer/src/quality_queue_tests.rs": "f13574266fecf46525324e6d10292f6563faab39827fb0d63b92e2c54bb6a478",
+    "crates/mintx-kmer/src/single_chunk_tests.rs": "d8d8c8969cfc6ea19a4d68c785f4760ac4ea7000cf14342b6d36770465a02c91",
+    "crates/mintx-store/src/build.rs": "c7f3b4d82839c6283ba8c87d5d9aa6b100506ec2406ec7306a65d32e70b8b0e2",
+    "crates/mintx-store/src/format.rs": "a9792ae5625ee10803a9253ce09cb6f4097a2d3e3ebb6cf2f758191c6138ccf7",
+    "crates/mintx-store/src/lib.rs": "282a712a3bd6245ae94d6900248c0b54626353c0bc8dba9c68456ac60a8f12be",
+    "crates/mintx-store/src/read.rs": "004e0a4adbeaf6b68cfbcd4c6644cc9ee6ae6ff96969e08261805c631d75e031",
+    "crates/mintx-store/src/seed.rs": "769e5732a6249934707adec61ebd952a051e28fc659cdf7d251a3b1fe3e0bc45",
+    "crates/mintx-v2/src/active_regions.rs": "23d47122dddd4c2680074b44f9ea9a4720e6afee624a9b8c052fb0ae21f3f676",
+    "crates/mintx-v2/src/bin/mintx-v2-targeted-kmer-audit.rs": "ac4064237c5c7ad0f98054e0c0bf3dcdbc5f56fc658cc3ee1808ac294c39f750",
+    "crates/mintx-v2/src/bin/mintx-v2.rs": "64bf463747e5d0624d29d9ef334ddc58964bc05b19caf66335e4d8a15c5c5ca0",
+    "crates/mintx-v2/src/correction.rs": "66167bf3c43154f1d2374f6380d60da0e161eb0c42a84bbeb91f9bda1e84cbf7",
+    "crates/mintx-v2/src/fragment_validation.rs": "ff59f1aa32d6c5959e30dc5848e58b252e2c6e745d771dff28de1f4c4d8ff71d",
+    "crates/mintx-v2/src/lib.rs": "4a91ce5ce415b9a006828b887bd42fd49203b26d5ddc213404971b136f463124",
+    "crates/mintx-v2/src/local_repair.rs": "ebcaa0fd0635b0973f51433e6cdcd6a75f4af0b77d86f14aba9e2c6f1bbe46f4",
+    "crates/mintx-v2/src/low_terminal_mask_tests.rs": "abfb1e6a6b644ef4b25d66f6a6b6af9c5ba0f0d4029274ed0413c5029d398f21",
+    "crates/mintx-v2/src/terminal_end_index_tests.rs": "0f0584be35b68900504f5f6a3d3e8c1d4c3cdf034966cd0a6260a1cf7fb6c979",
+    "crates/mintx-v2/src/weak_tip_support.rs": "d6fd7be3ea7d11863e63769fdff53d62f51eee0e4d118f6d8c34d296f766c424",
+    "crates/mintx-cdbg/Cargo.toml": "5df335739246146e9d0a1fa9aba818faf4936d2135c555a789c8fda15f56ae52",
+    "crates/mintx-evidence/Cargo.toml": "0566e6f97687d2a0963c27c9cc8cea680de57efb3845864ab60f60c15fc292b8",
+    "crates/mintx-infer/Cargo.toml": "da2250a1bba90da3a40ca25d1569b6e26de7c043579d78e8dbcf8ad6fb5fa775",
+    "crates/mintx-io/Cargo.toml": "289424a3c618649495918520cca4e97f6ed84cd97010628789aa8935429b731f",
+    "crates/mintx-kmer/Cargo.toml": "b20fc78cf2bc8604c66c80e85b2ecae12ec90f8f16f98d71367ae02a43d2ba83",
+    "crates/mintx-store/Cargo.toml": "144b55fa9d0d902172f2ee8dec15cfda22ed9a840afdd3fe4669d4c992236c89",
+    "crates/mintx-v2/Cargo.toml": "9b235d60fd4a9f991c2b473069a4b7d46947b86c196064404d3cdbb7d320becd"
+  },
+  "checks": [
+    {
+      "name": "fmt",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "wall_s": 1.6988729580000002,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "rust-all",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets"
+      ],
+      "exit_code": 0,
+      "wall_s": 54.826595833999995,
+      "log_sha256": "aa188f86becc9cba79172945f3f6a7dbcfb8fb3be7144101023ddc85e3e4303d"
+    },
+    {
+      "name": "release-build",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "--workspace",
+        "--bins"
+      ],
+      "exit_code": 0,
+      "wall_s": 121.83209504199999,
+      "log_sha256": "2d61808a9f8be33dbd5f607e7fae76e519e152b41e2781a6dc7be56c09f0a830"
+    },
+    {
+      "name": "python-compileall",
+      "command": [
+        "/opt/benchmark/user/.local/share/uv/python/cpython-3.11.17-macos-aarch64-none/bin/python3.11",
+        "-m",
+        "compileall",
+        "-q",
+        "bench",
+        "scripts/ci_release_activity.py"
+      ],
+      "exit_code": 0,
+      "wall_s": 0.10171383400000877,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "python-unittest",
+      "command": [
+        "/opt/benchmark/user/.local/share/uv/python/cpython-3.11.17-macos-aarch64-none/bin/python3.11",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "bench",
+        "-p",
+        "test_*.py"
+      ],
+      "exit_code": 0,
+      "wall_s": 35.651526708999995,
+      "log_sha256": "332cc2ccec9e95bc267c58bfca979b55a9aae05735351c290b4281dd19ffbcf9"
+    }
+  ],
+  "status": "pass",
+  "rust_tests_passed": 818,
+  "python_tests_passed": 1191,
+  "version_smoke": "mintx 0.3.4",
+  "help_smoke_exit_code": 0,
+  "root_binary_sha256": "51deef6c37bd22b536461333ac50792fc21adc147bc70fdf01ab87e472578280",
+  "deployment": "None; explicitly canceled by user",
+  "retained_performance_evidence": "docs/performance_ten_proposals_2026-10-23.md"
+}
