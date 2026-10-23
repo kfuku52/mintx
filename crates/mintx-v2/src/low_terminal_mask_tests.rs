@@ -543,7 +543,11 @@ fn extend_selected_transcript_terminals(
 }
 
 fn index_payload_bytes(index: &TerminalEndIndex) -> usize {
-    index.keys.capacity() * std::mem::size_of::<u128>()
+    let keys_bytes = match &index.keys {
+        TerminalEndKeys::Narrow(keys) => keys.capacity() * std::mem::size_of::<u64>(),
+        TerminalEndKeys::Wide(keys) => keys.capacity() * std::mem::size_of::<u128>(),
+    };
+    keys_bytes
         + index.ranges.capacity() * std::mem::size_of::<(usize, usize)>()
         + index.ends.capacity() * std::mem::size_of::<IndexedEnd>()
         + index.slots.capacity() * std::mem::size_of::<u32>()

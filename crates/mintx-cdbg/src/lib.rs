@@ -107,25 +107,35 @@ impl<'a> ObservedEdgeIndex<'a> {
     }
 
     pub fn ingest(&mut self, sequence: &[u8]) {
-        let mut previous: Option<(usize, mintx_kmer::Canonical)> = None;
+        let mut previous: Option<(usize, mintx_kmer::Canonical, Option<usize>)> = None;
         for_each_canonical_kmer(sequence, self.k, |offset, current| {
-            if let Some((previous_offset, previous_kmer)) = previous {
-                if offset == previous_offset + 1 {
-                    let source = self.lookup(previous_kmer.bits);
-                    let target = self.lookup(current.bits);
-                    if let (Some(source), Some(target)) = (source, target) {
-                        let appended = mintx_kmer::encode_base(sequence[offset + self.k - 1]);
-                        let first = mintx_kmer::encode_base(sequence[previous_offset]);
-                        if let (Some(appended), Some(first)) = (appended, first) {
-                            let source_orientation = usize::from(!previous_kmer.forward);
-                            self.edges[source][source_orientation] |= 1 << appended;
-                            let reverse_target_orientation = usize::from(current.forward);
-                            self.edges[target][reverse_target_orientation] |= 1 << (first ^ 3);
-                        }
+            let adjacent_previous =
+                previous.filter(|(previous_offset, _, _)| offset == previous_offset + 1);
+            // Query a run's first window only when another valid window follows.
+            // Later windows reuse this result, including a missing graph node.
+            let target = if adjacent_previous.is_some()
+                || sequence
+                    .get(offset + self.k)
+                    .and_then(|&base| mintx_kmer::encode_base(base))
+                    .is_some()
+            {
+                self.lookup(current.bits)
+            } else {
+                None
+            };
+            if let Some((previous_offset, previous_kmer, source)) = adjacent_previous {
+                if let (Some(source), Some(target)) = (source, target) {
+                    let appended = mintx_kmer::encode_base(sequence[offset + self.k - 1]);
+                    let first = mintx_kmer::encode_base(sequence[previous_offset]);
+                    if let (Some(appended), Some(first)) = (appended, first) {
+                        let source_orientation = usize::from(!previous_kmer.forward);
+                        self.edges[source][source_orientation] |= 1 << appended;
+                        let reverse_target_orientation = usize::from(current.forward);
+                        self.edges[target][reverse_target_orientation] |= 1 << (first ^ 3);
                     }
                 }
             }
-            previous = Some((offset, current));
+            previous = Some((offset, current, target));
         });
     }
 
@@ -1729,3 +1739,6 @@ mod tests {
 
 #[cfg(test)]
 mod lookup_refinement_tests;
+
+#[cfg(test)]
+mod observed_lookup_reuse_tests;

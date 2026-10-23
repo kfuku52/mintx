@@ -4,6 +4,8 @@ use std::time::Instant;
 use mintx_cdbg::{OrientedUnitig, UnitigGraph};
 use mintx_kmer::for_each_canonical_kmer;
 
+#[cfg(test)]
+mod canonical_path_tests;
 mod thread_gaps;
 pub use thread_gaps::{ThreadGapOptions, ThreadGapResult, ThreadGapStats};
 
@@ -932,11 +934,14 @@ impl EvidenceHypergraph {
     }
 
     fn class_mut(&mut self, path: Vec<OrientedUnitig>) -> &mut EvidenceClass {
-        let canonical = canonical_path(path);
+        let mut canonical = canonical_path(path);
         let index = if let Some(&index) = self.class_index.get(&canonical) {
             index
         } else {
             let index = self.classes.len();
+            // Paths are often grown from a short read. Compact only new classes
+            // so reversing in place does not retain their spare capacity.
+            canonical.shrink_to_fit();
             self.class_index.insert(canonical.clone(), index);
             self.classes.push(EvidenceClass {
                 path: canonical,
@@ -948,17 +953,20 @@ impl EvidenceHypergraph {
     }
 }
 
-fn canonical_path(path: Vec<OrientedUnitig>) -> Vec<OrientedUnitig> {
-    let reverse = path
+fn canonical_path(mut path: Vec<OrientedUnitig>) -> Vec<OrientedUnitig> {
+    if path
         .iter()
         .rev()
         .map(|unitig| unitig.reverse())
-        .collect::<Vec<_>>();
-    if reverse < path {
-        reverse
-    } else {
-        path
+        .cmp(path.iter().copied())
+        .is_lt()
+    {
+        path.reverse();
+        for unitig in &mut path {
+            *unitig = unitig.reverse();
+        }
     }
+    path
 }
 
 #[derive(Debug)]
@@ -1401,7 +1409,9 @@ fn unique_bridge(
     }
     let mut solutions = Vec::new();
     let mut path = vec![start];
-    let mut seen = HashSet::from([start]);
+    // Short searches already keep every visited node in path. Avoid allocating
+    // and hashing a second copy, while retaining constant-time lookup for long paths.
+    let mut seen = (max_hops > 32).then(|| HashSet::from([start]));
     enumerate_bridges(
         target,
         graph,
@@ -1424,7 +1434,7 @@ fn enumerate_bridges(
     max_bases: usize,
     internal_bases: usize,
     path: &mut Vec<OrientedUnitig>,
-    seen: &mut HashSet<OrientedUnitig>,
+    seen: &mut Option<HashSet<OrientedUnitig>>,
     solutions: &mut Vec<Vec<OrientedUnitig>>,
 ) {
     if solutions.len() > 1 || path.len().saturating_sub(1) >= max_hops {
@@ -1441,13 +1451,19 @@ fn enumerate_bridges(
             }
             continue;
         }
-        if !seen.insert(next) {
+        let already_seen = match seen {
+            Some(seen) => !seen.insert(next),
+            None => path.contains(&next),
+        };
+        if already_seen {
             continue;
         }
         let next_internal_bases =
             internal_bases.saturating_add(graph.store.unitigs[next.id].len.saturating_sub(k));
         if next_internal_bases > max_bases {
-            seen.remove(&next);
+            if let Some(seen) = seen {
+                seen.remove(&next);
+            }
             continue;
         }
         path.push(next);
@@ -1463,7 +1479,9 @@ fn enumerate_bridges(
             solutions,
         );
         path.pop();
-        seen.remove(&next);
+        if let Some(seen) = seen {
+            seen.remove(&next);
+        }
     }
 }
 
@@ -1981,7 +1999,13 @@ mod tests {
             })
             .expect("test graph must contain a unique bridge with an internal unitig");
         assert!(bridge.len() >= 3);
-        assert!(unique_bridge(start, target, &graph, 3, 8, 0).is_none());
+        for max_hops in [8, 32, 33] {
+            assert_eq!(
+                unique_bridge(start, target, &graph, 3, max_hops, usize::MAX),
+                Some(bridge.clone())
+            );
+            assert!(unique_bridge(start, target, &graph, 3, max_hops, 0).is_none());
+        }
 
         let left = ThreadedRead {
             path: vec![start],

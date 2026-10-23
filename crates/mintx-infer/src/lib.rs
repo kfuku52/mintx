@@ -3934,6 +3934,9 @@ fn contains_path(container: &[OrientedUnitig], needle: &[OrientedUnitig]) -> boo
     {
         return true;
     }
+    if needle.len() == 1 {
+        return container.contains(&needle[0].reverse());
+    }
     let reverse = needle
         .iter()
         .rev()
@@ -4208,7 +4211,7 @@ mod tests {
                 for needle in &needles {
                     assert_eq!(
                         path.contains_path(needle),
-                        contains_path(&original, needle),
+                        contains_path_tests::frozen_contains_path(&original, needle),
                         "container {original:?}, query {needle:?}"
                     );
                 }
@@ -5532,3 +5535,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod contains_path_tests;

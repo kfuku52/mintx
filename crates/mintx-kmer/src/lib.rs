@@ -278,27 +278,29 @@ pub fn correct_isolated_substitutions(
         let mut ranked = [(0_usize, 0_u8); 3];
         let mut ranked_len = 0;
         for alternative in 0_u8..4 {
-            if alternative == original {
-                continue;
+            if alternative != original {
+                ranked[ranked_len].1 = alternative;
+                ranked_len += 1;
             }
-            let mut score = 0_usize;
-            for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
-                let start = first_start + relative_start;
-                let Some((window, reverse_window)) = *value else {
-                    continue;
-                };
-                let offset = position - start;
-                let shift = 2 * (k - 1 - offset);
-                let substituted = (window & !(3_u128 << shift)) | ((alternative as u128) << shift);
-                let reverse_shift = 2 * offset;
-                let reverse_substituted = (reverse_window & !(3_u128 << reverse_shift))
-                    | (((alternative ^ 3) as u128) << reverse_shift);
-                score += usize::from(solid.contains(substituted.min(reverse_substituted)));
-            }
-            ranked[ranked_len] = (score, alternative);
-            ranked_len += 1;
         }
         debug_assert_eq!(ranked_len, ranked.len());
+        for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
+            let start = first_start + relative_start;
+            let Some((window, reverse_window)) = *value else {
+                continue;
+            };
+            let offset = position - start;
+            let shift = 2 * (k - 1 - offset);
+            let reverse_shift = 2 * offset;
+            let window = window & !(3_u128 << shift);
+            let reverse_window = reverse_window & !(3_u128 << reverse_shift);
+            for (score, alternative) in &mut ranked {
+                let substituted = window | ((*alternative as u128) << shift);
+                let reverse_substituted =
+                    reverse_window | (((*alternative ^ 3) as u128) << reverse_shift);
+                *score += usize::from(solid.contains(substituted.min(reverse_substituted)));
+            }
+        }
         ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
         let (best_score, best_base) = ranked[0];
         let runner_up = ranked[1].0;
@@ -370,6 +372,48 @@ pub fn two_anchor_window_evidence(
     (qualities, anchored, rescued)
 }
 
+/// Fixed monotone queue for quality windows with k <= 63.
+/// Expire entries before insertion so the 64-slot ring always has a spare slot.
+struct WindowQualityMinima {
+    positions: [usize; 64],
+    qualities: [u8; 64],
+    head: usize,
+    tail: usize,
+}
+
+impl WindowQualityMinima {
+    fn new() -> Self {
+        Self {
+            positions: [0; 64],
+            qualities: [0; 64],
+            head: 0,
+            tail: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.head = 0;
+        self.tail = 0;
+    }
+
+    fn push(&mut self, position: usize, quality: u8, start: usize) -> u8 {
+        while self.head != self.tail && self.positions[self.head] < start {
+            self.head = (self.head + 1) & 63;
+        }
+        while self.head != self.tail {
+            let back = self.tail.wrapping_sub(1) & 63;
+            if self.qualities[back] < quality {
+                break;
+            }
+            self.tail = back;
+        }
+        self.positions[self.tail] = position;
+        self.qualities[self.tail] = quality;
+        self.tail = (self.tail + 1) & 63;
+        self.qualities[self.head]
+    }
+}
+
 /// Return the minimum Phred score in every k-mer window.
 ///
 /// FASTQ qualities are ASCII+33, matching `ExactBucketCounter::ingest`. FASTA
@@ -390,6 +434,24 @@ pub fn minimum_window_qualities(seq: &[u8], qual: Option<&[u8]>, k: usize) -> Re
         return Ok(Vec::new());
     }
     let mut output = vec![0_u8; seq.len() - k + 1];
+    if (1..=63).contains(&k) {
+        let mut minima = WindowQualityMinima::new();
+        for (index, &base) in seq.iter().enumerate() {
+            if encode_base(base).is_none() {
+                minima.clear();
+                continue;
+            }
+            let quality = qual
+                .map(|values| values[index].saturating_sub(33).min(60))
+                .unwrap_or(40);
+            let start = index.saturating_add(1).saturating_sub(k);
+            let minimum = minima.push(index, quality, start);
+            if index + 1 >= k {
+                output[start] = minimum;
+            }
+        }
+        return Ok(output);
+    }
     let mut minima = VecDeque::<(usize, u8)>::with_capacity(k);
     for (index, &base) in seq.iter().enumerate() {
         if encode_base(base).is_none() {
@@ -2004,6 +2066,69 @@ mod tests {
     }
 
     #[test]
+    fn correction_matches_reference_for_wide_keys_and_randomized_boundaries() {
+        fn next(state: &mut u64) -> u64 {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            *state
+        }
+        let mut state = 0x98de_2301_abc9_1234;
+        for k in [3, 5, 21, 31, 32, 33, MAX_K] {
+            let truths = (0..16)
+                .map(|_| {
+                    (0..160)
+                        .map(|_| b"ACGT"[(next(&mut state) % 4) as usize])
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            let borrowed = truths.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let sets = [
+                exact_set_from_sequences(k, &borrowed),
+                exact_set_from_sequences(k, &[]),
+            ];
+            for (set_index, set) in sets.iter().enumerate() {
+                for case in 0..40 {
+                    let len = match case % 10 {
+                        0 => 0,
+                        1 => k - 1,
+                        2 => k,
+                        3 => k + 1,
+                        _ => 150,
+                    };
+                    let mut sequence = truths[case % truths.len()][..len].to_vec();
+                    for _ in 0..case % 9 {
+                        if len > 0 {
+                            let position = (next(&mut state) % len as u64) as usize;
+                            sequence[position] =
+                                b"ACGTNacgtUuZ\xff"[(next(&mut state) % 13) as usize];
+                        }
+                    }
+                    for (gain, threshold) in [
+                        (0, 1),
+                        (1, 0),
+                        (1, 1),
+                        (1, 2),
+                        (2, 2),
+                        (2, k),
+                        (k, k + 1),
+                        (usize::MAX, 1),
+                        (1, usize::MAX),
+                    ] {
+                        assert_eq!(
+                            correct_isolated_substitutions(&sequence, set, gain, threshold),
+                            correct_isolated_substitutions_reference(
+                                &sequence, set, gain, threshold
+                            ),
+                            "k={k}, set={set_index}, case={case}, gain={gain}, threshold={threshold}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn correction_keeps_ambiguous_tied_alternatives_unchanged() {
         let set = exact_set_from_sequences(3, &[b"CAA", b"GAA"]);
         let expected = (b"AAA".to_vec(), 0);
@@ -2108,3 +2233,6 @@ mod tests {
 
 #[cfg(test)]
 mod single_chunk_tests;
+
+#[cfg(test)]
+mod quality_queue_tests;

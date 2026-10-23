@@ -2631,11 +2631,46 @@ struct IndexedEnd {
 
 #[derive(Debug, Default)]
 struct TerminalEndIndex {
-    keys: Vec<u128>,
+    keys: TerminalEndKeys,
     ranges: Vec<(usize, usize)>,
     ends: Vec<IndexedEnd>,
     slots: Vec<u32>,
     mask: usize,
+}
+
+#[derive(Debug)]
+enum TerminalEndKeys {
+    Narrow(Vec<u64>),
+    Wide(Vec<u128>),
+}
+
+impl Default for TerminalEndKeys {
+    fn default() -> Self {
+        Self::Wide(Vec::new())
+    }
+}
+
+impl TerminalEndKeys {
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(keys) => keys.len(),
+            Self::Wide(keys) => keys.len(),
+        }
+    }
+
+    fn push(&mut self, key: u128) {
+        match self {
+            Self::Narrow(keys) => keys.push(u64::try_from(key).unwrap()),
+            Self::Wide(keys) => keys.push(key),
+        }
+    }
+
+    fn bits(&self, index: usize) -> u128 {
+        match self {
+            Self::Narrow(keys) => keys[index] as u128,
+            Self::Wide(keys) => keys[index],
+        }
+    }
 }
 
 impl TerminalEndIndex {
@@ -2672,7 +2707,14 @@ impl TerminalEndIndex {
             ));
         }
         raw.sort_unstable_by_key(|value| value.0);
-        let mut index = Self::default();
+        let mut index = Self {
+            keys: if k <= 32 {
+                TerminalEndKeys::Narrow(Vec::new())
+            } else {
+                TerminalEndKeys::Wide(Vec::new())
+            },
+            ..Self::default()
+        };
         let mut offset = 0;
         while offset < raw.len() {
             let key = raw[offset].0;
@@ -2693,8 +2735,8 @@ impl TerminalEndIndex {
         }
         index.slots.resize(capacity, 0);
         index.mask = capacity - 1;
-        for (key_index, &key) in index.keys.iter().enumerate() {
-            let mut slot = hash_terminal_bits(key) & index.mask;
+        for key_index in 0..index.keys.len() {
+            let mut slot = hash_terminal_bits(index.keys.bits(key_index)) & index.mask;
             while index.slots[slot] != 0 {
                 slot = (slot + 1) & index.mask;
             }
@@ -2704,14 +2746,30 @@ impl TerminalEndIndex {
     }
 
     fn get(&self, key: u128) -> &[IndexedEnd] {
-        let mut slot = hash_terminal_bits(key) & self.mask;
+        match &self.keys {
+            TerminalEndKeys::Narrow(keys) => {
+                let Ok(key) = u64::try_from(key) else {
+                    return &[];
+                };
+                self.get_with_keys(keys, key)
+            }
+            TerminalEndKeys::Wide(keys) => self.get_with_keys(keys, key),
+        }
+    }
+
+    fn get_with_keys<Key: Copy + Into<u128> + PartialEq>(
+        &self,
+        keys: &[Key],
+        key: Key,
+    ) -> &[IndexedEnd] {
+        let mut slot = hash_terminal_bits(key.into()) & self.mask;
         loop {
             let encoded = self.slots[slot];
             if encoded == 0 {
                 return &[];
             }
             let index = encoded as usize - 1;
-            if self.keys[index] == key {
+            if keys[index] == key {
                 let (start, end) = self.ranges[index];
                 return &self.ends[start..end];
             }
@@ -6365,6 +6423,9 @@ impl Drop for TemporaryPathGuard {
 
 #[cfg(test)]
 mod low_terminal_mask_tests;
+
+#[cfg(test)]
+mod terminal_end_index_tests;
 
 #[cfg(test)]
 mod tests {
