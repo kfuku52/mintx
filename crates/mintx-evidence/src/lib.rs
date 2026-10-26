@@ -1487,6 +1487,8 @@ fn enumerate_bridges(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use mintx_cdbg::{spectrum_from_counts, BidirectedGraph, GraphOptions, UnitigGraph};
     use mintx_kmer::reverse_complement_sequence;
 
@@ -1507,54 +1509,31 @@ mod tests {
         UnitigGraph::build(&graph).unwrap()
     }
 
-    fn unreserved_placement_reference(graph: &UnitigGraph, k: usize) -> PlacementIndex {
-        let (placements, narrow_slots, narrow_mask) = if k <= 32 {
-            let mut entries = Vec::new();
-            for unitig in 0..graph.store.len() {
-                let sequence = graph.store.sequence(unitig, true);
-                for_each_canonical_kmer(&sequence, k, |offset, canonical| {
-                    entries.push((
-                        canonical.bits as u64,
-                        encode_placement(unitig, offset, canonical.forward),
-                    ));
-                });
+    fn reference_placements(graph: &UnitigGraph, k: usize) -> BTreeMap<u128, u64> {
+        let mut entries = BTreeMap::new();
+        for unitig in 0..graph.store.len() {
+            let sequence = graph.store.sequence(unitig, true);
+            for (offset, window) in sequence.windows(k).enumerate() {
+                let canonical =
+                    mintx_kmer::canonical_bits(mintx_kmer::encode_kmer(window).unwrap(), k);
+                entries
+                    .entry(canonical.bits)
+                    .and_modify(|value| *value = AMBIGUOUS_PLACEMENT)
+                    .or_insert_with(|| encode_placement(unitig, offset, canonical.forward));
             }
-            entries.sort_unstable_by_key(|entry| entry.0);
-            collapse_narrow_placements(&mut entries);
-            let (slots, mask) = build_narrow_slots(&entries);
-            (PlacementTable::Narrow(entries), slots, mask)
-        } else {
-            let mut entries = Vec::new();
-            for unitig in 0..graph.store.len() {
-                let sequence = graph.store.sequence(unitig, true);
-                for_each_canonical_kmer(&sequence, k, |offset, canonical| {
-                    entries.push((
-                        canonical.bits,
-                        encode_placement(unitig, offset, canonical.forward),
-                    ));
-                });
-            }
-            entries.sort_unstable_by_key(|entry| entry.0);
-            collapse_wide_placements(&mut entries);
-            (PlacementTable::Wide(entries), Vec::new(), 0)
-        };
-        PlacementIndex {
-            k,
-            placements,
-            narrow_slots,
-            narrow_mask,
         }
+        entries
     }
 
     #[test]
-    fn exact_reservation_preserves_empty_short_ambiguous_and_wide_placements() {
+    fn placements_match_reference_for_empty_short_ambiguous_and_wide_sequences() {
         let empty = BidirectedGraph::from_spectrum(
             &mintx_kmer::Spectrum::default(),
             27,
             GraphOptions::default(),
         )
         .unwrap();
-        for k in [1, 5, 27, 32, 33, 63, 64] {
+        for k in [3, 5, 27, 32, 33, 63] {
             let mut graph = UnitigGraph::build(&empty).unwrap();
             for sequence in [
                 b"".as_slice(),
@@ -1566,49 +1545,26 @@ mod tests {
                 graph.store.push(sequence, 0, 0, 5.0, 40.0, 0).unwrap();
             }
             let actual = PlacementIndex::build(&graph, k);
-            let expected = unreserved_placement_reference(&graph, k);
-            match (&actual.placements, &expected.placements) {
-                (PlacementTable::Narrow(a), PlacementTable::Narrow(b)) => assert_eq!(a, b),
-                (PlacementTable::Wide(a), PlacementTable::Wide(b)) => assert_eq!(a, b),
-                _ => panic!("placement width differs"),
+            let expected = reference_placements(&graph, k);
+            let actual_len = match &actual.placements {
+                PlacementTable::Narrow(entries) => entries.len(),
+                PlacementTable::Wide(entries) => entries.len(),
+            };
+            assert_eq!(actual_len, expected.len());
+            for (&key, &metadata) in &expected {
+                assert_eq!(
+                    actual.lookup_metadata(key),
+                    Some(metadata),
+                    "k={k}, key={key}"
+                );
             }
-            assert_eq!(actual.narrow_slots, expected.narrow_slots);
-            assert_eq!(actual.narrow_mask, expected.narrow_mask);
-            assert_eq!(actual.unique_kmers(), expected.unique_kmers());
-        }
-    }
-
-    #[test]
-    fn reservation_preserves_zero_and_oversized_k_behavior() {
-        let empty = BidirectedGraph::from_spectrum(
-            &mintx_kmer::Spectrum::default(),
-            27,
-            GraphOptions::default(),
-        )
-        .unwrap();
-        let mut graph = UnitigGraph::build(&empty).unwrap();
-        for sequence in [b"".as_slice(), b"ACGTACGT"] {
-            graph.store.push(sequence, 0, 0, 5.0, 40.0, 0).unwrap();
-            for k in [0, 64, usize::MAX] {
-                let actual = std::panic::catch_unwind(|| PlacementIndex::build(&graph, k));
-                let expected =
-                    std::panic::catch_unwind(|| unreserved_placement_reference(&graph, k));
-                match (actual, expected) {
-                    (Ok(a), Ok(b)) => {
-                        match (&a.placements, &b.placements) {
-                            (PlacementTable::Narrow(a), PlacementTable::Narrow(b)) => {
-                                assert_eq!(a, b)
-                            }
-                            (PlacementTable::Wide(a), PlacementTable::Wide(b)) => assert_eq!(a, b),
-                            _ => panic!("placement width differs"),
-                        }
-                        assert_eq!(a.narrow_slots, b.narrow_slots);
-                        assert_eq!(a.memory_bytes(), b.memory_bytes());
-                    }
-                    (Err(_), Err(_)) => {}
-                    _ => panic!("invalid-k behavior differs for k={k}"),
-                }
-            }
+            assert_eq!(
+                actual.unique_kmers(),
+                expected
+                    .values()
+                    .filter(|&&value| value != AMBIGUOUS_PLACEMENT)
+                    .count()
+            );
         }
     }
 

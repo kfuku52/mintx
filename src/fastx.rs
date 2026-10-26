@@ -5,13 +5,6 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use flate2::read::MultiGzDecoder;
 
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub struct Record {
-    pub id: String,
-    pub seq: Vec<u8>,
-}
-
 pub struct FastxReader {
     reader: Box<dyn BufRead>,
     pending_header: Option<String>,
@@ -46,44 +39,6 @@ impl FastxReader {
         })
     }
 
-    #[cfg(test)]
-    pub fn next_record(&mut self) -> Result<Option<Record>> {
-        let header = match self.take_header()? {
-            Some(header) => header,
-            None => return Ok(None),
-        };
-
-        if let Some(stripped) = header.strip_prefix('>') {
-            return Ok(Some(Record {
-                id: first_token(stripped),
-                seq: self.read_fasta_sequence()?,
-            }));
-        }
-        if let Some(stripped) = header.strip_prefix('@') {
-            return Ok(Some(Record {
-                id: first_token(stripped),
-                seq: self.read_fastq_sequence()?,
-            }));
-        }
-
-        bail!(
-            "expected FASTA/FASTQ header at line {}, got {:?}",
-            self.line_no,
-            header
-        );
-    }
-
-    #[cfg(test)]
-    pub fn next_sequence(&mut self) -> Result<Option<Vec<u8>>> {
-        let mut seq = Vec::new();
-        if self.next_sequence_into(&mut seq)? {
-            seq.make_ascii_uppercase();
-            Ok(Some(seq))
-        } else {
-            Ok(None)
-        }
-    }
-
     pub fn next_sequence_into(&mut self, seq: &mut Vec<u8>) -> Result<bool> {
         seq.clear();
         let kind = match self.take_header_kind()? {
@@ -96,26 +51,6 @@ impl FastxReader {
             HeaderKind::Fastq => self.read_fastq_sequence_into(seq)?,
         }
         Ok(true)
-    }
-
-    #[cfg(test)]
-    fn take_header(&mut self) -> Result<Option<String>> {
-        if let Some(header) = self.pending_header.take() {
-            return Ok(Some(header));
-        }
-
-        loop {
-            self.line_buf.clear();
-            let bytes = self.reader.read_line(&mut self.line_buf)?;
-            if bytes == 0 {
-                return Ok(None);
-            }
-            self.line_no += 1;
-            let trimmed = trim_line(&self.line_buf).trim();
-            if !trimmed.is_empty() {
-                return Ok(Some(trimmed.to_string()));
-            }
-        }
     }
 
     fn take_header_kind(&mut self) -> Result<Option<HeaderKind>> {
@@ -135,14 +70,6 @@ impl FastxReader {
                 return parse_header_kind(trimmed, self.line_no).map(Some);
             }
         }
-    }
-
-    #[cfg(test)]
-    fn read_fasta_sequence(&mut self) -> Result<Vec<u8>> {
-        let mut seq = Vec::new();
-        self.read_fasta_sequence_into(&mut seq)?;
-        seq.make_ascii_uppercase();
-        Ok(seq)
     }
 
     fn read_fasta_sequence_into(&mut self, seq: &mut Vec<u8>) -> Result<()> {
@@ -166,14 +93,6 @@ impl FastxReader {
         }
 
         Ok(())
-    }
-
-    #[cfg(test)]
-    fn read_fastq_sequence(&mut self) -> Result<Vec<u8>> {
-        let mut seq = Vec::new();
-        self.read_fastq_sequence_into(&mut seq)?;
-        seq.make_ascii_uppercase();
-        Ok(seq)
     }
 
     fn read_fastq_sequence_into(&mut self, seq: &mut Vec<u8>) -> Result<()> {
@@ -229,15 +148,6 @@ pub struct ReadStats {
     pub bases: usize,
 }
 
-#[cfg(test)]
-fn first_token(header: &str) -> String {
-    header
-        .split_whitespace()
-        .next()
-        .unwrap_or(header)
-        .to_string()
-}
-
 fn trim_line(line: &str) -> &str {
     line.trim_end_matches(['\n', '\r'])
 }
@@ -268,23 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn fastq_reader_uppercases_sequence_and_uses_first_token() {
-        let mut reader = reader(b"@read1 comment\nacgtn\n+\n!!!!!\n");
-        let record = reader.next_record().unwrap().unwrap();
-        assert_eq!(record.id, "read1");
-        assert_eq!(record.seq, b"ACGTN");
-        assert!(reader.next_record().unwrap().is_none());
-    }
-
-    #[test]
-    fn fastq_sequence_reader_skips_record_ids() {
-        let mut reader = reader(b"@read1 comment\nacgtn\n+\n!!!!!\n");
-        let seq = reader.next_sequence().unwrap().unwrap();
-        assert_eq!(seq, b"ACGTN");
-        assert!(reader.next_sequence().unwrap().is_none());
-    }
-
-    #[test]
     fn fastq_sequence_reader_reuses_caller_buffer() {
         let mut reader = reader(b"@read1 comment\nacgtn\n+\n!!!!!\n@read2\nTT\n+\n!!\n");
         let mut seq = Vec::with_capacity(16);
@@ -302,26 +195,15 @@ mod tests {
     }
 
     #[test]
-    fn fasta_reader_carries_pending_header_between_records() {
-        let mut reader = reader(b">tx1 comment\nacg\nTT\n>tx2\ncc\n");
-        let first = reader.next_record().unwrap().unwrap();
-        let second = reader.next_record().unwrap().unwrap();
-
-        assert_eq!(first.id, "tx1");
-        assert_eq!(first.seq, b"ACGTT");
-        assert_eq!(second.id, "tx2");
-        assert_eq!(second.seq, b"CC");
-        assert!(reader.next_record().unwrap().is_none());
-    }
-
-    #[test]
     fn fasta_sequence_reader_carries_pending_header_between_records() {
         let mut reader = reader(b">tx1 comment\nacg\nTT\n>tx2\ncc\n");
-        let first = reader.next_sequence().unwrap().unwrap();
-        let second = reader.next_sequence().unwrap().unwrap();
+        let mut seq = Vec::new();
 
-        assert_eq!(first, b"ACGTT");
-        assert_eq!(second, b"CC");
-        assert!(reader.next_sequence().unwrap().is_none());
+        assert!(reader.next_sequence_into(&mut seq).unwrap());
+        assert_eq!(seq, b"acgTT");
+        assert!(reader.next_sequence_into(&mut seq).unwrap());
+        assert_eq!(seq, b"cc");
+        assert!(!reader.next_sequence_into(&mut seq).unwrap());
+        assert!(seq.is_empty());
     }
 }

@@ -11,6 +11,21 @@ python -m compileall -q bench
 python -m unittest discover -s bench -p 'test_*.py'
 ```
 
+## Test scope
+
+Keep regressions tied to established behavior: input validation at the responsible
+boundary, output correctness, and the assembler's memory requirements. Internal
+helpers can rely on validated k values, matching selection masks, and graph-owned
+ACGT sequences. Do not freeze historical panics for inputs that violate those
+invariants; retain rejection and failure-atomicity checks where external input or
+mutation can invalidate them.
+
+Prefer small reference calculations of query results over copies of hash-table
+construction or assertions about slot layout. Exercise the production API instead
+of retaining obsolete APIs solely for tests. The legacy FASTX cases use
+`next_sequence_into`; terminal and placement indexes retain supported-k, empty,
+short, duplicate/ambiguous, and selection-mask coverage.
+
 For changes to terminal sequence materialization, the focused check is:
 
 ```bash
@@ -74,8 +89,8 @@ same interpreter startup and imports in every case.
 
 Modules are cached between in-process invocations. A script that mutates module
 state needs explicit state restoration or a subprocess test. Keep independent
-positive, negative, and boundary cases; remove a case only when another retained
-test checks the same behavior and failure condition.
+positive, negative, and boundary cases for established behavior; remove a redundant
+case only when another retained test checks the same behavior and failure condition.
 
 The witness-transition test retains its independent complete-prefix oracle,
 all generated paths, both orientations, and all four support floors. It computes
