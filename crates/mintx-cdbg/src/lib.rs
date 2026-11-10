@@ -824,10 +824,50 @@ impl PackedUnitigStore {
 }
 
 #[derive(Debug)]
+struct UnitigAdjacency {
+    offsets: Vec<usize>,
+    edges: Vec<OrientedUnitig>,
+    // Graph repair appends a small number of edges. Copy only the rows it
+    // touches, so the read-only representation stays compact.
+    updated: HashMap<usize, Vec<OrientedUnitig>>,
+}
+
+impl UnitigAdjacency {
+    fn new(offsets: Vec<usize>, edges: Vec<OrientedUnitig>) -> Self {
+        Self {
+            offsets,
+            edges,
+            updated: HashMap::new(),
+        }
+    }
+
+    fn row(&self, index: usize) -> &[OrientedUnitig] {
+        if !self.updated.is_empty() {
+            if let Some(edges) = self.updated.get(&index) {
+                return edges;
+            }
+        }
+        &self.edges[self.offsets[index]..self.offsets[index + 1]]
+    }
+
+    fn resize(&mut self, rows: usize) {
+        self.offsets.resize(rows + 1, self.edges.len());
+    }
+
+    fn push(&mut self, index: usize, unitig: OrientedUnitig) {
+        let original = &self.edges[self.offsets[index]..self.offsets[index + 1]];
+        self.updated
+            .entry(index)
+            .or_insert_with(|| original.to_vec())
+            .push(unitig);
+    }
+}
+
+#[derive(Debug)]
 pub struct UnitigGraph {
     pub store: PackedUnitigStore,
-    successors: Vec<Vec<OrientedUnitig>>,
-    predecessors: Vec<Vec<OrientedUnitig>>,
+    successors: UnitigAdjacency,
+    predecessors: UnitigAdjacency,
 }
 
 /// A certified terminal connection supplied to graph-native batch insertion.
@@ -890,45 +930,72 @@ impl UnitigGraph {
             }
         }
         starts.sort_unstable_by_key(|&(state, oriented)| (state, oriented_index(oriented)));
-        let mut successors = vec![Vec::new(); store.len() * 2];
-        let mut predecessors = vec![Vec::new(); store.len() * 2];
+        let rows = store.len() * 2;
+        let mut outgoing = Vec::new();
+        let mut out_offsets = Vec::with_capacity(rows + 1);
+        out_offsets.push(0);
+        let mut in_offsets = vec![0_usize; rows + 1];
         for id in 0..store.len() {
             for forward in [true, false] {
                 let current = OrientedUnitig { id, forward };
-                let current_index = oriented_index(current);
                 let end = store.oriented_end_state(current);
                 let first = starts.partition_point(|&(state, _)| state < end);
+                let row_start = outgoing.len();
                 for &(_, next) in starts[first..]
                     .iter()
                     .take_while(|&&(state, _)| state == end)
                 {
-                    if next == current.reverse() {
-                        continue;
+                    if next != current.reverse() {
+                        // Each oriented unitig contributes one start, so no
+                        // source-target pair is repeated in this row.
+                        outgoing.push(next);
+                        in_offsets[oriented_index(next) + 1] += 1;
                     }
-                    successors[current_index].push(next);
-                    predecessors[oriented_index(next)].push(current);
                 }
-                successors[current_index].sort_unstable();
-                successors[current_index].dedup();
+                outgoing[row_start..].sort_unstable();
+                out_offsets.push(outgoing.len());
             }
         }
-        for values in &mut predecessors {
-            values.sort_unstable();
-            values.dedup();
+        drop(starts);
+        for row in 1..=rows {
+            in_offsets[row] += in_offsets[row - 1];
+        }
+        let mut next_slot = in_offsets[..rows].to_vec();
+        let mut incoming = vec![
+            OrientedUnitig {
+                id: 0,
+                forward: true
+            };
+            outgoing.len()
+        ];
+        for (row, bounds) in out_offsets.windows(2).enumerate() {
+            let source = OrientedUnitig {
+                id: row / 2,
+                forward: row % 2 == 0,
+            };
+            for &target in &outgoing[bounds[0]..bounds[1]] {
+                let cursor = &mut next_slot[oriented_index(target)];
+                incoming[*cursor] = source;
+                *cursor += 1;
+            }
+        }
+        drop(next_slot);
+        for bounds in in_offsets.windows(2) {
+            incoming[bounds[0]..bounds[1]].sort_unstable();
         }
         Ok(Self {
             store,
-            successors,
-            predecessors,
+            successors: UnitigAdjacency::new(out_offsets, outgoing),
+            predecessors: UnitigAdjacency::new(in_offsets, incoming),
         })
     }
 
     pub fn successors(&self, unitig: OrientedUnitig) -> &[OrientedUnitig] {
-        &self.successors[oriented_index(unitig)]
+        self.successors.row(oriented_index(unitig))
     }
 
     pub fn predecessors(&self, unitig: OrientedUnitig) -> &[OrientedUnitig] {
-        &self.predecessors[oriented_index(unitig)]
+        self.predecessors.row(oriented_index(unitig))
     }
 
     /// Identify weak components while treating reverse views as the same
@@ -1045,9 +1112,8 @@ impl UnitigGraph {
                 bridge.mean_quality,
                 bridge.sequence.len() - k + 1,
             )?;
-            self.successors.resize_with(self.store.len() * 2, Vec::new);
-            self.predecessors
-                .resize_with(self.store.len() * 2, Vec::new);
+            self.successors.resize(self.store.len() * 2);
+            self.predecessors.resize(self.store.len() * 2);
             let inserted_bridge = OrientedUnitig { id, forward: true };
             for (left, right) in [
                 (bridge.from, inserted_bridge),
@@ -1055,8 +1121,8 @@ impl UnitigGraph {
                 (bridge.to.reverse(), inserted_bridge.reverse()),
                 (inserted_bridge.reverse(), bridge.from.reverse()),
             ] {
-                self.successors[oriented_index(left)].push(right);
-                self.predecessors[oriented_index(right)].push(left);
+                self.successors.push(oriented_index(left), right);
+                self.predecessors.push(oriented_index(right), left);
             }
             inserted.push(inserted_bridge);
         }
@@ -1377,8 +1443,8 @@ mod tests {
             .unwrap();
         let graph = UnitigGraph {
             store,
-            successors: vec![Vec::new(); 4],
-            predecessors: vec![Vec::new(); 4],
+            successors: UnitigAdjacency::new(vec![0; 5], Vec::new()),
+            predecessors: UnitigAdjacency::new(vec![0; 5], Vec::new()),
         };
         let from = OrientedUnitig {
             id: 0,
@@ -1461,13 +1527,17 @@ mod tests {
         };
         let mut graph = UnitigGraph {
             store,
-            successors: vec![Vec::new(); 4],
-            predecessors: vec![Vec::new(); 4],
+            successors: UnitigAdjacency::new(vec![0; 5], Vec::new()),
+            predecessors: UnitigAdjacency::new(vec![0; 5], Vec::new()),
         };
-        graph.successors[oriented_index(to)].push(from);
-        graph.predecessors[oriented_index(from)].push(to);
-        graph.successors[oriented_index(from.reverse())].push(to.reverse());
-        graph.predecessors[oriented_index(to.reverse())].push(from.reverse());
+        graph.successors.push(oriented_index(to), from);
+        graph.predecessors.push(oriented_index(from), to);
+        graph
+            .successors
+            .push(oriented_index(from.reverse()), to.reverse());
+        graph
+            .predecessors
+            .push(oriented_index(to.reverse()), from.reverse());
         let mut sequence = left[left.len() - k..].to_vec();
         sequence.extend_from_slice(b"TT");
         sequence.extend_from_slice(&right[..k]);

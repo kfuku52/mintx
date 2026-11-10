@@ -202,10 +202,19 @@ fn frozen_unitig_graph(graph: &BidirectedGraph) -> Result<UnitigGraph> {
         values.sort_unstable();
         values.dedup();
     }
+    fn flat_reference(rows: Vec<Vec<OrientedUnitig>>) -> UnitigAdjacency {
+        let mut edges = Vec::new();
+        let mut offsets = vec![0];
+        for row in rows {
+            edges.extend(row);
+            offsets.push(edges.len());
+        }
+        UnitigAdjacency::new(offsets, edges)
+    }
     Ok(UnitigGraph {
         store,
-        successors,
-        predecessors,
+        successors: flat_reference(successors),
+        predecessors: flat_reference(predecessors),
     })
 }
 
@@ -259,8 +268,13 @@ fn assert_compaction_equal(graph: &BidirectedGraph) {
     let actual = UnitigGraph::build(graph).unwrap();
     let expected = frozen_unitig_graph(graph).unwrap();
     assert_store_equal(&actual.store, &expected.store);
-    assert_eq!(actual.successors, expected.successors);
-    assert_eq!(actual.predecessors, expected.predecessors);
+    for id in 0..actual.store.len() {
+        for forward in [true, false] {
+            let unitig = OrientedUnitig { id, forward };
+            assert_eq!(actual.successors(unitig), expected.successors(unitig));
+            assert_eq!(actual.predecessors(unitig), expected.predecessors(unitig));
+        }
+    }
     let mut actual_gfa = Vec::new();
     let mut expected_gfa = Vec::new();
     actual.write_gfa(&mut actual_gfa, graph.k).unwrap();
