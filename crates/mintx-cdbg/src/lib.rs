@@ -601,6 +601,8 @@ impl BidirectedGraph {
         let chunk_size = self.nodes.len().div_ceil(workers);
         let mut out_masks = vec![[0_u8; 2]; self.nodes.len()];
         let graph = &*self;
+        let key_mask = bit_mask(graph.k);
+        let high_base_shift = 2 * (graph.k - 1);
         thread::scope(|scope| {
             for (chunk_index, chunk) in out_masks.chunks_mut(chunk_size).enumerate() {
                 scope.spawn(move || {
@@ -608,13 +610,25 @@ impl BidirectedGraph {
                     for (offset, masks) in chunk.iter_mut().enumerate() {
                         let node_index = start + offset;
                         let source = graph.nodes[node_index];
-                        for (orientation, mask) in masks.iter_mut().enumerate() {
-                            let state = node_index * 2 + orientation;
-                            for base in 0_u8..4 {
-                                let Some(next) = graph.successor(state, base) else {
+                        let forward = source.bits & key_mask;
+                        let reverse = reverse_complement_bits(forward, graph.k);
+                        // All four extensions share the same oriented
+                        // (k-1)-mer and reverse complement. Only the incoming
+                        // base and its complement change between lookups.
+                        for ((bits, reverse_bits), mask) in [(forward, reverse), (reverse, forward)]
+                            .into_iter()
+                            .zip(masks)
+                        {
+                            let left = (bits << 2) & key_mask;
+                            let right = reverse_bits >> 2;
+                            for base in 0_u128..4 {
+                                let appended = left | base;
+                                let complemented = right | ((base ^ 3) << high_base_shift);
+                                let Some(target) = graph.node_index(appended.min(complemented))
+                                else {
                                     continue;
                                 };
-                                if edge_passes(source, graph.nodes[next / 2], options) {
+                                if edge_passes(source, graph.nodes[target], options) {
                                     *mask |= 1 << base;
                                 }
                             }
