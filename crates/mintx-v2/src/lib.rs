@@ -2930,61 +2930,15 @@ fn extend_transcript_terminals_paired(
     for _ in 0..rounds {
         let end_index = TerminalEndIndex::build_paired(inference, config.k);
         let mut consensus = vec![EndConsensus::default(); inference.transcripts.len()];
-        let mut left_reader = Reader::from_path(&config.left)?;
-        let mut right_reader = Reader::from_path(right_path)?;
-        let mut pair_index = 0_u64;
-        loop {
-            let left = left_reader.next_record()?;
-            let right = right_reader.next_record()?;
-            let (mut left, right) = match (left, right) {
-                (None, None) => break,
-                (Some(_), None) | (None, Some(_)) => {
-                    bail!("paired FASTQ files contain a different number of records")
-                }
-                (Some(left), Some(right)) => (left, right),
-            };
-            pair_index += 1;
-            if normalized_pair_id(&left.id) != normalized_pair_id(&right.id) {
-                bail!(
-                    "paired record IDs differ at pair {pair_index}: {} != {}",
-                    left.id,
-                    right.id
-                );
-            }
-            if config.revcomp_left {
-                left.reverse_complement_in_place();
-            }
-            let left_reverse = reverse_complement_sequence(&left.seq);
-            let right_reverse = reverse_complement_sequence(&right.seq);
-            let reads = [
-                (left.seq.as_slice(), left_reverse.as_slice()),
-                (right.seq.as_slice(), right_reverse.as_slice()),
-            ];
-            let mut observations = Vec::<(usize, EndSide, Vec<u8>)>::new();
-            for (read, mate) in [(reads[0], reads[1]), (reads[1], reads[0])] {
-                collect_paired_terminal_observations(
-                    read,
-                    mate,
-                    &end_index,
-                    inference,
-                    config.k,
-                    max_extension,
-                    config.max_pair_fragment_bases,
-                    min_mate_kmers,
-                    &mut observations,
-                );
-            }
-            for (transcript, side, overhang) in observations {
-                let target = match side {
-                    EndSide::Prefix => &mut consensus[transcript].prefix,
-                    EndSide::Suffix => &mut consensus[transcript].suffix,
-                };
-                match side {
-                    EndSide::Prefix => add_consensus_bases(target, overhang.into_iter().rev()),
-                    EndSide::Suffix => add_consensus_bases(target, overhang.into_iter()),
-                }
-            }
-        }
+        collect_paired_terminal_round(
+            inference,
+            config,
+            right_path,
+            &end_index,
+            max_extension,
+            min_mate_kmers,
+            &mut consensus,
+        )?;
 
         let mut changed = false;
         for (index, (transcript, evidence)) in inference
@@ -3051,6 +3005,208 @@ fn retain_bounded_paired_extensions(
         }
     }
     stats
+}
+
+type TerminalObservation = (usize, EndSide, Vec<u8>);
+
+fn read_paired_terminal_records(
+    left_path: &Path,
+    right_path: &Path,
+    mut visit: impl FnMut(Record, Record) -> Result<()>,
+) -> Result<()> {
+    let mut left_reader = Reader::from_path(left_path)?;
+    let mut right_reader = Reader::from_path(right_path)?;
+    let mut pair_index = 0_u64;
+    loop {
+        let (left, right) = match (left_reader.next_record()?, right_reader.next_record()?) {
+            (None, None) => return Ok(()),
+            (Some(left), Some(right)) => (left, right),
+            _ => bail!("paired FASTQ files contain a different number of records"),
+        };
+        pair_index += 1;
+        if normalized_pair_id(&left.id) != normalized_pair_id(&right.id) {
+            bail!(
+                "paired record IDs differ at pair {pair_index}: {} != {}",
+                left.id,
+                right.id
+            );
+        }
+        visit(left, right)?;
+    }
+}
+
+fn paired_terminal_pair_observations(
+    mut left: Record,
+    right: Record,
+    inference: &InferenceResult,
+    config: &Config,
+    index: &TerminalEndIndex,
+    max_extension: usize,
+    min_mate_kmers: usize,
+) -> Vec<TerminalObservation> {
+    if config.revcomp_left {
+        left.reverse_complement_in_place();
+    }
+    let left_reverse = reverse_complement_sequence(&left.seq);
+    let right_reverse = reverse_complement_sequence(&right.seq);
+    let reads = [
+        (left.seq.as_slice(), left_reverse.as_slice()),
+        (right.seq.as_slice(), right_reverse.as_slice()),
+    ];
+    let mut observations = Vec::new();
+    for (read, mate) in [(reads[0], reads[1]), (reads[1], reads[0])] {
+        collect_paired_terminal_observations(
+            read,
+            mate,
+            index,
+            inference,
+            config.k,
+            max_extension,
+            config.max_pair_fragment_bases,
+            min_mate_kmers,
+            &mut observations,
+        );
+    }
+    observations
+}
+
+fn fold_paired_terminal_observation(
+    (transcript, side, overhang): TerminalObservation,
+    consensus: &mut [EndConsensus],
+) {
+    match side {
+        EndSide::Prefix => add_consensus_bases(
+            &mut consensus[transcript].prefix,
+            overhang.into_iter().rev(),
+        ),
+        EndSide::Suffix => {
+            add_consensus_bases(&mut consensus[transcript].suffix, overhang.into_iter())
+        }
+    }
+}
+
+fn collect_paired_terminal_round(
+    inference: &InferenceResult,
+    config: &Config,
+    right_path: &Path,
+    index: &TerminalEndIndex,
+    max_extension: usize,
+    min_mate_kmers: usize,
+    consensus: &mut [EndConsensus],
+) -> Result<()> {
+    let observe = |left, right| {
+        paired_terminal_pair_observations(
+            left,
+            right,
+            inference,
+            config,
+            index,
+            max_extension,
+            min_mate_kmers,
+        )
+    };
+    if config.threads <= 2 {
+        return read_paired_terminal_records(&config.left, right_path, |left, right| {
+            for observation in observe(left, right) {
+                fold_paired_terminal_observation(observation, consensus);
+            }
+            Ok(())
+        });
+    }
+
+    const PAIRS_PER_BATCH: usize = 128;
+    const INPUT_BATCH_BYTES: usize = 2 * 1024 * 1024;
+    const OBSERVATIONS_PER_BATCH: usize = 512;
+    const OUTPUT_BATCH_BYTES: usize = 512 * 1024;
+    let worker_count = config.threads - 2;
+    std::thread::scope(|scope| -> Result<()> {
+        let (output, results) = std::sync::mpsc::sync_channel(worker_count);
+        let mut inputs = Vec::with_capacity(worker_count);
+        let mut workers = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            let (sender, receiver) = std::sync::mpsc::sync_channel::<Vec<(Record, Record)>>(1);
+            inputs.push(sender);
+            let output = output.clone();
+            workers.push(scope.spawn(move || -> Result<()> {
+                let mut pending = Vec::new();
+                let mut pending_bytes = 0_usize;
+                for batch in receiver {
+                    for (left, right) in batch {
+                        for observation in observe(left, right) {
+                            pending_bytes = pending_bytes.saturating_add(observation.2.len());
+                            pending.push(observation);
+                            if pending.len() == OBSERVATIONS_PER_BATCH
+                                || pending_bytes >= OUTPUT_BATCH_BYTES
+                            {
+                                output.send(std::mem::take(&mut pending)).map_err(|_| {
+                                    anyhow::anyhow!("v2 paired terminal result consumer stopped")
+                                })?;
+                                pending_bytes = 0;
+                            }
+                        }
+                    }
+                    if !pending.is_empty() {
+                        output.send(std::mem::take(&mut pending)).map_err(|_| {
+                            anyhow::anyhow!("v2 paired terminal result consumer stopped")
+                        })?;
+                        pending_bytes = 0;
+                    }
+                }
+                Ok(())
+            }));
+        }
+        drop(output);
+        let producer = scope.spawn(move || -> Result<()> {
+            let mut target = 0;
+            let mut bytes = 0_usize;
+            let mut batch = Vec::with_capacity(PAIRS_PER_BATCH);
+            read_paired_terminal_records(&config.left, right_path, |left, right| {
+                bytes = bytes
+                    .saturating_add(
+                        left.seq
+                            .len()
+                            .saturating_add(right.seq.len())
+                            .saturating_mul(2),
+                    )
+                    .saturating_add(left.id.len())
+                    .saturating_add(right.id.len());
+                batch.push((left, right));
+                if batch.len() == PAIRS_PER_BATCH || bytes >= INPUT_BATCH_BYTES {
+                    inputs[target]
+                        .send(std::mem::replace(
+                            &mut batch,
+                            Vec::with_capacity(PAIRS_PER_BATCH),
+                        ))
+                        .map_err(|_| anyhow::anyhow!("v2 paired terminal worker stopped"))?;
+                    target = (target + 1) % worker_count;
+                    bytes = 0;
+                }
+                Ok(())
+            })?;
+            if !batch.is_empty() {
+                inputs[target]
+                    .send(batch)
+                    .map_err(|_| anyhow::anyhow!("v2 paired terminal worker stopped"))?;
+            }
+            Ok(())
+        });
+        // Pair-local deduplication precedes the send; vote totals are integer
+        // sums independent of the order in which workers finish their batches.
+        for batch in results {
+            for observation in batch {
+                fold_paired_terminal_observation(observation, consensus);
+            }
+        }
+        producer
+            .join()
+            .map_err(|_| anyhow::anyhow!("v2 paired terminal reader panicked"))??;
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| anyhow::anyhow!("v2 paired terminal worker panicked"))??;
+        }
+        Ok(())
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8857,6 +9013,71 @@ mod tests {
         collect_terminal_observations(b"AAACGTCC", &index, &inference, 4, 2, &mut consensus);
         assert_eq!(consensus[0].prefix, vec![[1, 0, 1, 0]; 2]);
         assert_eq!(consensus[0].suffix, vec![[0, 1, 0, 1]; 2]);
+    }
+
+    #[test]
+    fn parallel_paired_terminal_round_matches_serial_votes_and_input_errors() {
+        let root =
+            std::env::temp_dir().join(format!("mintx-parallel-terminal-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        let right = root.join("right.fq");
+        config.k = 5;
+        config.max_pair_fragment_bases = 30;
+        config.revcomp_left = false;
+        let inference = InferenceResult {
+            transcripts: vec![Transcript {
+                path: Vec::new(),
+                sequence: b"AACCGTTAGGCACTTGGATC".to_vec(),
+                tier: ConfidenceTier::Discovery,
+                confidence: 0.8,
+                read_support: 2,
+                pair_support: 1,
+                long_support: 0,
+                ambiguous_transitions: 0,
+                min_ambiguous_transition_support: 0,
+                non_dominant_transitions: 0,
+                unsupported_ambiguous_transitions: 0,
+                abundance: 1.0,
+            }],
+            ..InferenceResult::default()
+        };
+        let index = TerminalEndIndex::build_paired(&inference, config.k);
+        let left_sequence = String::from_utf8(reverse_complement_sequence(b"GGATCTTAA")).unwrap();
+        let mut left_text = String::new();
+        let mut right_text = String::new();
+        for id in 0..300 {
+            left_text.push_str(&format!("@p{id}/1\n{left_sequence}\n+\nIIIIIIIII\n"));
+            right_text.push_str(&format!("@p{id}/2\nGCACTTGGAT\n+\nIIIIIIIIII\n"));
+        }
+        fs::write(&config.left, &left_text).unwrap();
+        fs::write(&right, right_text).unwrap();
+        let mut serial = [EndConsensus::default()];
+        config.threads = 1;
+        collect_paired_terminal_round(&inference, &config, &right, &index, 20, 2, &mut serial)
+            .unwrap();
+        assert_eq!(
+            consensus_sequence(&serial[0].suffix, 300, 1.0, false),
+            b"TTAA"
+        );
+        let mut parallel = [EndConsensus::default()];
+        config.threads = 4;
+        collect_paired_terminal_round(&inference, &config, &right, &index, 20, 2, &mut parallel)
+            .unwrap();
+        assert_eq!(parallel[0].prefix, serial[0].prefix);
+        assert_eq!(parallel[0].suffix, serial[0].suffix);
+
+        left_text.push_str("@extra/1\nAACCG\n+\nIIIII\n");
+        fs::write(&config.left, left_text).unwrap();
+        let mut partial = [EndConsensus::default()];
+        assert_eq!(
+            collect_paired_terminal_round(&inference, &config, &right, &index, 20, 2, &mut partial)
+                .unwrap_err()
+                .to_string(),
+            "paired FASTQ files contain a different number of records"
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
