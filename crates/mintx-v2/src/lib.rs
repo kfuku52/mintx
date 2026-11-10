@@ -2627,6 +2627,13 @@ enum EndSide {
 struct IndexedEnd {
     transcript: usize,
     side: EndSide,
+    forward: bool,
+}
+
+#[derive(Clone, Copy)]
+enum TerminalKeyView {
+    PairedRead,
+    Canonical,
 }
 
 #[derive(Debug, Default)]
@@ -2675,18 +2682,18 @@ impl TerminalEndKeys {
 
 impl TerminalEndIndex {
     fn build_paired(inference: &InferenceResult, k: usize) -> Self {
-        Self::build_for_keys(inference, k, None, true)
+        Self::build_for_keys(inference, k, None, TerminalKeyView::PairedRead)
     }
 
     fn build_selected(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) -> Self {
-        Self::build_for_keys(inference, k, selected, false)
+        Self::build_for_keys(inference, k, selected, TerminalKeyView::Canonical)
     }
 
     fn build_for_keys(
         inference: &InferenceResult,
         k: usize,
         selected: Option<&[bool]>,
-        reverse_suffix_keys: bool,
+        view: TerminalKeyView,
     ) -> Self {
         let targets = match selected {
             Some(mask) => {
@@ -2700,26 +2707,30 @@ impl TerminalEndIndex {
             if selected.is_some_and(|mask| !mask[transcript]) || value.sequence.len() < k {
                 continue;
             }
-            raw.push((
-                mintx_kmer::encode_kmer(&value.sequence[..k]).unwrap(),
-                IndexedEnd {
-                    transcript,
-                    side: EndSide::Prefix,
-                },
-            ));
-            let suffix =
-                mintx_kmer::encode_kmer(&value.sequence[value.sequence.len() - k..]).unwrap();
-            raw.push((
-                if reverse_suffix_keys {
-                    mintx_kmer::reverse_complement_bits(suffix, k)
-                } else {
-                    suffix
-                },
-                IndexedEnd {
-                    transcript,
-                    side: EndSide::Suffix,
-                },
-            ));
+            for (side, sequence) in [
+                (EndSide::Prefix, &value.sequence[..k]),
+                (EndSide::Suffix, &value.sequence[value.sequence.len() - k..]),
+            ] {
+                let bits = mintx_kmer::encode_kmer(sequence).unwrap();
+                let (key, forward) = match view {
+                    TerminalKeyView::Canonical => {
+                        let canonical = mintx_kmer::canonical_bits(bits, k);
+                        (canonical.bits, canonical.forward)
+                    }
+                    TerminalKeyView::PairedRead if side == EndSide::Suffix => {
+                        (mintx_kmer::reverse_complement_bits(bits, k), false)
+                    }
+                    TerminalKeyView::PairedRead => (bits, true),
+                };
+                raw.push((
+                    key,
+                    IndexedEnd {
+                        transcript,
+                        side,
+                        forward,
+                    },
+                ));
+            }
         }
         raw.sort_unstable_by_key(|value| value.0);
         let mut index = Self {
@@ -3186,28 +3197,34 @@ fn collect_terminal_observations(
     max_extension: usize,
     consensus: &mut [EndConsensus],
 ) {
-    let reverse = reverse_complement_sequence(seq);
+    if seq.len() < k {
+        return;
+    }
+    let mut reverse = None;
     let mut observations = Vec::<(usize, EndSide, Vec<u8>)>::new();
-    for oriented in [seq, reverse.as_slice()] {
-        if oriented.len() < k {
-            continue;
+    for_each_canonical_kmer(seq, k, |forward_position, key| {
+        let hits = end_index.get(key.bits);
+        if hits.is_empty() {
+            return;
         }
-        let mask = mintx_kmer::bit_mask(k);
-        let mut bits = 0_u128;
-        let mut valid = 0_usize;
-        for (end_position, &base) in oriented.iter().enumerate() {
-            let Some(base) = mintx_kmer::encode_base(base) else {
-                bits = 0;
-                valid = 0;
-                continue;
-            };
-            bits = ((bits << 2) | base as u128) & mask;
-            valid += 1;
-            if valid < k {
-                continue;
-            }
-            let position = end_position + 1 - k;
-            for hit in end_index.get(bits) {
+        let palindrome = k % 2 == 0 && mintx_kmer::reverse_complement_bits(key.bits, k) == key.bits;
+        let reverse_position = seq.len() - forward_position - k;
+        for hit in hits {
+            let same_strand = key.forward == hit.forward;
+            for forward in [true, false] {
+                if !palindrome && forward != same_strand {
+                    continue;
+                }
+                let (oriented, position) = if forward {
+                    (seq, forward_position)
+                } else {
+                    (
+                        reverse
+                            .get_or_insert_with(|| reverse_complement_sequence(seq))
+                            .as_slice(),
+                        reverse_position,
+                    )
+                };
                 let transcript = &inference.transcripts[hit.transcript].sequence;
                 let overhang = match hit.side {
                     EndSide::Suffix => {
@@ -3241,7 +3258,7 @@ fn collect_terminal_observations(
                 }
             }
         }
-    }
+    });
     for (index, side, overhang) in observations {
         let target = match side {
             EndSide::Prefix => &mut consensus[index].prefix,
@@ -8810,6 +8827,32 @@ mod tests {
             propose_primary_kmers_from_low_unitigs(&terminal, primary_k, &low_unitigs, 3.0, 2, 3);
         assert_eq!(terminal_runs, 0);
         assert!(terminal_proposals.is_empty());
+    }
+
+    #[test]
+    fn palindromic_terminal_seed_collects_both_read_orientations() {
+        let inference = InferenceResult {
+            transcripts: vec![Transcript {
+                path: Vec::new(),
+                sequence: b"ACGT".to_vec(),
+                tier: ConfidenceTier::Discovery,
+                confidence: 0.8,
+                read_support: 2,
+                pair_support: 0,
+                long_support: 0,
+                ambiguous_transitions: 0,
+                min_ambiguous_transition_support: 0,
+                non_dominant_transitions: 0,
+                unsupported_ambiguous_transitions: 0,
+                abundance: 1.0,
+            }],
+            ..InferenceResult::default()
+        };
+        let index = TerminalEndIndex::build_selected(&inference, 4, None);
+        let mut consensus = [EndConsensus::default()];
+        collect_terminal_observations(b"AAACGTCC", &index, &inference, 4, 2, &mut consensus);
+        assert_eq!(consensus[0].prefix, vec![[1, 0, 1, 0]; 2]);
+        assert_eq!(consensus[0].suffix, vec![[0, 1, 0, 1]; 2]);
     }
 
     #[test]

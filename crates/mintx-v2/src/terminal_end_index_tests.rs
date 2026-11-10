@@ -5,7 +5,7 @@ fn reference_ends(
     inference: &InferenceResult,
     k: usize,
     selected: Option<&[bool]>,
-) -> Vec<(u128, (usize, EndSide))> {
+) -> Vec<(u128, (usize, EndSide, bool))> {
     let mut ends = Vec::new();
     for (transcript, value) in inference.transcripts.iter().enumerate() {
         if selected.is_some_and(|mask| !mask[transcript]) || value.sequence.len() < k {
@@ -15,10 +15,9 @@ fn reference_ends(
             (&value.sequence[..k], EndSide::Prefix),
             (&value.sequence[value.sequence.len() - k..], EndSide::Suffix),
         ] {
-            ends.push((
-                mintx_kmer::encode_kmer(sequence).unwrap(),
-                (transcript, side),
-            ));
+            let direct = mintx_kmer::encode_kmer(sequence).unwrap();
+            let reverse = mintx_kmer::encode_kmer(&reverse_complement_sequence(sequence)).unwrap();
+            ends.push((direct.min(reverse), (transcript, side, direct <= reverse)));
         }
     }
     // Retain the existing hit order without reproducing the lookup table.
@@ -67,8 +66,10 @@ fn fixture() -> InferenceResult {
     }
 }
 
-fn ends_signature(ends: &[IndexedEnd]) -> Vec<(usize, EndSide)> {
-    ends.iter().map(|end| (end.transcript, end.side)).collect()
+fn ends_signature(ends: &[IndexedEnd]) -> Vec<(usize, EndSide, bool)> {
+    ends.iter()
+        .map(|end| (end.transcript, end.side, end.forward))
+        .collect()
 }
 
 fn compare(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) {
@@ -100,7 +101,7 @@ fn compare(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) {
 fn terminal_queries_match_reference_for_supported_k_and_selection_masks() {
     let inference = fixture();
     let empty = InferenceResult::default();
-    for k in [3, 27, 31, 32, 33, 63] {
+    for k in [3, 4, 27, 31, 32, 33, 63] {
         compare(&inference, k, None);
         compare(&empty, k, None);
         for mask in [
