@@ -316,7 +316,7 @@ fn assert_weak_predicates_equal(graph: &BidirectedGraph) {
     }
 }
 
-fn assert_pruning_equal(graph: &BidirectedGraph, options: GraphOptions) {
+fn assert_pruning_equal(graph: &BidirectedGraph, options: GraphOptions, inferred: bool) {
     for bound in [0, 1, 4, 16] {
         for protected in [false, true] {
             let keys = if protected {
@@ -331,7 +331,11 @@ fn assert_pruning_equal(graph: &BidirectedGraph, options: GraphOptions) {
             };
             let mut actual = copy_graph(graph);
             let mut expected = copy_graph(graph);
-            let a = actual.prune_weak_tips_with_protected_keys(options, bound, &keys);
+            let a = if inferred {
+                actual.prune_inferred_weak_tips(options, bound, &keys)
+            } else {
+                actual.prune_weak_tips_with_protected_keys(options, bound, &keys)
+            };
             let b = frozen_prune_weak_tips(&mut expected, options, bound, &keys);
             assert_eq!(a, b);
             assert_graph_equal(&actual, &expected);
@@ -400,7 +404,7 @@ fn frozen_compaction_matches_random_graphs_both_widths_threads_and_observed_prun
                     }
                     assert_compaction_equal(&graph);
                     assert_weak_predicates_equal(&graph);
-                    assert_pruning_equal(&graph, GraphOptions::default());
+                    assert_pruning_equal(&graph, GraphOptions::default(), !retain_observed);
                 }
             }
         }
@@ -464,7 +468,7 @@ fn frozen_weak_tip_matches_attachment_length_trust_and_missing_successor_boundar
         .attached_weak_tip(start, graph.nodes[start / 2].count, 16)
         .is_empty());
     assert_weak_predicates_equal(&graph);
-    assert_pruning_equal(&graph, options);
+    assert_pruning_equal(&graph, options, true);
 
     // successors() filters an out-mask bit whose target key is missing.
     // out_degree is then two although the old Vec has exactly one element.
@@ -477,7 +481,7 @@ fn frozen_weak_tip_matches_attachment_length_trust_and_missing_successor_boundar
     assert_eq!(graph.successors(start).count(), 1);
     assert_eq!(graph.attached_weak_tip(start, 3, 16), path);
     assert_weak_predicates_equal(&graph);
-    assert_pruning_equal(&graph, options);
+    assert_pruning_equal(&graph, options, false);
     assert_compaction_equal(&graph);
 
     // Also retain a dangling mask in an otherwise isolated component.

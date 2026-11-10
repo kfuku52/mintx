@@ -958,7 +958,7 @@ pub fn run_with_recovery_refinements(
             None
         };
     let weak_tip_stats = if recovery.protect_fragment_supported_weak_tips {
-        graph.prune_weak_tips_with_protected_keys(
+        graph.prune_inferred_weak_tips(
             graph_options,
             config.max_weak_tip_kmers,
             &weak_tip_support_audit
@@ -967,7 +967,7 @@ pub fn run_with_recovery_refinements(
                 .protected_keys,
         )
     } else {
-        graph.prune_weak_tips(graph_options, config.max_weak_tip_kmers)
+        graph.prune_inferred_weak_tips(graph_options, config.max_weak_tip_kmers, &HashSet::new())
     };
     let graph_weak_tip_ms = graph_weak_tip_started.elapsed().as_millis();
     // Release audit rows now. Keep the small applied-key set through optional
@@ -1725,7 +1725,7 @@ fn build_accumulated_low_k_proposals(
         graph_options,
         threads,
     )?;
-    low_graph.prune_weak_tips(graph_options, max_weak_tip_kmers);
+    low_graph.prune_inferred_weak_tips(graph_options, max_weak_tip_kmers, &HashSet::new());
     let low_unitigs = UnitigGraph::build(&low_graph)?;
     // UnitigGraph owns the compacted sequences and adjacency. Release the
     // per-k-mer graph before allocating primary-key and proposal collections.
@@ -2017,7 +2017,7 @@ fn build_adaptive_high_k(
         graph_options,
         config.threads,
     )?;
-    graph.prune_weak_tips(graph_options, config.max_weak_tip_kmers);
+    graph.prune_inferred_weak_tips(graph_options, config.max_weak_tip_kmers, &HashSet::new());
     let unitig_graph = UnitigGraph::build(&graph)?;
     let unitigs = unitig_graph.store.len();
     let rescue = build_low_k_rescue(

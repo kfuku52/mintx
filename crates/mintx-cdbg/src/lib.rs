@@ -353,6 +353,29 @@ impl BidirectedGraph {
         max_tip_kmers: usize,
         protected_keys: &HashSet<u128>,
     ) -> WeakTipPruneStats {
+        self.prune_weak_tips_impl(options, max_tip_kmers, protected_keys, false)
+    }
+
+    /// Prune a freshly inferred graph using the same options used to build it.
+    /// The graph's keys, counts, qualities and edges must still be unchanged
+    /// since construction. Use `prune_weak_tips_with_protected_keys` when
+    /// pruning a modified graph or changing its edge options.
+    pub fn prune_inferred_weak_tips(
+        &mut self,
+        options: GraphOptions,
+        max_tip_kmers: usize,
+        protected_keys: &HashSet<u128>,
+    ) -> WeakTipPruneStats {
+        self.prune_weak_tips_impl(options, max_tip_kmers, protected_keys, true)
+    }
+
+    fn prune_weak_tips_impl(
+        &mut self,
+        options: GraphOptions,
+        max_tip_kmers: usize,
+        protected_keys: &HashSet<u128>,
+        freshly_inferred: bool,
+    ) -> WeakTipPruneStats {
         if max_tip_kmers == 0 || self.nodes.is_empty() {
             return WeakTipPruneStats::default();
         }
@@ -372,22 +395,57 @@ impl BidirectedGraph {
         }
         let removed_nodes = remove.iter().filter(|&&value| value).count();
         if removed_nodes > 0 {
+            let keep_edges = freshly_inferred && self.has_reciprocal_arc_keys();
+            if keep_edges {
+                self.clear_arcs_to_removed_nodes(&remove);
+            }
             let mut index = 0;
             self.nodes.retain(|_| {
                 let keep = !remove[index];
                 index += 1;
                 keep
             });
-            for node in &mut self.nodes {
-                node.out_mask = [0; 2];
-                node.in_mask = [0; 2];
-            }
             self.rebuild_lookup_index();
-            self.build_edges(options);
+            if !keep_edges {
+                self.build_edges(options);
+            }
         }
         WeakTipPruneStats {
             candidate_tips,
             removed_nodes,
+        }
+    }
+
+    fn clear_arcs_to_removed_nodes(&mut self, remove: &[bool]) {
+        let first_shift = 2 * (self.k - 1);
+        for (id, &removed) in remove.iter().enumerate() {
+            if !removed {
+                continue;
+            }
+            for orientation in 0..2 {
+                let state = id * 2 + orientation;
+                let outgoing = self.nodes[id].out_mask[orientation];
+                if outgoing == 0 {
+                    continue;
+                }
+                let first = ((self.oriented_bits(state) >> first_shift) & 3) as u8;
+                for base in 0..4 {
+                    if outgoing & (1 << base) == 0 {
+                        continue;
+                    }
+                    let Some(target) = self.successor(state, base) else {
+                        continue;
+                    };
+                    if !remove[target / 2] {
+                        // A retained-to-removed arc is the reverse of a
+                        // removed-to-retained arc. The exact edge predicate
+                        // depends only on its two unchanged endpoints.
+                        let node = &mut self.nodes[target / 2];
+                        node.in_mask[target & 1] &= !(1 << first);
+                        node.out_mask[(target & 1) ^ 1] &= !(1 << (first ^ 3));
+                    }
+                }
+            }
         }
     }
 
@@ -569,14 +627,7 @@ impl BidirectedGraph {
         // unambiguous reverse-complement arc. Its outgoing base is the
         // complement of our incoming base. This also holds after tip
         // pruning, without another lookup of every retained arc.
-        let mask = bit_mask(self.k);
-        if self.k % 2 == 1
-            && self.nodes.iter().enumerate().all(|(index, node)| {
-                node.bits <= mask
-                    && node.bits < reverse_complement_bits(node.bits, self.k)
-                    && (index == 0 || self.nodes[index - 1].bits < node.bits)
-            })
-        {
+        if self.has_reciprocal_arc_keys() {
             for (node, outgoing) in self.nodes.iter_mut().zip(out_masks) {
                 node.out_mask = outgoing;
                 node.in_mask = [
@@ -605,6 +656,16 @@ impl BidirectedGraph {
                 }
             }
         }
+    }
+
+    fn has_reciprocal_arc_keys(&self) -> bool {
+        let mask = bit_mask(self.k);
+        self.k % 2 == 1
+            && self.nodes.iter().enumerate().all(|(index, node)| {
+                node.bits <= mask
+                    && node.bits < reverse_complement_bits(node.bits, self.k)
+                    && (index == 0 || self.nodes[index - 1].bits < node.bits)
+            })
     }
 
     fn rebuild_lookup_index(&mut self) {
