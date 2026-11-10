@@ -284,7 +284,12 @@ Reciprocal-best exact overlap was also screened: it did not raise recovery at
 For k<=28, exact observations now pack the k-mer and evidence byte into one
 8-byte record rather than a 9-byte record. This preserves the assembly sequence
 set and reduced exact-count temporary data from about 5.54 GB to 4.93 GB on the
-1M run. A fixed-width LSD radix sort prototype preserved the FASTA but raised
+1M run. For k<=24, files removed at the end of counting use seven-byte records;
+`--keep-temps` retains the original eight-byte format. On the fixed 1M panel,
+this cut raw temporary writes from 4.93 GB to 4.61 GB and the sampled peak disk
+allocation from 2.64 GB to 2.48 GB, with byte-identical assembly outputs.
+
+A fixed-width LSD radix sort prototype preserved the FASTA but raised
 peak RSS from 3.10 to 3.25 GB for only a small count-time change, so it was
 rejected in favor of the lower-memory comparison sort. Coverage-dominant
 fallback is also now honored by multi-variant path

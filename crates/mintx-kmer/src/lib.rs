@@ -14,6 +14,7 @@ use anyhow::{bail, Context, Result};
 pub const MAX_K: usize = 63;
 const NARROW_OBSERVATION_BYTES: usize = 9;
 const COMPACT_OBSERVATION_BYTES: usize = 8;
+const SHORT_OBSERVATION_BYTES: usize = 7;
 const WIDE_OBSERVATION_BYTES: usize = 17;
 const AGGREGATE_BYTES: usize = 32;
 const ANCHOR_EVIDENCE_TAG: u8 = 1 << 7;
@@ -711,8 +712,12 @@ impl ExactBucketCounter {
 
     fn write_observation(&mut self, bucket: usize, bits: u128, quality: u8) -> Result<()> {
         if self.options.k <= 28 {
-            let packed = ((bits as u64) << 8) | quality as u64;
-            self.writers[bucket].write_all(&packed.to_le_bytes())?;
+            let packed = (((bits as u64) << 8) | quality as u64).to_le_bytes();
+            if uses_short_observations(&self.options) {
+                self.writers[bucket].write_all(&packed[..SHORT_OBSERVATION_BYTES])?;
+            } else {
+                self.writers[bucket].write_all(&packed)?;
+            }
             return Ok(());
         } else if self.options.k <= 32 {
             self.writers[bucket].write_all(&(bits as u64).to_le_bytes())?;
@@ -886,7 +891,26 @@ fn finish_bucket(
     Ok(output)
 }
 
+fn uses_short_observations(options: &CountOptions) -> bool {
+    // 24 two-bit bases and the full evidence byte fit in seven bytes.
+    // Kept files retain their existing eight-byte format.
+    options.k <= 24 && !options.keep_temps
+}
+
 fn finish_compact_narrow_bucket(
+    options: &CountOptions,
+    run_dir: &Path,
+    path: &Path,
+    bucket: usize,
+) -> Result<Vec<KmerCount>> {
+    if uses_short_observations(options) {
+        finish_compact_bucket_width::<SHORT_OBSERVATION_BYTES>(options, run_dir, path, bucket)
+    } else {
+        finish_compact_bucket_width::<COMPACT_OBSERVATION_BYTES>(options, run_dir, path, bucket)
+    }
+}
+
+fn finish_compact_bucket_width<const WIDTH: usize>(
     options: &CountOptions,
     run_dir: &Path,
     path: &Path,
@@ -898,7 +922,7 @@ fn finish_compact_narrow_bucket(
     } else {
         // The counter closed this regular observation file before finishing.
         // Size only bounds allocation; framed reads still reject truncation.
-        let records = reader.get_ref().metadata()?.len() / COMPACT_OBSERVATION_BYTES as u64;
+        let records = reader.get_ref().metadata()?.len() / WIDTH as u64;
         usize::try_from(records)
             .unwrap_or(options.max_records_in_memory)
             .min(options.max_records_in_memory)
@@ -906,10 +930,18 @@ fn finish_compact_narrow_bucket(
     let mut chunks = Vec::new();
     loop {
         let mut observations = Vec::<u64>::with_capacity(chunk_capacity);
-        for _ in 0..options.max_records_in_memory {
-            match read_compact_observation(&mut reader)? {
-                Some(value) => observations.push(value),
-                None => break,
+        if WIDTH == SHORT_OBSERVATION_BYTES {
+            read_compact_observation_batch::<WIDTH>(
+                &mut reader,
+                &mut observations,
+                options.max_records_in_memory,
+            )?;
+        } else {
+            for _ in 0..options.max_records_in_memory {
+                match read_compact_observation::<WIDTH>(&mut reader)? {
+                    Some(value) => observations.push(value),
+                    None => break,
+                }
             }
         }
         if observations.is_empty() {
@@ -1060,11 +1092,42 @@ fn visit_retained_compact_entries(
     true
 }
 
-fn read_compact_observation(reader: &mut impl Read) -> Result<Option<u64>> {
+fn read_compact_observation_batch<const WIDTH: usize>(
+    reader: &mut impl BufRead,
+    output: &mut Vec<u64>,
+    limit: usize,
+) -> Result<()> {
+    while output.len() < limit {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            break;
+        }
+        let complete = (available.len() / WIDTH).min(limit - output.len());
+        if complete == 0 {
+            // The next record can cross a buffer boundary. Framed reading
+            // also distinguishes a truncated final record from normal EOF.
+            match read_compact_observation::<WIDTH>(reader)? {
+                Some(value) => output.push(value),
+                None => break,
+            }
+            continue;
+        }
+        let bytes = complete * WIDTH;
+        for record in available[..bytes].chunks_exact(WIDTH) {
+            let mut decoded = [0_u8; COMPACT_OBSERVATION_BYTES];
+            decoded[..WIDTH].copy_from_slice(record);
+            output.push(u64::from_le_bytes(decoded));
+        }
+        reader.consume(bytes);
+    }
+    Ok(())
+}
+
+fn read_compact_observation<const WIDTH: usize>(reader: &mut impl Read) -> Result<Option<u64>> {
     let mut bytes = [0_u8; COMPACT_OBSERVATION_BYTES];
     let mut filled = 0;
-    while filled < bytes.len() {
-        let count = reader.read(&mut bytes[filled..])?;
+    while filled < WIDTH {
+        let count = reader.read(&mut bytes[filled..WIDTH])?;
         if count == 0 {
             if filled == 0 {
                 return Ok(None);
@@ -1764,10 +1827,7 @@ mod tests {
                 expected = Some(spectrum.entries.clone());
             }
 
-            assert_eq!(
-                spectrum.temporary_bytes,
-                6 * COMPACT_OBSERVATION_BYTES as u64
-            );
+            assert_eq!(spectrum.temporary_bytes, 6 * SHORT_OBSERVATION_BYTES as u64);
             let aaa = canonical_bits(encode_kmer(b"AAA").unwrap(), 3).bits;
             let entry = spectrum.find(aaa).unwrap();
             assert_eq!(entry.count, 2);

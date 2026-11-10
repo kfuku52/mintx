@@ -211,7 +211,7 @@ fn finish_compact_narrow_bucket_reference(
     loop {
         let mut observations = Vec::<u64>::with_capacity(options.max_records_in_memory);
         for _ in 0..options.max_records_in_memory {
-            match read_compact_observation(&mut reader)? {
+            match read_compact_observation::<COMPACT_OBSERVATION_BYTES>(&mut reader)? {
                 Some(value) => observations.push(value),
                 None => break,
             }
@@ -313,7 +313,7 @@ fn compact_budget_and_spill_paths_match_public_counter_across_encoded_widths() {
         })
         .collect::<Vec<_>>();
     let quality = vec![b'I'; sequence.len()];
-    for k in [3, 27, 28, 29, 32, 33, 63] {
+    for k in [3, 24, 25, 27, 28, 29, 32, 33, 63] {
         for threads in [1, 2] {
             let mut expected = None;
             for keep_temps in [true, false] {
@@ -330,11 +330,20 @@ fn compact_budget_and_spill_paths_match_public_counter_across_encoded_widths() {
                     counter.ingest(&sequence, Some(&quality)).unwrap();
                 }
                 let spectrum = counter.finish().unwrap();
+                let bytes_per_record = match k {
+                    3..=24 if !keep_temps => 7,
+                    3..=28 => 8,
+                    29..=32 => 9,
+                    _ => 17,
+                };
+                assert_eq!(
+                    spectrum.temporary_bytes,
+                    spectrum.observations * bytes_per_record
+                );
                 let result = (
                     spectrum.entries,
                     spectrum.observations,
                     spectrum.invalid_windows,
-                    spectrum.temporary_bytes,
                 );
                 if let Some(expected) = &expected {
                     assert_eq!(&result, expected, "k={k}, threads={threads}");
@@ -391,4 +400,45 @@ fn compact_budget_tally_matches_frozen_filter_at_rescue_and_limit_boundaries() {
         }
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn short_compact_observations_keep_all_bits_and_reject_truncation() {
+    let value = 0x00fe_dcba_9876_54c8_u64;
+    let encoded = value.to_le_bytes();
+    let mut full = &encoded[..7];
+    assert_eq!(
+        read_compact_observation::<7>(&mut full).unwrap(),
+        Some(value)
+    );
+    assert_eq!(read_compact_observation::<7>(&mut full).unwrap(), None);
+    for tail in 1..7 {
+        let mut partial = &encoded[..tail];
+        assert!(read_compact_observation::<7>(&mut partial)
+            .unwrap_err()
+            .to_string()
+            .contains("truncated compact"));
+    }
+}
+
+#[test]
+fn short_compact_batch_keeps_boundary_records_and_checks_tail() {
+    let values = [0_u64, 0x00fe_dcba_9876_54c8, 0x0012_3456_789a_bc34, 0xff];
+    let mut bytes = values
+        .iter()
+        .flat_map(|value| value.to_le_bytes().into_iter().take(7))
+        .collect::<Vec<_>>();
+    bytes.extend_from_slice(&[1, 2, 3]);
+    let mut input = BufReader::with_capacity(10, bytes.as_slice());
+    let mut output = Vec::new();
+    read_compact_observation_batch::<7>(&mut input, &mut output, 2).unwrap();
+    assert_eq!(output, values[..2]);
+    output.clear();
+    assert!(
+        read_compact_observation_batch::<7>(&mut input, &mut output, 3)
+            .unwrap_err()
+            .to_string()
+            .contains("truncated compact")
+    );
+    assert_eq!(output, values[2..]);
 }
