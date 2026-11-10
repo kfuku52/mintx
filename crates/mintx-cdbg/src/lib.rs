@@ -165,6 +165,13 @@ impl<'a> ObservedEdgeIndex<'a> {
     }
 }
 
+fn graph_lookup_id_mask(nodes: u32) -> u32 {
+    // One-based IDs reserve zero for an empty slot. Keep up to eight tag
+    // bits, including when a large graph needs more than 24 ID bits.
+    let id_bits = (u32::BITS - nodes.leading_zeros()).max(24);
+    u32::MAX >> (u32::BITS - id_bits)
+}
+
 fn hash_node_bits(bits: u128) -> u64 {
     let mut value = bits as u64 ^ (bits >> 64) as u64;
     value ^= value >> 30;
@@ -614,14 +621,7 @@ impl BidirectedGraph {
         self.lookup_slots.clear();
         self.lookup_slots.resize(capacity, 0);
         self.lookup_mask = capacity - 1;
-        // For smaller graphs the upper byte of each slot is spare. Compare
-        // its hash fragment before loading the exact key from the node table.
-        const TAGGED_ID_MASK: u32 = 0x00ff_ffff;
-        self.lookup_id_mask = if self.nodes.len() <= TAGGED_ID_MASK as usize {
-            TAGGED_ID_MASK
-        } else {
-            u32::MAX
-        };
+        self.lookup_id_mask = graph_lookup_id_mask(self.nodes.len() as u32);
         for (index, node) in self.nodes.iter().enumerate() {
             let hash = hash_node_bits(node.bits);
             let mut slot = hash as usize & self.lookup_mask;
@@ -1621,6 +1621,25 @@ mod tests {
         assert!(store
             .sequence_range(0, true, std::ops::Range { start: 4, end: 3 })
             .is_err());
+    }
+
+    #[test]
+    fn graph_slot_tags_keep_the_remaining_bits_at_large_id_boundaries() {
+        for (nodes, tag_bits) in [
+            (0, 8),
+            (0x00ff_ffff, 8),
+            (0x0100_0000, 7),
+            (0x01ff_ffff, 7),
+            (0x0200_0000, 6),
+            (0x3fff_ffff, 2),
+            (0x4000_0000, 1),
+            (0x8000_0000, 0),
+            (u32::MAX - 1, 0),
+        ] {
+            let mask = graph_lookup_id_mask(nodes);
+            assert_eq!((!mask).count_ones(), tag_bits);
+            assert_eq!(nodes & mask, nodes);
+        }
     }
 
     #[test]
