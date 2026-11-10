@@ -1165,7 +1165,15 @@ fn select_component_flow_candidates(
             options.dominant_edge_min_support,
             options.dominant_edge_ratio,
         );
+        if transition.non_dominant > options.component_flow_max_non_dominant
+            || transition.unsupported > options.component_flow_max_unsupported
+        {
+            continue;
+        }
         let span = candidate.path.span(graph, k);
+        if span < options.min_len {
+            continue;
+        }
         let support = candidate.read_support as u64
             + 2 * candidate.pair_support as u64
             + 4 * candidate.long_support as u64;
@@ -1173,8 +1181,11 @@ fn select_component_flow_candidates(
             .path
             .iter()
             .map(|unitig| graph.store.unitigs[unitig.id].mean_coverage)
-            .fold(f32::INFINITY, f32::min)
-            .max(0.0) as f64;
+            .fold(f32::INFINITY, f32::min);
+        if !bottleneck.is_finite() || bottleneck < options.component_flow_min_coverage {
+            continue;
+        }
+        let bottleneck = bottleneck.max(0.0) as f64;
         let risk = transition.unsupported.saturating_mul(4) + transition.non_dominant;
         let objective = span as f64 * bottleneck.sqrt() * (1.0 + (1.0 + support as f64).ln())
             / (1.0 + risk as f64);
@@ -1204,39 +1215,15 @@ fn select_component_flow_candidates(
                 .then_with(|| right.1.span.cmp(&left.1.span))
                 .then_with(|| left.0.path.cmp(&right.0.path))
         });
+        // Rejected paths never consumed the component budget. The unique
+        // path tie-breaker keeps the ranking of eligible paths unchanged.
         let budget = options.component_flow_max_paths.max(1);
-        let mut component_selected = 0_usize;
-        for (candidate, _) in group {
-            if component_selected >= budget {
-                break;
-            }
-            let transition = path_transition_evidence(
-                &candidate.path,
-                graph,
-                phase_index,
-                options.dominant_edge_min_support,
-                options.dominant_edge_ratio,
-            );
-            if transition.non_dominant > options.component_flow_max_non_dominant
-                || transition.unsupported > options.component_flow_max_unsupported
-            {
-                continue;
-            }
-            let bottleneck = candidate
-                .path
-                .iter()
-                .map(|unitig| graph.store.unitigs[unitig.id].mean_coverage)
-                .fold(f32::INFINITY, f32::min);
-            if !bottleneck.is_finite() || bottleneck < options.component_flow_min_coverage {
-                continue;
-            }
-            let explained_bases = candidate.path.span(graph, k);
-            if explained_bases < options.min_len {
-                continue;
-            }
-            selected.push(candidate);
-            component_selected += 1;
-        }
+        selected.extend(
+            group
+                .into_iter()
+                .take(budget)
+                .map(|(candidate, _)| candidate),
+        );
     }
     Ok(selected)
 }
