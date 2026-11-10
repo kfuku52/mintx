@@ -2674,11 +2674,20 @@ impl TerminalEndKeys {
 }
 
 impl TerminalEndIndex {
-    fn build(inference: &InferenceResult, k: usize) -> Self {
-        Self::build_selected(inference, k, None)
+    fn build_paired(inference: &InferenceResult, k: usize) -> Self {
+        Self::build_for_keys(inference, k, None, true)
     }
 
     fn build_selected(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) -> Self {
+        Self::build_for_keys(inference, k, selected, false)
+    }
+
+    fn build_for_keys(
+        inference: &InferenceResult,
+        k: usize,
+        selected: Option<&[bool]>,
+        reverse_suffix_keys: bool,
+    ) -> Self {
         let targets = match selected {
             Some(mask) => {
                 assert_eq!(mask.len(), inference.transcripts.len());
@@ -2698,8 +2707,14 @@ impl TerminalEndIndex {
                     side: EndSide::Prefix,
                 },
             ));
+            let suffix =
+                mintx_kmer::encode_kmer(&value.sequence[value.sequence.len() - k..]).unwrap();
             raw.push((
-                mintx_kmer::encode_kmer(&value.sequence[value.sequence.len() - k..]).unwrap(),
+                if reverse_suffix_keys {
+                    mintx_kmer::reverse_complement_bits(suffix, k)
+                } else {
+                    suffix
+                },
                 IndexedEnd {
                     transcript,
                     side: EndSide::Suffix,
@@ -2898,7 +2913,7 @@ fn extend_transcript_terminals_paired(
     // ladder.
     let mut parent_hypotheses = vec![None; inference.transcripts.len()];
     for _ in 0..rounds {
-        let end_index = TerminalEndIndex::build(inference, config.k);
+        let end_index = TerminalEndIndex::build_paired(inference, config.k);
         let mut consensus = vec![EndConsensus::default(); inference.transcripts.len()];
         let mut left_reader = Reader::from_path(&config.left)?;
         let mut right_reader = Reader::from_path(right_path)?;
@@ -2926,28 +2941,15 @@ fn extend_transcript_terminals_paired(
             }
             let left_reverse = reverse_complement_sequence(&left.seq);
             let right_reverse = reverse_complement_sequence(&right.seq);
-            let orientations = [
-                (left.seq.as_slice(), right_reverse.as_slice()),
-                (right.seq.as_slice(), left_reverse.as_slice()),
+            let reads = [
+                (left.seq.as_slice(), left_reverse.as_slice()),
+                (right.seq.as_slice(), right_reverse.as_slice()),
             ];
             let mut observations = Vec::<(usize, EndSide, Vec<u8>)>::new();
-            for (upstream, downstream) in orientations {
+            for (read, mate) in [(reads[0], reads[1]), (reads[1], reads[0])] {
                 collect_paired_terminal_observations(
-                    upstream,
-                    downstream,
-                    EndSide::Prefix,
-                    &end_index,
-                    inference,
-                    config.k,
-                    max_extension,
-                    config.max_pair_fragment_bases,
-                    min_mate_kmers,
-                    &mut observations,
-                );
-                collect_paired_terminal_observations(
-                    downstream,
-                    upstream,
-                    EndSide::Suffix,
+                    read,
+                    mate,
                     &end_index,
                     inference,
                     config.k,
@@ -3038,9 +3040,8 @@ fn retain_bounded_paired_extensions(
 
 #[allow(clippy::too_many_arguments)]
 fn collect_paired_terminal_observations(
-    extension_read: &[u8],
-    mate: &[u8],
-    side: EndSide,
+    (read, reverse_read): (&[u8], &[u8]),
+    (mate, reverse_mate): (&[u8], &[u8]),
     end_index: &TerminalEndIndex,
     inference: &InferenceResult,
     k: usize,
@@ -3049,13 +3050,13 @@ fn collect_paired_terminal_observations(
     min_mate_kmers: usize,
     observations: &mut Vec<(usize, EndSide, Vec<u8>)>,
 ) {
-    if extension_read.len() < k || mate.len() < k {
+    if read.len() < k || mate.len() < k {
         return;
     }
     let mask = mintx_kmer::bit_mask(k);
     let mut bits = 0_u128;
     let mut valid = 0_usize;
-    for (end_position, &base) in extension_read.iter().enumerate() {
+    for (end_position, &base) in read.iter().enumerate() {
         let Some(base) = mintx_kmer::encode_base(base) else {
             bits = 0;
             valid = 0;
@@ -3066,8 +3067,14 @@ fn collect_paired_terminal_observations(
         if valid < k {
             continue;
         }
-        let position = end_position + 1 - k;
-        for hit in end_index.get(bits).iter().filter(|hit| hit.side == side) {
+        for hit in end_index.get(bits) {
+            // Prefixes use the forward read. Suffix keys were complemented
+            // when indexed, so the same scan can also find reverse-read hits.
+            let side = hit.side;
+            let (extension_read, mate, position) = match side {
+                EndSide::Prefix => (read, reverse_mate, end_position + 1 - k),
+                EndSide::Suffix => (reverse_read, mate, read.len() - end_position - 1),
+            };
             let transcript = &inference.transcripts[hit.transcript].sequence;
             let overhang = match side {
                 EndSide::Suffix => {
@@ -8826,12 +8833,13 @@ mod tests {
             ..InferenceResult::default()
         };
         let k = 5;
-        let index = TerminalEndIndex::build(&inference, k);
+        let index = TerminalEndIndex::build_paired(&inference, k);
+        let reverse_read = b"GGATCTTAA";
+        let read = reverse_complement_sequence(reverse_read);
         let mut accepted = Vec::new();
         collect_paired_terminal_observations(
-            b"GGATCTTAA",
-            b"GCACTTGGAT",
-            EndSide::Suffix,
+            (&read, reverse_read),
+            (b"GCACTTGGAT", b"ATCCAAGTGC"),
             &index,
             &inference,
             k,
@@ -8844,9 +8852,8 @@ mod tests {
 
         let mut rejected = Vec::new();
         collect_paired_terminal_observations(
-            b"GGATCTTAA",
-            b"TTTTTAAAAA",
-            EndSide::Suffix,
+            (&read, reverse_read),
+            (b"TTTTTAAAAA", b"TTTTTAAAAA"),
             &index,
             &inference,
             k,
@@ -8856,6 +8863,22 @@ mod tests {
             &mut rejected,
         );
         assert!(rejected.is_empty());
+
+        let read = b"TTAACCGTT";
+        let reverse_mate = b"AACCGTTAG";
+        let mut accepted = Vec::new();
+        collect_paired_terminal_observations(
+            (read, &reverse_complement_sequence(read)),
+            (&reverse_complement_sequence(reverse_mate), reverse_mate),
+            &index,
+            &inference,
+            k,
+            20,
+            30,
+            2,
+            &mut accepted,
+        );
+        assert_eq!(accepted, vec![(0, EndSide::Prefix, b"TT".to_vec())]);
     }
 
     #[test]

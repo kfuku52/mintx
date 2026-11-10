@@ -365,7 +365,7 @@ fn omitted_endpoints_with_shared_keys_do_not_change_surviving_consensus() -> Res
         let mut oracle = result(&initial);
         let mut shadow = result(&initial);
         let mask = terminal_selection(&shadow, &config, 4, RescueTerminalPolicy::LowKMerge);
-        let full = TerminalEndIndex::build(&oracle, config.k);
+        let full = TerminalEndIndex::build_selected(&oracle, config.k, None);
         let selected = TerminalEndIndex::build_selected(&shadow, config.k, Some(&mask));
         assert_eq!(full.ends.len(), initial.len() * 2);
         assert_eq!(selected.ends.len(), 6);
