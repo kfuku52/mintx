@@ -80,6 +80,12 @@ tracked research inventory and clean-room transfer notes are in
    inputs and settings.
 8. v2 cannot be promoted or described as superior on simulation alone.
 
+The balanced command-line profile uses 256 exact hash buckets for regular
+inputs totaling at least 64 MiB when the Unix soft open-file limit is at least
+576. Smaller inputs, unknown sizes and lower limits use 64. The report records
+the bucket count used. Both choices partition by the same full canonical k-mer
+hash and retain the same counts.
+
 The default `--v2-spectral-correction` pass first corrects only uniquely
 supported isolated substitutions. It then recounts low-frequency k-mers only
 where the weak window is bounded on both sides by first-pass solid windows.

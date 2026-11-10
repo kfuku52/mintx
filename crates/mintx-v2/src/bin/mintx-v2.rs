@@ -282,6 +282,11 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let balanced = args.balanced;
     let paired = args.right.is_some();
+    let buckets = if balanced {
+        mintx_v2::balanced_bucket_count(&args.left, args.right.as_deref(), &args.long_reads)
+    } else {
+        args.buckets
+    };
     let stats = mintx_v2::run_with_recovery_refinements(
         mintx_v2::Config {
             left: args.left,
@@ -308,7 +313,7 @@ fn main() -> Result<()> {
             min_count: args.min_count,
             rescue_min_count: args.rescue_min_count,
             rescue_min_mean_quality: args.rescue_min_mean_quality,
-            buckets: if balanced { 64 } else { args.buckets },
+            buckets,
             threads: args.threads,
             max_bucket_records: args.max_bucket_records,
             keep_temps: args.keep_temps,

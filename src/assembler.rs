@@ -4536,7 +4536,15 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
             min_count: args.v2_min_count,
             rescue_min_count: args.v2_rescue_min_count,
             rescue_min_mean_quality: args.v2_rescue_min_mean_quality,
-            buckets: if balanced { 64 } else { args.v2_buckets },
+            buckets: if balanced {
+                mintx_v2::balanced_bucket_count(
+                    &args.left,
+                    args.right.as_deref(),
+                    &args.v2_long_reads,
+                )
+            } else {
+                args.v2_buckets
+            },
             threads: args.v2_threads,
             max_bucket_records: args.max_bucket_kmers,
             keep_temps: args.keep_temps,

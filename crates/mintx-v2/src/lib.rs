@@ -39,6 +39,55 @@ use mintx_store::{
 const PAIRED_TERMINAL_MAX_RELATIVE_EXTENSION: f64 = 0.25;
 const ACTIVE_REGION_MAX_TOTAL_CANDIDATE_PAIR_REFS: usize = 1_000_000;
 
+/// Default number of buckets used by the balanced command-line profile.
+///
+/// Larger regular-file inputs benefit from smaller sort partitions. File
+/// size is only a tuning hint; it never affects the keys or counts. Two
+/// counters may have their bucket writers open together.
+pub fn balanced_bucket_count(left: &Path, right: Option<&Path>, long_reads: &[PathBuf]) -> usize {
+    const SMALL: usize = 64;
+    const LARGE: usize = 256;
+    const LARGE_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+    if !has_bucket_file_headroom(LARGE) {
+        return SMALL;
+    }
+    let paths = std::iter::once(left)
+        .chain(right)
+        .chain(long_reads.iter().map(PathBuf::as_path));
+    let mut bytes = 0_u64;
+    for path in paths {
+        let Ok(metadata) = path.metadata() else {
+            return SMALL;
+        };
+        if !metadata.is_file() {
+            return SMALL;
+        }
+        bytes = bytes.saturating_add(metadata.len());
+    }
+    if bytes >= LARGE_INPUT_BYTES {
+        LARGE
+    } else {
+        SMALL
+    }
+}
+
+fn has_bucket_file_headroom(buckets: usize) -> bool {
+    #[cfg(unix)]
+    {
+        const FILE_HEADROOM: usize = 64;
+        let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+        // getrlimit writes the rlimit struct on success.
+        if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limit.as_mut_ptr()) } == 0 {
+            let limit = unsafe { limit.assume_init() }.rlim_cur;
+            return limit == libc::RLIM_INFINITY
+                || limit >= (2 * buckets + FILE_HEADROOM) as libc::rlim_t;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = buckets;
+    false
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub left: PathBuf,
