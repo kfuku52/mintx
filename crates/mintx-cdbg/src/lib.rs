@@ -551,6 +551,27 @@ impl BidirectedGraph {
                 });
             }
         });
+        // With distinct canonical keys and odd k, every arc has an
+        // unambiguous reverse-complement arc. Its outgoing base is the
+        // complement of our incoming base. This also holds after tip
+        // pruning, without another lookup of every retained arc.
+        let mask = bit_mask(self.k);
+        if self.k % 2 == 1
+            && self.nodes.iter().enumerate().all(|(index, node)| {
+                node.bits <= mask
+                    && node.bits < reverse_complement_bits(node.bits, self.k)
+                    && (index == 0 || self.nodes[index - 1].bits < node.bits)
+            })
+        {
+            for (node, outgoing) in self.nodes.iter_mut().zip(out_masks) {
+                node.out_mask = outgoing;
+                node.in_mask = [
+                    outgoing[1].reverse_bits() >> 4,
+                    outgoing[0].reverse_bits() >> 4,
+                ];
+            }
+            return;
+        }
         for (node, out_mask) in self.nodes.iter_mut().zip(out_masks) {
             node.out_mask = out_mask;
             node.in_mask = [0; 2];
