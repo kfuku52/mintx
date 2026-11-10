@@ -215,6 +215,7 @@ fn copy_graph(graph: &BidirectedGraph) -> BidirectedGraph {
         nodes: graph.nodes.clone(),
         lookup_slots: graph.lookup_slots.clone(),
         lookup_mask: graph.lookup_mask,
+        lookup_id_mask: graph.lookup_id_mask,
         build_threads: graph.build_threads,
     }
 }

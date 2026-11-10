@@ -39,6 +39,7 @@ pub struct BidirectedGraph {
     pub nodes: Vec<Node>,
     lookup_slots: Vec<u32>,
     lookup_mask: usize,
+    lookup_id_mask: u32,
     build_threads: usize,
 }
 
@@ -91,7 +92,7 @@ impl<'a> ObservedEdgeIndex<'a> {
         let mut slots = vec![0_u32; capacity];
         let mask = capacity - 1;
         for (index, node) in graph.nodes.iter().enumerate() {
-            let mut slot = hash_node_bits(node.bits) & mask;
+            let mut slot = hash_node_bits(node.bits) as usize & mask;
             while slots[slot] != 0 {
                 slot = (slot + 1) & mask;
             }
@@ -149,7 +150,7 @@ impl<'a> ObservedEdgeIndex<'a> {
     }
 
     fn lookup(&self, bits: u128) -> Option<usize> {
-        let mut slot = hash_node_bits(bits) & self.mask;
+        let mut slot = hash_node_bits(bits) as usize & self.mask;
         loop {
             let encoded = self.slots[slot];
             if encoded == 0 {
@@ -164,14 +165,14 @@ impl<'a> ObservedEdgeIndex<'a> {
     }
 }
 
-fn hash_node_bits(bits: u128) -> usize {
+fn hash_node_bits(bits: u128) -> u64 {
     let mut value = bits as u64 ^ (bits >> 64) as u64;
     value ^= value >> 30;
     value = value.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     value ^= value >> 27;
     value = value.wrapping_mul(0x94d0_49bb_1331_11eb);
     value ^= value >> 31;
-    value as usize
+    value
 }
 
 impl BidirectedGraph {
@@ -228,6 +229,7 @@ impl BidirectedGraph {
             nodes,
             lookup_slots: Vec::new(),
             lookup_mask: 0,
+            lookup_id_mask: u32::MAX,
             build_threads: threads,
         };
         graph.rebuild_lookup_index();
@@ -236,15 +238,20 @@ impl BidirectedGraph {
     }
 
     pub fn node_index(&self, bits: u128) -> Option<usize> {
-        let mut slot = hash_node_bits(bits) & self.lookup_mask;
+        let hash = hash_node_bits(bits);
+        let tag_mask = !self.lookup_id_mask;
+        let tag = (hash >> 32) as u32 & tag_mask;
+        let mut slot = hash as usize & self.lookup_mask;
         loop {
             let encoded = self.lookup_slots[slot];
             if encoded == 0 {
                 return None;
             }
-            let index = encoded as usize - 1;
-            if self.nodes[index].bits == bits {
-                return Some(index);
+            if encoded & tag_mask == tag {
+                let index = (encoded & self.lookup_id_mask) as usize - 1;
+                if self.nodes[index].bits == bits {
+                    return Some(index);
+                }
             }
             slot = (slot + 1) & self.lookup_mask;
         }
@@ -607,12 +614,22 @@ impl BidirectedGraph {
         self.lookup_slots.clear();
         self.lookup_slots.resize(capacity, 0);
         self.lookup_mask = capacity - 1;
+        // For smaller graphs the upper byte of each slot is spare. Compare
+        // its hash fragment before loading the exact key from the node table.
+        const TAGGED_ID_MASK: u32 = 0x00ff_ffff;
+        self.lookup_id_mask = if self.nodes.len() <= TAGGED_ID_MASK as usize {
+            TAGGED_ID_MASK
+        } else {
+            u32::MAX
+        };
         for (index, node) in self.nodes.iter().enumerate() {
-            let mut slot = hash_node_bits(node.bits) & self.lookup_mask;
+            let hash = hash_node_bits(node.bits);
+            let mut slot = hash as usize & self.lookup_mask;
             while self.lookup_slots[slot] != 0 {
                 slot = (slot + 1) & self.lookup_mask;
             }
-            self.lookup_slots[slot] = u32::try_from(index + 1).unwrap();
+            let tag = (hash >> 32) as u32 & !self.lookup_id_mask;
+            self.lookup_slots[slot] = tag | u32::try_from(index + 1).unwrap();
         }
     }
 }
@@ -1604,6 +1621,31 @@ mod tests {
         assert!(store
             .sequence_range(0, true, std::ops::Range { start: 4, end: 3 })
             .is_err());
+    }
+
+    #[test]
+    fn tagged_graph_lookup_checks_the_full_key_after_a_probe_match() {
+        let spectrum = Spectrum {
+            entries: (0_u128..64)
+                .step_by(3)
+                .map(|bits| KmerCount {
+                    bits,
+                    count: 5,
+                    quality_sum: 200,
+                    anchor_count: 0,
+                })
+                .collect(),
+            ..Spectrum::default()
+        };
+        let graph = BidirectedGraph::from_spectrum(&spectrum, 3, GraphOptions::default()).unwrap();
+        // Key 332 shares the lookup slot and fingerprint of present key 21.
+        for key in (0_u128..128).chain([332]) {
+            assert_eq!(
+                graph.node_index(key),
+                graph.nodes.iter().position(|node| node.bits == key),
+                "key={key}"
+            );
+        }
     }
 
     #[test]
