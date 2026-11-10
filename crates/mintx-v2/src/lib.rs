@@ -2857,24 +2857,13 @@ fn extend_transcript_terminals_selected(
     for _ in 0..iterations {
         let end_index = TerminalEndIndex::build_selected(inference, config.k, selected);
         let mut consensus = vec![EndConsensus::default(); inference.transcripts.len()];
-        let mut paths = vec![config.left.clone()];
-        if let Some(right) = &config.right {
-            paths.push(right.clone());
-        }
-        paths.extend(config.long_reads.iter().cloned());
-        for path in paths {
-            let mut reader = Reader::from_path(&path)?;
-            while let Some(record) = reader.next_record()? {
-                collect_terminal_observations(
-                    &record.seq,
-                    &end_index,
-                    inference,
-                    config.k,
-                    max_extension,
-                    &mut consensus,
-                );
-            }
-        }
+        collect_unpaired_terminal_round(
+            inference,
+            config,
+            &end_index,
+            max_extension,
+            &mut consensus,
+        )?;
         let mut changed = false;
         for (index, (transcript, evidence)) in inference
             .transcripts
@@ -3070,7 +3059,7 @@ fn paired_terminal_pair_observations(
     observations
 }
 
-fn fold_paired_terminal_observation(
+fn fold_terminal_observation(
     (transcript, side, overhang): TerminalObservation,
     consensus: &mut [EndConsensus],
 ) {
@@ -3094,52 +3083,105 @@ fn collect_paired_terminal_round(
     min_mate_kmers: usize,
     consensus: &mut [EndConsensus],
 ) -> Result<()> {
-    let observe = |left, right| {
-        paired_terminal_pair_observations(
-            left,
-            right,
-            inference,
-            config,
-            index,
-            max_extension,
-            min_mate_kmers,
-        )
-    };
-    if config.threads <= 2 {
-        return read_paired_terminal_records(&config.left, right_path, |left, right| {
-            for observation in observe(left, right) {
-                fold_paired_terminal_observation(observation, consensus);
+    collect_terminal_observations_bounded(
+        config.threads,
+        |sink| {
+            read_paired_terminal_records(&config.left, right_path, |left, right| {
+                sink((left, right))
+            })
+        },
+        |(left, right): &(Record, Record)| {
+            left.seq
+                .len()
+                .saturating_add(right.seq.len())
+                .saturating_mul(2)
+                .saturating_add(left.id.len())
+                .saturating_add(right.id.len())
+        },
+        |(left, right)| {
+            paired_terminal_pair_observations(
+                left,
+                right,
+                inference,
+                config,
+                index,
+                max_extension,
+                min_mate_kmers,
+            )
+        },
+        consensus,
+    )
+}
+
+fn collect_unpaired_terminal_round(
+    inference: &InferenceResult,
+    config: &Config,
+    index: &TerminalEndIndex,
+    max_extension: usize,
+    consensus: &mut [EndConsensus],
+) -> Result<()> {
+    collect_terminal_observations_bounded(
+        config.threads,
+        |sink| {
+            for source in std::iter::once(&config.left)
+                .chain(config.right.iter())
+                .chain(&config.long_reads)
+            {
+                let mut reader = Reader::from_path(source)?;
+                while let Some(record) = reader.next_record()? {
+                    sink(record.seq)?;
+                }
+            }
+            Ok(())
+        },
+        Vec::len,
+        |seq: Vec<u8>| terminal_read_observations(&seq, index, inference, config.k, max_extension),
+        consensus,
+    )
+}
+
+fn collect_terminal_observations_bounded<T: Send>(
+    threads: usize,
+    read: impl FnOnce(&mut dyn FnMut(T) -> Result<()>) -> Result<()> + Send,
+    weight: impl Fn(&T) -> usize + Send,
+    observe: impl Fn(T) -> Vec<TerminalObservation> + Copy + Send,
+    consensus: &mut [EndConsensus],
+) -> Result<()> {
+    if threads <= 2 {
+        return read(&mut |input| {
+            for observation in observe(input) {
+                fold_terminal_observation(observation, consensus);
             }
             Ok(())
         });
     }
 
-    const PAIRS_PER_BATCH: usize = 128;
+    const INPUTS_PER_BATCH: usize = 128;
     const INPUT_BATCH_BYTES: usize = 2 * 1024 * 1024;
     const OBSERVATIONS_PER_BATCH: usize = 512;
     const OUTPUT_BATCH_BYTES: usize = 512 * 1024;
-    let worker_count = config.threads - 2;
+    let worker_count = threads - 2;
     std::thread::scope(|scope| -> Result<()> {
         let (output, results) = std::sync::mpsc::sync_channel(worker_count);
         let mut inputs = Vec::with_capacity(worker_count);
         let mut workers = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
-            let (sender, receiver) = std::sync::mpsc::sync_channel::<Vec<(Record, Record)>>(1);
+            let (sender, receiver) = std::sync::mpsc::sync_channel::<Vec<T>>(1);
             inputs.push(sender);
             let output = output.clone();
             workers.push(scope.spawn(move || -> Result<()> {
                 let mut pending = Vec::new();
                 let mut pending_bytes = 0_usize;
                 for batch in receiver {
-                    for (left, right) in batch {
-                        for observation in observe(left, right) {
+                    for input in batch {
+                        for observation in observe(input) {
                             pending_bytes = pending_bytes.saturating_add(observation.2.len());
                             pending.push(observation);
                             if pending.len() == OBSERVATIONS_PER_BATCH
                                 || pending_bytes >= OUTPUT_BATCH_BYTES
                             {
                                 output.send(std::mem::take(&mut pending)).map_err(|_| {
-                                    anyhow::anyhow!("v2 paired terminal result consumer stopped")
+                                    anyhow::anyhow!("v2 terminal evidence result consumer stopped")
                                 })?;
                                 pending_bytes = 0;
                             }
@@ -3147,7 +3189,7 @@ fn collect_paired_terminal_round(
                     }
                     if !pending.is_empty() {
                         output.send(std::mem::take(&mut pending)).map_err(|_| {
-                            anyhow::anyhow!("v2 paired terminal result consumer stopped")
+                            anyhow::anyhow!("v2 terminal evidence result consumer stopped")
                         })?;
                         pending_bytes = 0;
                     }
@@ -3159,25 +3201,17 @@ fn collect_paired_terminal_round(
         let producer = scope.spawn(move || -> Result<()> {
             let mut target = 0;
             let mut bytes = 0_usize;
-            let mut batch = Vec::with_capacity(PAIRS_PER_BATCH);
-            read_paired_terminal_records(&config.left, right_path, |left, right| {
-                bytes = bytes
-                    .saturating_add(
-                        left.seq
-                            .len()
-                            .saturating_add(right.seq.len())
-                            .saturating_mul(2),
-                    )
-                    .saturating_add(left.id.len())
-                    .saturating_add(right.id.len());
-                batch.push((left, right));
-                if batch.len() == PAIRS_PER_BATCH || bytes >= INPUT_BATCH_BYTES {
+            let mut batch = Vec::with_capacity(INPUTS_PER_BATCH);
+            read(&mut |input| {
+                bytes = bytes.saturating_add(weight(&input));
+                batch.push(input);
+                if batch.len() == INPUTS_PER_BATCH || bytes >= INPUT_BATCH_BYTES {
                     inputs[target]
                         .send(std::mem::replace(
                             &mut batch,
-                            Vec::with_capacity(PAIRS_PER_BATCH),
+                            Vec::with_capacity(INPUTS_PER_BATCH),
                         ))
-                        .map_err(|_| anyhow::anyhow!("v2 paired terminal worker stopped"))?;
+                        .map_err(|_| anyhow::anyhow!("v2 terminal evidence worker stopped"))?;
                     target = (target + 1) % worker_count;
                     bytes = 0;
                 }
@@ -3186,24 +3220,24 @@ fn collect_paired_terminal_round(
             if !batch.is_empty() {
                 inputs[target]
                     .send(batch)
-                    .map_err(|_| anyhow::anyhow!("v2 paired terminal worker stopped"))?;
+                    .map_err(|_| anyhow::anyhow!("v2 terminal evidence worker stopped"))?;
             }
             Ok(())
         });
-        // Pair-local deduplication precedes the send; vote totals are integer
+        // Read- or pair-local deduplication precedes the send; vote totals are integer
         // sums independent of the order in which workers finish their batches.
         for batch in results {
             for observation in batch {
-                fold_paired_terminal_observation(observation, consensus);
+                fold_terminal_observation(observation, consensus);
             }
         }
         producer
             .join()
-            .map_err(|_| anyhow::anyhow!("v2 paired terminal reader panicked"))??;
+            .map_err(|_| anyhow::anyhow!("v2 terminal evidence reader panicked"))??;
         for worker in workers {
             worker
                 .join()
-                .map_err(|_| anyhow::anyhow!("v2 paired terminal worker panicked"))??;
+                .map_err(|_| anyhow::anyhow!("v2 terminal evidence worker panicked"))??;
         }
         Ok(())
     })
@@ -3349,16 +3383,15 @@ fn mate_maps_near_terminal(
     false
 }
 
-fn collect_terminal_observations(
+fn terminal_read_observations(
     seq: &[u8],
     end_index: &TerminalEndIndex,
     inference: &InferenceResult,
     k: usize,
     max_extension: usize,
-    consensus: &mut [EndConsensus],
-) {
+) -> Vec<TerminalObservation> {
     if seq.len() < k {
-        return;
+        return Vec::new();
     }
     let mut reverse = None;
     let mut observations = Vec::<(usize, EndSide, Vec<u8>)>::new();
@@ -3419,16 +3452,7 @@ fn collect_terminal_observations(
             }
         }
     });
-    for (index, side, overhang) in observations {
-        let target = match side {
-            EndSide::Prefix => &mut consensus[index].prefix,
-            EndSide::Suffix => &mut consensus[index].suffix,
-        };
-        match side {
-            EndSide::Prefix => add_consensus_bases(target, overhang.into_iter().rev()),
-            EndSide::Suffix => add_consensus_bases(target, overhang.into_iter()),
-        }
-    }
+    observations
 }
 
 fn add_consensus_bases(target: &mut Vec<[u32; 4]>, bases: impl Iterator<Item = u8>) {
@@ -9009,10 +9033,22 @@ mod tests {
             ..InferenceResult::default()
         };
         let index = TerminalEndIndex::build_selected(&inference, 4, None);
-        let mut consensus = [EndConsensus::default()];
-        collect_terminal_observations(b"AAACGTCC", &index, &inference, 4, 2, &mut consensus);
-        assert_eq!(consensus[0].prefix, vec![[1, 0, 1, 0]; 2]);
-        assert_eq!(consensus[0].suffix, vec![[0, 1, 0, 1]; 2]);
+        let root =
+            std::env::temp_dir().join(format!("mintx-parallel-palindrome-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        config.k = 4;
+        fs::write(&config.left, "@r\nAAACGTCC\n+\nIIIIIIII\n".repeat(300)).unwrap();
+        for threads in [1, 4] {
+            config.threads = threads;
+            let mut consensus = [EndConsensus::default()];
+            collect_unpaired_terminal_round(&inference, &config, &index, 2, &mut consensus)
+                .unwrap();
+            assert_eq!(consensus[0].prefix, vec![[300, 0, 300, 0]; 2]);
+            assert_eq!(consensus[0].suffix, vec![[0, 300, 0, 300]; 2]);
+        }
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
