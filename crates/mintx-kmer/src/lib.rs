@@ -78,9 +78,14 @@ pub struct ExactKmerSet {
 
 impl ExactKmerSet {
     pub fn from_spectrum(spectrum: &Spectrum, k: usize) -> Result<Self> {
+        Self::from_keys(spectrum.entries.iter().map(|entry| entry.bits), k)
+    }
+
+    /// Build the exact membership table from encoded keys without count data.
+    pub fn from_keys(input_keys: impl ExactSizeIterator<Item = u128>, k: usize) -> Result<Self> {
         validate_k(k)?;
         let mut capacity = 8_usize;
-        while capacity.saturating_mul(7) / 10 < spectrum.entries.len() {
+        while capacity.saturating_mul(7) / 10 < input_keys.len() {
             capacity = capacity
                 .checked_mul(2)
                 .ok_or_else(|| anyhow::anyhow!("exact k-mer membership table is too large"))?;
@@ -89,8 +94,8 @@ impl ExactKmerSet {
         let table = if k <= 32 {
             let mut keys = vec![0_u64; capacity];
             let mut occupied = occupied;
-            for entry in &spectrum.entries {
-                insert_narrow(&mut keys, &mut occupied, entry.bits as u64);
+            for bits in input_keys {
+                insert_narrow(&mut keys, &mut occupied, bits as u64);
             }
             ExactKeyTable::Narrow {
                 keys,
@@ -100,8 +105,8 @@ impl ExactKmerSet {
         } else {
             let mut keys = vec![0_u128; capacity];
             let mut occupied = occupied;
-            for entry in &spectrum.entries {
-                insert_wide(&mut keys, &mut occupied, entry.bits);
+            for bits in input_keys {
+                insert_wide(&mut keys, &mut occupied, bits);
             }
             ExactKeyTable::Wide {
                 keys,

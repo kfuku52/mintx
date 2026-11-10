@@ -778,11 +778,11 @@ pub fn run_with_recovery_refinements(
     }
     if config.spectral_correction {
         let mut solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
-        release_initial_correction_entries(
-            &mut spectrum,
-            config.adaptive_solid,
-            config.sparse_correction_recount,
-        );
+        let mut retry_keys = (!config.sparse_correction_recount
+            && config.adaptive_solid
+            && config.adaptive_solid_min_count > config.min_count)
+            .then(|| AdaptiveRetryKeys::new(&spectrum, config.k, config.adaptive_solid_min_count));
+        release_initial_correction_entries(&mut spectrum, config.sparse_correction_recount);
         let mut pass = run_correction_pass(&config, &solid, config.min_count)?;
         count_primary_correction_ingest_ms =
             count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
@@ -806,13 +806,24 @@ pub fn run_with_recovery_refinements(
         );
         adaptive_triggered = effective_min_count > config.min_count;
         if adaptive_triggered {
-            let before = spectrum.entries.len();
-            spectrum
-                .entries
-                .retain(|entry| entry.count >= effective_min_count);
-            adaptive_filtered_kmers = before.saturating_sub(spectrum.entries.len());
-            solid_kmers_before_correction = spectrum.entries.len();
-            solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
+            let (retry_solid, retained) = if config.sparse_correction_recount {
+                spectrum
+                    .entries
+                    .retain(|entry| entry.count >= effective_min_count);
+                (
+                    ExactKmerSet::from_spectrum(&spectrum, config.k)?,
+                    spectrum.entries.len(),
+                )
+            } else {
+                retry_keys
+                    .take()
+                    .expect("configured adaptive retry keys")
+                    .into_index(config.k)?
+            };
+            adaptive_filtered_kmers = solid_kmers_before_correction.saturating_sub(retained);
+            solid_kmers_before_correction = retained;
+            solid = retry_solid;
+            drop(pass);
             pass = run_correction_pass(&config, &solid, effective_min_count)?;
             count_primary_correction_ingest_ms =
                 count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
@@ -3519,15 +3530,52 @@ fn choose_effective_min_count(
     }
 }
 
-fn release_initial_correction_entries(
-    spectrum: &mut Spectrum,
-    adaptive_solid: bool,
-    sparse_recount: bool,
-) {
-    // Retry filtering and sparse recount still consume the original counts.
-    // In the ordinary full recount, the exact membership index owns every key
-    // needed by correction and the replacement spectrum is built independently.
-    if !adaptive_solid && !sparse_recount {
+enum AdaptiveRetryKeys {
+    Narrow(Vec<u64>),
+    Wide(Vec<u128>),
+}
+
+impl AdaptiveRetryKeys {
+    fn new(spectrum: &Spectrum, k: usize, min_count: u32) -> Self {
+        let eligible = || {
+            spectrum
+                .entries
+                .iter()
+                .filter(move |entry| entry.count >= min_count)
+        };
+        let len = eligible().count();
+        if k <= 32 {
+            let mut keys = Vec::with_capacity(len);
+            keys.extend(eligible().map(|entry| entry.bits as u64));
+            Self::Narrow(keys)
+        } else {
+            let mut keys = Vec::with_capacity(len);
+            keys.extend(eligible().map(|entry| entry.bits));
+            Self::Wide(keys)
+        }
+    }
+
+    fn into_index(self, k: usize) -> Result<(ExactKmerSet, usize)> {
+        match self {
+            Self::Narrow(keys) => {
+                let len = keys.len();
+                Ok((
+                    ExactKmerSet::from_keys(keys.into_iter().map(u128::from), k)?,
+                    len,
+                ))
+            }
+            Self::Wide(keys) => {
+                let len = keys.len();
+                Ok((ExactKmerSet::from_keys(keys.into_iter(), k)?, len))
+            }
+        }
+    }
+}
+
+fn release_initial_correction_entries(spectrum: &mut Spectrum, sparse_recount: bool) {
+    // The ordinary pass owns an exact index; only a sparse recount later
+    // merges original counts. An adaptive full retry keeps compact keys.
+    if !sparse_recount {
         spectrum.entries = Vec::new();
     }
 }
@@ -6729,18 +6777,26 @@ mod tests {
             let sequence = low_k_thread_dna(90, 471);
             let counts = sequence
                 .windows(k)
-                .map(|window| (window, 7))
+                .enumerate()
+                .map(|(i, window)| (window, if i % 2 == 0 { 3 } else { 7 }))
                 .collect::<Vec<_>>();
-            for (adaptive, sparse) in [(false, false), (false, true), (true, false), (true, true)] {
+            for sparse in [false, true] {
                 let mut spectrum = spectrum_from_counts(&counts, k);
                 spectrum.observations = 973;
                 spectrum.invalid_windows = 17;
                 spectrum.temporary_bytes = 4097;
                 let old = spectrum.entries.clone();
                 let solid = ExactKmerSet::from_spectrum(&spectrum, k).unwrap();
-                release_initial_correction_entries(&mut spectrum, adaptive, sparse);
+                let keys = AdaptiveRetryKeys::new(&spectrum, k, 5);
+                release_initial_correction_entries(&mut spectrum, sparse);
+                let (retry, retained) = keys.into_index(k).unwrap();
+                assert_eq!(
+                    retained,
+                    old.iter().filter(|entry| entry.count >= 5).count()
+                );
                 for entry in &old {
                     assert!(solid.contains(entry.bits));
+                    assert_eq!(retry.contains(entry.bits), entry.count >= 5);
                 }
                 assert_eq!(
                     (
@@ -6750,7 +6806,7 @@ mod tests {
                     ),
                     (973, 17, 4097)
                 );
-                if adaptive || sparse {
+                if sparse {
                     assert_eq!(spectrum.entries, old);
                 } else {
                     assert!(spectrum.entries.is_empty());
