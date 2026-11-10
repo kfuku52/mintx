@@ -599,7 +599,7 @@ impl BidirectedGraph {
     fn build_edges_parallel(&mut self, options: GraphOptions) {
         let workers = self.build_threads.min(self.nodes.len());
         let chunk_size = self.nodes.len().div_ceil(workers);
-        let mut out_masks = vec![[0_u8; 2]; self.nodes.len()];
+        let mut out_masks = vec![0_u8; self.nodes.len()];
         let graph = &*self;
         let key_mask = bit_mask(graph.k);
         let high_base_shift = 2 * (graph.k - 1);
@@ -607,7 +607,7 @@ impl BidirectedGraph {
             for (chunk_index, chunk) in out_masks.chunks_mut(chunk_size).enumerate() {
                 scope.spawn(move || {
                     let start = chunk_index * chunk_size;
-                    for (offset, masks) in chunk.iter_mut().enumerate() {
+                    for (offset, packed) in chunk.iter_mut().enumerate() {
                         let node_index = start + offset;
                         let source = graph.nodes[node_index];
                         let forward = source.bits & key_mask;
@@ -615,9 +615,10 @@ impl BidirectedGraph {
                         // All four extensions share the same oriented
                         // (k-1)-mer and reverse complement. Only the incoming
                         // base and its complement change between lookups.
+                        let mut masks = [0_u8; 2];
                         for ((bits, reverse_bits), mask) in [(forward, reverse), (reverse, forward)]
                             .into_iter()
-                            .zip(masks)
+                            .zip(&mut masks)
                         {
                             let left = (bits << 2) & key_mask;
                             let right = reverse_bits >> 2;
@@ -633,6 +634,7 @@ impl BidirectedGraph {
                                 }
                             }
                         }
+                        *packed = masks[0] | (masks[1] << 4);
                     }
                 });
             }
@@ -642,7 +644,8 @@ impl BidirectedGraph {
         // complement of our incoming base. This also holds after tip
         // pruning, without another lookup of every retained arc.
         if self.has_reciprocal_arc_keys() {
-            for (node, outgoing) in self.nodes.iter_mut().zip(out_masks) {
+            for (node, packed) in self.nodes.iter_mut().zip(out_masks) {
+                let outgoing = [packed & 0x0f, packed >> 4];
                 node.out_mask = outgoing;
                 node.in_mask = [
                     outgoing[1].reverse_bits() >> 4,
@@ -651,8 +654,8 @@ impl BidirectedGraph {
             }
             return;
         }
-        for (node, out_mask) in self.nodes.iter_mut().zip(out_masks) {
-            node.out_mask = out_mask;
+        for (node, packed) in self.nodes.iter_mut().zip(out_masks) {
+            node.out_mask = [packed & 0x0f, packed >> 4];
             node.in_mask = [0; 2];
         }
         for node_index in 0..self.nodes.len() {
