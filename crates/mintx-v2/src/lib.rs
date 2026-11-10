@@ -669,6 +669,9 @@ pub fn run_with_recovery_refinements(
             builder,
             &mut read_store_observe_ns,
         )?;
+    } else if let Some(low_counter) = accumulated_counter.as_mut().filter(|_| config.threads >= 2) {
+        (input_records, input_bases, quality_bases) =
+            ingest_initial_dual_counters(&config, &mut counter, low_counter)?;
     } else {
         ingest_path(
             &config.left,
@@ -3609,6 +3612,82 @@ fn run_correction_pass(
         mercy_reads: correction_stats.anchored_reads,
         ingest_ms,
         finish_ms,
+    })
+}
+
+/// Pipeline the low-k writer behind the reader and primary counter.
+/// Both counters receive exactly the same read order as in the serial path.
+fn ingest_initial_dual_counters(
+    config: &Config,
+    primary: &mut ExactBucketCounter,
+    low: &mut ExactBucketCounter,
+) -> Result<(u64, u64, u64)> {
+    const BATCH_READS: usize = 256;
+    const BATCH_BYTES: usize = 1024 * 1024;
+    std::thread::scope(|scope| {
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<Vec<Record>>(1);
+        let worker = scope.spawn(move || -> Result<()> {
+            for batch in receiver {
+                for record in batch {
+                    low.ingest(&record.seq, record.qual.as_deref())?;
+                }
+            }
+            Ok(())
+        });
+        let read = (|| -> Result<_> {
+            let send = |batch| {
+                sender
+                    .send(batch)
+                    .map_err(|_| anyhow::anyhow!("v2 low-k count worker stopped"))
+            };
+            let (mut records, mut bases, mut quality_bases) = (0_u64, 0_u64, 0_u64);
+            let mut batch = Vec::with_capacity(BATCH_READS);
+            let mut bytes = 0_usize;
+            let paths = std::iter::once((&config.left, config.revcomp_left)).chain(
+                config
+                    .right
+                    .as_ref()
+                    .map(|path| (path, config.revcomp_right)),
+            );
+            for (path, reverse) in paths {
+                let mut reader = Reader::from_path(path)?;
+                while let Some(mut record) = reader.next_record()? {
+                    if reverse {
+                        record.reverse_complement_in_place();
+                    }
+                    let length = record.seq.len();
+                    records += 1;
+                    bases += length as u64;
+                    let quality_len = record.qual.as_ref().map_or(0, Vec::len);
+                    if record.qual.is_some() {
+                        quality_bases += length as u64;
+                    }
+                    primary.ingest(&record.seq, record.qual.as_deref())?;
+                    bytes = bytes
+                        .saturating_add(length)
+                        .saturating_add(quality_len)
+                        .saturating_add(record.id.len());
+                    batch.push(record);
+                    if batch.len() == BATCH_READS || bytes >= BATCH_BYTES {
+                        send(std::mem::replace(
+                            &mut batch,
+                            Vec::with_capacity(BATCH_READS),
+                        ))?;
+                        bytes = 0;
+                    }
+                }
+            }
+            if !batch.is_empty() {
+                send(batch)?;
+            }
+            Ok((records, bases, quality_bases))
+        })();
+        drop(sender);
+        // A worker I/O error is more useful than its resulting send error.
+        worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("v2 low-k count worker panicked"))??;
+        read
     })
 }
 
