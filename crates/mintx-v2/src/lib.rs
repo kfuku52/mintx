@@ -747,10 +747,14 @@ pub fn run_with_recovery_refinements(
     let mut count_primary_correction_finish_ms = 0_u128;
     if config.multi_k_rescue && config.spectral_correction {
         let low_k = config.accumulated_low_k;
-        let initial = accumulated_spectrum
-            .as_ref()
-            .expect("validated multi-k rescue has a low-k spectrum");
-        let low_solid = ExactKmerSet::from_spectrum(initial, low_k)?;
+        let low_solid = {
+            let initial = accumulated_spectrum
+                .take()
+                .expect("validated multi-k rescue has a low-k spectrum");
+            // The index owns the keys. Drop the superseded counts before
+            // building the replacement spectrum in the correction pass.
+            ExactKmerSet::from_spectrum(&initial, low_k)?
+        };
         let mut low_config = config.clone();
         low_config.k = low_k;
         low_config.work_dir = config.work_dir.join("multi-k-correction");
