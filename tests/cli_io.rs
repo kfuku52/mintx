@@ -141,24 +141,93 @@ fn strict_pair_check_identifies_the_first_swapped_mate_before_output() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("l.fa"), b">a/1\nACGT\n>b/1\nACGT\n").unwrap();
     fs::write(dir.path().join("r.fa"), b">a/2\nACGT\n>c/2\nACGT\n").unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
-        .current_dir(dir.path())
-        .args([
-            "assemble",
-            "-1",
-            "l.fa",
-            "-2",
-            "r.fa",
-            "-o",
-            "out.fa",
-            "--check-pair-ids",
-        ])
-        .output()
-        .unwrap();
+    fs::write(dir.path().join("out.fa"), b"previous output").unwrap();
+    for counter in ["memory", "bucket"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir.path())
+            .args([
+                "assemble",
+                "-1",
+                "l.fa",
+                "-2",
+                "r.fa",
+                "-o",
+                "out.fa",
+                "--counter",
+                counter,
+                "--buckets",
+                "4",
+                "--check-pair-ids",
+            ])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(message.contains("record 2") && message.contains("b/1") && message.contains("c/2"));
+        assert_eq!(
+            fs::read(dir.path().join("out.fa")).unwrap(),
+            b"previous output"
+        );
+    }
+}
+
+#[test]
+fn strict_count_preserves_reader_diagnostics_and_nonstandard_whitespace() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir.path())
+            .args([
+                "assemble",
+                "-1",
+                "left",
+                "-2",
+                "right",
+                "-o",
+                "out.fa",
+                "--check-pair-ids",
+                "--counter",
+                "bucket",
+                "--buckets",
+                "4",
+                "--profile-only",
+                "--report",
+                "stats",
+            ])
+            .output()
+            .unwrap()
+    };
+    // The ID validator treats indented FASTA headings as sequence lines.
+    // The legacy counter recognizes two records in each file.
+    fs::write(dir.path().join("left"), b">p/1\nacgt\n  >left-only\nacgt\n").unwrap();
+    fs::write(
+        dir.path().join("right"),
+        b">p/2\nacgt\n  >right-only\nacgt\n",
+    )
+    .unwrap();
+    let result = run();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("reads=4"));
+    // The ID reader trims a padded FASTQ sequence. The historical counter
+    // checks its original length against the quality, which must still fail.
+    for name in ["left", "right"] {
+        fs::write(dir.path().join(name), b"@p\n ACGA\n+\n!!!!\n").unwrap();
+    }
+    let result = run();
     assert!(!result.status.success());
-    let message = String::from_utf8_lossy(&result.stderr);
-    assert!(message.contains("record 2") && message.contains("b/1") && message.contains("c/2"));
-    assert!(!dir.path().join("out.fa").exists());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("EOF"));
+
+    // The strict reader diagnoses the incomplete record before comparing IDs.
+    fs::write(dir.path().join("left"), b"@broken/1\nACGA\n+\n!!!\n").unwrap();
+    fs::write(dir.path().join("right"), b"@other/2\nACGA\n+\n!!!!\n").unwrap();
+    let result = run();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr)
+        .contains("unexpected EOF in FASTQ quality for broken/1"));
 }
 
 #[test]

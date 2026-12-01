@@ -46,11 +46,19 @@ impl FastxReader {
             None => return Ok(false),
         };
 
-        match kind {
-            HeaderKind::Fasta => self.read_fasta_sequence_into(seq)?,
-            HeaderKind::Fastq => self.read_fastq_sequence_into(seq)?,
-        }
+        self.read_sequence::<false>(kind, seq)?;
         Ok(true)
+    }
+
+    fn read_sequence<const CHECK_LAYOUT: bool>(
+        &mut self,
+        kind: HeaderKind,
+        seq: &mut Vec<u8>,
+    ) -> Result<()> {
+        match kind {
+            HeaderKind::Fasta => self.read_fasta_sequence_into(seq),
+            HeaderKind::Fastq => self.read_fastq_sequence_into::<CHECK_LAYOUT>(seq),
+        }
     }
 
     pub fn next_pair_into(
@@ -110,12 +118,18 @@ impl FastxReader {
         Ok(())
     }
 
-    fn read_fastq_sequence_into(&mut self, seq: &mut Vec<u8>) -> Result<()> {
+    fn read_fastq_sequence_into<const CHECK_LAYOUT: bool>(
+        &mut self,
+        seq: &mut Vec<u8>,
+    ) -> Result<()> {
         loop {
             self.read_required_line("FASTQ sequence or plus line")?;
             let line = trim_line(&self.line_buf);
             if line.starts_with('+') {
                 break;
+            }
+            if CHECK_LAYOUT && line.len() != line.trim().len() {
+                return Err(anyhow::Error::msg(UnusualPairLayout));
             }
             seq.extend_from_slice(line.as_bytes());
         }
@@ -149,21 +163,87 @@ impl FastxReader {
     }
 }
 
+// Historical FASTX readers differ on padded FASTQ sequences and indented
+// FASTA headers. Keep the separate validation/counting path for those files.
+#[derive(Debug)]
+pub struct UnusualPairLayout;
+
+impl std::fmt::Display for UnusualPairLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("nonstandard paired FASTX layout")
+    }
+}
+
+pub fn for_each_checked_pair(
+    left: &Path,
+    right: &Path,
+    mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
+) -> Result<ReadStats> {
+    let mut left = FastxReader::from_path(left)?;
+    let mut right = FastxReader::from_path(right)?;
+    let (mut left_seq, mut right_seq) = (Vec::new(), Vec::new());
+    let mut stats = ReadStats::default();
+    for pair in 1_u64.. {
+        let left_kind = left.take_header_kind()?;
+        let right_kind = right.take_header_kind()?;
+        verify_pair_ids(
+            pair,
+            checked_id(&left, left_kind)?,
+            checked_id(&right, right_kind)?,
+        )?;
+        let (Some(left_kind), Some(right_kind)) = (left_kind, right_kind) else {
+            break;
+        };
+        left_seq.clear();
+        right_seq.clear();
+        left.read_sequence::<true>(left_kind, &mut left_seq)?;
+        right.read_sequence::<true>(right_kind, &mut right_seq)?;
+        visit(&left_seq, &right_seq)?;
+        stats.records += 2;
+        stats.bases += left_seq.len() + right_seq.len();
+    }
+    Ok(stats)
+}
+
+fn checked_id(reader: &FastxReader, kind: Option<HeaderKind>) -> Result<Option<&str>> {
+    if kind.is_none() {
+        return Ok(None);
+    }
+    let line = trim_line(&reader.line_buf);
+    let header = line
+        .strip_prefix(['>', '@'])
+        .ok_or_else(|| anyhow::Error::msg(UnusualPairLayout))?;
+    Ok(Some(header.split_whitespace().next().unwrap_or(header)))
+}
+
+fn verify_pair_ids(pair: u64, left: Option<&str>, right: Option<&str>) -> Result<()> {
+    use mintx_io::normalized_pair_id;
+    match (left, right) {
+        (None, None) => Ok(()),
+        (Some(a), Some(b)) if !a.is_empty() && normalized_pair_id(a) == normalized_pair_id(b) => {
+            Ok(())
+        }
+        _ => bail!(
+            "paired input mismatch at record {pair}: left={:?}, right={:?}",
+            left.unwrap_or("<EOF>"),
+            right.unwrap_or("<EOF>")
+        ),
+    }
+}
+
 pub fn validate_pair_ids(left: &Path, right: &Path) -> Result<()> {
-    use mintx_io::{normalized_pair_id, Reader};
+    use mintx_io::Reader;
     let mut left = Reader::from_path(left)?;
     let mut right = Reader::from_path(right)?;
     for pair in 1_u64.. {
         let (a, b) = (left.next_record()?, right.next_record()?);
-        match (a, b) {
-            (None, None) => break,
-            (Some(a), Some(b))
-                if !a.id.is_empty() && normalized_pair_id(&a.id) == normalized_pair_id(&b.id) => {}
-            (a, b) => bail!(
-                "paired input mismatch at record {pair}: left={:?}, right={:?}",
-                a.as_ref().map_or("<EOF>", |r| r.id.as_str()),
-                b.as_ref().map_or("<EOF>", |r| r.id.as_str())
-            ),
+        verify_pair_ids(
+            pair,
+            a.as_ref().map(|r| r.id.as_str()),
+            b.as_ref().map(|r| r.id.as_str()),
+        )?;
+        if a.is_none() {
+            break;
         }
     }
     Ok(())

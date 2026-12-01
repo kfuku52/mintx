@@ -219,7 +219,7 @@ Cache writers use an OS file lock. Finish older MinTx writers before upgrading a
 
 ## Legacy engine
 
-Paired legacy benchmarks pass `--check-pair-ids`. This preflight scans both inputs before assembly, accepts matching identifiers with optional `/1` and `/2` suffixes, and reports the first mismatching record and both IDs. Use it when validating paired inputs for the CLI.
+Paired legacy benchmarks pass `--check-pair-ids`. The CLI accepts matching mate identifiers with optional `/1` and `/2` suffixes and reports the first mismatching record and both IDs before publishing assembly outputs. See the [0.3.8 performance measurements](docs/performance_2026-12-02.md) for the cost of strict counting.
 
 The legacy engine remains the CLI default for compatibility and provides additional historical unitig, bridge, pair-link, and component-path outputs. Select it explicitly with `--engine legacy`. It is not included in the current performance table and should not be interpreted as the v2 algorithm.
 

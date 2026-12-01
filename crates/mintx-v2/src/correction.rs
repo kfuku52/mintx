@@ -42,6 +42,7 @@ fn prepare(
     record: Record,
     solid: &ExactKmerSet,
     options: CorrectionOptions,
+    keep_original_quality: bool,
 ) -> Result<CorrectedRead> {
     let (sequence, edits) = correct_isolated_substitutions(
         &record.seq,
@@ -61,7 +62,11 @@ fn prepare(
     }
     Ok(CorrectedRead {
         sequence,
-        original_quality: record.qual,
+        original_quality: if keep_original_quality {
+            record.qual
+        } else {
+            None
+        },
         window_quality,
         anchored_windows,
         edits,
@@ -102,6 +107,7 @@ pub(crate) fn ingest_paths(
     mut adaptive_high_counter: Option<&mut ExactBucketCounter>,
 ) -> Result<CorrectionStats> {
     let mut stats = CorrectionStats::default();
+    let keep_original_quality = adaptive_high_counter.is_some();
     // Reserve one thread for FASTQ parsing and one for bucket serialization.
     // Small thread caps use exactly the original serial computation.
     if threads <= 2 {
@@ -112,7 +118,7 @@ pub(crate) fn ingest_paths(
                     record.reverse_complement_in_place();
                 }
                 ingest(
-                    prepare(record, solid, options)?,
+                    prepare(record, solid, options, keep_original_quality)?,
                     counter,
                     exclude,
                     adaptive_high_counter.as_deref_mut(),
@@ -136,7 +142,7 @@ pub(crate) fn ingest_paths(
                 for batch in receiver {
                     let prepared = batch
                         .into_iter()
-                        .map(|record| prepare(record, solid, options))
+                        .map(|record| prepare(record, solid, options, keep_original_quality))
                         .collect::<Result<Vec<_>>>();
                     let failed = prepared.is_err();
                     output
@@ -243,6 +249,23 @@ mod tests {
         assert_eq!(left.observations, right.observations);
         assert_eq!(left.invalid_windows, right.invalid_windows);
         assert_eq!(left.temporary_bytes, right.temporary_bytes);
+    }
+
+    #[test]
+    fn queued_reads_keep_original_quality_only_for_the_high_k_counter() {
+        let seq = b"AACCGTTAGGCA";
+        let counts = seq.windows(5).map(|word| (word, 5)).collect::<Vec<_>>();
+        let solid = ExactKmerSet::from_spectrum(&spectrum_from_counts(&counts, 5), 5).unwrap();
+        let record = Record {
+            id: "r".into(),
+            seq: seq.to_vec(),
+            qual: Some(b"!I!I!I!I!I!I".to_vec()),
+        };
+        let ordinary = prepare(record.clone(), &solid, options(), false).unwrap();
+        let high = prepare(record.clone(), &solid, options(), true).unwrap();
+        assert!(ordinary.original_quality.is_none());
+        assert_eq!(high.original_quality, record.qual);
+        assert_eq!(ordinary.window_quality, high.window_quality);
     }
 
     #[test]

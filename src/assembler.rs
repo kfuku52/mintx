@@ -3616,7 +3616,15 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             .right
             .as_deref()
             .context("--check-pair-ids requires paired input")?;
-        fastx::validate_pair_ids(&args.left, right)?;
+        // Memory counting benefits from scanning each mate sequentially.
+        // Kept bucket files also expose that left-then-right order.
+        if args.engine == AssemblyEngine::V2
+            || args.counter == CounterMode::Memory
+            || args.keep_temps
+        {
+            fastx::validate_pair_ids(&args.left, right)?;
+            args.check_pair_ids = false;
+        }
     }
     if (args.v2_resolve_low_k_thread_gaps || args.v2_low_k_thread_gap_max_states.is_some())
         && args.engine != AssemblyEngine::V2
@@ -3645,6 +3653,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         args.primary_output_mode == PrimaryOutputMode::ContinuousFull;
     validate_counter_args(&args)?;
     let auto_degraded = resolve_auto_degraded_component_preset(&mut args)?;
+    if auto_degraded.is_some() {
+        // The preset preflight already counted the same inputs.
+        args.check_pair_ids = false;
+    }
     apply_component_preset(&mut args);
     if args.keep_requested_k {
         args.k = requested_k;
@@ -6192,6 +6204,23 @@ fn scratch_directory(parent: &Path, prefix: &str, keep: bool) -> Result<tempfile
 }
 
 fn count_kmers_bucketed(args: &AssembleArgs) -> Result<KmerCountResult> {
+    match count_kmers_bucketed_once(args) {
+        Err(error) if args.check_pair_ids => {
+            let right = args.right.as_deref().expect("validated paired input");
+            // The strict reader also diagnoses malformed records with their ID.
+            fastx::validate_pair_ids(&args.left, right)?;
+            if !error.is::<fastx::UnusualPairLayout>() {
+                return Err(error);
+            }
+            let mut original_order = args.clone();
+            original_order.check_pair_ids = false;
+            count_kmers_bucketed_once(&original_order)
+        }
+        result => result,
+    }
+}
+
+fn count_kmers_bucketed_once(args: &AssembleArgs) -> Result<KmerCountResult> {
     let scratch = scratch_directory(&args.work_dir, "count-", args.keep_temps)?;
     let mut local = args.clone();
     local.work_dir = scratch.path().to_owned();
@@ -6212,9 +6241,18 @@ fn count_in_bucket_directory(args: &AssembleArgs) -> Result<KmerCountResult> {
     }
 
     let mut pending_run = PendingRun::new(0, 0);
-    let stats = for_each_input_sequence_oriented(args, |seq, revcomp| {
+    let mut write = |seq: &[u8], revcomp| {
         write_bucketed_runs(seq, args, revcomp, &mut writers, &mut pending_run)
-    })?;
+    };
+    let stats = if args.check_pair_ids {
+        let right = args.right.as_deref().expect("validated paired input");
+        fastx::for_each_checked_pair(&args.left, right, |left, right| {
+            write(left, args.revcomp_left)?;
+            write(right, args.revcomp_right)
+        })
+    } else {
+        for_each_input_sequence_oriented(args, write)
+    }?;
     for writer in &mut writers {
         writer.flush()?;
     }
