@@ -29,11 +29,11 @@ peak RSS中央値が10.5%減り、全8出力と非時間reportが一致した。
 | 短いClass phaseを探索の候補選択に残す | Linux build41508完了。元41ソース不変・707 tests・release停止guard7 cases、薄いadapterの15 fixtures通過 | 品質41553完了。発現bi90はOFF466→ON466、キメラ69→68。回収増0、元productionから7 gain / 3 lossのため採用保留 |
 
 詳細は[uniform admission診断](sota_uniform_admission_rank_2026-10-02.md)と
-[phase候補選択の実行準備](../work/sota-20261002/inference-beam-phase-assembly-v1/pipeline-readiness-v1.md)
+[phase候補選択の実行準備](historical_evidence.md#receipt-e1245cca470d)
 に保存した。cached候補の変化をtranscript回収の改善とは扱わない。
-Macでのuniform再試行計画は[固定した出力先](../work/sota-20261002/inference-uniform-qualified-assembly-r2/retry-freeze.json)
+Macでのuniform再試行計画は[固定した出力先](historical_evidence.md#receipt-0c702afd3cfc)
 に保持した。Audrey1では別のnative profileと出力先を固定し、元の失敗証拠・source・制限を維持する。
-グラフincoming maskの計算削減もwork内に準備し、[固定37ソースと境界証明を照合](../work/sota-20261002/graph-incoming-mask-v13/root-review-r2.json)
+グラフincoming maskの計算削減もwork内に準備し、[固定37ソースと境界証明を照合](historical_evidence.md#receipt-8e2975fe866f)
 したが、build・動作検証・測定は未実行。
 末端read処理の並列化は1MのRAMが増えたため採用を保留した。
 
@@ -117,7 +117,7 @@ OFF→ONの増加は`AT2G37180.1`の1件で、失ったbi90は0。
 従来MinTxとの発現集合差は7 gain / 2 lossで、失った2件は`AT1G31180.1`と`AT3G26900.1`。
 rnaSPAdesとの差は143件ある。uniform単独ではSOTAにも従来版の零損失条件にも届かず、
 採用は保留する。保存された回収集合から全6比較の差を独立再計算し、比較JSONと一致した。
-証拠は[全1Mの検証記録](../work/qnap-migration-20261003/quality-full1m-proofs/root-final-verification-r1.json)。
+証拠は[全1Mの検証記録](historical_evidence.md#receipt-5e2372de5551)。
 キメラ候補はalignmentによるscreenであり、物理的なFR支持の証明ではない。
 この全1M比較の出力・PAFs・log・由来159 regular files、1,138,781,463 BをQNAPの
 `runs/uniform-qualified-full1m-x86-r3-v2`へ保存した。source前後不変、全SHA・size・mode・
@@ -145,13 +145,13 @@ source8 files・97 bindings・評価argv184要素と70 mountsを独立照合し�
 変更はassembly gate、出力先と2 tool labelsに限る。入力・quant・参照・環境を保ち、7行と14 PAFを新しく評価した。
 評価条件の署名はuniformと一致し、assemblyのSHAは別に固定した。43件の小さい証拠、全品質行、
 6対照のgain/loss集合、job固有OOM増分0を独立照合した。
-証拠は[品質の独立検証](../work/qnap-migration-20261003/beam-quality-proofs/root-final-verification-r1.json)。
+証拠は[品質の独立検証](historical_evidence.md#receipt-0b3edd2fbde7)。
 全8出力×2、Class archive、14 PAF、7キメラ表と証拠171 regular files、721,226,120 Bを
 QNAPの`runs/beam-phase-full1m-x86-r1`へ保存した。全SHA・mode・H・source前後一致・
 rename inode・readback・fsyncが通過し、新25 directoriesは0700、12 receipts込み183 regular files。
 7 FASTA aliasesは対応表に記録し、再計算可能なgenome indexはlocalに保持した。
 長いClassの索引案は候補量を数える隔離実装へ進めた。2本の局所経路で即棄却する処理を、
-完了した候補集合への全raw FRペアの共同照合で検証する[隔離仕様](../work/sota-20261003/primary-bridge-fr-competition-plan-v1/PLAN.md)
+完了した候補集合への全raw FRペアの共同照合で検証する[隔離仕様](historical_evidence.md#receipt-cd3f26ad7310)
 のnative job41624はCOMPLETED0:0。親37ソースへの逆変更はbyte一致し、
 全39ソース、fmt、新しい21 Rust tests、8 local cratesのfreshなworkspace/alltargets型検査を照合した。
 実8CPU・7GiB・swap0・OOM増分0で、支持閾値は維持した。20k statesと8MiBの比較上限は
@@ -162,13 +162,13 @@ loader/selectorを別45 sourceに実装した。初回41646はpalindrome fixture
 k範囲条件に反して停止した。fixtureの1行だけをk=4へ変えた別revisionの41653はCOMPLETED0:0。
 新14件＋互換性2件、fmt、既定構成とwork feature構成のworkspace/alltargets型検査、
 実8CPU・7GiB・swap0・OOM増分0、source45/親45の前後一致を確認した。
-[nativeの独立closure](../work/qnap-migration-20261003/primary-fr-competition-proofs/r4c/root-native-results-closure-r1.json)
+[nativeの独立closure](historical_evidence.md#receipt-e1ec358b8675)
 に実16件の名前・全8 argv・compiler固定値を照合した。
 別job41681で実9領域を1回再評価し、COMPLETED0:0を保存した。全候補へのraw mate共同照合で
 認証候補は0、128214/187855の2領域は有限探索内の支持不足、残7領域は未判定だった。
 未判定の内訳は長さ154bpでのlive path打切り5領域、外側mate配置の未証明2領域である。
 全transcript不存在や144件の品質差の原因を証明したとは扱わず、この修復案を停止した。
-[実9領域の独立closure](../work/qnap-migration-20261003/primary-fr-competition-proofs/r4c/actual9-complete/root-actual9-results-closure-r1.json)
+[実9領域の独立closure](historical_evidence.md#receipt-aa18012f07be)
 で全7表・候補数・理由・実terminal・source/入力前後一致を照合した。旧692行のaudit、
 生FASTQ再走査、修復適用、全体assembly・品質評価は0。Rustの通常読取による入力atimeは観測扱いとし、
 SHA・size・mode・inode・mtime・ctimeの保持を確認した。時刻の復元は行わない。
@@ -179,18 +179,18 @@ QNAPの`provenance/primary-bridge-fr-competition-v1-r4c`に保存した。9 rece
 短いClassと共有する9M origins及び256/512MiBの保守見積を実装し、synthetic18件が通過した。
 実Class/GFAへのproviderを実装し、nativeのRust7件とPython9件は全PASSした。
 job41687はPython3.12のログ表示を旧照合式が拒否し、release build・実計数前にFAILED1:0で停止した。
-[停止の独立closure](../work/qnap-migration-20261003/long-class-preflight-proofs/preparation-v2/actual-failed-r1/root-failed-counts-closure-r1.json)
+[停止の独立closure](historical_evidence.md#receipt-8b3e577195c2)
 で成功16件、実terminal、親source45・入力のSHAとアクセス時刻を含むmetadata保持を照合した。
 旧packetを保持した別continuationはログ照合差分4件を検証し、成功16件を再実行せず
 job41688をCOMPLETED0:0で完了した。実326,108 Classes、7,683,446 tokensを数え、
 nearest6〜64のlong originsは1,540,346、P支持がある起点は1,256,819だった。
 短いClassと合わせた8,135,587 originsは9M枠内。将来Rust配置の保守見積は保持133,388,548 B、
 構築216,948,080 Bで256/512MiB枠内だが、実索引の構築・Rust型サイズ・RSSの証明ではない。
-[実計数の独立closure](../work/qnap-migration-20261003/long-class-preflight-proofs/preparation-v2b/actual-closure-r1/root-counts-results-closure-r1.json)
+[実計数の独立closure](historical_evidence.md#receipt-9e03e3809aec)
 でfresh native2・固定compiler・prior16再利用・全source54/親45/入力前後一致・実terminalを照合した。
 全long contextsの網羅や物理FR認証は未証明。元f32の全候補poolは未確認で、順位比較・
 assembly・品質評価は0。丸めたGFA coverageを順位比較の代用にはしない。
-次の索引案は[設計と開始条件](../work/qnap-migration-20261003/long-class-preflight-proofs/native-index-shadow-plan-v1/PLAN.md)
+次の索引案は[設計と開始条件](historical_evidence.md#receipt-32f2b522cfbd)
 を5ファイルに固定した。u64の最終path scoreとf32の候補選別を分け、保存済みの別poolをnative全poolの
 代用にしない。粗いquery上界518,246,400は500M枠を超え、実行可能性は未証明。
 索引構築・shadow順位比較の開始は0で、品質採用には全8指標の確認が必要。
@@ -218,11 +218,11 @@ ENAの現在の公開行は凍結時と完全一致し、mate違い・通信time
 新起動sourceの通常読取でアクセス時刻が変わる阻害条件を別v2で修正した。新sourceの2パスだけを
 時刻観測扱いにし、残12 metadata項目・SHA・旧134依存の全metadata検査を維持した。
 追加12 affected fixturesと独立レビューが通過し、Rootが1 supervisorから1 childを起動した。
-[開始の独立closure](../work/qnap-migration-20261003/holdout-input-proofs/acquisition-r3-preparation-v2/root-actual-child-start-closure-r1.json)
+[開始の独立closure](historical_evidence.md#receipt-13df1cf6e66b)
 の後、10 copiesと2 fresh GET、全12 files、19,393,929,113 Bの公開MD5・SHA・bytes照合と確定を完了した。
 唯一のsupervisor/childはrc0で終了し、全145 sourceguard、旧134依存のアクセス時刻を含む全metadata、
 旧raw25 entries・control45 entries・固定116 controlsの保持を独立照合した。
-[取得完了の独立closure](../work/qnap-migration-20261003/holdout-input-proofs/acquisition-r3-preparation-v2/actual-complete-r1/root-completion-closure-r1.json)
+[取得完了の独立closure](historical_evidence.md#receipt-769af3e1a2f7)
 は生raw/partialの再読取0で、最終20 paths・7 directoriesの0700・12 distinct raw inodesも確認した。
 前回MD5が不一致だったR1も新規取得では公開期待値に一致した。前回の不一致原因は未確定で、旧失敗を保持する。
 この取得完了段階では実QC・独立panelの凍結は未完了だった。
@@ -236,7 +236,7 @@ ENAの現在の公開行は凍結時と完全一致し、mate違い・通信time
 NASを含むcompressed rawの上限31,960,128,503 Bは32GiB、QC・参照・metadata込み
 57,738,320,887 Bは64GiB枠内である。新NAS対応表のアクセス時刻だけが読取時に変わった
 派生記録の失敗も保全し、旧sourceの時刻保持条件は変更していない。
-実保存の[独立closure](../work/qnap-migration-20261003/holdout-input-proofs/raw3-NAS-phase/root-NAS-closure-review-r1.json)を保存した。
+実保存の[独立closure](historical_evidence.md#receipt-515e0cd4ae0f)を保存した。
 残9 objects、13,263,921,514 Bの追加保管案は、既存NAS3を再コピーせず全12対応表へ参照する。
 旧失敗prefix・working全12・NAS全12の全replicaは45,224,050,017 Bなので、保管段階だけに
 compressed48GiB、QC・参照・metadata込み80GiBの別枠を設定した。元取得の32/64GiB枠や
@@ -247,7 +247,7 @@ compressed48GiB、QC・参照・metadata込み80GiBの別枠を設定した。�
 残9 objects、13,263,921,514 Bを1回コピーし、全MD5・SHA・readbackを確認した。
 コピー後のNFS親directoryのatime検査でrc1となった失敗prefixと9 receiptsを保持した。
 新しい小さな実験でNFSがO_NOATIMEでも自己作成後のdirectory atimeを更新することを確認し、
-[別の確定処理](../work/qnap-migration-20261003/holdout-input-proofs/remaining9-NAS-r3-preparation-v1/actual-finalization-r1/root-completion-closure.json)
+[別の確定処理](historical_evidence.md#receipt-4bb6055fb74e)
 で既存NAS3を参照した全12 objects、19,393,929,113 Bの保存対応表を確定した。
 追加raw読取・再コピーは0。旧working・失敗raw・NAS3の全13 metadata項目は保持した。
 atime観測は自己更新したinputs親と新r3 receipts・確定記録に限り、残12項目・SHA・内容は厳密照合する。
@@ -266,14 +266,14 @@ atimeを観測扱いとする。原QC parser・sample・CRC・mate検査は変�
 実取得完了・NAS保存完了に束縛した契約とRoot投入callerの独立レビュー後、6 jobs、41690〜41695を
 8CPU・7GiB・swap0・8時間の条件、serial afterokで投入した。最初の投入はscript名「-」でジョブ作成前に
 失敗した記録を保持し、同じwrapper bytes・3引数を「/dev/stdin」から渡す別callerへ限定して修正した。
-[開始観測](../work/qnap-migration-20261003/holdout-input-proofs/input-qc-r3-preparation-v2b/root-live-initial-r1.json)
+[開始観測](historical_evidence.md#receipt-bf4636d8b1ea)
 では41690のSlurm RUNNINGと実QC childの開始を確認し、残5 jobsはDependency待機。完了QCは0で、
 全panel gzip CRC・mate ID/read長の確定、strandedness、参照/assembly/品質評価・panel凍結は未完了。
-6本の[終了状態の記録](../work/qnap-migration-20261003/holdout-input-proofs/terminal-observer-preparation-v1/root-observer-health-r1.json)
+6本の[終了状態の記録](historical_evidence.md#receipt-1bc99c6244f7)
 も開始した。各256KiB、6本1.5MiB、30秒間隔・最大48時間で状態変更だけを保存し、
 終了を確認できない場合はUNKNOWNとする。job変更・取消・会計からの推測は0。Audrey UTC 16:01:49の
 確認では先頭の保存状態はRUNNING、残5はPENDINGで、終了receiptとQC完了はまだ0。
-上流の補正についても[一次資料の比較](../work/qnap-migration-20261003/primary-mechanism-review-v1/handoff.json)
+上流の補正についても[一次資料の比較](historical_evidence.md#receipt-ebcb8d5b1c05)
 を終え、同じ原solidモデルで隣接2塩基を共同評価する隔離prototypeを検証した。
 既存の1塩基補正が個別採点で止まる例が根拠であり、[RNA-Bloomの短読取り実装](https://raw.githubusercontent.com/BirolLab/RNA-Bloom/v2.0.1/src/rnabloom/util/GraphUtils.java)
 からのコード移植は行わない。26 toy機構/予算＋6 loader guardsは通過した。
@@ -283,11 +283,11 @@ atimeを観測扱いとする。原QC parser・sample・CRC・mate検査は変�
 全blockにanchorが無いことや唯一の原因を示さない。モデル未収載の真の少数変異を消す反例も
 保存している。2件はmodel-membership候補に限り、真の誤り・Rust同値・graph回復・FA品質改善は
 未証明であるため、この案の本体統合や全体実験は進めない。
-[両実行の独立closure](../work/qnap-migration-20261003/root-candidate-results-review-r1.json)に集計と境界を保存した。
+[両実行の独立closure](historical_evidence.md#receipt-13d1377f9224)に集計と境界を保存した。
 保存外の過去の調整・結果参照の有無はユーザーへ確認中である。
 SOTA未達成の判定と、停止した実行を未完了とする扱いは維持する。
 本体と2候補の計116ソース、binary、helper、失敗証拠の再照合結果は
-[容量停止時の固定記録](../work/sota-20261002/capacity-handoff-20261003-r1.json)に保存した。
+[容量停止時の固定記録](historical_evidence.md#receipt-c47f314e0d20)に保存した。
 
 ## 比較の出発点
 
@@ -588,7 +588,7 @@ AB/BA/AB各3測定の独占slotで比較した。全8runで全8出力と全非�
 wall中央値は102.48→101.12秒、RSSは2,017,689,600→2,006,056,960 bytesだった。
 wall範囲は対照100.69–102.78秒・候補100.40–104.67秒で、RSS範囲も重なり、3組目は
 候補のwall/RSS双方が悪化した。この入力で速度・RSS改善は確立していない。
-[独占slotの比較結果](../work/sota-20261002/low-terminal-mask-ab-v9/result_report.md)に
+[独占slotの比較結果](historical_evidence.md#receipt-3feb55871461)に
 全値、pair差、stage中央値、scopeとraw journalを保存した。
 
 固定v9のmemory observerは100kと1Mのraw legacy、1Mのcorrected-gapの3設定で
@@ -596,7 +596,7 @@ wall範囲は対照100.69–102.78秒・候補100.40–104.67秒で、RSS範囲�
 primary候補生成と保守的baselineの同時保持、その後のmaterialization/EMが大きな要因だった。
 候補を削らず、索引・countの寿命と候補pathの内部表現を変える試案をwork内で検証する。
 数値は機序観測であり、反復比較による性能改善ではない。
-[段階別RSSと検証証拠](../work/sota-20261002/stage-rss-probe-v9/result_report.md)を保存した。
+[段階別RSSと検証証拠](historical_evidence.md#receipt-25388bd34e62)を保存した。
 
 ## 局所グラフ修復の実装と結果
 

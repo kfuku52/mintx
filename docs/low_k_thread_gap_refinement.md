@@ -49,7 +49,7 @@ budget refusal, competing FR bridges, long-read exclusion, and separate
 primary-corrected/low-k-raw report scope. A smoke fixture compares all eight
 outputs across the old API and the new disabled API. Source snapshots,
 patch, and check logs are in
-[the integration evidence](../work/sota-20261002/low-k-thread-gap-v9/summary.json).
+[the integration evidence](historical_evidence.md#receipt-4d3266966797).
 The motivating diagnosis is
 [residual thread-gap evidence](sota_residual_thread_gap_diagnosis_2026-10-02.md).
 The integrated v9 build passed 694 workspace tests, formatting and release
@@ -74,7 +74,7 @@ and chimera screen candidates increase from 60 to 63. These labels are
 evaluation outcomes, never candidate-generation inputs. The option remains
 disabled by default. Full metrics, set differences, frozen controls, and
 input/assembly/alignment checksums are in
-[the quality comparison](../work/sota-20261002/low-k-gaps-v9-linux-quality/comparison.json).
+[the quality comparison](historical_evidence.md#receipt-c8f32af45f95).
 No SOTA or resource improvement is established by these mechanism runs.
 The separate terminal-selection optimization has its own equivalent-output
 repeated A/B evaluation.

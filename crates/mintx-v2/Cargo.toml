@@ -13,6 +13,3 @@ mintx-infer = { path = "../mintx-infer" }
 mintx-io = { path = "../mintx-io" }
 mintx-kmer = { path = "../mintx-kmer" }
 mintx-store = { path = "../mintx-store" }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"

@@ -52,7 +52,7 @@ Comparator／reference は生物学的真値と仮定しない。exact contiguou
 
 Native monitor は全 primary Class 400,000、候補 1,000,000、saved candidate tokens 96M、Class tokens 32M、gated pool tokens 64M、posting checks 256M、compatibility edges 128M、各 stage file 512MiB を hard bound とする。全 original／secondary ordered indices と selected metadata、native f32 coverage bits を保存し、OFF/ON の pre-admission bytes／gates／元 Float fields の完全一致を要求する。EM の内部 raw f64 bit variance と serialized 8 outputs の厳密一致は区別し、ここで許容誤差を追加していない。
 
-64M は **全 baseline＋hard gate 合格 alternatives の complete compatibility pool** の制限である。minlen 未満の baseline を含む pool の token 総数を [source line 218](../work/sota-20261002/inference-uniform-qualified-assembly/source/crates/mintx-infer/src/uniform_qualified_work.rs:218) で数え、line 226 の ensure を通った後で pool／postings を作る。96M は別の上流保存制限であり、[line 178](../work/sota-20261002/inference-uniform-qualified-assembly/source/crates/mintx-infer/src/uniform_qualified_work.rs:178) の全 baseline＋全 deduplicated alternatives（gate 不合格も含む）の token 総数を line 183 で検査する。64M の比較 pool を 96M に拡張していない。全 primary の両実測 count は、通常 OFF が保存 stage に到達して検証されるまで unknown のままにする。
+64M は **全 baseline＋hard gate 合格 alternatives の complete compatibility pool** の制限である。minlen 未満の baseline を含む pool の token 総数を [source line 218](historical_evidence.md#receipt-5e64fb36328a) で数え、line 226 の ensure を通った後で pool／postings を作る。96M は別の上流保存制限であり、[line 178](historical_evidence.md#receipt-5e64fb36328a) の全 baseline＋全 deduplicated alternatives（gate 不合格も含む）の token 総数を line 183 で検査する。64M の比較 pool を 96M に拡張していない。全 primary の両実測 count は、通常 OFF が保存 stage に到達して検証されるまで unknown のままにする。
 
 ## OFF の disk guard 停止
 
@@ -60,20 +60,20 @@ Native monitor は全 primary Class 400,000、候補 1,000,000、saved candidate
 
 ## r2 の output-only 再実行準備
 
-新しい [r2 wrapper](../work/sota-20261002/run_uniform_qualified_assembly_r2.py) は元 launcher をそのまま読み、module の `P` だけを別の実 directory `inference-uniform-qualified-assembly-r2` に束縛する。source／bin／freeze／cached-parity／preparation／plan／checks は元成果物への読取用 symlink。symlink 自体は OS の read-only mount ではないが、全書込先を新 runs 以下に限定して検査し、元 source/helper/binary は変更しない。bytecode の自動保存も無効にする。
+新しい [r2 wrapper](historical_evidence.md#receipt-8f9d69e49392) は元 launcher をそのまま読み、module の `P` だけを別の実 directory `inference-uniform-qualified-assembly-r2` に束縛する。source／bin／freeze／cached-parity／preparation／plan／checks は元成果物への読取用 symlink。symlink 自体は OS の read-only mount ではないが、全書込先を新 runs 以下に限定して検査し、元 source/helper/binary は変更しない。bytecode の自動保存も無効にする。
 
 command の変更は同じ binary への alias path と 6 出力／work paths、env の変更は `MINTX_WORK_UNIFORM_AUDIT` の新 stage path だけ。ON の既存 opt-in 値は同じ `1`。逆変換すると元 command/env 原文に一致する。shared lock、Docker checks、12GiB floor＋8.5GiB envelope、全 bounds、f32/gates/metadata、OFF 全8/non-time、ON pre-admission strict checks は元関数を呼ぶ。入力全 hash と全 control FA/GFA hash の再確認は元の実 launch preflight に残し、軽量 dry-run で実行済みとは扱わない。
 
 純 Python fixture 6 件が通過し、元 main を模擬停止させた書込は新 temporary root だけだった。decorated `heavy_slot` の wrapper を見ていた最初の fixture 失敗も保存し、`inspect.unwrap` による元関数確認へ修正した。native process／build／新 raw pass／OFF retry／ON／quality は開始していない。準備時 free 11,859,214,336 B は floor 未満であり、capacity release は未受領。
 
-SHA 固定を [retry-freeze.json](../work/sota-20261002/inference-uniform-qualified-assembly-r2/retry-freeze.json)（`b58607e2a6c240acf37eddc982c44932d8f6d39a5e6127f0a3c7c40f9f1ffd1d`）に保存した。wrapper SHA は `40f493a81c64eddd9f72928742a14415a8a7eb1ef300f475f81848379a2a0602`、元 launcher SHA は `2aa998224df04da0ba94b4b70dc416210fde406817e1af202f79c355fd469a91`。元 freeze／全 source38／binary／helper と r1 failed files の byte hash を確認済みである。全 primary actual counts と品質の未測定欄は null のまま保持する。
+SHA 固定を [retry-freeze.json](historical_evidence.md#receipt-0c702afd3cfc)（`b58607e2a6c240acf37eddc982c44932d8f6d39a5e6127f0a3c7c40f9f1ffd1d`）に保存した。wrapper SHA は `40f493a81c64eddd9f72928742a14415a8a7eb1ef300f475f81848379a2a0602`、元 launcher SHA は `2aa998224df04da0ba94b4b70dc416210fde406817e1af202f79c355fd469a91`。元 freeze／全 source38／binary／helper と r1 failed files の byte hash を確認済みである。全 primary actual counts と品質の未測定欄は null のまま保持する。
 
 ## 保存根拠
 
-- 全 source/binary/check freeze: [freeze.json](../work/sota-20261002/inference-uniform-qualified-assembly/freeze.json)、SHA `bf5bfc5b2dcc558345d81f2d79a091db36849a90896afdbcd85af7f8165650d2`。
+- 全 source/binary/check freeze: [freeze.json](historical_evidence.md#receipt-2b5028fcf2a2)、SHA `bf5bfc5b2dcc558345d81f2d79a091db36849a90896afdbcd85af7f8165650d2`。
 - Mac ARM binary SHA `129319cd58cea817d7b4135813e624b74216c6ce5e37b2822f6ba839cee209c1`。
-- 完全 cached parity: [execution.json](../work/sota-20261002/inference-uniform-qualified-assembly/cached-parity/execution.json)。追加 raw scan／nomination／新 FASTA は 0。
-- 非 target 全 covering keys／Class／phase／4 cores: [uniform-admission-rank-diagnosis.json](../work/sota-20261002/uniform-admission-rank-diagnosis.json)、SHA `c7eb9aff118064e0329c742ce47a2901d40a449919b566e5ce242937cbf8e218`。
-- 失敗 OFF journal: [evidence.json](../work/sota-20261002/inference-uniform-qualified-assembly/runs/off-raw-gap-1m/evidence.json)、[disk attribution](../work/sota-20261002/inference-uniform-qualified-assembly/disk-guard-first-failure-attribution.json)。既存 posthoc first failure も保持。
+- 完全 cached parity: [execution.json](historical_evidence.md#receipt-1801036c45db)。追加 raw scan／nomination／新 FASTA は 0。
+- 非 target 全 covering keys／Class／phase／4 cores: [uniform-admission-rank-diagnosis.json](historical_evidence.md#receipt-6a5e7de786ce)、SHA `c7eb9aff118064e0329c742ce47a2901d40a449919b566e5ce242937cbf8e218`。
+- 失敗 OFF journal: [evidence.json](historical_evidence.md#receipt-46813d515b30)、[disk attribution](historical_evidence.md#receipt-e6af50af77a4)。既存 posthoc first failure も保持。
 
 採用判断は正式 full assembly／quality の実集合で行う。posthoc の AT2 採択だけで採用せず、他の Class／phase の損失を記録したまま進める。

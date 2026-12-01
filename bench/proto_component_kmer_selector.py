@@ -340,7 +340,6 @@ def select_blended_cover(
     while remaining:
         best_pos = None
         best_key = None
-        best_marginal = 0
         for pos, record_idx in enumerate(remaining):
             record = records[record_idx]
             if selected_bases + record.length > budget_bases:
@@ -370,7 +369,6 @@ def select_blended_cover(
             if best_key is None or key > best_key:
                 best_key = key
                 best_pos = pos
-                best_marginal = marginal
         if best_pos is None:
             break
         record_idx = remaining.pop(best_pos)

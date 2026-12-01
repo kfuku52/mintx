@@ -31,9 +31,9 @@ primary k=27、GFA の link overlap=27 を使った。共有 prefix/suffix を�
 
 aligned 全長 exact path は `AT3G53420.2` であり、candidate と final の双方に対応がある。
 各 scope の欠損位置、k/k+1 の被覆、最長連続 path、nonunique placement、FASTA 対応は
-[全 450 scope rows](../work/sota-20261002/hypothesis-graph-1m.rows.tsv)、
-[path/offset を含む JSON](../work/sota-20261002/hypothesis-graph-1m.rows.json)、
-[方法・checksums・fixture summary](../work/sota-20261002/hypothesis-graph-1m.summary.json) に保存した。
+[全 450 scope rows](historical_evidence.md#receipt-2a791846b853)、
+[path/offset を含む JSON](historical_evidence.md#receipt-84fa1f8ea8c7)、
+[方法・checksums・fixture summary](historical_evidence.md#receipt-1b56d8e3d7ca) に保存した。
 targeted index は requested keys の全 GFA storage occurrence を数える。
 global location cap を超える配置、walk budget 超過は unresolved とし、absent/unique にしない。
 今回の 450 scopes では cap 超過はなかった。
@@ -69,8 +69,8 @@ AT1G56660.2 は u23482- に 219 bp 後、AT1G70850.3 は u40129+ に 468 bp 後�
 AT4G05320.3 は u127029+ に 228 bp 後に戻る。
 これらの graph constraints は実証できるが、repeat count を独立 FR witness で phase した証明ではない。
 
-[全 17 scopes の compact evidence](../work/sota-20261002/hypothesis-nomination-limits-1m.rows.tsv) と
-[個々の route coordinates / raw records](../work/sota-20261002/hypothesis-nomination-limits-1m.rows.json) は、
+[全 17 scopes の compact evidence](historical_evidence.md#receipt-5a1c402504b3) と
+[個々の route coordinates / raw records](historical_evidence.md#receipt-195e2382c4dd) は、
 first revisit、各 origin、最長 span、best candidate、未観測の rejection stage を明示する。
 AT3G14415.1/.2 は best candidate query coverage=0.899537 で threshold にわずかに届かない。
 この例を「graph path がない」と分類しない。
@@ -78,7 +78,7 @@ AT3G14415.1/.2 は best candidate query coverage=0.899537 で threshold にわ�
 固定 v4 の unitig cap 256→1024 controlled run では、GFA は同一、1M final FASTA は
 66,674→66,676 だった。正式 full-quality の expressed bi90=462、all-reference bi90=582、
 chimera candidates=77 はすべて同値、回収 hypothesis の gain/loss は 0、gate は false。
-[比較 evidence](../work/sota-20261002/extension1024-1m-linux-quality/comparison.json) がある。
+[比較 evidence](historical_evidence.md#receipt-958442b3bb80) がある。
 100k では候補競合により final は 9407→9363 へ減った。
 cap の増加単独を既定へ昇格せず、branch stopping と witness 欠損を別に調べる。
 
@@ -111,10 +111,10 @@ CRC-checked raw store の blind 54 bp anchor query から 1709 input pairs を�
 各返却 path の materialization と原 raw read の対応座標の塩基列が全 682 件で一致した。
 最大 walk states は 169/read、返却 path は最大 60 units だった。
 
-[最終 source checksums / summary](../work/sota-20261002/thread-prototype/summary.json)、
-[全 raw audit rows](../work/sota-20261002/thread-prototype/raw-audit-production.tsv)、
-[hypothesis ごとの集計](../work/sota-20261002/thread-prototype/raw-audit-by-hypothesis.tsv)、
-[再現 script](../work/sota-20261002/thread-prototype/reproduce-production-audit.sh) を保存した。
+[最終 source checksums / summary](historical_evidence.md#receipt-5316c260b344)、
+[全 raw audit rows](historical_evidence.md#receipt-0339d84d74d2)、
+[hypothesis ごとの集計](evidence/historical-summaries/raw-audit-by-hypothesis.tsv)、
+[再現 script](historical_evidence.md#receipt-418ad041150f) を保存した。
 production primary threading は input FASTQ を再読込する raw-read surface である。
 correction は graph counting に作用し、訂正 read を primary threader へ渡していない。
 これは raw cohort の結果であり、primary pass の全 reads や局所 bridge audit rows への
@@ -143,8 +143,8 @@ partial evidence は whole-read/candidate/PCR/FR certificate ではない。
 [版管理した fixture](../crates/mintx-evidence/src/thread_gaps_tests.rs) は native dense-boundary graph、
 forward/reverse、同一-unitig return、mismatch/N/offset drift、positive paralog competition、
 zero chain/diamond/cycle、palindromic seed、共有 budget を検証する。
-[対象 crate log](../work/sota-20261002/thread-prototype/cargo-test-production.log) は 23/23 pass、
-[ignored prototype log](../work/sota-20261002/thread-prototype/fixture-tests-v6.log) は 34/34 pass。
+[対象 crate log](historical_evidence.md#receipt-5d922a1d8eaa) は 23/23 pass、
+[ignored prototype log](historical_evidence.md#receipt-1c09c08c3094) は 34/34 pass。
 
 全 1M primary raw reads、candidate/final quality、span の増減、witness index の膨張と
 resource 使用量は別に評価する。今回の局所 gain を SOTA claim に置き換えない。

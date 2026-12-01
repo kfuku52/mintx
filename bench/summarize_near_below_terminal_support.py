@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -239,11 +238,11 @@ def paired_read_inputs(left: Path, right: Path | None) -> list[ReadInput]:
     right_reads = read_fastx(right)
     paired = [
         ReadInput(left_read, right_read)
-        for left_read, right_read in zip(left_reads, right_reads, strict=False)
+        for left_read, right_read in zip(left_reads, right_reads, strict=True)
     ]
     paired.extend(
         ReadInput(right_read, left_read)
-        for left_read, right_read in zip(left_reads, right_reads, strict=False)
+        for left_read, right_read in zip(left_reads, right_reads, strict=True)
     )
     return paired
 

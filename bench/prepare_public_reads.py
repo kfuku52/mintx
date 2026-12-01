@@ -13,7 +13,10 @@ import os
 import sys
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
+from shutil import rmtree
 
 
 ENA_FIELDS = [
@@ -53,6 +56,7 @@ def main() -> int:
     )
     parser.add_argument("--force", action="store_true", help="overwrite existing subset FASTQ files")
     parser.add_argument("--dry-run", action="store_true", help="fetch metadata but do not download reads")
+    parser.add_argument("--atomic-generation", action="store_true", help="publish the complete subset via an immutable directory named in CURRENT")
     parser.add_argument("--timeout", type=int, default=60, help="network timeout in seconds")
     args = parser.parse_args()
 
@@ -73,40 +77,70 @@ def main() -> int:
     if len(urls) != 2:
         raise SystemExit(f"{args.accession}: expected two FASTQ URLs, found {len(urls)}")
 
-    left = outdir / "reads_1.fq.gz"
-    right = outdir / "reads_2.fq.gz"
-    meta_path = outdir / "metadata.json"
-    if args.dry_run:
-        pairs_written = 0
-        subset = {}
-    else:
-        if not args.force and (left.exists() or right.exists()):
-            raise SystemExit(f"{left} or {right} already exists; use --force to overwrite")
-        pairs_written = subset_paired_fastq(urls[0], urls[1], left, right, args.max_pairs, args.timeout)
-        subset = {
-            "left": str(left),
-            "right": str(right),
-            "left_sha256": sha256_file(left),
-            "right_sha256": sha256_file(right),
-            "left_bytes": left.stat().st_size,
-            "right_bytes": right.stat().st_size,
-        }
+    current = outdir / "CURRENT"
+    names = ("reads_1.fq.gz", "reads_2.fq.gz", "metadata.json")
+    if not args.force and not args.dry_run:
+        destinations = [current] if args.atomic_generation else [outdir / name for name in names[:2]]
+        if any(path.exists() for path in destinations):
+            raise SystemExit(f"subset already exists in {outdir}; use --force to overwrite")
 
-    report = {
-        "accession": args.accession,
-        "source": "ENA Portal API",
-        "api_url": api_url,
-        "retrieved_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "max_pairs": args.max_pairs,
-        "expected_scientific_name": args.expected_scientific_name,
-        "allow_species_mismatch": args.allow_species_mismatch,
-        "pairs_written": pairs_written,
-        "metadata": metadata,
-        "fastq_urls": urls,
-        "subset": subset,
-    }
-    meta_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    print(meta_path)
+    stage = Path(mkdtemp(prefix=".mintx-reads-", dir=outdir))
+    published_generation = False
+    try:
+        left, right, meta = (stage / name for name in names)
+        final = stage if args.atomic_generation else outdir
+        pairs = 0
+        subset = {}
+        if not args.dry_run:
+            pairs = subset_paired_fastq(urls[0], urls[1], left, right, args.max_pairs, args.timeout)
+            subset = {
+                "left": str(final / left.name),
+                "right": str(final / right.name),
+                "left_sha256": sha256_file(left),
+                "right_sha256": sha256_file(right),
+                "left_bytes": left.stat().st_size,
+                "right_bytes": right.stat().st_size,
+            }
+        report = {
+            "accession": args.accession,
+            "source": "ENA Portal API",
+            "api_url": api_url,
+            "retrieved_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "max_pairs": args.max_pairs,
+            "expected_scientific_name": args.expected_scientific_name,
+            "allow_species_mismatch": args.allow_species_mismatch,
+            "pairs_written": pairs,
+            "metadata": metadata,
+            "fastq_urls": urls,
+            "subset": subset,
+        }
+        meta.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        if args.dry_run:
+            existing = current.exists() or any((outdir / name).exists() for name in names)
+            destination = outdir / ("metadata.preview.json" if existing else meta.name)
+            os.replace(meta, destination)
+        elif args.atomic_generation:
+            with TemporaryDirectory(dir=outdir) as switch:
+                pointer = Path(switch) / "CURRENT"
+                pointer.write_text(stage.name + "\n")
+                published_generation = True
+                try:
+                    if args.force:
+                        os.replace(pointer, current)
+                    else:
+                        os.link(pointer, current)
+                except OSError:
+                    published_generation = False
+                    raise
+            destination = meta
+        else:
+            for name in names:
+                os.replace(stage / name, outdir / name)
+            destination = outdir / meta.name
+        print(destination)
+    finally:
+        if not published_generation:
+            rmtree(stage)
     return 0
 
 
@@ -180,67 +214,42 @@ def subset_paired_fastq(
     max_pairs: int,
     timeout: int,
 ) -> int:
-    left_tmp = left_out.with_suffix(left_out.suffix + ".part")
-    right_tmp = right_out.with_suffix(right_out.suffix + ".part")
     pairs = 0
-    try:
-        with open_remote_fastq(left_url, timeout) as left_in, open_remote_fastq(
-            right_url, timeout
-        ) as right_in, open_gzip_text_for_write(left_tmp) as left_handle, open_gzip_text_for_write(
-            right_tmp
-        ) as right_handle:
-            for _ in range(max_pairs):
-                left_record = read_fastq_record(left_in)
-                right_record = read_fastq_record(right_in)
-                if left_record is None and right_record is None:
-                    break
-                if left_record is None or right_record is None:
-                    raise RuntimeError("paired FASTQ streams ended at different positions")
-                if read_core_name(left_record[0]) != read_core_name(right_record[0]):
-                    raise RuntimeError(
-                        "paired FASTQ read names do not match: "
-                        f"{left_record[0].strip()} vs {right_record[0].strip()}"
-                    )
-                left_handle.writelines(left_record)
-                right_handle.writelines(right_record)
-                pairs += 1
-        os.replace(left_tmp, left_out)
-        os.replace(right_tmp, right_out)
-    except Exception:
-        left_tmp.unlink(missing_ok=True)
-        right_tmp.unlink(missing_ok=True)
-        raise
+    with open_remote_fastq(left_url, timeout) as left_in, open_remote_fastq(
+        right_url, timeout
+    ) as right_in, open_gzip_text_for_write(left_out) as left_handle, open_gzip_text_for_write(
+        right_out
+    ) as right_handle:
+        for _ in range(max_pairs):
+            left_record = read_fastq_record(left_in)
+            right_record = read_fastq_record(right_in)
+            if left_record is None and right_record is None:
+                break
+            if left_record is None or right_record is None:
+                raise RuntimeError("paired FASTQ streams ended at different positions")
+            if read_core_name(left_record[0]) != read_core_name(right_record[0]):
+                raise RuntimeError(
+                    "paired FASTQ read names do not match: "
+                    f"{left_record[0].strip()} vs {right_record[0].strip()}"
+                )
+            left_handle.writelines(left_record)
+            right_handle.writelines(right_record)
+            pairs += 1
     return pairs
 
 
+@contextmanager
 def open_remote_fastq(url: str, timeout: int):
-    response = urllib.request.urlopen(url, timeout=timeout)
-    gzip_handle = gzip.GzipFile(fileobj=response, mode="rb")
-    text_handle = io.TextIOWrapper(gzip_handle)
-    return ClosingStack(text_handle, gzip_handle, response)
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        with gzip.open(response, "rt") as text:
+            yield text
 
 
+@contextmanager
 def open_gzip_text_for_write(path: Path):
-    raw = path.open("wb")
-    gzip_handle = gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6, mtime=0)
-    text_handle = io.TextIOWrapper(gzip_handle)
-    return ClosingStack(text_handle, gzip_handle, raw)
-
-
-class ClosingStack:
-    def __init__(self, *handles):
-        self.handles = handles
-
-    def __enter__(self):
-        return self.handles[0]
-
-    def __exit__(self, exc_type, exc, tb):
-        for handle in self.handles:
-            try:
-                handle.close()
-            except Exception:
-                pass
-        return False
+    with path.open("wb") as raw, gzip.GzipFile(filename=path.name + ".part", fileobj=raw, mode="wb", compresslevel=6, mtime=0) as compressed:
+        with io.TextIOWrapper(compressed) as text:
+            yield text
 
 
 def read_fastq_record(handle) -> list[str] | None:

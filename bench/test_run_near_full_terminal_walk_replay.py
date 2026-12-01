@@ -16,6 +16,10 @@ SCRIPT = Path(__file__).with_name("run_near_full_terminal_walk_replay.py")
 
 
 class RunNearFullTerminalWalkReplayTest(unittest.TestCase):
+    def test_counts_repeated_kmers_and_ignores_ambiguous_windows(self) -> None:
+        from bench.run_near_full_terminal_walk_replay import fasta_kmer_counts
+        self.assertEqual(fasta_kmer_counts(["aaaanAAA"], 3), {"AAA": 3})
+
     def test_dry_run_writes_probe_materialize_and_eval_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

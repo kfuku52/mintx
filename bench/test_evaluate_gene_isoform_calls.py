@@ -102,7 +102,6 @@ class EvaluateGeneIsoformCallsTest(unittest.TestCase):
             truth = tmpdir / "truth.fa"
             assembly = tmpdir / "asm.fa"
             out = tmpdir / "metrics.tsv"
-            coverage = tmpdir / "coverage.tsv"
             truth.write_text(
                 ">g1_i1 gene_id=g1\nAAAACCCCGGGGTTTT\n"
                 ">g1_i2 gene_id=g1\nAAAACCCCGGGGAAAA\n"

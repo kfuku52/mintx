@@ -56,8 +56,8 @@ actual fresh:false JSON compiler artifactsとmanifest/source pathsを検査し�
 v12のraw 100k、raw 1M、補正＋gap 1Mも全8出力・非時間reportが一致した。
 native Linuxとadaptive/sparse・LOW guardの追加検証は未完了で、採用済みとは扱わない。
 
-- [24実行の検査済み集計](../work/sota-20261002/terminal-three-profile-measurement-summary-r1.json)
-- [100k実行記録](../work/sota-20261002/terminal-three-profile-100k-r1/execution.json)
-- [1M実行記録](../work/sota-20261002/terminal-three-profile-1m-r1/execution.json)
-- [単一read候補の動作検証](../work/sota-20261002/terminal-streaming-v12-verification-summary-r1.json)
+- [24実行の検査済み集計](historical_evidence.md#receipt-3fbbd797b792)
+- [100k実行記録](historical_evidence.md#receipt-d55f4f92c80e)
+- [1M実行記録](historical_evidence.md#receipt-646a12ae1273)
+- [単一read候補の動作検証](historical_evidence.md#receipt-fbc2c718c22c)
 - [全出力を保つv10の資源測定](sota_neutral_resources_2026-10-03.md)

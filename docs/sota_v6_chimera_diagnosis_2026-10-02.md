@@ -127,7 +127,7 @@ v6 の unsupported0 は35件。そのうち14件は low-k、2件は上記 single
 
 ## raw final-fragment評価へ渡すデータ
 
-全69件の [posthoc site入力](../work/sota-20261002/diagnostic/chimera-v6-69/raw_fragment_site_inputs.tsv) に
+全69件の [posthoc site入力](historical_evidence.md#receipt-e4451d386aa6) に
 候補ID、0-based final-vector index、canonical sequence SHA、長さ、joined uncertainty、
 primary k=27、flank=54、path長だけのmetadata、producerを保存した。
 reference由来siteは診断専用であり、production nomination / pruningへ渡さない。
@@ -147,12 +147,12 @@ positive独立fragment票へ入れない。局所node証明と全candidate証明
 
 ## 保存成果と再現
 
-[機械可読summary](../work/sota-20261002/diagnostic/chimera-v6-69/diagnosis_summary.json)、
-[146候補のTSV](../work/sota-20261002/diagnostic/chimera-v6-69/candidate_diagnosis.tsv)、
-[候補/PAF/graph詳細](../work/sota-20261002/diagnostic/chimera-v6-69/annotated_candidates.json)、
-[locus family関係](../work/sota-20261002/diagnostic/chimera-v6-69/genome_locus_family_relationships.json)、
-[input hashes](../work/sota-20261002/diagnostic/chimera-v6-69/provenance.json)、
-[source/graph helper hashes](../work/sota-20261002/diagnostic/chimera-v6-69/stage_graph_provenance.json) を保存した。
+[機械可読summary](historical_evidence.md#receipt-5a0c99314260)、
+[146候補のTSV](historical_evidence.md#receipt-aadddd79ebaa)、
+[候補/PAF/graph詳細](historical_evidence.md#receipt-5dd164097c76)、
+[locus family関係](historical_evidence.md#receipt-cef2a92654fe)、
+[input hashes](historical_evidence.md#receipt-6441d836889d)、
+[source/graph helper hashes](historical_evidence.md#receipt-7eaa020dac7a) を保存した。
 
 `analyse.py` は元のFASTA/TSV/PAFを照合する。`enrich_graph.py prepare`が exact seed patternsを作り、
 `rg -F -f graph_seed_patterns.txt`で固定GFAから該当S recordsを取得し、`enrich_graph.py`が

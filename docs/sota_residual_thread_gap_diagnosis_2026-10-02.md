@@ -150,18 +150,18 @@ Low-k の raw R2 は、そのまま thread した後に `reverse_threaded_read` 
 
 ## 再現 artifact
 
-結果は [summary JSON](../work/sota-20261002/thread-input-surface-probe/residual-v2/summary.json)、
-[全1,811 gap-view行](../work/sota-20261002/thread-input-surface-probe/residual-v2/residual-gaps.tsv)、
-[2回目counterfactual全1,000 read](../work/sota-20261002/thread-input-surface-probe/residual-v2/second-pass.tsv)、
-[source／binary／input／compiler SHAと全argv](../work/sota-20261002/thread-input-surface-probe/residual-v2/provenance.json)
+結果は [summary JSON](historical_evidence.md#receipt-524c222820e3)、
+[全1,811 gap-view行](historical_evidence.md#receipt-c3896edddbb8)、
+[2回目counterfactual全1,000 read](historical_evidence.md#receipt-1e412091877d)、
+[source／binary／input／compiler SHAと全argv](historical_evidence.md#receipt-feb99a0a7982)
 に保存した。Frozen source の unchanged prefix を assert し、診断 API は work copy に
 append する。production や元 replay artifact を編集しない。
 
-[再現 script](../work/sota-20261002/thread-input-surface-probe/residual_run.py)
+[再現 script](historical_evidence.md#receipt-ea5093476596)
 は fresh output directory を引数に取り、FASTQ 引数を受け取らない。5 bounded graph
 fixtures（置換、cluster、indel/cooptimal、positive bubble、epsilon diamond/cycle、
 limit/revisit）と3 correction／k23 orientation fixtures が全て成功した。
-ログは [graph fixtures](../work/sota-20261002/thread-input-surface-probe/residual-v2/residual-core-tests.log)
-と [correction／orientation fixtures](../work/sota-20261002/thread-input-surface-probe/residual-v2/residual-fixtures.log)。
+ログは [graph fixtures](historical_evidence.md#receipt-44f54e666c8a)
+と [correction／orientation fixtures](historical_evidence.md#receipt-1a1063e754b0)。
 全FA品質、FR/PCR independence、full-read certificate、resource改善はこの標本診断の
 検証対象に含まない。

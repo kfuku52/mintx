@@ -203,14 +203,7 @@ counts positive-margin candidates whose overlap is pinned to the minimum anchor,
 so recursive terminal walks can stop before a thin-anchor extension replaces a
 previous precision-safe terminal record.
 
-Swiss-Prot DB cache writes follow the same coordination principle as the
-amalgkit shared BUSCO download path: check cache before locking, acquire an
-exclusive lock in a shared `locks/` directory, recheck after the lock, download
-to a process-unique temp file, validate gzip content, then atomically publish
-the final FASTA and manifest. Stale locks are recovered by lock age and same-host
-PID liveness, symlink lock paths are rejected, and concurrent stale-lock
-cleanup treats an already-removed lock as a harmless race before retrying
-acquisition.
+Swiss-Prot cache writers use a persistent file in `locks/` and release its OS lock by closing the handle. On cache reuse MinTx checks the saved gzip-validation stamp against file metadata. It rechecks under the lock before downloading or validating an existing file through EOF. Downloads and DIAMOND indexes are built in private staging directories before publication. Drain older MinTx writers before migration. A leftover legacy `.lock` file requires the operator to confirm that its owner has finished before removing it. The new `.flock` inode stays in place across runs.
 
 Implementation detail: when `--path-graph-fill-reciprocal-best` is enabled, graph-fill candidates are ranked and filtered in a local buffer before being appended to the bridge-supported candidate list. This preserves the same tie-breaking and emitted FASTA as the earlier retain-after-append implementation while avoiding temporary pollution of the retained candidate list.
 

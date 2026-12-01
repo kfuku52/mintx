@@ -56,7 +56,7 @@ def main() -> int:
     datasets = {"headline": headline, "comparison": rows}
     sqlite_path = args.out.parent / "report_sources.sqlite"
     write_sqlite(sqlite_path, datasets)
-    sources = build_sources(root, sqlite_path, generated_at)
+    sources = build_sources(sqlite_path, generated_at)
     manifest = {
         "version": 1,
         "surface": "report",
@@ -86,8 +86,7 @@ def main() -> int:
     return 0
 
 
-def build_sources(root: Path, sqlite_path: Path, generated_at: str) -> list[dict[str, object]]:
-    rel = root.relative_to(Path.cwd()) if root.is_relative_to(Path.cwd()) else root.name
+def build_sources(sqlite_path: Path, generated_at: str) -> list[dict[str, object]]:
     sqlite_rel = (
         sqlite_path.resolve().relative_to(Path.cwd())
         if sqlite_path.resolve().is_relative_to(Path.cwd())

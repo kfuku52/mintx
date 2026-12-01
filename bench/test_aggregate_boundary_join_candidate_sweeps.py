@@ -1007,10 +1007,6 @@ def recommendation_row(
     kept_truth_supported_consolidating_count = int(
         kept_truth_supported_consolidating
     )
-    truth_uncontained_consolidating_count = int(truth_uncontained_consolidating)
-    kept_truth_uncontained_consolidating_count = int(
-        kept_truth_uncontained_consolidating
-    )
     non_existing_container_count = int(non_existing_container)
     kept_non_existing_container_count = int(kept_non_existing_container)
     truth_supported_non_existing_container_count = int(

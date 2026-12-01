@@ -1,3 +1,5 @@
+pub mod paths;
+
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};

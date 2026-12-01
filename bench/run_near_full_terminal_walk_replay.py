@@ -2347,23 +2347,16 @@ def read_kmer_counts(paths: list[Path], k: int) -> Counter[str]:
     counts: Counter[str] = Counter()
     for path in paths:
         for sequence in fastq_sequences(path):
-            add_sequence_kmers(counts, sequence, k)
-            add_sequence_kmers(counts, reverse_complement(sequence), k)
+            counts.update(sequence_kmers(sequence, k))
+            counts.update(sequence_kmers(reverse_complement(sequence), k))
     return counts
 
 
 def fasta_kmer_counts(sequences, k: int) -> Counter[str]:
     counts: Counter[str] = Counter()
     for sequence in sequences:
-        add_sequence_kmers(counts, sequence, k)
+        counts.update(sequence_kmers(sequence, k))
     return counts
-
-
-def add_sequence_kmers(counts: Counter[str], sequence: str, k: int) -> None:
-    if k <= 0:
-        return
-    sequence = sequence.upper()
-    counts.update(sequence_kmers(sequence, k))
 
 
 def sequence_kmers(sequence: str, k: int) -> list[str]:
@@ -2390,7 +2383,7 @@ def fastq_sequences(path: Path):
 
 
 def read_pair_sequences(left_path: Path, right_path: Path):
-    for left, right in zip(fastq_sequences(left_path), fastq_sequences(right_path)):
+    for left, right in zip(fastq_sequences(left_path), fastq_sequences(right_path), strict=True):
         yield left, right
 
 
@@ -6000,8 +5993,8 @@ def mixed_gap_evidence_row(
     read_pairs: list[tuple[str, str]],
     k: int,
 ) -> dict[str, str]:
-    left_kmers = sequence_kmers(left_seq, k)
-    right_kmers = sequence_kmers(right_seq, k)
+    left_kmers = set(sequence_kmers(left_seq, k))
+    right_kmers = set(sequence_kmers(right_seq, k))
     single_support, pair_support = read_pair_kmer_link_support(
         read_pairs,
         left_kmers,
@@ -6082,16 +6075,6 @@ def terminal_gap_right_kmer(sequence: str, k: int) -> str:
         return ""
     kmer = sequence[:k]
     return kmer if set(kmer) <= {"A", "C", "G", "T"} else ""
-
-
-def sequence_kmers(sequence: str, k: int) -> set[str]:
-    if k <= 0 or len(sequence) < k:
-        return set()
-    return {
-        sequence[i : i + k]
-        for i in range(len(sequence) - k + 1)
-        if set(sequence[i : i + k]) <= {"A", "C", "G", "T"}
-    }
 
 
 def read_sequence_has_kmer(sequence: str, kmers: set[str], k: int) -> bool:
@@ -7595,12 +7578,6 @@ def float_or_zero(value: str) -> float:
     if value == "":
         return 0.0
     return float(value)
-
-
-def oriented_named_reads(left_path: Path, right_path: Path):
-    return oriented_named_reads_from_pairs(
-        list(read_pair_sequences(left_path, right_path))
-    )
 
 
 def oriented_named_reads_from_pairs(read_pairs: list[tuple[str, str]]):

@@ -7,7 +7,7 @@ environment; the tests use only the standard library and local bench modules.
 cargo fmt --all -- --check
 cargo test --locked --workspace --all-targets
 cargo build --locked --release
-python -m compileall -q bench
+python -m compileall -q bench scripts
 python -m unittest discover -s bench -p 'test_*.py'
 ```
 
@@ -41,8 +41,8 @@ cargo test --locked -p mintx-infer
 ```
 
 Rust CI runs `--workspace --all-targets`, including library and utility-binary
-tests. Without `--workspace`, Cargo tests only the root package here and misses
-194 crate tests.
+tests. Without `--workspace`, Cargo tests only the root package here and skips the other
+workspace members.
 
 ## CI cadence and cache
 

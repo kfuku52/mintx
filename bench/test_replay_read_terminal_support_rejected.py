@@ -887,7 +887,6 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
-            rejected = root / "rejected.tsv"
 
             subprocess.run(
                 [

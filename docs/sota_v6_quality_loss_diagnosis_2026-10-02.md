@@ -59,7 +59,7 @@ accepted low-k rescue、adaptive-high採用、stitch生成はいずれもpathを
 unsupported=0を必要とするlow-k admissionも通らない。active-region applyはfalse、
 adaptive-highは0で、low-k exact duplicateはprimary候補を置き換えない。
 raw terminal completionでprimary seedの配列は変わり得るため、最初のdrop stageは
-未確定のままである。[producer根拠JSON](../work/sota-20261002/v6-remaining-loss-producer-diagnosis.json)
+未確定のままである。[producer根拠JSON](historical_evidence.md#receipt-ee2c93028ef4)
 に3 confidence行、凍結sourceのpath clear/保存箇所、input SHAを残した。
 
 ただし`all-tier`はinferのEM/prune、低k rescue、末端extension、stitchの後に保存される。

@@ -271,7 +271,7 @@ job固有OOM増分0も確認した。長いphase・物理的FR支持・全候補
 キメラ判定は69→68、proper-pair rateは0.858482→0.858505。元productionから発現7 gain / 3 lossで、
 rnaSPAdesとの差は144件。単独採用・SOTAは未達。評価条件の署名はuniformと同一で、
 assembly SHAと新出力先は別に固定した。43件の小さい証拠と6対照のgain/lossを独立照合した。
-[品質の独立検証](../work/qnap-migration-20261003/beam-quality-proofs/root-final-verification-r1.json)と、
+[品質の独立検証](historical_evidence.md#receipt-0b3edd2fbde7)と、
 全8出力×2、Class archive、14 PAF、7キメラ表をQNAPの`runs/beam-phase-full1m-x86-r1`へ保存した。
 171 regular files、721,226,120 B、12 receipts込み183 regular files。全SHA・mode・H・
 source前後一致・同NAS rename inode・readback・fsyncが通過し、新25 directoriesは0700。
@@ -301,7 +301,7 @@ Rootの現在のsource・旧raw25 entries・control45 entries・Python・両file
 1 supervisorから1 childを開始し、10 copiesと2 fresh GET、全12 files、19,393,929,113 Bの確定を完了した。
 実terminalはrc0。全145 sourceguard、旧134依存のアクセス時刻を含む全metadata、旧raw25 entries・
 control45 entries・固定116 controlsの保持、最終20 pathsと新7 directoriesの0700を独立照合した。
-[取得完了の独立closure](../work/qnap-migration-20261003/holdout-input-proofs/acquisition-r3-preparation-v2/actual-complete-r1/root-completion-closure-r1.json)
+[取得完了の独立closure](historical_evidence.md#receipt-769af3e1a2f7)
 は生raw/partial再読取0。前回MD5不一致だったR1も新規取得では公開期待値に一致したが、前回の原因は未確定。
 この段階はinput acquisitionのみで、QC・reference/index/alignment・assemblyは未実行。
 取得完了の証拠に対応する別の固定契約を照合してから、全readのQCへ進む。
@@ -318,7 +318,7 @@ atime観測扱いにする。原CRC・mate・read長・sample検査は変更し�
 同じwrapper bytes・末尾3引数・資源条件を保持し、script名だけ「/dev/stdin」に直した別Root callerを
 独立レビューした。失敗記録と既存実契約を保持し、別execution-r2から6 jobsをserial afterokで投入した。
 全jobsは8CPU・7GiB・swap0・8時間。
-[初期の開始観測](../work/qnap-migration-20261003/holdout-input-proofs/input-qc-r3-preparation-v2b/root-live-initial-r1.json)
+[初期の開始観測](historical_evidence.md#receipt-bf4636d8b1ea)
 はAudrey UTC 2026-10-03 15:40:43。41690の実QC child開始を確認し、成功QCはまだ0。
 
 | 試料 | Job | 初期観測 |
@@ -331,7 +331,7 @@ atime観測扱いにする。原CRC・mate・read長・sample検査は変更し�
 | SRR31588239 | 41695 | PENDING、41694成功待ち |
 
 この初期観測では全panel CRC/mate/read長、strandedness、reference/index/alignment、assembly・品質評価とpanel凍結は未完了だった。
-6 jobsには[容量を制限した終了記録](../work/qnap-migration-20261003/holdout-input-proofs/terminal-observer-preparation-v1/root-observer-health-r1.json)
+6 jobsには[容量を制限した終了記録](historical_evidence.md#receipt-1bc99c6244f7)
 を開始した。各256KiB、合計1.5MiB、30秒間隔、最大48時間で、資源・raw・job変更は行わない。
 再開時は`runtime/qc-terminal-observer-v1/job-<ID>/terminal-or-unknown.json`と、各outerの
 `runtime/holdout-input-qc-outer-v1/<RUN>/r1/`を確認する。UNKNOWNは成功と扱わず、
@@ -358,7 +358,7 @@ NASを含むcompressed raw31,960,128,503 B、QC・参照・metadata込み57,738,
 旧r2向け契約は入力失敗により実行不可。別r3 adapterの追加32 tiny検証と独立レビュー後、
 残9 objects、13,263,921,514 Bの1回のコピー・MD5・SHA・readbackが完了した。
 NFS親directoryのatime検査で停止したrc1・失敗prefix・9 receiptsを保持し、
-[別の確定処理](../work/qnap-migration-20261003/holdout-input-proofs/remaining9-NAS-r3-preparation-v1/actual-finalization-r1/root-completion-closure.json)
+[別の確定処理](historical_evidence.md#receipt-4bb6055fb74e)
 で既存NAS3と合わせた全12 objects、19,393,929,113 Bの保存対応表を確定した。追加raw読取・コピーは0。
 NFSのO_NOATIMEでの自己作成後のatime更新は別実験で確認したが、初回fstat/cache遷移全体の再現ではない。
 観測扱いはinputs親と新r3 receipts・確定記録のatimeに限り、残12項目・SHA・内容及び旧working/raw/NAS3の
@@ -394,7 +394,7 @@ prior16再利用・source54/親45/入力前後一致・実terminalを独立照�
 nearest6〜64の有限範囲だけの計数で、全long contextsや物理FR認証の完了ではない。
 元f32の全候補poolは未確認で、順位比較・assembly・品質評価は0。
 丸めたGFA coverageを順位比較の代用にはしない。
-次の[索引設計と開始条件](../work/qnap-migration-20261003/long-class-preflight-proofs/native-index-shadow-plan-v1/PLAN.md)
+次の[索引設計と開始条件](historical_evidence.md#receipt-32f2b522cfbd)
 は5ファイルに固定した。u64最終scoreとf32候補選別を区別し、実native全poolの同一性を要求する。
 粗いquery上界518,246,400は500M枠を超えるため、実行可能性は未証明。実索引・shadow・品質実行は0。
 隣接2塩基補正の隔離案も、32 toys/guardsと保存済み1,000 readsの1回のprobeを完了した。

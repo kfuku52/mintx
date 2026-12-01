@@ -151,9 +151,9 @@ def read_fasta_records(path: Path) -> Iterator[tuple[str, str, str]]:
 
 
 def parse_direct_k(header: str) -> set[int]:
-    for field in header.split():
-        if field.startswith("direct_k="):
-            value = field.split("=", 1)[1]
+    for token in header.split():
+        if token.startswith("direct_k="):
+            value = token.split("=", 1)[1]
             return {int(part) for part in value.split(",") if part}
     return set()
 

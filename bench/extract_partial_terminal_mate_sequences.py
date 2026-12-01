@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
-from collections import defaultdict
 from pathlib import Path
 
 
@@ -131,7 +130,7 @@ def collect_mate_candidates(
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     by_sequence: dict[str, dict[str, object]] = {}
-    read_pairs = list(zip(left_reads, right_reads))
+    read_pairs = list(zip(left_reads, right_reads, strict=True))
     for (_label, _gene, _side, boundary_kmer), group in groups.items():
         if not boundary_kmer:
             continue

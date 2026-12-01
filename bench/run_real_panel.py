@@ -3052,7 +3052,7 @@ def main() -> int:
                             "compare_variant": variant.label,
                             "reference_dir": str(ref_dir),
                             "sim_prefix": str(sim_prefix),
-                            "truth": str(sim_prefix.with_suffix(".transcripts.fa")),
+                            "truth": str(sim_prefix.with_name(sim_prefix.name + ".transcripts.fa")),
                             "left": str(sim_prefix.with_name(sim_prefix.name + "_1.fq")),
                             "right": str(sim_prefix.with_name(sim_prefix.name + "_2.fq")),
                             "compare_dir": str(compare_dir),
@@ -4548,7 +4548,7 @@ def build_compare_cmd(
         "--right",
         str(right),
         "--truth",
-        str(sim_prefix.with_suffix(".transcripts.fa")),
+        str(sim_prefix.with_name(sim_prefix.name + ".transcripts.fa")),
         "--outdir",
         str(compare_dir),
         "--tools",
@@ -5168,7 +5168,7 @@ def ensure_compare_inputs(sim_prefix: Path) -> None:
         for path in [
             sim_prefix.with_name(sim_prefix.name + "_1.fq"),
             sim_prefix.with_name(sim_prefix.name + "_2.fq"),
-            sim_prefix.with_suffix(".transcripts.fa"),
+            sim_prefix.with_name(sim_prefix.name + ".transcripts.fa"),
         ]
         if not path.exists()
     ]

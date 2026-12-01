@@ -110,16 +110,16 @@ certificateを保持し、opt-in primary short evidenceだけに同一count mode
 
 ## Artifactと検証
 
-- [原因JSON](../work/sota-20261002/v6-support-pair-diagnosis.json)
-  / [4 physical records TSV](../work/sota-20261002/v6-support-pair-diagnosis.pairs.tsv):
+- [原因JSON](historical_evidence.md#receipt-a986cd7a189b)
+  / [4 physical records TSV](historical_evidence.md#receipt-3861e0d52604):
   class支持の再集計、coordinates/literal差、hypothesis分類、最終filter、counterfactual。
-- [一度のscan execution](../work/sota-20261002/v6-support-trace/runs/20261002T125112Z-c6399c5a23/execution.json):
+- [一度のscan execution](historical_evidence.md#receipt-b1e1c2d4a82f):
   frozen source/input/observer/binary SHA、native aarch64-apple-darwin、argv、exit0、全trace SHA。
-- [Pair fixture](../work/sota-20261002/v6-support-trace/pair-123427-counterfactual.json):
+- [Pair fixture](historical_evidence.md#receipt-b26855106cc0):
   raw R1/R2 seq/qual、unique hit coordinates、old/new threadsとdecision。診断専用。
-- [同一model counterfactual](../work/sota-20261002/thread-input-surface-probe/targeted-result.json):
+- [同一model counterfactual](historical_evidence.md#receipt-a6db21532660):
   model/graph/helper SHA、argv、R1/R2別raw/corrected result、surfaceの限界。
-- [再集計helper](../work/sota-20261002/summarize_v6_support_trace.py):
+- [再集計helper](historical_evidence.md#receipt-a74df0ece7b8):
   `python3 work/sota-20261002/summarize_v6_support_trace.py --execution work/sota-20261002/v6-support-trace/runs/20261002T125112Z-c6399c5a23/execution.json`。
   保存小artifactだけを読む。追加raw scan/graph reloadなし。
 

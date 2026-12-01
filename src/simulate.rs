@@ -7,12 +7,17 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
 
 use crate::dna;
+use mintx_io::paths::{append_suffix, validate_paths};
 
-#[derive(Args, Debug)]
+#[derive(Args, Debug, Clone)]
 pub struct SimulateArgs {
     /// Output prefix. Creates <prefix>.transcripts.fa, <prefix>_1.fq, and <prefix>_2.fq.
     #[arg(short = 'o', long)]
     pub out_prefix: PathBuf,
+
+    /// Publish all three files together via a <prefix>.current generation pointer.
+    #[arg(long)]
+    pub atomic_generation: bool,
 
     /// Number of synthetic transcripts.
     #[arg(long, default_value_t = 64)]
@@ -137,12 +142,6 @@ struct Transcript {
 }
 
 pub fn run(args: SimulateArgs) -> Result<()> {
-    if args.len_min > args.len_max {
-        bail!("--len-min must be <= --len-max");
-    }
-    if args.exon_len_min > args.exon_len_max {
-        bail!("--exon-len-min must be <= --exon-len-max");
-    }
     if args.read_len == 0 || args.frag_mean < args.read_len {
         bail!("--frag-mean must be >= --read-len > 0");
     }
@@ -155,29 +154,101 @@ pub fn run(args: SimulateArgs) -> Result<()> {
     if !args.degradation_strength.is_finite() || args.degradation_strength < 0.0 {
         bail!("--degradation-strength must be finite and >= 0");
     }
-    if args.transcripts == 0 {
-        bail!("--transcripts must be greater than zero");
-    }
-    if args.genes == 0 {
-        bail!("--genes must be greater than zero");
-    }
-    if args.isoforms_per_gene == 0 {
-        bail!("--isoforms-per-gene must be greater than zero");
-    }
-    if args.exons_per_gene < 3 {
-        bail!("--exons-per-gene must be at least 3 for --model isoform");
+    if args.transcript_fasta.is_none() {
+        match args.model {
+            SimModel::Random => {
+                if args.transcripts == 0 || args.len_min > args.len_max {
+                    bail!(
+                        "random model requires positive --transcripts and --len-min <= --len-max"
+                    );
+                }
+            }
+            SimModel::Isoform => {
+                if args.genes == 0
+                    || args.isoforms_per_gene == 0
+                    || args.exons_per_gene < 3
+                    || args.exon_len_min > args.exon_len_max
+                {
+                    bail!("isoform model requires positive gene and isoform counts, at least three exons and --exon-len-min <= --exon-len-max");
+                }
+            }
+        }
     }
 
+    let truth = append_suffix(&args.out_prefix, ".transcripts.fa");
+    let left = append_suffix(&args.out_prefix, "_1.fq");
+    let right = append_suffix(&args.out_prefix, "_2.fq");
+    let pointer = append_suffix(&args.out_prefix, ".current");
+    validate_paths(
+        &[
+            ("transcript FASTA", args.transcript_fasta.as_deref()),
+            ("gene map", args.gene_map.as_deref()),
+            ("expression TSV", args.expression_tsv.as_deref()),
+        ],
+        &[
+            (
+                "truth FASTA",
+                (!args.atomic_generation).then_some(truth.as_path()),
+            ),
+            (
+                "left reads",
+                (!args.atomic_generation).then_some(left.as_path()),
+            ),
+            (
+                "right reads",
+                (!args.atomic_generation).then_some(right.as_path()),
+            ),
+            (
+                "generation pointer",
+                args.atomic_generation.then_some(pointer.as_path()),
+            ),
+        ],
+        None,
+    )?;
     let mut rng = XorShift64::new(args.seed);
     let transcripts = make_transcripts(&args, &mut rng)?;
     let expression_weights = make_expression_weights(&args, &transcripts, &mut rng)?;
-    let fragment_counts = write_reads(&args, &transcripts, &expression_weights, &mut rng)?;
+    let parent = truth
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let staging = tempfile::Builder::new()
+        .prefix(".mintx-sim-")
+        .tempdir_in(parent)?;
+    let staged = |p: &Path| {
+        staging
+            .path()
+            .join(p.file_name().expect("suffixed filename"))
+    };
+    let fragment_counts = write_reads(
+        &args,
+        &transcripts,
+        &expression_weights,
+        &mut rng,
+        &staged(&left),
+        &staged(&right),
+    )?;
     write_transcripts(
-        &args.out_prefix,
+        &staged(&truth),
         &transcripts,
         &expression_weights,
         &fragment_counts,
     )?;
+    if args.atomic_generation {
+        let mut current = tempfile::NamedTempFile::new_in(parent)?;
+        writeln!(
+            current,
+            "{}",
+            staging.path().file_name().unwrap().to_string_lossy()
+        )?;
+        current.persist(&pointer)?;
+        let _published = staging.keep();
+    } else {
+        for destination in [&truth, &left, &right] {
+            std::fs::rename(staged(destination), destination)
+                .with_context(|| format!("failed to publish {}", destination.display()))?;
+        }
+    }
 
     eprintln!(
         "mintx simulate: transcripts={} fragments={} read_len={}",
@@ -189,15 +260,15 @@ pub fn run(args: SimulateArgs) -> Result<()> {
 }
 
 fn make_transcripts(args: &SimulateArgs, rng: &mut XorShift64) -> Result<Vec<Transcript>> {
-    if let Some(path) = &args.transcript_fasta {
-        let mut transcripts = read_transcript_fasta(path)?;
-        apply_gene_map(&mut transcripts, args.gene_map.as_deref())?;
-        return Ok(transcripts);
-    }
-    Ok(match args.model {
-        SimModel::Random => make_random_transcripts(args, rng),
-        SimModel::Isoform => make_isoform_transcripts(args, rng),
-    })
+    let mut transcripts = match &args.transcript_fasta {
+        Some(path) => read_transcript_fasta(path)?,
+        None => match args.model {
+            SimModel::Random => make_random_transcripts(args, rng),
+            SimModel::Isoform => make_isoform_transcripts(args, rng),
+        },
+    };
+    apply_gene_map(&mut transcripts, args.gene_map.as_deref())?;
+    Ok(transcripts)
 }
 
 fn make_random_transcripts(args: &SimulateArgs, rng: &mut XorShift64) -> Vec<Transcript> {
@@ -287,7 +358,8 @@ fn read_transcript_fasta(path: &Path) -> Result<Vec<Transcript>> {
         if current_name.is_none() {
             bail!("FASTA sequence before first header in {}", path.display());
         }
-        append_normalized_sequence(trimmed.as_bytes(), &mut current_seq);
+        append_normalized_sequence(trimmed.as_bytes(), &mut current_seq)
+            .with_context(|| format!("invalid transcript sequence in {}", path.display()))?;
     }
     finish_fasta_record(
         &mut transcripts,
@@ -331,17 +403,19 @@ fn first_token(text: &str) -> &str {
     text.split_whitespace().next().unwrap_or(text)
 }
 
-fn append_normalized_sequence(raw: &[u8], seq: &mut Vec<u8>) {
-    for &base in raw {
+fn append_normalized_sequence(raw: &[u8], seq: &mut Vec<u8>) -> Result<()> {
+    for base in raw.iter().map(u8::to_ascii_uppercase) {
         match base {
-            b'A' | b'a' => seq.push(b'A'),
-            b'C' | b'c' => seq.push(b'C'),
-            b'G' | b'g' => seq.push(b'G'),
-            b'T' | b't' | b'U' | b'u' => seq.push(b'T'),
-            b'N' | b'n' => seq.push(b'N'),
-            _ => {}
+            b'A' | b'C' | b'G' | b'T' => seq.push(base),
+            b'U' => seq.push(b'T'),
+            b'N' | b'R' | b'Y' | b'S' | b'W' | b'K' | b'M' | b'B' | b'D' | b'H' | b'V' => {
+                seq.push(b'N')
+            }
+            b' ' | b'\t' => {}
+            _ => bail!("invalid nucleotide byte {base}"),
         }
     }
+    Ok(())
 }
 
 fn metadata_value(header: &str, keys: &[&str]) -> Option<String> {
@@ -528,27 +602,30 @@ fn shuffle(values: &mut [usize], rng: &mut XorShift64) {
 }
 
 fn expression_fractions(weights: &[f64]) -> Vec<f64> {
-    let total = weights.iter().copied().sum::<f64>();
-    if total <= f64::EPSILON {
+    let max = weights.iter().copied().fold(0.0, f64::max);
+    if max == 0.0 {
         return vec![0.0; weights.len()];
     }
-    weights.iter().map(|weight| weight / total).collect()
+    let total: f64 = weights.iter().map(|weight| weight / max).sum();
+    weights
+        .iter()
+        .map(|weight| (weight / max) / total)
+        .collect()
 }
 
 fn write_transcripts(
-    prefix: &Path,
+    path: &Path,
     transcripts: &[Transcript],
     weights: &[f64],
     fragment_counts: &[usize],
 ) -> Result<()> {
-    let path = prefix.with_extension("transcripts.fa");
     let file =
-        File::create(&path).with_context(|| format!("failed to create {}", path.display()))?;
+        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     let mut writer = BufWriter::new(file);
     let fractions = expression_fractions(weights);
     let observed_fragments = fragment_counts.iter().copied().sum::<usize>();
     for (idx, transcript) in transcripts.iter().enumerate() {
-        let fragment_count = fragment_counts.get(idx).copied().unwrap_or(0);
+        let fragment_count = fragment_counts[idx];
         let fragment_fraction = if observed_fragments == 0 {
             0.0
         } else {
@@ -559,8 +636,8 @@ fn write_transcripts(
             ">{} len={} expression_weight={:.6} expression_fraction={:.8} fragment_count={} fragment_fraction={:.8} gene_id={} copy_group={} {}",
             transcript.name,
             transcript.seq.len(),
-            weights.get(idx).copied().unwrap_or(0.0),
-            fractions.get(idx).copied().unwrap_or(0.0),
+            weights[idx],
+            fractions[idx],
             fragment_count,
             fragment_fraction,
             transcript.gene_id.as_deref().unwrap_or("."),
@@ -572,6 +649,7 @@ fn write_transcripts(
             writer.write_all(b"\n")?;
         }
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -580,49 +658,40 @@ fn write_reads(
     transcripts: &[Transcript],
     expression_weights: &[f64],
     rng: &mut XorShift64,
+    left_path: &Path,
+    right_path: &Path,
 ) -> Result<Vec<usize>> {
-    let left_path = args.out_prefix.with_extension("").with_file_name(format!(
-        "{}_1.fq",
-        args.out_prefix
-            .file_name()
-            .and_then(|x| x.to_str())
-            .unwrap_or("sim")
-    ));
-    let right_path = args.out_prefix.with_extension("").with_file_name(format!(
-        "{}_2.fq",
-        args.out_prefix
-            .file_name()
-            .and_then(|x| x.to_str())
-            .unwrap_or("sim")
-    ));
+    let mut cumulative: Vec<_> = transcripts
+        .iter()
+        .zip(expression_weights)
+        .enumerate()
+        .filter(|(_, (tx, weight))| tx.seq.len() >= args.frag_mean && **weight > 0.0)
+        .map(|(idx, (_, &weight))| (idx, weight))
+        .collect();
+    if cumulative.is_empty() {
+        bail!("no positive-weight transcript is long enough for the requested fragment length");
+    }
+    let max_weight = cumulative.iter().map(|&(_, w)| w).fold(0.0, f64::max);
+    let mut total = 0.0;
+    for (_, weight) in &mut cumulative {
+        total += *weight / max_weight;
+        *weight = total;
+    }
+
     let mut left = BufWriter::new(
-        File::create(&left_path)
+        File::create(left_path)
             .with_context(|| format!("failed to create {}", left_path.display()))?,
     );
     let mut right = BufWriter::new(
-        File::create(&right_path)
+        File::create(right_path)
             .with_context(|| format!("failed to create {}", right_path.display()))?,
     );
 
-    let min_fragment_len = args.frag_mean.max(args.read_len);
-    let sample_weights = transcripts
-        .iter()
-        .zip(expression_weights.iter().copied())
-        .map(|(transcript, weight)| {
-            if transcript.seq.len() < min_fragment_len {
-                0.0
-            } else {
-                weight.max(0.0)
-            }
-        })
-        .collect::<Vec<_>>();
-    if sample_weights.iter().all(|weight| *weight <= f64::EPSILON) {
-        bail!("no transcript is long enough for the requested read/fragment length");
-    }
-
     let mut fragment_counts = vec![0_usize; transcripts.len()];
     for frag_id in 0..args.fragments {
-        let tx_id = sample_weighted_index(&sample_weights, rng);
+        let target = rng.f64() * total;
+        let pos = cumulative.partition_point(|&(_, end)| end < target);
+        let tx_id = cumulative[pos].0;
         fragment_counts[tx_id] += 1;
         let tx = &transcripts[tx_id].seq;
         let jitter = rng.usize_in(0, args.read_len);
@@ -644,6 +713,8 @@ fn write_reads(
         write_fastq(&mut right, frag_id, "/2", &r2)?;
     }
 
+    left.flush()?;
+    right.flush()?;
     Ok(fragment_counts)
 }
 
@@ -668,21 +739,6 @@ fn sample_fragment_start(
         PositionalBias::Exponential3prime => ((1.0 + u * (strength.exp() - 1.0)).ln()) / strength,
     };
     ((x.clamp(0.0, 1.0) * max_start as f64).round() as usize).min(max_start)
-}
-
-fn sample_weighted_index(weights: &[f64], rng: &mut XorShift64) -> usize {
-    let total = weights.iter().copied().sum::<f64>();
-    if total <= f64::EPSILON {
-        return 0;
-    }
-    let mut target = rng.f64() * total;
-    for (idx, weight) in weights.iter().enumerate() {
-        target -= *weight;
-        if target <= 0.0 {
-            return idx;
-        }
-    }
-    weights.len().saturating_sub(1)
 }
 
 fn mutate(seq: &mut [u8], error_rate: f64, rng: &mut XorShift64) {
@@ -757,6 +813,7 @@ mod tests {
     #[test]
     fn isoform_model_generates_expected_transcript_count() {
         let args = SimulateArgs {
+            atomic_generation: false,
             out_prefix: PathBuf::from("unused"),
             transcripts: 1,
             transcript_fasta: None,
@@ -796,7 +853,7 @@ mod tests {
         let fasta = temp_dir.join("tx.fa");
         let gene_map = temp_dir.join("genes.tsv");
         let expression = temp_dir.join("expr.tsv");
-        std::fs::write(&fasta, b">tx1 gene_id=old\nAACGUU\n>tx2\nNNNACG\n").unwrap();
+        std::fs::write(&fasta, b">tx1 gene_id=old\nAARCGUU\n>tx2\nNNNACG\n").unwrap();
         std::fs::write(
             &gene_map,
             b"transcript_id gene_id copy_group\ntx1 geneA dupA\ntx2 geneA dupA\n",
@@ -805,6 +862,7 @@ mod tests {
         std::fs::write(&expression, b"id weight\ngeneA 4.0\ntx2 9.0\n").unwrap();
 
         let args = SimulateArgs {
+            atomic_generation: false,
             out_prefix: temp_dir.join("out"),
             transcripts: 1,
             transcript_fasta: Some(fasta),
@@ -833,7 +891,7 @@ mod tests {
         let weights = make_expression_weights(&args, &transcripts, &mut rng).unwrap();
 
         assert_eq!(transcripts.len(), 2);
-        assert_eq!(transcripts[0].seq, b"AACGTT");
+        assert_eq!(transcripts[0].seq, b"AANCGTT");
         assert_eq!(transcripts[0].gene_id.as_deref(), Some("geneA"));
         assert_eq!(transcripts[1].copy_group.as_deref(), Some("dupA"));
         assert_eq!(weights, vec![4.0, 9.0]);
@@ -856,12 +914,15 @@ mod tests {
         )
         .unwrap();
 
-        let args = SimulateArgs {
-            out_prefix: temp_dir.join("out"),
+        let expression = temp_dir.join("weights.tsv");
+        std::fs::write(&expression, "tx1 0\ntx2 1e-320\n").unwrap();
+        let mut args = SimulateArgs {
+            atomic_generation: false,
+            out_prefix: temp_dir.join("out.1"),
             transcripts: 1,
             transcript_fasta: Some(fasta),
             gene_map: None,
-            expression_tsv: None,
+            expression_tsv: Some(expression),
             model: SimModel::Random,
             genes: 1,
             isoforms_per_gene: 1,
@@ -880,9 +941,15 @@ mod tests {
             error_rate: 0.0,
             seed: 19,
         };
+        let left = temp_dir.join("out.1_1.fq");
+        std::fs::write(&left, "previous reads").unwrap();
+        args.frag_mean = 500;
+        assert!(run(args.clone()).is_err());
+        assert_eq!(std::fs::read_to_string(&left).unwrap(), "previous reads");
+        args.frag_mean = 20;
         run(args).unwrap();
 
-        let truth = std::fs::read_to_string(temp_dir.join("out.transcripts.fa")).unwrap();
+        let truth = std::fs::read_to_string(temp_dir.join("out.1.transcripts.fa")).unwrap();
         let total_fragments = truth
             .lines()
             .filter(|line| line.starts_with('>'))
@@ -895,6 +962,7 @@ mod tests {
             })
             .sum::<usize>();
         assert_eq!(total_fragments, 25);
+        assert!(truth.lines().next().unwrap().contains("fragment_count=0 "));
         assert!(truth.contains("fragment_fraction="));
         std::fs::remove_dir_all(temp_dir).ok();
     }
@@ -932,10 +1000,12 @@ mod tests {
     }
 
     #[test]
-    fn weighted_sampler_ignores_zero_weight_transcripts() {
-        let mut rng = XorShift64::new(11);
-        for _ in 0..32 {
-            assert_eq!(sample_weighted_index(&[0.0, 3.0, 0.0], &mut rng), 1);
+    fn expression_fractions_are_scale_invariant() {
+        for weight in [1e-320, 1.0, f64::MAX] {
+            assert_eq!(
+                expression_fractions(&[0.0, weight, weight]),
+                [0.0, 0.5, 0.5]
+            );
         }
     }
 }

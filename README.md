@@ -14,7 +14,7 @@
 ## Highlights
 
 - Paired-end or single-end FASTA/FASTQ input, including `.gz` files.
-- Exact, minimizer-bucketed k-mer counting with bounded working storage.
+- Exact k-mer counting using hash buckets and external sorting.
 - FASTQ-quality-aware error correction and low-count k-mer rescue.
 - Bidirected compacted de Bruijn graphs with k up to 63.
 - Read, mate-pair, and optional long-read evidence for path reconstruction.
@@ -23,7 +23,7 @@
 
 ## Requirements
 
-Running MinTx requires a current stable Rust toolchain. Python 3 is needed only for the scripts under `bench/`.
+Building MinTx requires a current stable Rust toolchain. The benchmark scripts use Python 3.10 or newer. CI tests them with Python 3.11.
 
 Optional benchmark and annotation workflows use tools such as Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity, and TransLiG. They are not required for assembly itself.
 
@@ -65,7 +65,7 @@ mintx assemble \
   --work-dir work/mintx-v2/tmp
 ```
 
-Use `--v2-threads 1` for the lowest-memory profile. Eight workers are used by the current performance benchmarks. Paired reads are normalized to fragment orientation internally; legacy `--revcomp-right` handling is not normally needed for v2.
+Use `--v2-threads 1` for the lowest-memory profile. Eight workers are used by the current performance benchmarks. Set `--v2-buckets` to override the automatic bucket count. Paired reads are normalized to fragment orientation internally; legacy `--revcomp-right` handling is not normally needed for v2.
 
 Single-end input uses the same command without `-2`. Optional long-read evidence can be supplied by repeating `--long-read reads.fastq.gz`.
 
@@ -81,13 +81,13 @@ Run `mintx assemble --help` for the complete option reference.
 | `--v2-tier-prefix PREFIX` | `PREFIX.all.fa`, confidence-tier FASTAs, and conservative `PREFIX.path-validated.fa`. |
 | `--gfa` | Compacted graph in GFA1 format. |
 
-Temporary exact-count buckets are removed after a successful run. Add `--keep-temps` only when debugging.
+Each run uses its own temporary count directory under `--work-dir`. Use `--keep-temps` to retain it for inspection.
 
 ## How v2 works
 
 The balanced pipeline is deliberately evidence-first:
 
-1. Count canonical k-mers exactly in minimizer-partitioned buckets.
+1. Hash each complete canonical k-mer into a bucket and count occurrences exactly.
 2. Correct isolated substitutions and adapt the solid threshold only for high-error inputs.
 3. Build and compact a quality-aware bidirected de Bruijn graph.
 4. Thread reads and read pairs back through the graph to constrain ambiguous paths.
@@ -142,7 +142,7 @@ The primary comparison uses 1,000,000 paired reads from Arabidopsis accession DR
 
 `bi90` requires both the reference and the assembly record to cover at least 90% of one another, which penalizes partial and fused reconstructions. `Expr bi90` applies that test only to transcripts with TPM>=1. The chimera metric is a conservative multi-locus split-genome-alignment screen, not an absolute biological truth set. Wall time is end-to-end assembly time; peak RSS uses decimal GB.
 
-rnaSPAdes leads reciprocal recovery, expressed splice recall, and paired mapping and is also fastest in the original resource measurements. RNA-Bloom has the highest splice precision and the fewest chimera candidates. Trinity ranks second in reciprocal recovery, expressed splice recall, and pair mapping and has the lowest measured peak RAM, but its wall time is much longer. MinTx remains behind rnaSPAdes and Trinity on recovery and pair metrics and has the lowest splice precision in this panel. These results therefore do **not** support a general claim that MinTx outperforms established assemblers. See the [cause investigation](docs/sota_root_cause_audit_2026-10-13.md) and [implementation and validation record](docs/sota_recovery_fixes_2026-10-13.md).
+rnaSPAdes leads reciprocal recovery, expressed splice recall, and paired mapping and is also fastest in the original resource measurements. RNA-Bloom has the highest splice precision and the fewest chimera candidates. Trinity ranks second in reciprocal recovery, expressed splice recall, and pair mapping and has the lowest measured peak RAM, but its wall time is much longer. MinTx remains behind rnaSPAdes and Trinity on recovery and pair metrics and has the lowest splice precision in this panel. These results therefore do **not** support a general claim that MinTx outperforms established assemblers. See the [cause investigation](docs/sota_root_cause_audit_2026-10-13.md) and [implementation and validation record](docs/sota_recovery_fixes_2026-10-13.md). The [schema-4 results and assembly hashes](docs/evidence/sota_recovery_fixes_2026-10-13.json) and [input-quality receipt](docs/evidence/historical-summaries/input-quality-audit.json) identify the measurements and reads used here.
 
 Resource measurements are machine- and dataset-dependent. Trinity's wall time sums the original and checkpoint-resumed active run segments; its peak RSS is the maximum measured across preprocessing and resumed assembly. See [v2 architecture](docs/v2-architecture.md#current-measured-status-2026-07-27) for metric definitions, spike-in results, implementation deltas, and limitations. An [English 4:3 PowerPoint version of the comparison](mintx_latest_performance_comparison_2026-07-27_4x3_en_trinity_translig.pptx) is also available.
 
@@ -177,6 +177,7 @@ The real-RNA runner removes bulky successful intermediates by default and record
 Generate a small paired-end dataset, assemble it with v2, and compare it with its known transcript set:
 
 ```bash
+mkdir -p work
 mintx simulate \
   -o work/sim \
   --transcripts 32 \
@@ -199,6 +200,8 @@ python3 bench/evaluate_sim.py \
   -k 27
 ```
 
+For a consistent set across retries or process termination, use `mintx simulate -o work/sim --atomic-generation`. Read `work/sim.current` once and open all three files under the directory it names. The public-read preparer offers the same option with a pointer named `CURRENT` inside its output directory. Previous generations stay readable until removed by the caller. The standard flat layout stages the complete set before replacing the files individually.
+
 ## Optional Swiss-Prot annotation
 
 Swiss-Prot evidence is a sidecar annotation and never changes de novo transcript selection. Install DIAMOND, prepare the shared database, and annotate any assembly FASTA:
@@ -212,9 +215,11 @@ mintx swissprot annotate \
   --diamond-threads 8
 ```
 
-Set `MINTX_DB_DIR` or use `--db-dir` to choose the cache location. Use `--no-auto-download-db` for offline runs or `--swissprot-fasta` for an existing Swiss-Prot FASTA.
+Cache writers use an OS file lock. Finish older MinTx writers before upgrading a shared cache. Leave the persistent `.flock` file in place. MinTx verifies existing cached FASTA archives through the gzip trailer on first reuse and records their file identity. Set `MINTX_DB_DIR` or use `--db-dir` to choose the cache location. Use `--no-auto-download-db` for offline runs or `--swissprot-fasta` for an existing Swiss-Prot FASTA.
 
 ## Legacy engine
+
+Paired legacy benchmarks pass `--check-pair-ids`. This preflight scans both inputs before assembly, accepts matching identifiers with optional `/1` and `/2` suffixes, and reports the first mismatching record and both IDs. Use it when validating paired inputs for the CLI.
 
 The legacy engine remains the CLI default for compatibility and provides additional historical unitig, bridge, pair-link, and component-path outputs. Select it explicitly with `--engine legacy`. It is not included in the current performance table and should not be interpreted as the v2 algorithm.
 

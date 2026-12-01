@@ -106,7 +106,6 @@ def score_row(
     support = {pos: 0 for pos, _kmer in interval_kmers}
     max_read_covered = 0
     spanning_reads = 0
-    interval_kmer_set = {kmer for _pos, kmer in interval_kmers}
     for read in reads:
         read_kmers = kmers(read, args.k)
         if not read_kmers:

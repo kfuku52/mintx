@@ -1156,7 +1156,7 @@ def read_pairs(left: Path, right: Path | None, scan_revcomp: bool) -> list[tuple
     if right:
         pairs = [
             (left_read.upper(), right_read.upper())
-            for left_read, right_read in zip(read_fastx(left), read_fastx(right), strict=False)
+            for left_read, right_read in zip(read_fastx(left), read_fastx(right), strict=True)
         ]
     else:
         pairs = [(read.upper(), "") for read in read_fastx(left)]

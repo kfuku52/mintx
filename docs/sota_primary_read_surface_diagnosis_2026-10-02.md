@@ -133,16 +133,16 @@ Primary evidence の再読込に、graph count と同じ initial-solid 補正を
 を raw FR 証明や独立 fragment の票へ読み替えない。生物学的な採否は別の同深度
 全FA評価で、現在の recall維持／新規回復／chimera gate に照らして判定する。
 
-- [全件・sample summary](../work/sota-20261002/thread-input-surface-probe/summary.json)
-- [実行・入力・source SHA](../work/sota-20261002/thread-input-surface-probe/execution.json)
-- [全31,833減少 read](../work/sota-20261002/thread-input-surface-probe/whole-1m/all-decreased.tsv)
-- [固定 reservoir inclusion](../work/sota-20261002/thread-input-surface-probe/whole-1m/sample-inclusion.tsv)
-- [原 sequence／quality と補正結果](../work/sota-20261002/thread-input-surface-probe/whole-1m/sample-reads.tsv)
-- [原両 anchor 固定の全 gap](../work/sota-20261002/thread-input-surface-probe/whole-1m/sample-original-gaps.tsv)
-- [sample 全 Stats](../work/sota-20261002/thread-input-surface-probe/whole-1m/sample-thread-stats.tsv)
-- [direct interval の距離・塩基差](../work/sota-20261002/thread-input-surface-probe/whole-1m/sample-missing-gap-context.tsv)
-- [追加失支持例の補正](../work/sota-20261002/thread-input-surface-probe/targeted-result.json)
-- [5件の truth-known diagnostic fixtures](../work/sota-20261002/thread-input-surface-probe/fixtures.log)
+- [全件・sample summary](historical_evidence.md#receipt-34675bc0fe1c)
+- [実行・入力・source SHA](historical_evidence.md#receipt-4ef2d37fcad7)
+- [全31,833減少 read](historical_evidence.md#receipt-94b90fa08e3f)
+- [固定 reservoir inclusion](historical_evidence.md#receipt-1e2a72e41c76)
+- [原 sequence／quality と補正結果](historical_evidence.md#receipt-20cc2c7cb985)
+- [原両 anchor 固定の全 gap](historical_evidence.md#receipt-9a29a9b57fcf)
+- [sample 全 Stats](historical_evidence.md#receipt-3e9cae2e6a36)
+- [direct interval の距離・塩基差](historical_evidence.md#receipt-a3059990867e)
+- [追加失支持例の補正](historical_evidence.md#receipt-a6db21532660)
+- [5件の truth-known diagnostic fixtures](historical_evidence.md#receipt-255db58290d5)
 
 source、入力、binary、設定、各出力の SHA は上記 summary／execution に保存した。
 同じ binary と execution の argv を使い、末尾だけ新しい output directory に

@@ -134,7 +134,8 @@ def main() -> int:
     left_reads = read_fastx(args.left) if args.left else []
     right_reads = read_fastx(args.right) if args.right else []
     reads = left_reads + right_reads
-    read_pairs = list(zip(left_reads, right_reads)) if left_reads and right_reads else []
+    # Orphan reads still contribute single-read evidence above.
+    read_pairs = list(zip(left_reads, right_reads))
 
     candidates: list[dict[str, str]] = []
     bridged_records: dict[str, FastaRecord] = {}

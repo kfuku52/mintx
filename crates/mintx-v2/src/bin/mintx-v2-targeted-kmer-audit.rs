@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{create_dir_all, remove_file, rename, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;
@@ -314,122 +314,17 @@ fn validate_args(args: &Args) -> Result<()> {
         bail!("--full-threshold must be finite and in (0, 1]");
     }
     let inputs = [
-        ("truth input", Some(&args.truth)),
-        ("attribution input", Some(&args.attribution_tsv)),
-        ("left-read input", Some(&args.left)),
-        ("right-read input", args.right.as_ref()),
+        ("truth input", Some(args.truth.as_path())),
+        ("attribution input", Some(args.attribution_tsv.as_path())),
+        ("left-read input", Some(args.left.as_path())),
+        ("right-read input", args.right.as_deref()),
     ];
     let outputs = [
-        ("detail output", Some(&args.out)),
-        ("summary output", Some(&args.summary_out)),
-        ("position output", args.positions_out.as_ref()),
+        ("detail output", Some(args.out.as_path())),
+        ("summary output", Some(args.summary_out.as_path())),
+        ("position output", args.positions_out.as_deref()),
     ];
-    for (output_index, (output_label, output)) in outputs.iter().enumerate() {
-        let Some(output) = output else {
-            continue;
-        };
-        for (input_label, input) in inputs {
-            let Some(input) = input else {
-                continue;
-            };
-            if paths_alias(output, input)? {
-                bail!(
-                    "{output_label} {} aliases {input_label} {}",
-                    output.display(),
-                    input.display()
-                );
-            }
-        }
-        for (other_label, other) in outputs.iter().skip(output_index + 1) {
-            let Some(other) = other else {
-                continue;
-            };
-            if paths_alias(output, other)? {
-                bail!(
-                    "{output_label} {} aliases {other_label} {}",
-                    output.display(),
-                    other.display()
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
-fn paths_alias(left: &Path, right: &Path) -> Result<bool> {
-    Ok(normalize_alias_path(left)? == normalize_alias_path(right)?
-        || paths_refer_to_same_existing_file(left, right))
-}
-
-fn normalize_alias_path(path: &Path) -> Result<PathBuf> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .context("failed to resolve current directory for output alias validation")?
-            .join(path)
-    };
-    let mut existing = absolute;
-    let mut suffix = Vec::new();
-    loop {
-        match std::fs::canonicalize(&existing) {
-            Ok(mut resolved) => {
-                for component in suffix.iter().rev() {
-                    resolved.push(component);
-                }
-                return Ok(lexically_normalize_path(&resolved));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let Some(name) = existing.file_name() else {
-                    return Err(error).with_context(|| {
-                        format!("failed to normalize output path {}", path.display())
-                    });
-                };
-                suffix.push(name.to_os_string());
-                if !existing.pop() {
-                    return Err(error).with_context(|| {
-                        format!("failed to normalize output path {}", path.display())
-                    });
-                }
-            }
-            Err(error) => {
-                return Err(error).with_context(|| {
-                    format!("failed to normalize output path {}", path.display())
-                });
-            }
-        }
-    }
-}
-
-fn lexically_normalize_path(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(value) => normalized.push(value),
-        }
-    }
-    normalized
-}
-
-#[cfg(unix)]
-fn paths_refer_to_same_existing_file(left: &Path, right: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    let (Ok(left), Ok(right)) = (std::fs::metadata(left), std::fs::metadata(right)) else {
-        return false;
-    };
-    left.dev() == right.dev() && left.ino() == right.ino()
-}
-
-#[cfg(not(unix))]
-fn paths_refer_to_same_existing_file(_left: &Path, _right: &Path) -> bool {
-    false
+    mintx_io::paths::validate_paths(&inputs, &outputs, None)
 }
 
 fn read_attribution_targets(path: &Path, include_scopes: bool) -> Result<AttributionTargets> {

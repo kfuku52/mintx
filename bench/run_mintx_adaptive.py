@@ -880,7 +880,7 @@ def base_cmd(args: argparse.Namespace, work_dir: Path) -> list[str]:
         "assemble",
         "-1",
         args.left,
-        *([] if not args.right else ["-2", args.right]),
+        *(["-2", args.right, "--check-pair-ids"] if args.right else []),
         "--counter",
         args.counter,
         "--minimizer-len",

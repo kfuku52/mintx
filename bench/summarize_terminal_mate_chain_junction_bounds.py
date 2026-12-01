@@ -354,11 +354,11 @@ def paired_reads(left: Path, right: Path | None) -> list[tuple[str, str]]:
     right_reads = read_fastx(right)
     pairs = [
         (left_read, right_read)
-        for left_read, right_read in zip(left_reads, right_reads, strict=False)
+        for left_read, right_read in zip(left_reads, right_reads, strict=True)
     ]
     pairs.extend(
         (right_read, left_read)
-        for left_read, right_read in zip(left_reads, right_reads, strict=False)
+        for left_read, right_read in zip(left_reads, right_reads, strict=True)
     )
     return pairs
 

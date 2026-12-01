@@ -100,8 +100,9 @@ struct Args {
     rescue_min_count: u32,
     #[arg(long, default_value_t = 30)]
     rescue_min_mean_quality: u8,
-    #[arg(long, default_value_t = 16_384)]
-    buckets: usize,
+    /// Override the exact-count bucket count selected by the profile and file limit.
+    #[arg(long)]
+    buckets: Option<usize>,
     #[arg(long, default_value_t = 1)]
     threads: usize,
     #[arg(long, default_value_t = 1_000_000)]
@@ -282,11 +283,14 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let balanced = args.balanced;
     let paired = args.right.is_some();
-    let buckets = if balanced {
-        mintx_v2::balanced_bucket_count(&args.left, args.right.as_deref(), &args.long_reads)
-    } else {
-        args.buckets
-    };
+    let buckets = args.buckets.unwrap_or_else(|| {
+        mintx_v2::default_bucket_count(
+            balanced,
+            &args.left,
+            args.right.as_deref(),
+            &args.long_reads,
+        )
+    });
     let stats = mintx_v2::run_with_recovery_refinements(
         mintx_v2::Config {
             left: args.left,

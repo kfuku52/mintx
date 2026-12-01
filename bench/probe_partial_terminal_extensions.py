@@ -258,11 +258,11 @@ def read_inputs_from_args(args: argparse.Namespace) -> list[ReadInput]:
         right_reads = read_fastx(args.right)
         paired = [
             ReadInput(left, right)
-            for left, right in zip(left_reads, right_reads, strict=False)
+            for left, right in zip(left_reads, right_reads, strict=True)
         ]
         paired.extend(
             ReadInput(right, left)
-            for left, right in zip(left_reads, right_reads, strict=False)
+            for left, right in zip(left_reads, right_reads, strict=True)
         )
         return paired
     reads: list[str] = []

@@ -89,7 +89,6 @@ def best_source_sequences(
     edge_seqs: dict[str, str],
     pair_rows: list[dict[str, str]],
 ) -> dict[str, str]:
-    by_edge_id = {row["materialized_id"]: row for row in edge_rows}
     seqs: dict[str, str] = {}
     for row in edge_rows:
         if row["materialized_id"] in edge_seqs:

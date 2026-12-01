@@ -189,7 +189,7 @@ def mate_candidates(
     by_sequence: dict[str, dict[str, object]] = {}
     anchor_pairs = 0
     boundary_kmers = sorted({row.get("boundary_kmer", "") for row in rows if row.get("boundary_kmer")})
-    for pair_id, (left, right) in enumerate(zip(left_reads, right_reads)):
+    for pair_id, (left, right) in enumerate(zip(left_reads, right_reads, strict=True)):
         reads = [left, right]
         anchor_indexes = {
             index

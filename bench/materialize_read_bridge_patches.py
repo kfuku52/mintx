@@ -1025,10 +1025,6 @@ def read_fastq_entries(path: Path, default_mate: str = "") -> list[tuple[str, st
     return reads
 
 
-def mate_from_header(header: str, default_mate: str = "") -> str:
-    return read_identity_from_header(header, default_mate)[0]
-
-
 def read_identity_from_header(header: str, default_mate: str = "") -> tuple[str, str]:
     token = header.strip().split()[0].lstrip("@")
     if token.endswith("/1"):

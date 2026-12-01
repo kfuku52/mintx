@@ -467,7 +467,6 @@ def parse_gencode_record(header: str, seq: str) -> TranscriptRecord:
     parts = first.split("|")
     transcript_id = parts[0]
     gene_id = parts[1] if len(parts) > 1 else ""
-    transcript_name = parts[4] if len(parts) > 4 else ""
     gene_symbol = parts[5] if len(parts) > 5 else ""
     biotype = parts[7] if len(parts) > 7 else ""
     if not gene_id:

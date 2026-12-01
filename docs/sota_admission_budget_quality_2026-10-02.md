@@ -42,9 +42,9 @@ formal reference、旧候補の配列やIDはassemblerに渡していない。�
 
 ## Artifactと判断
 
-- [正式comparison](../work/sota-20261002/admission-budget-32768-raw-gap-1m-v9-linux-quality/comparison.json)
-- [全recovered集合](../work/sota-20261002/admission-budget-32768-raw-gap-1m-v9-linux-quality/recovered-reference-sets.json)
-- [最終exact DNA membership診断](../work/sota-20261002/admission-budget-final-core-membership.json)
+- [正式comparison](historical_evidence.md#receipt-3cb62a244e3b)
+- [全recovered集合](historical_evidence.md#receipt-40d233736868)
+- [最終exact DNA membership診断](historical_evidence.md#receipt-80f5cd2e0ebb)
 - 16k control: `work/sota-20261002/admission-budget-16384-raw-gap-1m-v9/evidence.json`
 - 32k assembly: `work/sota-20261002/admission-budget-32768-raw-gap-1m-v9/evidence.json`
 - fixed fullassembly plan SHA: `f9d81c9be8b5a82eda9fe6530b3fea24c999ca7019b5e52f221d54fab578a906`

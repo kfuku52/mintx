@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
-use std::fs::{copy, create_dir_all, remove_file, rename, symlink_metadata, File, OpenOptions};
+use std::fs::{copy, create_dir_all, rename, symlink_metadata, File, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -129,8 +129,8 @@ struct DbEnsureArgs {
     #[arg(long, default_value_t = DEFAULT_LOCK_POLL_MS)]
     db_lock_poll_ms: u64,
 
-    /// Treat an old lock as stale after this many seconds.
-    #[arg(long, default_value_t = DEFAULT_LOCK_STALE_SECS)]
+    /// Compatibility option. Kernel locks are released when their owner exits.
+    #[arg(long, hide = true, default_value_t = DEFAULT_LOCK_STALE_SECS)]
     db_lock_stale_secs: u64,
 
     /// Also build or reuse the DIAMOND database used by Swiss-Prot BLASTX annotation.
@@ -229,8 +229,8 @@ struct SwissProtAnnotateArgs {
     #[arg(long, default_value_t = DEFAULT_LOCK_POLL_MS)]
     db_lock_poll_ms: u64,
 
-    /// Treat an old lock as stale after this many seconds.
-    #[arg(long, default_value_t = DEFAULT_LOCK_STALE_SECS)]
+    /// Compatibility option. Kernel locks are released when their owner exits.
+    #[arg(long, hide = true, default_value_t = DEFAULT_LOCK_STALE_SECS)]
     db_lock_stale_secs: u64,
 }
 
@@ -243,7 +243,6 @@ pub struct SwissProtEnsureOptions {
     pub auto_download: bool,
     pub lock_timeout: Duration,
     pub lock_poll: Duration,
-    pub lock_stale: Duration,
 }
 
 impl SwissProtEnsureOptions {
@@ -255,7 +254,6 @@ impl SwissProtEnsureOptions {
         no_auto_download_db: bool,
         lock_timeout_secs: u64,
         lock_poll_ms: u64,
-        lock_stale_secs: u64,
     ) -> Self {
         Self {
             db_dir: db_dir.map(Path::to_path_buf),
@@ -265,7 +263,6 @@ impl SwissProtEnsureOptions {
             auto_download: !no_auto_download_db,
             lock_timeout: Duration::from_secs(lock_timeout_secs),
             lock_poll: Duration::from_millis(lock_poll_ms),
-            lock_stale: Duration::from_secs(lock_stale_secs),
         }
     }
 }
@@ -274,7 +271,6 @@ impl SwissProtEnsureOptions {
 pub struct SwissProtResource {
     pub db_root: PathBuf,
     pub release: String,
-    pub url: String,
     pub fasta_path: PathBuf,
     pub manifest_path: Option<PathBuf>,
     pub lock_path: Option<PathBuf>,
@@ -397,7 +393,6 @@ pub fn run_db(args: DbArgs) -> Result<()> {
                     auto_download: !args.no_auto_download_db,
                     lock_timeout: Duration::from_secs(args.db_lock_timeout_secs),
                     lock_poll: Duration::from_millis(args.db_lock_poll_ms),
-                    lock_stale: Duration::from_secs(args.db_lock_stale_secs),
                 })?;
                 eprintln!(
                     "mintx: swissprot fasta={} bytes={} downloaded={} wait_ms={}",
@@ -413,7 +408,6 @@ pub fn run_db(args: DbArgs) -> Result<()> {
                         args.diamond_threads,
                         Duration::from_secs(args.db_lock_timeout_secs),
                         Duration::from_millis(args.db_lock_poll_ms),
-                        Duration::from_secs(args.db_lock_stale_secs),
                     )?;
                     eprintln!(
                         "mintx: swissprot diamond_db={} created={}",
@@ -440,7 +434,6 @@ fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
                 args.no_auto_download_db,
                 args.db_lock_timeout_secs,
                 args.db_lock_poll_ms,
-                args.db_lock_stale_secs,
             ),
             diamond_bin: args.diamond_bin,
             diamond_threads: args.diamond_threads,
@@ -501,7 +494,6 @@ pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtReso
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| PathBuf::from(".")),
             release: options.release,
-            url: options.url,
             fasta_path: fasta,
             manifest_path: None,
             lock_path: None,
@@ -513,106 +505,138 @@ pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtReso
     }
 
     let paths = resolve_swissprot_paths(options.db_dir.as_deref(), &options.release)?;
-    create_dir_all(&paths.release_dir)
-        .with_context(|| format!("failed to create {}", paths.release_dir.display()))?;
-    create_dir_all(&paths.lock_dir)
-        .with_context(|| format!("failed to create {}", paths.lock_dir.display()))?;
-
-    if let Some(bytes) = existing_nonempty_file_size(&paths.fasta_path)? {
-        return Ok(SwissProtResource {
-            db_root: paths.db_root,
-            release: options.release,
-            url: options.url,
-            fasta_path: paths.fasta_path,
-            manifest_path: Some(paths.manifest_path),
-            lock_path: Some(paths.lock_path),
-            explicit_fasta: false,
-            downloaded: false,
-            bytes,
-            lock_wait_ms: 0,
-        });
-    }
-
-    if !options.auto_download {
-        bail!(
-            "Swiss-Prot FASTA is missing at {} and automatic DB download is disabled",
-            paths.fasta_path.display()
-        );
-    }
-
-    let lock_start = Instant::now();
-    let _lock = ExclusiveLock::acquire(
-        &paths.lock_path,
-        "Swiss-Prot FASTA download",
-        &paths.fasta_path,
-        &options.url,
-        options.lock_timeout,
-        options.lock_poll,
-        options.lock_stale,
-    )?;
-    let lock_wait_ms = lock_start.elapsed().as_millis();
-
-    if let Some(bytes) = existing_nonempty_file_size(&paths.fasta_path)? {
-        return Ok(SwissProtResource {
-            db_root: paths.db_root,
-            release: options.release,
-            url: options.url,
-            fasta_path: paths.fasta_path,
-            manifest_path: Some(paths.manifest_path),
-            lock_path: Some(paths.lock_path),
-            explicit_fasta: false,
-            downloaded: false,
-            bytes,
-            lock_wait_ms,
-        });
-    }
-
-    let temp_path = temp_path_for(&paths.fasta_path);
-    if temp_path.exists() {
-        remove_file(&temp_path)
-            .with_context(|| format!("failed to remove stale temp file {}", temp_path.display()))?;
-    }
-    download_to_path(&options.url, &temp_path).with_context(|| {
-        format!(
-            "failed to download Swiss-Prot FASTA from {} to {}",
-            options.url,
-            temp_path.display()
-        )
-    })?;
-    validate_gzip_nonempty(&temp_path)
-        .with_context(|| format!("downloaded Swiss-Prot file is not valid gzip FASTA"))?;
-    rename(&temp_path, &paths.fasta_path).with_context(|| {
-        format!(
-            "failed to publish Swiss-Prot FASTA {} to {}",
-            temp_path.display(),
-            paths.fasta_path.display()
-        )
-    })?;
-    let bytes = paths
-        .fasta_path
-        .metadata()
-        .with_context(|| format!("failed to stat {}", paths.fasta_path.display()))?
-        .len();
-    write_manifest(
-        &paths.manifest_path,
-        &options.release,
-        &options.url,
-        &paths.fasta_path,
-        bytes,
-    )?;
-
+    let (bytes, downloaded, lock_wait_ms) = ensure_cached_fasta(&paths, &options)?;
     Ok(SwissProtResource {
         db_root: paths.db_root,
         release: options.release,
-        url: options.url,
         fasta_path: paths.fasta_path,
         manifest_path: Some(paths.manifest_path),
-        lock_path: Some(paths.lock_path),
+        lock_path: Some(paths.lock_path.with_extension("flock")),
         explicit_fasta: false,
-        downloaded: true,
+        downloaded,
         bytes,
         lock_wait_ms,
     })
+}
+fn cache_identity(path: &Path) -> Result<(u64, String)> {
+    let metadata = path.metadata()?;
+    ensure!(
+        metadata.is_file(),
+        "invalid Swiss-Prot cache {}",
+        path.display()
+    );
+    let bytes = metadata.len();
+    let modified = metadata.modified()?.duration_since(UNIX_EPOCH)?.as_nanos();
+    let stamp = format!("{bytes} {modified}");
+    #[cfg(unix)]
+    let stamp = {
+        use std::os::unix::fs::MetadataExt;
+        format!(
+            "{stamp} {} {} {}",
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec()
+        )
+    };
+    Ok((bytes, stamp))
+}
+
+fn cache_is_read_only(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|e| {
+            matches!(
+                e.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+            )
+        })
+}
+
+fn ensure_cached_fasta(
+    paths: &SwissProtPaths,
+    options: &SwissProtEnsureOptions,
+) -> Result<(u64, bool, u128)> {
+    let stamp_path = paths.release_dir.join("gzip-verified-v1");
+    let verified_bytes = || -> Result<Option<u64>> {
+        if !paths.fasta_path.try_exists()? {
+            return Ok(None);
+        }
+        let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
+        Ok((std::fs::read_to_string(&stamp_path).ok().as_deref() == Some(&stamp)).then_some(bytes))
+    };
+    if let Some(bytes) = verified_bytes()? {
+        return Ok((bytes, false, 0));
+    }
+    let start = Instant::now();
+    let acquire = || -> Result<File> {
+        create_dir_all(&paths.release_dir)?;
+        create_dir_all(&paths.lock_dir)?;
+        acquire_cache_lock(&paths.lock_path, options.lock_timeout, options.lock_poll)
+    };
+    let _lock = match acquire() {
+        Ok(lock) => lock,
+        Err(error) if cache_is_read_only(&error) && paths.fasta_path.is_file() => {
+            // Shared read-only mirrors cannot record the validation stamp.
+            validate_gzip_nonempty(&paths.fasta_path)?;
+            return Ok((paths.fasta_path.metadata()?.len(), false, 0));
+        }
+        Err(error) => return Err(error),
+    };
+    let waited = start.elapsed().as_millis();
+    if let Some(bytes) = verified_bytes()? {
+        return Ok((bytes, false, waited));
+    }
+    let downloaded = !paths.fasta_path.try_exists()?;
+    if downloaded {
+        ensure!(
+            options.auto_download,
+            "Swiss-Prot FASTA is missing at {} and automatic DB download is disabled",
+            paths.fasta_path.display()
+        );
+        let staging = tempfile::tempdir_in(&paths.release_dir)?;
+        let staged = staging.path().join(SWISSPROT_FASTA_NAME);
+        download_to_path(&options.url, &staged)?;
+        validate_gzip_nonempty(&staged)
+            .context("downloaded Swiss-Prot file is not valid gzip FASTA")?;
+        write_manifest(
+            &staging.path().join("manifest.tsv"),
+            &options.release,
+            &options.url,
+            &paths.fasta_path,
+            staged.metadata()?.len(),
+        )?;
+        rename(staging.path().join("manifest.tsv"), &paths.manifest_path)?;
+        rename(&staged, &paths.fasta_path)?;
+    } else {
+        validate_gzip_nonempty(&paths.fasta_path).with_context(|| {
+            format!(
+                "invalid cached Swiss-Prot gzip FASTA {}",
+                paths.fasta_path.display()
+            )
+        })?;
+    }
+    let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
+    let record = || -> Result<()> {
+        let mut marker = tempfile::NamedTempFile::new_in(&paths.release_dir)?;
+        marker.write_all(stamp.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let read_bits = paths.fasta_path.metadata()?.permissions().mode() & 0o444;
+            marker
+                .as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o600 | read_bits))?;
+        }
+        marker.persist(&stamp_path)?;
+        Ok(())
+    };
+    if let Err(error) = record() {
+        if downloaded || !cache_is_read_only(&error) {
+            return Err(error);
+        }
+    }
+    Ok((bytes, downloaded, waited))
 }
 
 pub fn annotate_output_with_swissprot(
@@ -623,12 +647,6 @@ pub fn annotate_output_with_swissprot(
     if mode == SwissProtGuideMode::Off {
         return Ok(None);
     }
-    if !matches!(
-        mode,
-        SwissProtGuideMode::Annotate | SwissProtGuideMode::Sketch
-    ) {
-        bail!("Swiss-Prot mode {} is not implemented yet", mode.as_str());
-    }
     if !query_fasta.exists() {
         bail!(
             "Swiss-Prot annotate mode requires an existing query FASTA at {}",
@@ -638,8 +656,41 @@ pub fn annotate_output_with_swissprot(
 
     let lock_timeout = options.ensure.lock_timeout;
     let lock_poll = options.ensure.lock_poll;
-    let lock_stale = options.ensure.lock_stale;
     let resource = ensure_swissprot(options.ensure)?;
+    let evidence_path = options
+        .evidence_out
+        .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
+    let mut queries = Vec::new();
+    for candidate in options.candidate_queries {
+        if existing_nonempty_file_size(&candidate.fasta_path)?.is_some() {
+            let evidence = candidate
+                .evidence_path
+                .unwrap_or_else(|| sidecar_path(&candidate.fasta_path, "swissprot.tsv"));
+            queries.push((candidate.label, candidate.fasta_path, evidence));
+        }
+    }
+    let summary_path = options.candidate_summary_out.or_else(|| {
+        (!queries.is_empty()).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
+    });
+    let mut inputs = vec![
+        ("query FASTA", Some(query_fasta)),
+        ("Swiss-Prot FASTA", Some(resource.fasta_path.as_path())),
+    ];
+    inputs.extend(
+        queries
+            .iter()
+            .map(|(_, fasta, _)| ("candidate FASTA", Some(fasta.as_path()))),
+    );
+    let mut outputs = vec![
+        ("Swiss-Prot evidence", Some(evidence_path.as_path())),
+        ("candidate summary", summary_path.as_deref()),
+    ];
+    outputs.extend(
+        queries
+            .iter()
+            .map(|(_, _, evidence)| ("candidate evidence", Some(evidence.as_path()))),
+    );
+    mintx_io::paths::validate_paths(&inputs, &outputs, None)?;
     let db_build = if mode == SwissProtGuideMode::Annotate {
         Some(ensure_diamond_db(
             &resource,
@@ -647,30 +698,20 @@ pub fn annotate_output_with_swissprot(
             options.diamond_threads,
             lock_timeout,
             lock_poll,
-            lock_stale,
         )?)
     } else {
         None
     };
-    let evidence_path = options
-        .evidence_out
-        .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
     if mode == SwissProtGuideMode::Sketch {
         let mut sketch_inputs = vec![SketchAnnotationInput {
             label: "primary_output".to_string(),
             query_fasta: query_fasta.to_path_buf(),
             evidence_path,
         }];
-        for query in options.candidate_queries {
-            if existing_nonempty_file_size(&query.fasta_path)?.is_none() {
-                continue;
-            }
-            let evidence_path = query
-                .evidence_path
-                .unwrap_or_else(|| sidecar_path(&query.fasta_path, "swissprot.tsv"));
+        for (label, query_fasta, evidence_path) in queries {
             sketch_inputs.push(SketchAnnotationInput {
-                label: query.label,
-                query_fasta: query.fasta_path,
+                label,
+                query_fasta,
                 evidence_path,
             });
         }
@@ -703,19 +744,15 @@ pub fn annotate_output_with_swissprot(
                 queries_with_hits: stats.queries_with_hits,
             })
             .collect::<Vec<_>>();
-        let candidate_summary =
-            if !candidate_annotations.is_empty() || options.candidate_summary_out.is_some() {
-                let summary_path = options
-                    .candidate_summary_out
-                    .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"));
-                Some(write_candidate_summary(
-                    &summary_path,
-                    &candidate_annotations,
-                    options.top_hit_min_bitscore_margin,
-                )?)
-            } else {
-                None
-            };
+        let candidate_summary = if let Some(summary_path) = summary_path {
+            Some(write_candidate_summary(
+                &summary_path,
+                &candidate_annotations,
+                options.top_hit_min_bitscore_margin,
+            )?)
+        } else {
+            None
+        };
 
         return Ok(Some(SwissProtAnnotationStats {
             mode,
@@ -788,17 +825,11 @@ pub fn annotate_output_with_swissprot(
         options.top_hit_min_bitscore_margin,
     )?;
     let mut candidate_annotations = Vec::new();
-    for query in options.candidate_queries {
-        if existing_nonempty_file_size(&query.fasta_path)?.is_none() {
-            continue;
-        }
-        let evidence_path = query
-            .evidence_path
-            .unwrap_or_else(|| sidecar_path(&query.fasta_path, "swissprot.tsv"));
+    for (label, fasta, evidence_path) in queries {
         candidate_annotations.push(annotate_swissprot_query_with_mode(
             mode,
-            &query.label,
-            &query.fasta_path,
+            &label,
+            &fasta,
             &resource,
             db_build.as_ref(),
             evidence_path,
@@ -806,19 +837,15 @@ pub fn annotate_output_with_swissprot(
             options.diamond_threads,
         )?);
     }
-    let candidate_summary =
-        if !candidate_annotations.is_empty() || options.candidate_summary_out.is_some() {
-            let summary_path = options
-                .candidate_summary_out
-                .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"));
-            Some(write_candidate_summary(
-                &summary_path,
-                &candidate_annotations,
-                options.top_hit_min_bitscore_margin,
-            )?)
-        } else {
-            None
-        };
+    let candidate_summary = if let Some(summary_path) = summary_path {
+        Some(write_candidate_summary(
+            &summary_path,
+            &candidate_annotations,
+            options.top_hit_min_bitscore_margin,
+        )?)
+    } else {
+        None
+    };
 
     Ok(Some(SwissProtAnnotationStats {
         mode,
@@ -920,6 +947,9 @@ struct SwissProtPaths {
 fn resolve_swissprot_paths(db_dir: Option<&Path>, release: &str) -> Result<SwissProtPaths> {
     let db_root = resolve_db_root(db_dir)?;
     let release = sanitize_path_component(release);
+    if release == "." || release == ".." {
+        bail!("Swiss-Prot release must name a cache subdirectory");
+    }
     let release_dir = db_root.join("swissprot").join(&release);
     let lock_dir = db_root.join("locks");
     Ok(SwissProtPaths {
@@ -983,16 +1013,6 @@ fn existing_nonempty_file_size(path: &Path) -> Result<Option<u64>> {
     }
 }
 
-fn temp_path_for(path: &Path) -> PathBuf {
-    let pid = std::process::id();
-    let now = unix_seconds();
-    let file_name = path
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or("download.tmp");
-    path.with_file_name(format!("{file_name}.part.{pid}.{now}"))
-}
-
 fn download_to_path(url: &str, output: &Path) -> Result<()> {
     if let Some(path) = url.strip_prefix("file://") {
         copy(Path::new(path), output).with_context(|| {
@@ -1051,13 +1071,13 @@ fn download_to_path(url: &str, output: &Path) -> Result<()> {
 fn validate_gzip_nonempty(path: &Path) -> Result<()> {
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     let mut decoder = MultiGzDecoder::new(file);
-    let mut buf = [0_u8; 1];
-    let read = decoder
-        .read(&mut buf)
-        .with_context(|| format!("failed to decompress {}", path.display()))?;
-    if read == 0 {
-        bail!("{} decompresses to an empty stream", path.display());
+    let mut header = [0_u8; 1];
+    decoder.read_exact(&mut header)?;
+    if header[0] != b'>' {
+        bail!("missing FASTA header in {}", path.display());
     }
+    // Consume all gzip members so decompression checks their trailers before publication.
+    std::io::copy(&mut decoder, &mut std::io::sink())?;
     Ok(())
 }
 
@@ -1092,7 +1112,6 @@ fn ensure_diamond_db(
     threads: usize,
     lock_timeout: Duration,
     lock_poll: Duration,
-    lock_stale: Duration,
 ) -> Result<DiamondDbBuild> {
     let release_dir = resource
         .fasta_path
@@ -1116,15 +1135,7 @@ fn ensure_diamond_db(
         "swissprot_{}_diamond.lock",
         sanitize_path_component(&resource.release)
     ));
-    let _lock = ExclusiveLock::acquire(
-        &lock_path,
-        "Swiss-Prot DIAMOND makedb",
-        &db_path,
-        &resource.url,
-        lock_timeout,
-        lock_poll,
-        lock_stale,
-    )?;
+    let _lock = acquire_cache_lock(&lock_path, lock_timeout, lock_poll)?;
     if db_path.exists() && db_path.metadata()?.len() > 0 {
         return Ok(DiamondDbBuild {
             db_prefix_path: prefix_path,
@@ -1133,23 +1144,27 @@ fn ensure_diamond_db(
         });
     }
 
+    let staging = tempfile::tempdir_in(&release_dir)?;
+    let staged = staging.path().join(SWISSPROT_DB_PREFIX_NAME);
     let mut command = Command::new(diamond_bin);
     command
         .arg("makedb")
         .arg("--in")
         .arg(&resource.fasta_path)
         .arg("--db")
-        .arg(&prefix_path);
+        .arg(&staged);
     if threads > 0 {
         command.arg("--threads").arg(threads.to_string());
     }
     run_checked_command(command, "diamond makedb")?;
-    if !db_path.exists() || db_path.metadata()?.len() == 0 {
+    let built = staged.with_extension("dmnd");
+    if !built.is_file() || built.metadata()?.len() == 0 {
         bail!(
             "diamond makedb finished but {} was not created",
             db_path.display()
         );
     }
+    rename(built, &db_path)?;
     Ok(DiamondDbBuild {
         db_prefix_path: prefix_path,
         db_path,
@@ -2314,6 +2329,7 @@ fn write_candidate_summary(
             )?;
         }
     }
+    writer.flush()?;
     Ok(stats)
 }
 
@@ -2640,11 +2656,7 @@ fn sanitize_tsv(value: &str) -> String {
 }
 
 fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
-    let file_name = path
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or("mintx.out");
-    path.with_file_name(format!("{file_name}.{suffix}"))
+    mintx_io::paths::append_suffix(path, &format!(".{suffix}"))
 }
 
 fn command_available(command: &str) -> bool {
@@ -2655,63 +2667,36 @@ fn command_available(command: &str) -> bool {
         .unwrap_or(false)
 }
 
-#[derive(Debug)]
-struct ExclusiveLock {
-    path: PathBuf,
-}
-
-impl ExclusiveLock {
-    fn acquire(
-        path: &Path,
-        label: &str,
-        target: &Path,
-        url: &str,
-        timeout: Duration,
-        poll: Duration,
-        stale_after: Duration,
-    ) -> Result<Self> {
-        let start = Instant::now();
-        loop {
-            reject_symlink(path)?;
-            match OpenOptions::new().write(true).create_new(true).open(path) {
-                Ok(mut file) => {
-                    write_lock_metadata(&mut file, label, target, url)?;
-                    return Ok(Self {
-                        path: path.to_path_buf(),
-                    });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if lock_is_stale(path, stale_after)? {
-                        remove_stale_lock(path)?;
-                        continue;
-                    }
-                    if start.elapsed() >= timeout {
-                        bail!("timed out waiting for {label} lock {}", path.display());
-                    }
-                    sleep(poll);
-                }
-                Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to create lock {}", path.display()));
-                }
+/// Keep the file inode stable. Closing the handle (including on process exit)
+/// releases its kernel lock; removing its pathname could admit a second writer.
+fn acquire_cache_lock(old_path: &Path, timeout: Duration, poll: Duration) -> Result<File> {
+    let path = old_path.with_extension("flock");
+    reject_symlink(&path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("failed to open cache lock {}", path.display()))?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => {
+                reject_symlink(old_path)?;
+                ensure!(!old_path.try_exists()?, "legacy cache lock exists at {}; finish older MinTx jobs before migrating the cache", old_path.display());
+                return Ok(file);
+            }
+            Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < timeout => {
+                sleep(poll.min(timeout.saturating_sub(start.elapsed())));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                bail!("timed out waiting for cache lock {}", path.display())
+            }
+            Err(std::fs::TryLockError::Error(error)) => {
+                return Err(error).context("failed to lock shared cache")
             }
         }
-    }
-}
-
-fn remove_stale_lock(path: &Path) -> Result<()> {
-    match remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => {
-            Err(error).with_context(|| format!("failed to remove stale lock {}", path.display()))
-        }
-    }
-}
-
-impl Drop for ExclusiveLock {
-    fn drop(&mut self) {
-        let _ = remove_file(&self.path);
     }
 }
 
@@ -2724,102 +2709,6 @@ fn reject_symlink(path: &Path) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error).with_context(|| format!("failed to stat {}", path.display())),
     }
-}
-
-fn write_lock_metadata(file: &mut File, label: &str, target: &Path, url: &str) -> Result<()> {
-    writeln!(file, "label\t{label}")?;
-    writeln!(file, "pid\t{}", std::process::id())?;
-    writeln!(file, "host\t{}", current_host())?;
-    writeln!(file, "started_unix\t{}", unix_seconds())?;
-    writeln!(file, "target\t{}", target.display())?;
-    writeln!(file, "url\t{url}")?;
-    Ok(())
-}
-
-fn lock_is_stale(path: &Path, stale_after: Duration) -> Result<bool> {
-    let metadata = symlink_metadata(path)
-        .with_context(|| format!("failed to inspect lock {}", path.display()))?;
-    if metadata.file_type().is_symlink() {
-        bail!("refusing to inspect symlink lock path {}", path.display());
-    }
-    if metadata
-        .modified()
-        .ok()
-        .and_then(|modified| modified.elapsed().ok())
-        .is_some_and(|age| age >= stale_after)
-    {
-        return Ok(true);
-    }
-
-    let lock = read_lock_metadata(path).unwrap_or_default();
-    let same_host = lock
-        .host
-        .as_deref()
-        .is_some_and(|host| host == current_host());
-    if same_host {
-        if let Some(pid) = lock.pid {
-            if pid != std::process::id() && !process_alive(pid) {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-#[derive(Default)]
-struct LockMetadata {
-    pid: Option<u32>,
-    host: Option<String>,
-}
-
-fn read_lock_metadata(path: &Path) -> Result<LockMetadata> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
-    let mut metadata = LockMetadata::default();
-    for line in reader.lines() {
-        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
-        let Some((key, value)) = line.split_once('\t') else {
-            continue;
-        };
-        match key {
-            "pid" => metadata.pid = value.parse().ok(),
-            "host" => metadata.host = Some(value.to_string()),
-            _ => {}
-        }
-    }
-    Ok(metadata)
-}
-
-fn process_alive(pid: u32) -> bool {
-    // `kill` accepts signed PIDs, where 0 and negative values have special
-    // process-group semantics. Lock metadata must only contain an ordinary,
-    // positive process ID.
-    if pid == 0 || pid > i32::MAX as u32 {
-        return false;
-    }
-    Command::new("kill")
-        .arg("-0")
-        .arg(pid.to_string())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(true)
-}
-
-fn current_host() -> String {
-    if let Ok(host) = std::env::var("HOSTNAME") {
-        if !host.is_empty() {
-            return host;
-        }
-    }
-    Command::new("hostname")
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|host| host.trim().to_string())
-        .filter(|host| !host.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn unix_seconds() -> u64 {
@@ -2869,6 +2758,18 @@ mod tests {
     }
 
     #[test]
+    fn downloaded_database_requires_an_intact_gzip_trailer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reference.gz");
+        write_gzip(&path, b">entry\nMADEUP\n");
+        validate_gzip_nonempty(&path).unwrap();
+        let mut contents = std::fs::read(&path).unwrap();
+        contents.pop();
+        std::fs::write(&path, contents).unwrap();
+        assert!(validate_gzip_nonempty(&path).is_err());
+    }
+
+    #[test]
     fn ensure_swissprot_copies_file_url_and_reuses_cache() {
         let temp = unique_temp_dir("swissprot_ensure");
         let source = temp.join("source.fa.gz");
@@ -2884,14 +2785,13 @@ mod tests {
             auto_download: true,
             lock_timeout: Duration::from_secs(2),
             lock_poll: Duration::from_millis(10),
-            lock_stale: Duration::from_secs(60),
         })
         .unwrap();
         assert!(first.downloaded);
         assert!(first.fasta_path.exists());
         assert!(first.manifest_path.as_ref().unwrap().exists());
 
-        remove_file(&source).unwrap();
+        std::fs::remove_file(&source).unwrap();
         let second = ensure_swissprot(SwissProtEnsureOptions {
             db_dir: Some(db_dir),
             fasta: None,
@@ -2900,7 +2800,6 @@ mod tests {
             auto_download: true,
             lock_timeout: Duration::from_secs(2),
             lock_poll: Duration::from_millis(10),
-            lock_stale: Duration::from_secs(60),
         })
         .unwrap();
         assert!(!second.downloaded);
@@ -2921,7 +2820,6 @@ mod tests {
             auto_download: false,
             lock_timeout: Duration::from_secs(1),
             lock_poll: Duration::from_millis(1),
-            lock_stale: Duration::from_secs(60),
         })
         .unwrap();
         assert!(resource.explicit_fasta);
@@ -2943,7 +2841,6 @@ mod tests {
             auto_download: true,
             lock_timeout: Duration::from_secs(2),
             lock_poll: Duration::from_millis(10),
-            lock_stale: Duration::from_secs(60),
         })
         .unwrap();
         let release_dir = resource.fasta_path.parent().unwrap();
@@ -2959,7 +2856,6 @@ mod tests {
             1,
             Duration::from_secs(1),
             Duration::from_millis(1),
-            Duration::from_secs(60),
         )
         .unwrap();
 
@@ -2969,81 +2865,36 @@ mod tests {
     }
 
     #[test]
-    fn stale_lock_removal_is_safe_when_another_process_wins_race() {
-        let temp = unique_temp_dir("swissprot_stale_lock_remove");
-        let lock_path = temp.join("locks").join("swissprot_test.lock");
-        create_dir_all(lock_path.parent().unwrap()).unwrap();
-        File::create(&lock_path).unwrap();
-
-        remove_stale_lock(&lock_path).unwrap();
-        remove_stale_lock(&lock_path).unwrap();
-
-        assert!(!lock_path.exists());
-        std::fs::remove_dir_all(temp).ok();
-    }
-
-    #[test]
-    fn exclusive_lock_recovers_dead_same_host_pid_lock() {
-        let temp = unique_temp_dir("swissprot_dead_pid_lock");
-        let lock_path = temp.join("locks").join("swissprot_test.lock");
-        create_dir_all(lock_path.parent().unwrap()).unwrap();
-        {
-            let mut file = File::create(&lock_path).unwrap();
-            writeln!(file, "label\told Swiss-Prot download").unwrap();
-            writeln!(file, "pid\t{}", u32::MAX).unwrap();
-            writeln!(file, "host\t{}", current_host()).unwrap();
-            writeln!(file, "started_unix\t{}", unix_seconds()).unwrap();
-            writeln!(file, "target\t{}", temp.join("target.fa.gz").display()).unwrap();
-            writeln!(file, "url\tfile:///old").unwrap();
-        }
-
-        let lock = ExclusiveLock::acquire(
-            &lock_path,
-            "Swiss-Prot FASTA download",
-            &temp.join("target.fa.gz"),
-            "file:///new",
-            Duration::from_secs(1),
-            Duration::from_millis(1),
-            Duration::from_secs(60),
-        )
-        .unwrap();
-
-        let metadata = read_lock_metadata(&lock_path).unwrap();
-        assert_eq!(metadata.pid, Some(std::process::id()));
-        drop(lock);
-        assert!(!lock_path.exists());
-        std::fs::remove_dir_all(temp).ok();
-    }
-
-    #[test]
-    fn process_alive_rejects_special_pid_values() {
-        assert!(!process_alive(0));
-        assert!(!process_alive(u32::MAX));
+    fn cache_lock_releases_on_close_and_respects_legacy_owner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("resource.lock");
+        let acquire = || acquire_cache_lock(&path, Duration::ZERO, Duration::ZERO);
+        let held = acquire().unwrap();
+        assert!(acquire().unwrap_err().to_string().contains("timed out"));
+        drop(held);
+        drop(acquire().unwrap());
+        File::create(&path).unwrap();
+        assert!(acquire()
+            .unwrap_err()
+            .to_string()
+            .contains("legacy cache lock"));
+        assert!(path.exists());
     }
 
     #[cfg(unix)]
     #[test]
-    fn exclusive_lock_rejects_symlink_lock_path() {
-        let temp = unique_temp_dir("swissprot_symlink_lock");
-        let lock_path = temp.join("locks").join("swissprot_test.lock");
-        let target_path = temp.join("locks").join("real.lock");
-        create_dir_all(lock_path.parent().unwrap()).unwrap();
-        File::create(&target_path).unwrap();
-        std::os::unix::fs::symlink(&target_path, &lock_path).unwrap();
-
-        let error = ExclusiveLock::acquire(
-            &lock_path,
-            "Swiss-Prot FASTA download",
-            &temp.join("target.fa.gz"),
-            "file:///new",
-            Duration::from_secs(1),
-            Duration::from_millis(1),
-            Duration::from_secs(60),
-        )
-        .unwrap_err();
-
-        assert!(error.to_string().contains("symlink lock path"));
-        std::fs::remove_dir_all(temp).ok();
+    fn cache_lock_rejects_symlink_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("resource.lock");
+        let target = dir.path().join("existing");
+        File::create(&target).unwrap();
+        for path in [&legacy, &legacy.with_extension("flock")] {
+            std::os::unix::fs::symlink(&target, path).unwrap();
+            let err = acquire_cache_lock(&legacy, Duration::ZERO, Duration::ZERO).unwrap_err();
+            assert!(err.to_string().contains("symlink"));
+            std::fs::remove_file(path).unwrap();
+            let _ = std::fs::remove_file(legacy.with_extension("flock"));
+        }
     }
 
     #[test]

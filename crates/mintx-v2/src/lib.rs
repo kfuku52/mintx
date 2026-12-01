@@ -7,7 +7,7 @@ mod weak_tip_support;
 use std::collections::{HashMap, HashSet};
 use std::fs::{create_dir_all, remove_file, rename, File, OpenOptions};
 use std::io::{BufWriter, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use active_regions::{
@@ -48,8 +48,9 @@ pub fn balanced_bucket_count(left: &Path, right: Option<&Path>, long_reads: &[Pa
     const SMALL: usize = 64;
     const LARGE: usize = 256;
     const LARGE_INPUT_BYTES: u64 = 64 * 1024 * 1024;
-    if !has_bucket_file_headroom(LARGE) {
-        return SMALL;
+    let budget = mintx_kmer::count_file_budget();
+    if budget < LARGE {
+        return SMALL.min(budget);
     }
     let paths = std::iter::once(left)
         .chain(right)
@@ -71,21 +72,18 @@ pub fn balanced_bucket_count(left: &Path, right: Option<&Path>, long_reads: &[Pa
     }
 }
 
-fn has_bucket_file_headroom(buckets: usize) -> bool {
-    #[cfg(unix)]
-    {
-        const FILE_HEADROOM: usize = 64;
-        let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
-        // getrlimit writes the rlimit struct on success.
-        if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limit.as_mut_ptr()) } == 0 {
-            let limit = unsafe { limit.assume_init() }.rlim_cur;
-            return limit == libc::RLIM_INFINITY
-                || limit >= (2 * buckets + FILE_HEADROOM) as libc::rlim_t;
-        }
+/// Resolve the CLI default while leaving explicitly requested bucket counts intact.
+pub fn default_bucket_count(
+    balanced: bool,
+    left: &Path,
+    right: Option<&Path>,
+    long_reads: &[PathBuf],
+) -> usize {
+    if !balanced && mintx_kmer::count_file_budget() >= 16_384 {
+        16_384
+    } else {
+        balanced_bucket_count(left, right, long_reads)
     }
-    #[cfg(not(unix))]
-    let _ = buckets;
-    false
 }
 
 #[derive(Debug, Clone)]
@@ -184,6 +182,16 @@ pub struct Config {
 
 impl Config {
     pub fn validate(&self) -> Result<()> {
+        self.validate_settings()?;
+        validate_run_paths(
+            self,
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+    }
+
+    fn validate_settings(&self) -> Result<()> {
         mintx_kmer::validate_k(self.k)?;
         if self.adaptive_high_k > 0 {
             mintx_kmer::validate_k(self.adaptive_high_k)?;
@@ -217,20 +225,22 @@ impl Config {
                 .validate()
                 .context("invalid v2 read-store configuration")?;
         }
-        validate_low_k_gfa_destination(self)?;
-        validate_bcec_audit_destination(self)?;
-        validate_read_store_destination(self)?;
-        validate_active_regions_destination(self)?;
         if self.max_pair_bridge_bases == 0
             || self.max_pair_fragment_bases == 0
             || self.dominant_edge_min_support == 0
+            || !self.dominant_edge_ratio.is_finite()
             || self.dominant_edge_ratio < 1.0
-            || (self.coverage_fallback_min > 0.0 && self.coverage_fallback_ratio < 1.0)
+            || !self.coverage_fallback_min.is_finite()
+            || self.coverage_fallback_min < 0.0
+            || (self.coverage_fallback_min > 0.0
+                && (!self.coverage_fallback_ratio.is_finite()
+                    || self.coverage_fallback_ratio < 1.0))
             || self.max_extension_unitigs == 0
             || self.max_path_variants == 0
             || (self.accumulated_low_k > 0
                 && (self.accumulated_low_k < 3
                     || self.accumulated_low_k >= self.k
+                    || !self.accumulated_min_unitig_coverage.is_finite()
                     || self.accumulated_min_unitig_coverage <= 0.0
                     || self.accumulated_max_novel_run == 0))
             || (self.multi_k_rescue
@@ -242,7 +252,9 @@ impl Config {
                     || self.adaptive_high_k <= self.k
                     || self.adaptive_high_k_min_pair_support == 0))
             || (self.component_flow
-                && (self.component_flow_min_coverage <= 0.0 || self.component_flow_max_paths == 0))
+                && (!self.component_flow_min_coverage.is_finite()
+                    || self.component_flow_min_coverage <= 0.0
+                    || self.component_flow_max_paths == 0))
             || (self.joint_path_cover
                 && (!self.component_flow || self.joint_path_cover_min_unique_support == 0))
             || (self.fragment_competitive_prune
@@ -281,6 +293,7 @@ impl Config {
             bail!("v2 primary minimum confidence must be between 0 and 1");
         }
         if self.terminal_extension_min_support == 0
+            || !self.terminal_extension_dominance.is_finite()
             || self.terminal_extension_dominance < 1.0
             || self.terminal_extension_max_bases == 0
             || (self.paired_terminal_extension_rounds > 0
@@ -644,15 +657,16 @@ pub fn run_with_recovery_refinements(
     low_k_threading: LowKThreadGapConfig,
     recovery: RecoveryRefinementConfig,
 ) -> Result<RunStats> {
-    config.validate()?;
-    validate_recovery_refinements(&config, &repair, &fragment_validation, &recovery)?;
+    config.validate_settings()?;
+    validate_run_paths(&config, &repair, &fragment_validation, &recovery)?;
+    validate_recovery_refinements(&config, &recovery)?;
     if recovery.preserve_phase_origins
         && (!config.whole_path_witness || !config.component_flow || config.max_path_variants < 2)
     {
         bail!("phase-origin preservation requires whole-path witnesses, component flow, and multiple path variants");
     }
     validate_local_repair_config(&config, &repair)?;
-    validate_fragment_validation_config(&config, &repair, &fragment_validation)?;
+    validate_fragment_validation_config(&config, &fragment_validation)?;
     let thread_gap_options = validate_thread_gap_config(&threading)?;
     let low_k_thread_gap_options = validate_low_k_thread_gap_config(&config, &low_k_threading)?;
     if primary_evidence.apply && !config.spectral_correction {
@@ -970,7 +984,7 @@ pub fn run_with_recovery_refinements(
         let snapshots =
             graph.snapshot_weak_tips(graph_options, config.max_weak_tip_kmers, 8 * 1024 * 1024)?;
         repair_run.weak_tip_regions = snapshots.len();
-        write_diagnostic_atomic(path, "weak-tip-regions", |writer| {
+        write_atomic(path, "weak-tip-regions", true, |writer| {
             local_repair::write_weak_tip_snapshots(writer, &snapshots)
         })?;
         repair_run.weak_tip_snapshot_ms = snapshot_started.elapsed().as_millis();
@@ -998,7 +1012,7 @@ pub fn run_with_recovery_refinements(
                 },
             )?;
             if let Some(path) = &recovery.weak_tip_audit {
-                write_diagnostic_atomic(path, "weak-tip-support", |writer| {
+                write_atomic(path, "weak-tip-support", true, |writer| {
                     weak_tip_support::write_weak_tip_support_audit(writer, &audit)
                 })?;
             }
@@ -1169,7 +1183,7 @@ pub fn run_with_recovery_refinements(
                 revcomp_right: config.revcomp_right,
             },
         )?;
-        write_diagnostic_atomic(path, "local-repair", |writer| {
+        write_atomic(path, "local-repair", true, |writer| {
             local_repair::write_local_repair_rows(writer, &rows, repair.apply)
         })?;
         repair_run.stats = stats;
@@ -1495,7 +1509,7 @@ pub fn run_with_recovery_refinements(
             &inference.transcripts,
             options,
         )?;
-        write_diagnostic_atomic(path, "fragment-validation", |writer| {
+        write_atomic(path, "fragment-validation", true, |writer| {
             fragment_validation::write_fragment_validation_rows(writer, &rows)
         })?;
         fragment_run.stats = Some(summary);
@@ -4501,14 +4515,12 @@ fn path_validated_candidate_passes(transcript: &mintx_infer::Transcript, config:
 }
 
 fn write_fasta_atomic(path: &Path, inference: &InferenceResult, config: &Config) -> Result<()> {
-    ensure_parent(path)?;
-    let temporary = temporary_path(path);
-    let mut writer = BufWriter::new(File::create(&temporary)?);
-    for (index, transcript) in inference.transcripts.iter().enumerate() {
-        if !primary_candidate_passes(transcript, config) {
-            continue;
-        }
-        writeln!(
+    write_atomic(path, "fasta", false, |writer| {
+        for (index, transcript) in inference.transcripts.iter().enumerate() {
+            if !primary_candidate_passes(transcript, config) {
+                continue;
+            }
+            writeln!(
             writer,
             ">MinTx_v2_tx{} tier={} confidence={:.4} abundance={:.8} reads={} pairs={} long={} ambiguous_joins={} min_join_support={} non_dominant_joins={} unsupported_joins={}",
             index + 1,
@@ -4523,21 +4535,13 @@ fn write_fasta_atomic(path: &Path, inference: &InferenceResult, config: &Config)
             transcript.non_dominant_transitions,
             transcript.unsupported_ambiguous_transitions,
         )?;
-        for chunk in transcript.sequence.chunks(80) {
-            writer.write_all(chunk)?;
-            writer.write_all(b"\n")?;
+            for chunk in transcript.sequence.chunks(80) {
+                writer.write_all(chunk)?;
+                writer.write_all(b"\n")?;
+            }
         }
-    }
-    writer.flush()?;
-    drop(writer);
-    rename(&temporary, path).with_context(|| {
-        format!(
-            "failed to atomically replace {} with {}",
-            path.display(),
-            temporary.display()
-        )
-    })?;
-    Ok(())
+        Ok(())
+    })
 }
 
 fn write_confidence(path: &Path, inference: &InferenceResult) -> Result<()> {
@@ -4566,6 +4570,7 @@ fn write_confidence(path: &Path, inference: &InferenceResult) -> Result<()> {
             transcript.path.len(),
         )?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -4592,56 +4597,33 @@ fn write_selected_fasta_atomic(
     inference: &InferenceResult,
     predicate: impl Fn(&mintx_infer::Transcript) -> bool,
 ) -> Result<()> {
-    ensure_parent(&path)?;
-    let temporary = temporary_path(path);
-    let mut writer = BufWriter::new(File::create(&temporary)?);
-    for (index, transcript) in inference.transcripts.iter().enumerate() {
-        if !predicate(transcript) {
-            continue;
+    write_atomic(path, "tier", false, |writer| {
+        for (index, transcript) in inference.transcripts.iter().enumerate() {
+            if !predicate(transcript) {
+                continue;
+            }
+            writeln!(writer, ">MinTx_v2_tx{}", index + 1)?;
+            for chunk in transcript.sequence.chunks(80) {
+                writer.write_all(chunk)?;
+                writer.write_all(b"\n")?;
+            }
         }
-        writeln!(writer, ">MinTx_v2_tx{}", index + 1)?;
-        for chunk in transcript.sequence.chunks(80) {
-            writer.write_all(chunk)?;
-            writer.write_all(b"\n")?;
-        }
-    }
-    writer.flush()?;
-    drop(writer);
-    rename(&temporary, path).with_context(|| {
-        format!(
-            "failed to atomically replace {} with {}",
-            path.display(),
-            temporary.display()
-        )
-    })?;
-    Ok(())
+        Ok(())
+    })
 }
 
 fn write_gfa(path: &Path, graph: &UnitigGraph, k: usize) -> Result<()> {
     ensure_parent(path)?;
-    let writer = BufWriter::new(File::create(path)?);
-    graph.write_gfa(writer, k)
+    let mut writer = BufWriter::new(File::create(path)?);
+    graph.write_gfa(&mut writer, k)?;
+    writer.flush()?;
+    Ok(())
 }
 
 fn write_gfa_atomic(path: &Path, graph: &UnitigGraph, k: usize) -> Result<()> {
-    ensure_parent(path)?;
-    let (temporary, file) = create_new_temporary_file(path, "low-k-gfa", "low-k GFA")?;
-    let mut temporary_guard = TemporaryPathGuard::new(temporary);
-    let mut writer = BufWriter::new(file);
-    graph.write_gfa(&mut writer, k)?;
-    writer.flush()?;
-    drop(writer);
-    if let Err(error) = rename(temporary_guard.path(), path) {
-        return Err(error).with_context(|| {
-            format!(
-                "failed to atomically replace {} with {}",
-                path.display(),
-                temporary_guard.path().display()
-            )
-        });
-    }
-    temporary_guard.commit();
-    Ok(())
+    write_atomic(path, "low-k-gfa", false, |writer| {
+        graph.write_gfa(writer, k)
+    })
 }
 
 fn write_active_regions_atomic(
@@ -4649,52 +4631,40 @@ fn write_active_regions_atomic(
     rows: &[active_regions::ActiveRegionRow],
     patch_application_enabled: bool,
 ) -> Result<()> {
-    ensure_parent(path)?;
-    let (temporary, file) =
-        create_new_temporary_file(path, "active-regions", "active-region audit")?;
-    let mut temporary_guard = TemporaryPathGuard::new(temporary);
-    let mut writer = BufWriter::new(file);
-    write_active_region_rows(&mut writer, rows, patch_application_enabled)?;
-    writer.flush()?;
-    writer.get_ref().sync_all()?;
-    drop(writer);
-    if let Err(error) = rename(temporary_guard.path(), path) {
-        return Err(error).with_context(|| {
-            format!(
-                "failed to atomically replace {} with {}",
-                path.display(),
-                temporary_guard.path().display()
-            )
-        });
-    }
-    temporary_guard.commit();
-    Ok(())
+    write_atomic(path, "active-regions", true, |writer| {
+        write_active_region_rows(writer, rows, patch_application_enabled)
+    })
 }
 
-fn write_diagnostic_atomic(
+fn write_atomic(
     path: &Path,
     suffix: &str,
+    sync: bool,
     write_rows: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {
     ensure_parent(path)?;
-    let (temporary, file) = create_new_temporary_file(path, suffix, "local graph diagnostic")?;
+    let (temporary, file) = create_new_temporary_file(path, suffix)?;
     let mut temporary_guard = TemporaryPathGuard::new(temporary);
     let mut writer = BufWriter::new(file);
     write_rows(&mut writer)?;
     writer.flush()?;
-    writer.get_ref().sync_all()?;
+    if sync {
+        writer.get_ref().sync_all()?;
+    }
     drop(writer);
     rename(temporary_guard.path(), path)
-        .with_context(|| format!("failed to publish diagnostic {}", path.display()))?;
+        .with_context(|| format!("failed to publish {suffix} output {}", path.display()))?;
     temporary_guard.commit();
     Ok(())
 }
 
 fn write_bcec_audit(path: &Path, summary: &BcecAuditSummary) -> Result<()> {
-    ensure_parent(path)?;
-    let (temporary, file) = create_new_temporary_file(path, "bcec", "BCEC audit")?;
-    let mut temporary_guard = TemporaryPathGuard::new(temporary);
-    let mut writer = BufWriter::new(file);
+    write_atomic(path, "bcec", false, |writer| {
+        write_bcec_rows(writer, summary)
+    })
+}
+
+fn write_bcec_rows(writer: &mut impl Write, summary: &BcecAuditSummary) -> Result<()> {
     writeln!(writer, "metric\tvalue")?;
     writeln!(writer, "audit_schema_version\t2")?;
     writeln!(writer, "audit_mode\tobservational")?;
@@ -4783,12 +4753,12 @@ fn write_bcec_audit(path: &Path, summary: &BcecAuditSummary) -> Result<()> {
         "branchless_pair_fraction\t{:.8}",
         summary.branchless_pairs as f64 / summary.accepted_pairs.max(1) as f64
     )?;
-    write_bcec_class_stats(&mut writer, "exact_fragment", summary.exact_fragments)?;
-    write_bcec_class_stats(&mut writer, "full_path", summary.full_paths)?;
-    write_bcec_class_stats(&mut writer, "branch_signature", summary.branch_signatures)?;
+    write_bcec_class_stats(writer, "exact_fragment", summary.exact_fragments)?;
+    write_bcec_class_stats(writer, "full_path", summary.full_paths)?;
+    write_bcec_class_stats(writer, "branch_signature", summary.branch_signatures)?;
     for bin in &summary.binned {
         let prefix = format!("bcec_endpoint_{}", bin.endpoint_bin_width);
-        write_bcec_class_stats(&mut writer, &prefix, bin.classes)?;
+        write_bcec_class_stats(writer, &prefix, bin.classes)?;
         writeln!(
             writer,
             "{prefix}_merged_exact_classes\t{}",
@@ -4816,18 +4786,6 @@ fn write_bcec_audit(path: &Path, summary: &BcecAuditSummary) -> Result<()> {
                 / summary.exact_fragments.wire_bytes_estimate.max(1) as f64
         )?;
     }
-    writer.flush()?;
-    drop(writer);
-    if let Err(error) = rename(temporary_guard.path(), path) {
-        return Err(error).with_context(|| {
-            format!(
-                "failed to atomically replace {} with {}",
-                path.display(),
-                temporary_guard.path().display()
-            )
-        });
-    }
-    temporary_guard.commit();
     Ok(())
 }
 
@@ -6142,6 +6100,7 @@ fn write_report(
             writeln!(writer, "low_k_thread_gap_{name}\t{value}")?;
         }
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -6183,8 +6142,6 @@ fn validate_low_k_thread_gap_config(
 
 fn validate_recovery_refinements(
     config: &Config,
-    repair: &LocalRepairConfig,
-    fragment: &FragmentValidationConfig,
     recovery: &RecoveryRefinementConfig,
 ) -> Result<()> {
     if recovery.correct_low_k_evidence && (!config.multi_k_rescue || !config.spectral_correction) {
@@ -6199,53 +6156,6 @@ fn validate_recovery_refinements(
         }
         if config.rescue_min_mean_quality > 60 {
             bail!("weak-tip support minimum base quality must be at most 60");
-        }
-    }
-    if let Some(destination) = &recovery.weak_tip_audit {
-        let mut protected = vec![
-            ("left input".to_string(), config.left.clone()),
-            ("assembly output".to_string(), config.output.clone()),
-        ];
-        if let Some(path) = &config.right {
-            protected.push(("right input".to_string(), path.clone()));
-        }
-        protected.extend(
-            config
-                .long_reads
-                .iter()
-                .enumerate()
-                .map(|(index, path)| (format!("long-read input {}", index + 1), path.clone())),
-        );
-        for (name, path) in [
-            ("report output", config.report.as_ref()),
-            ("confidence output", config.confidence.as_ref()),
-            ("GFA output", config.gfa.as_ref()),
-            ("low-k GFA output", config.low_k_gfa.as_ref()),
-            ("BCEC audit output", config.bcec_audit.as_ref()),
-            ("active-region output", config.active_regions.as_ref()),
-            ("local-repair audit", repair.audit.as_ref()),
-            ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
-            ("fragment-validation audit", fragment.audit.as_ref()),
-        ] {
-            if let Some(path) = path {
-                protected.push((name.to_string(), path.clone()));
-            }
-        }
-        if let Some(prefix) = &config.tier_prefix {
-            protected.extend(
-                tier_output_paths(prefix)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, path)| (format!("tier output {index}"), path)),
-            );
-        }
-        validate_destination_aliases(destination, "weak-tip-support audit", protected)?;
-        if let Some(store) = &config.read_store {
-            validate_directory_destination_aliases(
-                store,
-                "read store",
-                vec![("weak-tip-support audit".to_string(), destination.clone())],
-            )?;
         }
     }
     Ok(())
@@ -6272,71 +6182,11 @@ fn validate_local_repair_config(config: &Config, repair: &LocalRepairConfig) -> 
     if repair.audit.is_some() && (config.read_store.is_none() || config.right.is_none()) {
         bail!("local graph repair requires a paired read store");
     }
-    let new_outputs = [
-        ("local-repair audit", repair.audit.as_ref()),
-        ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
-    ];
-    for (label, destination) in new_outputs {
-        let Some(destination) = destination else {
-            continue;
-        };
-        let mut protected = vec![
-            ("left input".to_string(), config.left.clone()),
-            ("assembly output".to_string(), config.output.clone()),
-        ];
-        if let Some(path) = &config.right {
-            protected.push(("right input".to_string(), path.clone()));
-        }
-        protected.extend(
-            config
-                .long_reads
-                .iter()
-                .enumerate()
-                .map(|(index, path)| (format!("long-read input {}", index + 1), path.clone())),
-        );
-        for (name, path) in [
-            ("report output", config.report.as_ref()),
-            ("confidence output", config.confidence.as_ref()),
-            ("GFA output", config.gfa.as_ref()),
-            ("low-k GFA output", config.low_k_gfa.as_ref()),
-            ("BCEC audit output", config.bcec_audit.as_ref()),
-            ("read store", config.read_store.as_ref()),
-            ("active-region output", config.active_regions.as_ref()),
-            ("local-repair audit", repair.audit.as_ref()),
-            ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
-        ] {
-            if name != label {
-                if let Some(path) = path {
-                    protected.push((name.to_string(), path.clone()));
-                }
-            }
-        }
-        if let Some(prefix) = &config.tier_prefix {
-            protected.extend(
-                tier_output_paths(prefix)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, path)| (format!("tier output {index}"), path)),
-            );
-        }
-        validate_destination_aliases(destination, label, protected)?;
-    }
-    if let Some(store) = &config.read_store {
-        validate_directory_destination_aliases(
-            store,
-            "read store",
-            new_outputs
-                .into_iter()
-                .filter_map(|(label, path)| path.map(|path| (label.to_string(), path.clone())))
-                .collect(),
-        )?;
-    }
     Ok(())
 }
 
 fn validate_fragment_validation_config(
     config: &Config,
-    repair: &LocalRepairConfig,
     fragment: &FragmentValidationConfig,
 ) -> Result<()> {
     if (fragment.max_candidate_bytes.is_some()
@@ -6359,370 +6209,61 @@ fn validate_fragment_validation_config(
     if let Some(cells) = fragment.max_alignment_cells {
         usize::try_from(cells).context("fragment alignment cell budget exceeds this platform")?;
     }
-    let Some(destination) = &fragment.audit else {
-        return Ok(());
-    };
-    if config.read_store.is_none() || config.right.is_none() {
+    if fragment.audit.is_some() && (config.read_store.is_none() || config.right.is_none()) {
         bail!("fragment validation requires a paired read store");
     }
-    let mut protected = vec![
-        ("left input".to_string(), config.left.clone()),
-        ("assembly output".to_string(), config.output.clone()),
-    ];
-    if let Some(path) = &config.right {
-        protected.push(("right input".to_string(), path.clone()));
-    }
-    protected.extend(
-        config
-            .long_reads
-            .iter()
-            .enumerate()
-            .map(|(index, path)| (format!("long-read input {}", index + 1), path.clone())),
-    );
-    for (name, path) in [
-        ("report output", config.report.as_ref()),
-        ("confidence output", config.confidence.as_ref()),
-        ("GFA output", config.gfa.as_ref()),
-        ("low-k GFA output", config.low_k_gfa.as_ref()),
-        ("BCEC audit output", config.bcec_audit.as_ref()),
-        ("read store", config.read_store.as_ref()),
-        ("active-region output", config.active_regions.as_ref()),
-        ("local-repair audit", repair.audit.as_ref()),
-        ("weak-tip snapshot", repair.weak_tip_regions.as_ref()),
-    ] {
-        if let Some(path) = path {
-            protected.push((name.to_string(), path.clone()));
-        }
-    }
-    if let Some(prefix) = &config.tier_prefix {
-        protected.extend(
-            tier_output_paths(prefix)
-                .into_iter()
-                .enumerate()
-                .map(|(index, path)| (format!("tier output {index}"), path)),
-        );
-    }
-    validate_destination_aliases(destination, "fragment-validation audit", protected)?;
-    validate_directory_destination_aliases(
-        config
-            .read_store
-            .as_ref()
-            .expect("validated fragment store"),
-        "read store",
-        vec![("fragment-validation audit".to_string(), destination.clone())],
-    )?;
     Ok(())
 }
 
 fn tier_output_paths(prefix: &Path) -> [PathBuf; 5] {
     [
-        PathBuf::from(format!("{}.all.fa", prefix.display())),
-        PathBuf::from(format!(
-            "{}.{}.fa",
-            prefix.display(),
-            ConfidenceTier::High.as_str()
-        )),
-        PathBuf::from(format!(
-            "{}.{}.fa",
-            prefix.display(),
-            ConfidenceTier::Discovery.as_str()
-        )),
-        PathBuf::from(format!(
-            "{}.{}.fa",
-            prefix.display(),
-            ConfidenceTier::Fragment.as_str()
-        )),
-        PathBuf::from(format!("{}.path-validated.fa", prefix.display())),
+        "all",
+        ConfidenceTier::High.as_str(),
+        ConfidenceTier::Discovery.as_str(),
+        ConfidenceTier::Fragment.as_str(),
+        "path-validated",
     ]
+    .map(|tier| mintx_io::paths::append_suffix(prefix, &format!(".{tier}.fa")))
 }
 
-fn validate_bcec_audit_destination(config: &Config) -> Result<()> {
-    let Some(audit_path) = &config.bcec_audit else {
-        return Ok(());
-    };
-    let mut protected = vec![
-        ("left input".to_string(), config.left.clone()),
-        ("assembly output".to_string(), config.output.clone()),
-    ];
-    if let Some(path) = &config.right {
-        protected.push(("right input".to_string(), path.clone()));
-    }
-    for (index, path) in config.long_reads.iter().enumerate() {
-        protected.push((format!("long-read input {}", index + 1), path.clone()));
-    }
-    for (label, path) in [
-        ("report output", config.report.as_ref()),
-        ("confidence output", config.confidence.as_ref()),
-        ("GFA output", config.gfa.as_ref()),
-        ("low-k GFA output", config.low_k_gfa.as_ref()),
-        ("read store", config.read_store.as_ref()),
-        ("active-region output", config.active_regions.as_ref()),
-    ] {
-        if let Some(path) = path {
-            protected.push((label.to_string(), path.clone()));
-        }
-    }
-    if let Some(prefix) = &config.tier_prefix {
-        for (label, path) in [
-            "tier all output",
-            "tier high output",
-            "tier discovery output",
-            "tier fragment output",
-            "tier path-validated output",
-        ]
-        .into_iter()
-        .zip(tier_output_paths(prefix))
-        {
-            protected.push((label.to_string(), path));
-        }
-    }
-
-    validate_destination_aliases(audit_path, "BCEC audit", protected)
-}
-
-fn validate_low_k_gfa_destination(config: &Config) -> Result<()> {
-    let Some(low_k_gfa_path) = &config.low_k_gfa else {
-        return Ok(());
-    };
-    let mut protected = vec![
-        ("left input".to_string(), config.left.clone()),
-        ("assembly output".to_string(), config.output.clone()),
-    ];
-    if let Some(path) = &config.right {
-        protected.push(("right input".to_string(), path.clone()));
-    }
-    for (index, path) in config.long_reads.iter().enumerate() {
-        protected.push((format!("long-read input {}", index + 1), path.clone()));
-    }
-    for (label, path) in [
-        ("report output", config.report.as_ref()),
-        ("confidence output", config.confidence.as_ref()),
-        ("primary GFA output", config.gfa.as_ref()),
-        ("BCEC audit output", config.bcec_audit.as_ref()),
-        ("read store", config.read_store.as_ref()),
-        ("active-region output", config.active_regions.as_ref()),
-    ] {
-        if let Some(path) = path {
-            protected.push((label.to_string(), path.clone()));
-        }
-    }
-    if let Some(prefix) = &config.tier_prefix {
-        for (label, path) in [
-            "tier all output",
-            "tier high output",
-            "tier discovery output",
-            "tier fragment output",
-            "tier path-validated output",
-        ]
-        .into_iter()
-        .zip(tier_output_paths(prefix))
-        {
-            protected.push((label.to_string(), path));
-        }
-    }
-    validate_destination_aliases(low_k_gfa_path, "low-k GFA", protected)
-}
-
-fn validate_read_store_destination(config: &Config) -> Result<()> {
-    let Some(store_path) = &config.read_store else {
-        return Ok(());
-    };
-    let mut protected = vec![
-        ("left input".to_string(), config.left.clone()),
-        ("assembly output".to_string(), config.output.clone()),
-    ];
-    if let Some(path) = &config.right {
-        protected.push(("right input".to_string(), path.clone()));
-    }
-    for (index, path) in config.long_reads.iter().enumerate() {
-        protected.push((format!("long-read input {}", index + 1), path.clone()));
-    }
-    for (label, path) in [
-        ("report output", config.report.as_ref()),
-        ("confidence output", config.confidence.as_ref()),
-        ("primary GFA output", config.gfa.as_ref()),
-        ("low-k GFA output", config.low_k_gfa.as_ref()),
-        ("BCEC audit output", config.bcec_audit.as_ref()),
-        ("active-region output", config.active_regions.as_ref()),
-    ] {
-        if let Some(path) = path {
-            protected.push((label.to_string(), path.clone()));
-        }
-    }
-    if let Some(prefix) = &config.tier_prefix {
-        for (label, path) in [
-            "tier all output",
-            "tier high output",
-            "tier discovery output",
-            "tier fragment output",
-            "tier path-validated output",
-        ]
-        .into_iter()
-        .zip(tier_output_paths(prefix))
-        {
-            protected.push((label.to_string(), path));
-        }
-    }
-    validate_directory_destination_aliases(store_path, "read store", protected)
-}
-
-fn validate_active_regions_destination(config: &Config) -> Result<()> {
-    let Some(active_path) = &config.active_regions else {
-        return Ok(());
-    };
-    let mut protected = vec![
-        ("left input".to_string(), config.left.clone()),
-        ("assembly output".to_string(), config.output.clone()),
-    ];
-    if let Some(path) = &config.right {
-        protected.push(("right input".to_string(), path.clone()));
-    }
-    for (index, path) in config.long_reads.iter().enumerate() {
-        protected.push((format!("long-read input {}", index + 1), path.clone()));
-    }
-    for (label, path) in [
-        ("report output", config.report.as_ref()),
-        ("confidence output", config.confidence.as_ref()),
-        ("primary GFA output", config.gfa.as_ref()),
-        ("low-k GFA output", config.low_k_gfa.as_ref()),
-        ("BCEC audit output", config.bcec_audit.as_ref()),
-        ("read store", config.read_store.as_ref()),
-    ] {
-        if let Some(path) = path {
-            protected.push((label.to_string(), path.clone()));
-        }
-    }
-    if let Some(prefix) = &config.tier_prefix {
-        for (label, path) in [
-            "tier all output",
-            "tier high output",
-            "tier discovery output",
-            "tier fragment output",
-            "tier path-validated output",
-        ]
-        .into_iter()
-        .zip(tier_output_paths(prefix))
-        {
-            protected.push((label.to_string(), path));
-        }
-    }
-    validate_destination_aliases(active_path, "active-region output", protected)
-}
-
-fn validate_destination_aliases(
-    destination: &Path,
-    destination_label: &str,
-    protected: Vec<(String, PathBuf)>,
+fn validate_run_paths(
+    config: &Config,
+    repair: &LocalRepairConfig,
+    fragment: &FragmentValidationConfig,
+    recovery: &RecoveryRefinementConfig,
 ) -> Result<()> {
-    let normalized_destination = normalize_alias_path(destination)?;
-    for (label, protected_path) in protected {
-        let normalized_protected = normalize_alias_path(&protected_path)?;
-        if normalized_destination == normalized_protected
-            || paths_refer_to_same_existing_file(destination, &protected_path)
-        {
-            bail!(
-                "v2 {destination_label} path {} aliases {label} {}",
-                destination.display(),
-                protected_path.display()
-            );
-        }
+    let mut inputs = vec![
+        ("left input", Some(config.left.as_path())),
+        ("right input", config.right.as_deref()),
+    ];
+    inputs.extend(
+        config
+            .long_reads
+            .iter()
+            .map(|p| ("long-read input", Some(p.as_path()))),
+    );
+    let tiers = config.tier_prefix.as_deref().map(tier_output_paths);
+    let mut outputs = vec![
+        ("assembly output", Some(config.output.as_path())),
+        ("report output", config.report.as_deref()),
+        ("confidence output", config.confidence.as_deref()),
+        ("GFA output", config.gfa.as_deref()),
+        ("BCEC audit", config.bcec_audit.as_deref()),
+        ("active-region output", config.active_regions.as_deref()),
+        ("local-repair audit", repair.audit.as_deref()),
+        ("weak-tip snapshot", repair.weak_tip_regions.as_deref()),
+        ("fragment-validation audit", fragment.audit.as_deref()),
+        ("weak-tip-support audit", recovery.weak_tip_audit.as_deref()),
+    ];
+    if let Some(paths) = &tiers {
+        outputs.extend(paths.iter().map(|p| ("tier output", Some(p.as_path()))));
     }
-    Ok(())
-}
-
-fn validate_directory_destination_aliases(
-    destination: &Path,
-    destination_label: &str,
-    protected: Vec<(String, PathBuf)>,
-) -> Result<()> {
-    let normalized_destination = normalize_alias_path(destination)?;
-    for (label, protected_path) in protected {
-        let normalized_protected = normalize_alias_path(&protected_path)?;
-        if normalized_destination == normalized_protected
-            || normalized_protected.starts_with(&normalized_destination)
-            || normalized_destination.starts_with(&normalized_protected)
-            || paths_refer_to_same_existing_file(destination, &protected_path)
-        {
-            bail!(
-                "v2 {destination_label} path {} overlaps {label} {}",
-                destination.display(),
-                protected_path.display()
-            );
-        }
-    }
-    Ok(())
-}
-
-fn normalize_alias_path(path: &Path) -> Result<PathBuf> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .context("failed to resolve the current directory for output path validation")?
-            .join(path)
-    };
-
-    let mut existing = absolute;
-    let mut suffix = Vec::new();
-    loop {
-        match std::fs::canonicalize(&existing) {
-            Ok(mut resolved) => {
-                for component in suffix.iter().rev() {
-                    resolved.push(component);
-                }
-                return Ok(lexically_normalize_path(&resolved));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let Some(name) = existing.file_name() else {
-                    return Err(error).with_context(|| {
-                        format!("failed to normalize output path {}", path.display())
-                    });
-                };
-                suffix.push(name.to_os_string());
-                if !existing.pop() {
-                    return Err(error).with_context(|| {
-                        format!("failed to normalize output path {}", path.display())
-                    });
-                }
-            }
-            Err(error) => {
-                return Err(error).with_context(|| {
-                    format!("failed to normalize output path {}", path.display())
-                });
-            }
-        }
-    }
-}
-
-fn lexically_normalize_path(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(value) => normalized.push(value),
-        }
-    }
-    normalized
-}
-
-#[cfg(unix)]
-fn paths_refer_to_same_existing_file(left: &Path, right: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    let (Ok(left), Ok(right)) = (std::fs::metadata(left), std::fs::metadata(right)) else {
-        return false;
-    };
-    left.dev() == right.dev() && left.ino() == right.ino()
-}
-
-#[cfg(not(unix))]
-fn paths_refer_to_same_existing_file(_left: &Path, _right: &Path) -> bool {
-    false
+    outputs.push(("low-k GFA", config.low_k_gfa.as_deref()));
+    mintx_io::paths::validate_paths(
+        &inputs,
+        &outputs,
+        config.read_store.as_deref().map(|p| ("read store", p)),
+    )
 }
 
 fn ensure_parent(path: &Path) -> Result<()> {
@@ -6734,17 +6275,7 @@ fn ensure_parent(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn temporary_path(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(format!(".tmp.{}", std::process::id()));
-    PathBuf::from(name)
-}
-
-fn create_new_temporary_file(
-    path: &Path,
-    temporary_kind: &str,
-    output_label: &str,
-) -> Result<(PathBuf, File)> {
+fn create_new_temporary_file(path: &Path, temporary_kind: &str) -> Result<(PathBuf, File)> {
     for attempt in 0..1024_u32 {
         let mut name = path.as_os_str().to_os_string();
         name.push(format!(
@@ -6762,7 +6293,7 @@ fn create_new_temporary_file(
             Err(error) => {
                 return Err(error).with_context(|| {
                     format!(
-                        "failed to create {output_label} temporary file {}",
+                        "failed to create {temporary_kind} temporary file {}",
                         temporary.display()
                     )
                 });
@@ -6770,7 +6301,7 @@ fn create_new_temporary_file(
         }
     }
     bail!(
-        "failed to allocate a unique {output_label} temporary file beside {}",
+        "failed to allocate a unique {temporary_kind} temporary file beside {}",
         path.display()
     )
 }
@@ -7036,8 +6567,6 @@ mod tests {
             for audit_only in [false, true] {
                 validate_recovery_refinements(
                     &config,
-                    &LocalRepairConfig::default(),
-                    &FragmentValidationConfig::default(),
                     &RecoveryRefinementConfig {
                         protect_fragment_supported_weak_tips: !audit_only,
                         weak_tip_audit: audit_only.then(|| root.join("audit.tsv")),
@@ -7049,13 +6578,7 @@ mod tests {
         }
         config.max_pair_fragment_bases = 1;
         config.rescue_min_mean_quality = 93;
-        validate_recovery_refinements(
-            &config,
-            &LocalRepairConfig::default(),
-            &FragmentValidationConfig::default(),
-            &RecoveryRefinementConfig::default(),
-        )
-        .unwrap();
+        validate_recovery_refinements(&config, &RecoveryRefinementConfig::default()).unwrap();
     }
 
     #[test]
@@ -7139,26 +6662,14 @@ mod tests {
         for (multi_k, correction) in [(false, false), (false, true), (true, false)] {
             config.multi_k_rescue = multi_k;
             config.spectral_correction = correction;
-            let error = validate_recovery_refinements(
-                &config,
-                &LocalRepairConfig::default(),
-                &FragmentValidationConfig::default(),
-                &controls,
-            )
-            .unwrap_err();
+            let error = validate_recovery_refinements(&config, &controls).unwrap_err();
             assert!(error
                 .to_string()
                 .contains("multi-k rescue and spectral correction"));
         }
         config.multi_k_rescue = true;
         config.spectral_correction = true;
-        validate_recovery_refinements(
-            &config,
-            &LocalRepairConfig::default(),
-            &FragmentValidationConfig::default(),
-            &controls,
-        )
-        .unwrap();
+        validate_recovery_refinements(&config, &controls).unwrap();
     }
 
     #[test]
@@ -7285,7 +6796,7 @@ mod tests {
         std::fs::write(&config.left, b"protected raw input").unwrap();
         let audit = root.join("audit.tsv");
         std::fs::hard_link(&config.left, &audit).unwrap();
-        let error = validate_recovery_refinements(
+        let error = validate_run_paths(
             &config,
             &LocalRepairConfig::default(),
             &FragmentValidationConfig::default(),
@@ -8792,7 +8303,6 @@ mod tests {
         }
         assert!(validate_fragment_validation_config(
             &store_off,
-            &Default::default(),
             &FragmentValidationConfig {
                 audit: Some(root.join("requires-fragment-store.tsv")),
                 ..Default::default()
@@ -8839,10 +8349,7 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            assert!(
-                validate_fragment_validation_config(&store_on, &Default::default(), &fragment)
-                    .is_err()
-            );
+            assert!(validate_fragment_validation_config(&store_on, &fragment).is_err());
         }
         for path in [
             store_on.left.clone(),
@@ -8855,13 +8362,14 @@ mod tests {
                 .join("fragment-inside.tsv"),
             tier_output_paths(store_on.tier_prefix.as_ref().unwrap())[0].clone(),
         ] {
-            assert!(validate_fragment_validation_config(
+            assert!(validate_run_paths(
                 &store_on,
                 &Default::default(),
                 &FragmentValidationConfig {
                     audit: Some(path),
                     ..Default::default()
-                }
+                },
+                &Default::default()
             )
             .is_err());
         }
@@ -8873,12 +8381,14 @@ mod tests {
             store_on.read_store.as_ref().unwrap().join("inside.tsv"),
             tier_output_paths(store_on.tier_prefix.as_ref().unwrap())[0].clone(),
         ] {
-            assert!(validate_local_repair_config(
+            assert!(validate_run_paths(
                 &store_on,
                 &LocalRepairConfig {
                     audit: Some(path),
                     ..Default::default()
-                }
+                },
+                &Default::default(),
+                &Default::default()
             )
             .is_err());
         }

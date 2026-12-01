@@ -80,6 +80,12 @@ Both assemblies retain their fixed SHA-256 values:
 Because the FASTAs are byte-identical, every downstream accuracy metric is
 also unchanged for this experiment.
 
+## Additional accession check in 0.3.7
+
+The acceptance case is a uniquely anchored terminal with independent proper pairs supporting the same novel extension, followed by a matching primary path end. The regression `certified_active_patches_extend_only_matching_primary_path_ends` exercises application of a certified patch. On the separately collected 100,000-pair DRR001624 subset, v2 balanced (four threads) emitted 1,895 records with application off. Enabling the read store, active-region TSV and patch application certified and applied zero patches. Both FASTAs had SHA-256 `5168dad7b25ed1e72971d77c839cbd7cfa59702310629ea7cd29d23b36e806de`. The gzip mate hashes were `6a4d6195d417124e628612e61a1dcadfc99e50c429625161c45e9099f9615a01` and `b6eb864fc93b79c9fc9ab1054a16b0cc4aec5782a0bbf614cd9c3b909d5bfa69`.
+
+The benchmark runner still exposes and tests the explicit `apply` mode. We retained this reproducibility path and the CLI default. This accession was already used for performance work and is outside the formal holdout.
+
 ## Three-run 100k resource A/B
 
 The final release binary was run three times per mode with the balanced

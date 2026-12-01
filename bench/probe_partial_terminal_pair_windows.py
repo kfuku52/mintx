@@ -153,7 +153,7 @@ def main() -> int:
     left_reads = read_fastx(args.left)
     right_reads = read_fastx(args.right)
     pair_index = build_pair_kmer_index(
-        list(zip(left_reads, right_reads)),
+        list(zip(left_reads, right_reads, strict=True)),
         args.min_anchor,
         args.max_anchor,
         args.scan_revcomp_reads,

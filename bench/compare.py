@@ -544,14 +544,6 @@ def mintx_component_read_terminal_support_rejected_replay_path(
     return Path(value)
 
 
-def mintx_component_read_terminal_support_rejected_stitch_requested(
-    args: argparse.Namespace,
-) -> bool:
-    return bool(
-        getattr(args, "mintx_component_read_terminal_support_rejected_stitch", None)
-    )
-
-
 def mintx_component_read_terminal_support_rejected_stitch_path(
     value: str | None, outdir: Path, stem: str
 ) -> Path | None:
@@ -3923,7 +3915,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "assemble",
                 "-1",
                 args.left,
-                *([] if not args.right else ["-2", args.right]),
+                *(["-2", args.right, "--check-pair-ids"] if args.right else []),
                 "-k",
                 str(args.k),
                 "-m",
@@ -6253,10 +6245,6 @@ def open_text_maybe_gzip(path: Path):
     return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
 
 
-def read_fasta_sequences_for_compare(handle) -> list[str]:
-    return list(iter_fasta_sequences_for_compare(handle))
-
-
 def iter_fasta_sequences_for_compare(handle):
     parts: list[str] = []
 
@@ -6281,10 +6269,6 @@ def iter_fasta_sequences_for_compare(handle):
     record = finish_record()
     if record is not None:
         yield record
-
-
-def read_fastq_sequences_for_compare(handle) -> list[str]:
-    return list(iter_fastq_sequences_for_compare(handle))
 
 
 def iter_fastq_sequences_for_compare(handle):

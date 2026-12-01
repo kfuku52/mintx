@@ -314,6 +314,6 @@ critical-trace equivalence was not proved.
 
 This is not exhaustive raw1M recruitment, a dense whole-candidate audit, or a
 biological fusion decision. The strict FR/full-read model also does not resolve
-unknown trimming boundaries. [Pilot report](../work/sota-20261002/candidate-competition-pilot/result_report.md)
-and [machine summary](../work/sota-20261002/candidate-competition-pilot/pilot-v1/interpreted_summary.json)
+unknown trimming boundaries. [Pilot report](historical_evidence.md#receipt-38286385f421)
+and [machine summary](historical_evidence.md#receipt-af12ae718a2b)
 preserve the bounds, incomplete scopes, fixture checks and immutable provenance.

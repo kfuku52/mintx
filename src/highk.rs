@@ -128,6 +128,18 @@ struct CountStats {
 
 pub fn run(args: HighKArgs) -> Result<()> {
     validate_args(&args)?;
+    mintx_io::paths::validate_paths(
+        &[
+            ("left input", Some(&args.left)),
+            ("right input", args.right.as_deref()),
+        ],
+        &[
+            ("unitigs", Some(&args.output)),
+            ("paths", args.paths_output.as_deref()),
+            ("report", args.report.as_deref()),
+        ],
+        None,
+    )?;
     let started = Instant::now();
     let (solid, count_stats) = count_solid_kmers(&args)?;
     let count_ms = started.elapsed().as_millis();
@@ -236,6 +248,7 @@ pub fn run(args: HighKArgs) -> Result<()> {
         writeln!(writer, "paths\t{path_count}")?;
         writeln!(writer, "path_ms\t{path_ms}")?;
         writeln!(writer, "total_ms\t{total_ms}")?;
+        writer.flush()?;
     }
 
     eprintln!(
@@ -660,15 +673,7 @@ fn count_pair_links(
     let mut left = Vec::new();
     let mut right = Vec::new();
     let mut links = HashMap::<(usize, usize), u32>::new();
-    loop {
-        let has_left = left_reader.next_sequence_into(&mut left)?;
-        let has_right = right_reader.next_sequence_into(&mut right)?;
-        if has_left != has_right {
-            bail!("paired FASTA/FASTQ inputs contain different record counts");
-        }
-        if !has_left {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left, &mut right)? {
         let oriented_left;
         let oriented_right;
         let left_sequence = if args.revcomp_left {
@@ -977,6 +982,7 @@ fn write_path_sequences(path: &PathBuf, sequences: &[Vec<u8>], k: usize) -> Resu
             writer.write_all(b"\n")?;
         }
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -999,6 +1005,7 @@ fn write_unitigs(path: &PathBuf, unitigs: &[HighKUnitig], k: usize) -> Result<()
             writer.write_all(b"\n")?;
         }
     }
+    writer.flush()?;
     Ok(())
 }
 

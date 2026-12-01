@@ -23,7 +23,7 @@ MinTx v2の主要な問題は、**弱い区間を含む長い配列の表現、g
 | RNA-Bloom | 599 | 466 | 2 | 0.841061 | 比較対象 |
 | TransLiG | 595 | 464 | 51 | 0.801500 | 比較対象 |
 
-出典は[保存済み全1M品質TSV](../work/qnap-migration-20261003/quality-full1m-proofs/assembly_quality.tsv)、[beam品質TSV](../work/qnap-migration-20261003/beam-quality-proofs/QC-final/full1m/metrics/assembly_quality.tsv)。上記screen件数は従来の方向固定ゲノム評価による値であり、生物学的な誤結合数ではない。方向を修正した評価の結果は後述する。
+出典は[保存済み全1M品質TSV](historical_evidence.md#receipt-e55b5ac63d3a)、[beam品質TSV](historical_evidence.md#receipt-026a00f1a52f)。上記screen件数は従来の方向固定ゲノム評価による値であり、生物学的な誤結合数ではない。方向を修正した評価の結果は後述する。
 
 標準の発現回収462はrnaSPAdes610の75.7%。実験profileの最大467でも143件の純差が残る。uniform ONとrnaSPAdesの集合を対応づけると、共通388、MinTxだけ79、rnaSPAdesだけ222である。**143件という純差と、222件という取りこぼし集合を混同しない。** 古い225件の診断は元productionを対照にした集団で、最新profileに対する222件の診断ではない。
 
@@ -42,7 +42,7 @@ uniformはOFFに対して1 gain / 0 lossだが、productionに対して7 gain / 
 
 全225件ずつで、最長の存在k-mer連続run長と最長exact graph path長が一致し、保存されたdisconnected transition startは0だった。このcohortのexact経路を切る直接境界は、**存在するキー同士のlinkだけの欠落より、欠損したキー列**である。全長のexact連続coverage中央値は70.44%、欠損key run中央値4、欠損window位置中央値102。少数の弱い区間でも全長回収は崩れる。
 
-ただし、この比較配列はtruthではなく、exact primary graphの診断はapproximate経路・別kの経路の不存在を証明しない。graphにkeyがないことだけから、rawにない、補正で消した、qualityで落とした、countで落とした、という最初の原因までは分からない。[graph原450行](../work/sota-20261002/hypothesis-graph-1m.rows.json)、[今回の集計](evidence/sota_root_cause_audit_2026-10-13.json)
+ただし、この比較配列はtruthではなく、exact primary graphの診断はapproximate経路・別kの経路の不存在を証明しない。graphにkeyがないことだけから、rawにない、補正で消した、qualityで落とした、countで落とした、という最初の原因までは分からない。[graph原450行](historical_evidence.md#receipt-84fa1f8ea8c7)、[今回の集計](evidence/sota_root_cause_audit_2026-10-13.json)
 
 補正自体も全体の主因とは確定していない。225仮説のk27位置では補正による支持増70,096、減561。count≥2の90%連続readyは29→30でloss0、count≥3は20→21でloss0だった。一方、消失位置が存在する17仮説もあり、minor variant破壊の可能性を無視できない。[補正診断](sota_correction_diagnosis_2026-10-02.md)
 
@@ -117,7 +117,7 @@ final fragment監査も、現時点では候補内部contextの局所証明で�
 | 正向きの完全配列 | 1.0 / 1.0 | 1.0 / 1.0 |
 | 同じ配列の逆相補 | 0.5 / 0.5 | 1.0 / 1.0 |
 
-逆相補だけで真の2接合のうち1つの座標を誤るため、**方向を保持しないassembler間比較でこの評価設定が不公平になることは再現済み**である。[fixture・argv・SHA・PAF](../work/sota-root-cause-audit-20261013/evaluator-strand/toy-summary.json)
+逆相補だけで真の2接合のうち1つの座標を誤るため、**方向を保持しないassembler間比較でこの評価設定が不公平になることは再現済み**である。[fixture・argv・SHA・PAF](historical_evidence.md#receipt-aab5b40148f7)
 
 既存実RNAの最高matches cDNA alignment方向で層別しても、MinTxの接合precisionは正0.98115 / 逆0.55000、rnaSPAdesは0.98809 / 0.56142。RNA-Bloomは98.79%が逆方向で、旧全体precision0.556は方向効果を強く受けている。これは実RNAの新設定での優劣を確定した値ではなく、旧PAFの層別集計である。
 
@@ -133,13 +133,13 @@ final fragment監査も、現時点では候補内部contextの局所証明で�
 
 **修正した評価ではMinTxの接合precisionは5手法中最下位で、発現接合recallはrnaSPAdesとTrinityに劣る。** RNA-Bloomの旧precisionが著しく低かったのも方向効果を強く受けた結果だった。READMEの旧splice順位は再評価値で更新する必要がある。これはassemblerの改善ではなく、評価の訂正である。
 
-bi90は別の`asm5` cDNA alignment、proper pairは別のread remappingである。**方向評価の問題は462対610の回収差やproper-pair差を取り消さない。** 原品質TSVと今回の全5 FAのSHAもすべて一致した。[全5手法の実行・結果](../work/sota-root-cause-audit-20261013/evaluator-strand/full-five-tool-genome-ub.json)、[旧PAFの完全再現](../work/sota-root-cause-audit-20261013/evaluator-strand/full-five-tool-genome-uf-reproduction.json)、[比較TSV](../work/sota-root-cause-audit-20261013/evaluator-strand/genome-splice-comparison.tsv)
+bi90は別の`asm5` cDNA alignment、proper pairは別のread remappingである。**方向評価の問題は462対610の回収差やproper-pair差を取り消さない。** 原品質TSVと今回の全5 FAのSHAもすべて一致した。[全5手法の実行・結果](historical_evidence.md#receipt-87570dc4bd25)、[旧PAFの完全再現](historical_evidence.md#receipt-9da3e0d92239)、[比較TSV](evidence/historical-summaries/genome-splice-comparison.tsv)
 
 ## SOTA証拠checkerにも設定の結合不足がある
 
 `bench/validate_sota_evidence.py:335-360`はresource runのbinary、input、environment、threadsと`--engine v2`を検査するが、宣言された`configuration_sha256`と実commandの一致を検証しない。既存passing fixtureのcandidate反復commandへ、実在する品質変更option`--v2-min-count 2 / 102 / 202`をそれぞれ追加しても、`status=pass`、`sota_established=true`になった。CLIは`src/assembler.rs:83-85`、v2 configへの渡し方は同`:4512`。
 
-従って品質を測った設定Aと、資源を測った異なる設定Bを取り違えた証拠を拒否できない。**現在の実測が設定不一致だったという証拠ではない。** 今回の再現は検証器の拒否能力の不足を示す。formal claimを作る前に、品質と資源の双方を正規化したruntime configと実出力hashへ結合し、output path等の非意味的差だけを除外して比較する必要がある。[再現JSON](../work/sota-root-cause-audit-20261013/evaluator-strand/resource-config-gap.json)、[再現script](../work/sota-root-cause-audit-20261013/evaluator-strand/verify-resource-config-gap.py)
+従って品質を測った設定Aと、資源を測った異なる設定Bを取り違えた証拠を拒否できない。**現在の実測が設定不一致だったという証拠ではない。** 今回の再現は検証器の拒否能力の不足を示す。formal claimを作る前に、品質と資源の双方を正規化したruntime configと実出力hashへ結合し、output path等の非意味的差だけを除外して比較する必要がある。[再現JSON](evidence/historical-summaries/resource-config-gap.json)、[再現script](historical_evidence.md#receipt-d79cfcadcc18)
 
 ## 停滞の研究設計上の原因
 
@@ -149,7 +149,7 @@ legacyの小型パネル優位は別engine・別データ・別評価であり�
 
 現在は単一開発試料DRR016127を多くの仮説生成と選別に利用している。6独立候補試料は全入力QCまで完了したが、exact strand、過去の開発利用除外、panel freeze、assembly/品質比較は未完了である。入力QC成功は品質改善の証拠にならない。[公開状態](sota_publication_status_2026-10-04.md)
 
-さらに今回は開発用FASTQの全200万read・202,000,000塩基を走査し、**品質文字が全塩基で`?`、Phred33 Q30に固定されている**ことを確認した。元記録もSRA-liteと記載している。[NCBIの形式仕様](https://www.ncbi.nlm.nih.gov/sra/docs/sra-data-formats/)ではLiteは塩基品質をread単位の定数へ簡略化する。この入力でquality≥30を要求しても、誤読と真のvariantの塩基ごとの識別力を検証できない。全tool同じ入力なので回収差自体を否定する理由ではないが、quality-aware rescueの能力や一般化を判断するpanelとしては不足がある。元のinstrument qualityの利用による改善量は未測定。[全入力監査](../work/sota-root-cause-audit-20261013/input-quality-audit.json)
+さらに今回は開発用FASTQの全200万read・202,000,000塩基を走査し、**品質文字が全塩基で`?`、Phred33 Q30に固定されている**ことを確認した。元記録もSRA-liteと記載している。[NCBIの形式仕様](https://www.ncbi.nlm.nih.gov/sra/docs/sra-data-formats/)ではLiteは塩基品質をread単位の定数へ簡略化する。この入力でquality≥30を要求しても、誤読と真のvariantの塩基ごとの識別力を検証できない。全tool同じ入力なので回収差自体を否定する理由ではないが、quality-aware rescueの能力や一般化を判断するpanelとしては不足がある。元のinstrument qualityの利用による改善量は未測定。[全入力監査](evidence/historical-summaries/input-quality-audit.json)
 
 内部SOTA契約は、宣言したpanelで品質を保ち、各外部toolに対しwall≤75%、RSS≤60%と品質優越の信頼区間を要求する。通常の非劣性gate通過だけではこの主張は成立しない。旧acceptanceのrecall絶対margin0.01は発現分母19,691で約197件に相当し、148件のbi90差より大きい。[証拠プロトコル](sota_evidence_protocol.md)、[旧gateの診断](sota_update_proposal_2026-10-02.md)
 
@@ -190,7 +190,7 @@ rnaSPAdesはRNA特有のgraph simplificationと、複数isoformへ分岐でき�
 - 保存5手法FAのgenome-only評価を`-u b`で再実行し、`-u f`の再生成が旧5 PAFと完全一致。全10実行rc0、source/input SHA前後一致。2CPU・3GiB、逐次実行で、assembler自体の再benchmarkは行っていない。
 - SOTA checkerのpassing fixtureに異なる実runtime閾値を渡す拒否失敗を再現。正式成功claimは作っていない。
 
-主要再集計は`python3.14 work/sota-root-cause-audit-20261013/recompute_audit.py`、生成物は[監査JSON](evidence/sota_root_cause_audit_2026-10-13.json)。新runのargvと結果は[current smoke](../work/sota-root-cause-audit-20261013/current-smoke-command.json)、[Rust log](../work/sota-root-cause-audit-20261013/rust-tests.log)。`work/`はGit管理対象外で、原成果物の公開・別hostへの転送を今回行ったという意味ではない。
+主要再集計は`python3.14 work/sota-root-cause-audit-20261013/recompute_audit.py`、生成物は[監査JSON](evidence/sota_root_cause_audit_2026-10-13.json)。新runのargvと結果は[current smoke](historical_evidence.md#receipt-30d13be6011d)、[Rust log](historical_evidence.md#receipt-6edfe6989070)。`work/`はGit管理対象外で、原成果物の公開・別hostへの転送を今回行ったという意味ではない。
 
 全225件のfirst-drop因果、最新222件の対応位置、真のphysical moleculeの独立性、variantと誤読の区別、複数試料での品質・資源優越は未解決である。現行で確認したコード機構と個別実証を、この範囲外へ一般化しない。
 

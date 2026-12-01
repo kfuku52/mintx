@@ -201,7 +201,7 @@ def cached_read_pairs(
             right_reads = read_fastx(Path(case["right"]))
             pairs = [
                 (left.upper(), right.upper())
-                for left, right in zip(left_reads, right_reads, strict=False)
+                for left, right in zip(left_reads, right_reads, strict=True)
             ]
         else:
             pairs = [(read.upper(), "") for read in read_fastx(Path(case["left"]))]

@@ -275,7 +275,6 @@ def select_terminal_swaps(
                     if overlap >= len(auxiliary_sequence):
                         continue
                     auxiliary_novel = len(auxiliary_sequence) - overlap
-                    primary_novel = len(sequence) - overlap
                     if not 1 <= auxiliary_novel <= max_auxiliary_novel:
                         continue
                     if auxiliary_sequence[-overlap:] != sequence[:overlap]:

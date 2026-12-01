@@ -62,16 +62,16 @@ JSON artifactと正しいmanifest/source pathを検証してからbinaryを固�
 
 - control binary SHA256: `039f97087be8df4bc48beeac7315179d912189306eb911d80e6c7bfcd68caeab`
 - candidate binary SHA256: `eee675aea80c3d6434d6f7a19ec81a894d943a63ed7fc964da84387bdf840536`
-- [100k execution](../work/sota-20261002/neutral-resources-ab-v10-100k-r2/execution.json)
-- [1M execution](../work/sota-20261002/neutral-resources-ab-v10-raw1m-r2/execution.json)
-- [両測定の検査済み集計](../work/sota-20261002/neutral-resources-v10-measurement-summary-r2.json)
-- [候補版provenance](../work/sota-20261002/neutral-resources-combined-v10/binary-provenance-r2.json)
-- [対照版provenance](../work/sota-20261002/neutral-resources-combined-v10/control/binary-provenance-r2.json)
-- [動作検証plan](../work/sota-20261002/neutral-resources-combined-v10/equivalence-and-guards-plan-r2.json)
-- [Mac/native最終動作検証](../work/sota-20261002/neutral-resources-combined-v10/completed-checks-r2.json)
-- [本体への取り込みと通常チェック](../work/sota-20261002/neutral-resources-v10-production-adoption-r1/adoption.json)
-- [本体binaryのprovenance](../work/sota-20261002/neutral-resources-v10-production-adoption-r1/binary-provenance-r1.json)
-- [本体binaryの100k出力検査](../work/sota-20261002/neutral-resources-v10-production-raw100k-r1/execution.json)
+- [100k execution](historical_evidence.md#receipt-bfaefb3f26fc)
+- [1M execution](historical_evidence.md#receipt-5986fdef493a)
+- [両測定の検査済み集計](historical_evidence.md#receipt-4dc33719d0c9)
+- [候補版provenance](historical_evidence.md#receipt-149ce7c18ee0)
+- [対照版provenance](historical_evidence.md#receipt-5cae4f310dea)
+- [動作検証plan](historical_evidence.md#receipt-d38898be8dd0)
+- [Mac/native最終動作検証](historical_evidence.md#receipt-db439620b694)
+- [本体への取り込みと通常チェック](historical_evidence.md#receipt-08fefded018a)
+- [本体binaryのprovenance](historical_evidence.md#receipt-1c4e8ace5357)
+- [本体binaryの100k出力検査](historical_evidence.md#receipt-5387e6d8912e)
 
 Macでは3種の1M経路と6実行のadaptive/sparse条件、Linuxではraw/補正＋gapの各LOW
 off/onの4経路が、全8出力・全非時間reportで一致した。各実行はexit 0、count tmp 0、

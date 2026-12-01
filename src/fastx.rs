@@ -7,7 +7,7 @@ use flate2::read::MultiGzDecoder;
 
 pub struct FastxReader {
     reader: Box<dyn BufRead>,
-    pending_header: Option<String>,
+    pending_header: Option<HeaderKind>,
     line_buf: String,
     line_no: usize,
 }
@@ -53,9 +53,26 @@ impl FastxReader {
         Ok(true)
     }
 
+    pub fn next_pair_into(
+        &mut self,
+        mate: Option<&mut Self>,
+        seq: &mut Vec<u8>,
+        other: &mut Vec<u8>,
+    ) -> Result<bool> {
+        let has_left = self.next_sequence_into(seq)?;
+        if let Some(mate) = mate {
+            if mate.next_sequence_into(other)? != has_left {
+                bail!("paired FASTA/FASTQ inputs contain different record counts");
+            }
+        } else {
+            other.clear();
+        }
+        Ok(has_left)
+    }
+
     fn take_header_kind(&mut self) -> Result<Option<HeaderKind>> {
         if let Some(header) = self.pending_header.take() {
-            return parse_header_kind(&header, self.line_no).map(Some);
+            return Ok(Some(header));
         }
 
         loop {
@@ -65,7 +82,7 @@ impl FastxReader {
                 return Ok(None);
             }
             self.line_no += 1;
-            let trimmed = trim_line(&self.line_buf).trim();
+            let trimmed = self.line_buf.trim();
             if !trimmed.is_empty() {
                 return parse_header_kind(trimmed, self.line_no).map(Some);
             }
@@ -73,8 +90,6 @@ impl FastxReader {
     }
 
     fn read_fasta_sequence_into(&mut self, seq: &mut Vec<u8>) -> Result<()> {
-        seq.clear();
-
         loop {
             self.line_buf.clear();
             let bytes = self.reader.read_line(&mut self.line_buf)?;
@@ -82,9 +97,9 @@ impl FastxReader {
                 break;
             }
             self.line_no += 1;
-            let trimmed = trim_line(&self.line_buf).trim();
+            let trimmed = self.line_buf.trim();
             if trimmed.starts_with('>') || trimmed.starts_with('@') {
-                self.pending_header = Some(trimmed.to_string());
+                self.pending_header = Some(parse_header_kind(trimmed, self.line_no)?);
                 break;
             }
             if !trimmed.is_empty() {
@@ -96,21 +111,30 @@ impl FastxReader {
     }
 
     fn read_fastq_sequence_into(&mut self, seq: &mut Vec<u8>) -> Result<()> {
-        seq.clear();
-        self.read_required_line("FASTQ sequence")?;
-        seq.extend_from_slice(trim_line(&self.line_buf).as_bytes());
-
-        self.read_required_line("FASTQ plus")?;
-        let plus = trim_line(&self.line_buf);
-        if !plus.starts_with('+') {
+        loop {
+            self.read_required_line("FASTQ sequence or plus line")?;
+            let line = trim_line(&self.line_buf);
+            if line.starts_with('+') {
+                break;
+            }
+            seq.extend_from_slice(line.as_bytes());
+        }
+        if seq.is_empty() {
+            bail!("empty FASTQ sequence at line {}", self.line_no);
+        }
+        let mut quality_len = 0;
+        while quality_len < seq.len() {
+            self.read_required_line("FASTQ quality")?;
+            quality_len += trim_line(&self.line_buf).len();
+        }
+        if quality_len != seq.len() {
             bail!(
-                "expected FASTQ plus line at line {}, got {:?}",
+                "FASTQ sequence/quality length mismatch at line {}: {} != {}",
                 self.line_no,
-                plus
+                seq.len(),
+                quality_len
             );
         }
-        self.read_required_line("FASTQ quality")?;
-
         Ok(())
     }
 
@@ -123,6 +147,26 @@ impl FastxReader {
         self.line_no += 1;
         Ok(())
     }
+}
+
+pub fn validate_pair_ids(left: &Path, right: &Path) -> Result<()> {
+    use mintx_io::{normalized_pair_id, Reader};
+    let mut left = Reader::from_path(left)?;
+    let mut right = Reader::from_path(right)?;
+    for pair in 1_u64.. {
+        let (a, b) = (left.next_record()?, right.next_record()?);
+        match (a, b) {
+            (None, None) => break,
+            (Some(a), Some(b))
+                if !a.id.is_empty() && normalized_pair_id(&a.id) == normalized_pair_id(&b.id) => {}
+            (a, b) => bail!(
+                "paired input mismatch at record {pair}: left={:?}, right={:?}",
+                a.as_ref().map_or("<EOF>", |r| r.id.as_str()),
+                b.as_ref().map_or("<EOF>", |r| r.id.as_str())
+            ),
+        }
+    }
+    Ok(())
 }
 
 pub fn for_each_sequence<F>(paths: &[std::path::PathBuf], mut f: F) -> Result<ReadStats>
@@ -192,6 +236,17 @@ mod tests {
         assert_eq!(seq.as_ptr(), ptr);
         assert!(!reader.next_sequence_into(&mut seq).unwrap());
         assert!(seq.is_empty());
+    }
+
+    #[test]
+    fn fastq_checks_multiline_sequence_and_quality_lengths() {
+        let mut r = reader(b"@r\r\nac\r\ngt\r\n+\r\n@@\r\n!!\r\n");
+        let mut seq = Vec::new();
+        assert!(r.next_sequence_into(&mut seq).unwrap());
+        assert_eq!(seq, b"acgt");
+        for invalid in [&b"@r\nACG\n+\n!!\n"[..], b"@r\nACG\n+\n!!!!\n"] {
+            assert!(reader(invalid).next_sequence_into(&mut seq).is_err());
+        }
     }
 
     #[test]

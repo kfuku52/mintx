@@ -15,7 +15,6 @@ try:
     from bench.analyze_fragment_span_diagnostics import (
         EmpiricalFragmentModel,
         automatic_bandwidth,
-        candidate_sequences,
         dense_ranks,
         read_fasta,
         reverse_complement,
@@ -25,7 +24,6 @@ except ModuleNotFoundError:
     from analyze_fragment_span_diagnostics import (  # type: ignore[no-redef]
         EmpiricalFragmentModel,
         automatic_bandwidth,
-        candidate_sequences,
         dense_ranks,
         read_fasta,
         reverse_complement,

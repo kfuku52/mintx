@@ -53,13 +53,13 @@ targeted table は production full placement table より小さいため、cache
 sole-successor fast path は next unitig が len>k の場合に限り、同じ overlap/budget checks と
 trace flag を使う。zero-advance successor や複数 successor は既存 epsilon solver へ渡す。
 
-[allocation summary と checksums](../work/sota-20261002/thread-prototype/allocation-summary.json)、
-[ignored candidate patch](../work/sota-20261002/thread-prototype/optimization-candidate.patch)、
-[baseline command](../work/sota-20261002/thread-prototype/run_current_source_baseline.sh)、
-[variant command](../work/sota-20261002/thread-prototype/run_shadow_probe.sh) を保存した。
+[allocation summary と checksums](historical_evidence.md#receipt-aaa9c0bdb04c)、
+[ignored candidate patch](historical_evidence.md#receipt-61741fd9b2ec)、
+[baseline command](historical_evidence.md#receipt-ee679755e856)、
+[variant command](historical_evidence.md#receipt-8759627daaed) を保存した。
 この shadow 検証の完了後、最終候補を v7 batch の production module へ適用した。
 23 targeted tests が通り、formatted production API の全 682 output/profile は shadow と同一だった。
-[v7 application summary](../work/sota-20261002/thread-prototype/summary-v7.json) に source SHA と検証を残した。
+[v7 application summary](historical_evidence.md#receipt-b12ce63ebe31) に source SHA と検証を残した。
 その後の固定v7の1M off/onは、各v6対照に対して全8出力と全非時間reportが一致した
 （witness容量報告だけは新表現を反映する）。Linux ARMでも同じ8出力・非時間reportを
 各Mac対照と照合した。reported witness容量はoffで60,474,624→30,911,248 bytes、
@@ -89,8 +89,8 @@ DRR016127 seed20260720の1M paired reads、Mac ARM、8 threads、全精度option
 wall中央値102.48→101.12秒（−1.33%）、RSS中央値2,017,689,600→2,006,056,960 bytes
 （−0.58%）だが、範囲が重なり3組目は双方悪化するため、この入力で改善は確立していない。
 外部assemblerや別inputとの資源優越も主張しない。
-[比較報告](../work/sota-20261002/low-terminal-mask-ab-v9/result_report.md)と
-[全run journal](../work/sota-20261002/low-terminal-mask-ab-v9/execution.json)を保存した。
+[比較報告](historical_evidence.md#receipt-3feb55871461)と
+[全run journal](historical_evidence.md#receipt-a6a1184d22e1)を保存した。
 
 ## Witness index の増加は別に扱う
 
@@ -100,7 +100,7 @@ process peakは2,000,650,240 bytes、corrected primary evidence＋exact gapsは
 採用終了時は5.042GB（high-water 5.435GB）、abundance終了時は5.459GBだった。
 候補を全体へ広げたpoolと、同時に再生成する保守的baselineの表現・寿命を調べる必要がある。
 これは異なる精度設定の機序観測で、並行runの比較性能改善を示さない。
-[固定source、ABI検証、各段階の容量・RSS](../work/sota-20261002/stage-rss-probe-v9/result_report.md)
+[固定source、ABI検証、各段階の容量・RSS](historical_evidence.md#receipt-25388bd34e62)
 を保存した。whole-path witnessを全nomination後、short phase supportをmaterialization後に
 解放する変更と、low-k推論をprimary count/DBG解放後へ移す変更をwork内で検証している。
 
@@ -138,7 +138,7 @@ closure、alignment cells、trace/joint alternatives と decoded bytes の cap �
 または明示的な run failure として残す。この診断は production pruning と resource claim
 を行わず、69件の genome screen 座標は観測対象を選ぶ posthoc 診断に限る。
 
-この query-driven 設計の [6-site bounded pilot](../work/sota-20261002/candidate-competition-pilot/result_report.md)
+この query-driven 設計の [6-site bounded pilot](historical_evidence.md#receipt-38286385f421)
 は全124,081候補を保持して完了した。最初の selected flank-syncmer queryで取得した23 pairsに
 条件づけた全pool closureであり、raw1Mから全supporting pairsを取得した証明ではない。
 18 pairsの fixed full-read / strict FR model内alternativesはcomplete、5は配置上限でunresolved、

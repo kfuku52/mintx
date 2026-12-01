@@ -28,10 +28,7 @@ target/release/mintx swissprot annotate \
 The default DB location is `MINTX_DB_DIR` when set, otherwise the XDG cache or
 `~/.cache/mintx/db`. If `uniprot_sprot.fasta.gz` is missing and Swiss-Prot
 guidance is enabled, MinTx downloads it with a shared lock so concurrent
-processes do not corrupt the cache. Stale locks from dead same-host processes
-are recovered, lock symlinks are rejected, and simultaneous stale-lock cleanup
-is treated as a benign race so multiple jobs can converge on the same cached
-file. Use `--no-auto-download-db` for offline runs, `--db-dir` for a
+processes do not corrupt the cache. MinTx 0.3.7 uses a persistent lock file and kernel-managed ownership. The kernel releases the lock when its owner exits. Cache migration and first-use validation are described in [the design notes](design.md). Use `--no-auto-download-db` for offline runs, `--db-dir` for a
 project-local cache, or `--swissprot-fasta` to point at an existing FASTA. When
 `--component-boundary-join-candidates` or
 `--component-source-sink-candidates` writes a non-empty FASTA, annotate mode

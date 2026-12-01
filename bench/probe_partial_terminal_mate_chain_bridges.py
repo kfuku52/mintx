@@ -3744,7 +3744,8 @@ def main() -> int:
     left_reads = read_fastx(args.left)
     right_reads = read_fastx(args.right)
     reads = left_reads + right_reads
-    read_pairs = list(zip(left_reads, right_reads, strict=False))
+    # Orphan reads still contribute single-read evidence above.
+    read_pairs = list(zip(left_reads, right_reads))
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
     fallback_graph = (
         build_kmer_graph(
@@ -6392,31 +6393,6 @@ def annotate_component_selection_evidence(
         row["selected_component_contained"] = "true" if containing_hits else "false"
         row["selected_component_containing_record_count"] = str(len(containing_hits))
         row["selected_component_containing_records"] = ";".join(containing_hits)
-
-
-def component_novel_source_pair_supported_count(
-    row: dict[str, str],
-    novel_kmers: set[str],
-    args: argparse.Namespace,
-    evidence: ComponentSelectionEvidence,
-    min_support: int | None = None,
-) -> int:
-    if not novel_kmers:
-        return 0
-    source_seed = row.get("source_seed", "")
-    if not source_seed:
-        return 0
-    if min_support is None:
-        min_support = getattr(args, "min_selected_component_novel_source_pair_support", 2)
-    if min_support <= 0:
-        return len(novel_kmers)
-    counts = component_novel_seed_pair_support_counts(
-        source_seed,
-        novel_kmers,
-        evidence,
-        getattr(args, "scan_revcomp_reads", True),
-    )
-    return sum(count >= min_support for count in counts.values())
 
 
 def component_novel_seed_pair_support_counts(

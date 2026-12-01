@@ -13,7 +13,6 @@ import argparse
 import csv
 import hashlib
 import json
-import os
 import shlex
 import shutil
 import subprocess

@@ -1655,6 +1655,8 @@ toward graph/other-contig search rather than read-pair extension. The comparison
 table is
 `work/cycle709-residual-terminal-mate-support/cycle709_performance_comparison.tsv`.
 
+**Replay count provenance (0.3.7).** The original Cycle707 (`8bda3266`) and Cycle708 (`c2b9736f`) implementations counted every occurrence. Cycle742 (`62b397fc`) introduced a second definition that collapsed repeats within each sequence. In replays from Cycle742 through 0.3.6 this can lower the diagnostic fields `read_kmer_counts`, `assembly_kmer_counts`, `truth_expected_read_count`, and `max_option_read_count`. Zero counts, supported bases, and the support classes used to choose recovery routes are invariant under this change. The README benchmark uses independent assembly, alignment and resource metrics. With the identical positive control `AAANAAAA` at k=3, the original Cycle707 and Cycle708 counters report three copies of AAA, Cycle742 and 0.3.6 report one, and 0.3.7 reports three. Compare positive multiplicities from the affected versions only after replaying the original inputs. These historical sections retain the results from the versions that produced them.
+
 Cycle708 extends the residual terminal k-mer support audit to accept repeated
 `--terminal-kmer-support-k` values, so a single replay can check whether a
 blocked terminal gap has lower-k evidence before moving to mate-pair or graph

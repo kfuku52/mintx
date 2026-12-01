@@ -956,14 +956,6 @@ def format_strata_key(strata_by: list[str], key: tuple[str, ...]) -> str:
     return ",".join(f"{field}={value}" for field, value in zip(strata_by, key))
 
 
-def write_gate_summary(
-    path: Path,
-    grouped: list[tuple[str, Path, list[dict[str, str]]]],
-    fields: list[str],
-) -> None:
-    write_tsv(path, build_gate_summary_rows(grouped, fields), GATE_SUMMARY_FIELDS)
-
-
 def build_gate_summary_rows(
     grouped: list[tuple[str, Path, list[dict[str, str]]]],
     fields: list[str],
@@ -983,18 +975,6 @@ def build_gate_summary_rows(
         )
     )
     return rows
-
-
-def write_compound_gate_summary(
-    path: Path,
-    grouped: list[tuple[str, Path, list[dict[str, str]]]],
-    gates: list[list[tuple[str, str, float]]],
-) -> None:
-    write_tsv(
-        path,
-        build_compound_gate_summary_rows(grouped, gates),
-        COMPOUND_GATE_SUMMARY_FIELDS,
-    )
 
 
 def build_compound_gate_summary_rows(

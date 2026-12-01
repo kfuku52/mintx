@@ -2570,6 +2570,33 @@ fn run_inner(
     mut args: StitchArgs,
     precomputed_read_kmers: Option<Vec<(u64, u32)>>,
 ) -> Result<StitchOutputStats> {
+    let mut inputs = vec![
+        ("assembly input", Some(args.assembly.as_path())),
+        ("left input", Some(args.left.as_path())),
+        ("right input", args.right.as_deref()),
+    ];
+    inputs.extend(
+        args.proper_mate_views
+            .iter()
+            .map(|p| ("mate view", Some(p.as_path()))),
+    );
+    mintx_io::paths::validate_paths(
+        &inputs,
+        &[
+            ("assembly output", Some(&args.out)),
+            ("detail output", Some(&args.detail_out)),
+            ("summary output", Some(&args.summary_out)),
+            (
+                "mate span diagnostics",
+                args.proper_mate_span_diagnostics_out.as_deref(),
+            ),
+            (
+                "component candidates",
+                args.component_spanning_candidates_out.as_deref(),
+            ),
+        ],
+        None,
+    )?;
     apply_stitch_preset(&mut args);
     let read_anchor_stats = apply_read_length_adaptive_anchor(&mut args)?;
     validate_args(&args)?;
@@ -4895,17 +4922,7 @@ fn score_read_pairs(
     let mut left = Vec::new();
     let mut right = Vec::new();
     let mut scratch = HitScratch::new(anchor_reads.len());
-    loop {
-        if !left_reader.next_sequence_into(&mut left)? {
-            break;
-        }
-        if let Some(reader) = right_reader.as_mut() {
-            if !reader.next_sequence_into(&mut right)? {
-                break;
-            }
-        } else {
-            right.clear();
-        }
+    while left_reader.next_pair_into(right_reader.as_mut(), &mut left, &mut right)? {
         process_pair(
             &left,
             &right,
@@ -5014,17 +5031,7 @@ fn count_component_read_kmers(
     let mut left = Vec::new();
     let mut right = Vec::new();
     let mut oriented_kmers = Vec::<u64>::new();
-    loop {
-        if !left_reader.next_sequence_into(&mut left)? {
-            break;
-        }
-        if let Some(reader) = right_reader.as_mut() {
-            if !reader.next_sequence_into(&mut right)? {
-                break;
-            }
-        } else {
-            right.clear();
-        }
+    while left_reader.next_pair_into(right_reader.as_mut(), &mut left, &mut right)? {
         if args.component_spanning_read_unitigs {
             collect_forward_kmers(&left, args.k, &mut oriented_kmers);
             collect_reverse_kmers(&right, args.k, &mut oriented_kmers);
@@ -7765,12 +7772,7 @@ fn score_component_spanning_proper_mates(
     let mut ordered_candidates = Vec::<usize>::new();
     let mut placements = Vec::<ProperMatePlacement>::new();
     let mut pair_index = 0_usize;
-    loop {
-        if !left_reader.next_sequence_into(&mut left)?
-            || !right_reader.next_sequence_into(&mut right)?
-        {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left, &mut right)? {
         pair_index += 1;
         let reverse_complement_left = dna::revcomp(&left);
         let reverse_complement_right = dna::revcomp(&right);
@@ -7947,12 +7949,7 @@ fn collect_fragment_likelihood_evidence(
     let mut placements = Vec::<ProperMatePlacement>::new();
     let mut all_placements = HashMap::<(usize, usize), u32>::new();
     let mut calibration_lengths = Vec::<usize>::new();
-    loop {
-        if !left_reader.next_sequence_into(&mut left)?
-            || !right_reader.next_sequence_into(&mut right)?
-        {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left, &mut right)? {
         let reverse_complement_left = dna::revcomp(&left);
         let reverse_complement_right = dna::revcomp(&right);
         exact_candidate_mappings(&left, candidates, k, index, &mut forward_left);
@@ -21296,12 +21293,7 @@ fn append_final_mate_linked_orphan_unitigs(
     let mut left_genes = Vec::new();
     let mut right_genes = Vec::new();
     let mut pair_links = HashSet::<(usize, usize)>::new();
-    loop {
-        if !left_reader.next_sequence_into(&mut left)?
-            || !right_reader.next_sequence_into(&mut right)?
-        {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left, &mut right)? {
         collect_owned_marker_hits(
             &left,
             k,
@@ -21865,12 +21857,7 @@ fn append_final_mate_linked_orphan_direct_read_bridges(
     let mut right_reader = FastxReader::from_path(right_path)?;
     let mut left = Vec::new();
     let mut right = Vec::new();
-    loop {
-        if !left_reader.next_sequence_into(&mut left)?
-            || !right_reader.next_sequence_into(&mut right)?
-        {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left, &mut right)? {
         pair_hits.clear();
         collect_final_direct_read_bridge_hits(
             &left,
@@ -22265,12 +22252,7 @@ fn bridge_final_unselected_assigned_read_unitigs_with_direct_reads(
     let mut right_reader = FastxReader::from_path(right_path)?;
     let mut left = Vec::new();
     let mut right = Vec::new();
-    loop {
-        if !left_reader.next_sequence_into(&mut left)?
-            || !right_reader.next_sequence_into(&mut right)?
-        {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left, &mut right)? {
         pair_hits.clear();
         collect_final_unselected_assigned_direct_read_bridge_hits(
             &left,
@@ -23239,6 +23221,7 @@ fn write_component_spanning_candidates(
             out.write_all(b"\n")?;
         }
     }
+    out.flush()?;
     Ok(())
 }
 
@@ -23657,6 +23640,7 @@ fn append_singleton_two_anchor_quantifiability_diagnostics(
             out.write_all(b"\n")?;
         }
     }
+    out.flush()?;
     Ok(())
 }
 
@@ -24063,6 +24047,7 @@ fn write_fasta<'a>(path: &Path, records: impl Iterator<Item = &'a Record>) -> Re
             out.write_all(b"\n")?;
         }
     }
+    out.flush()?;
     Ok(())
 }
 
@@ -24124,6 +24109,7 @@ fn write_details(
         ];
         writeln!(out, "{}", values.join("\t"))?;
     }
+    out.flush()?;
     Ok(())
 }
 
@@ -25635,6 +25621,7 @@ fn write_summary(
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{}", SUMMARY_FIELDS.join("\t"))?;
     writeln!(out, "{}", values.join("\t"))?;
+    out.flush()?;
     Ok(())
 }
 

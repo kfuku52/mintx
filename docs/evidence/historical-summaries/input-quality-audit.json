@@ -1,0 +1,27 @@
+{
+  "scope": "Entire saved 1M-pair benchmark input; quality observations do not identify the original instrument qualities",
+  "mates": [
+    {
+      "path": "work/real-rnaseq-drr016127-1m-20260720/data/DRR016127.seed20260720.n1m_1.fq.gz",
+      "reads": 1000000,
+      "bases": 100000000,
+      "constant_Q30_reads": 1000000,
+      "quality_ascii_values": [
+        63
+      ],
+      "sha256": "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+      "input_sha256_unchanged": true
+    },
+    {
+      "path": "work/real-rnaseq-drr016127-1m-20260720/data/DRR016127.seed20260720.n1m_2.fq.gz",
+      "reads": 1000000,
+      "bases": 102000000,
+      "constant_Q30_reads": 1000000,
+      "quality_ascii_values": [
+        63
+      ],
+      "sha256": "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f",
+      "input_sha256_unchanged": true
+    }
+  ]
+}

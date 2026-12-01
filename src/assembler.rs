@@ -1,6 +1,6 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
-use std::fs::{copy, create_dir_all, remove_dir_all, remove_file, rename, File, OpenOptions};
+use std::fs::{copy, create_dir_all, remove_file, rename, File, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,6 +9,8 @@ use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
+
+use mintx_io::paths::{append_suffix as path_with_suffix, validate_paths};
 
 use crate::dna;
 use crate::fastx;
@@ -32,6 +34,10 @@ const CONTINUOUS_FULL_DEGRADED_EVIDENCE_RESCUE_MIN_RAW_SUPPORT: u32 = 450;
 
 #[derive(Args, Debug, Clone)]
 pub struct AssembleArgs {
+    /// Verify normalized left/right read IDs before assembly and report the first mismatching pair.
+    #[arg(long, requires = "right")]
+    pub check_pair_ids: bool,
+
     /// Assembly engine. Legacy remains the default until the v2 acceptance gates pass.
     #[arg(long, value_enum, default_value_t = AssemblyEngine::Legacy)]
     pub engine: AssemblyEngine,
@@ -92,9 +98,9 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 30)]
     pub v2_rescue_min_mean_quality: u8,
 
-    /// Number of external exact-count buckets used by v2.
-    #[arg(long, default_value_t = 16_384)]
-    pub v2_buckets: usize,
+    /// Override the v2 exact-count bucket count selected by the profile and file limit.
+    #[arg(long)]
+    pub v2_buckets: Option<usize>,
 
     /// v2 worker cap for correction, count, graph, and evidence processing.
     #[arg(long, default_value_t = 1)]
@@ -693,8 +699,8 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 500)]
     pub db_lock_poll_ms: u64,
 
-    /// Treat an old DB lock as stale after this many seconds.
-    #[arg(long, default_value_t = 21_600)]
+    /// Compatibility option retained for earlier command lines.
+    #[arg(long, hide = true, default_value_t = 21_600)]
     pub db_lock_stale_secs: u64,
 
     /// Optional TSV of unitig-to-unitig read-thread bridges.
@@ -3605,6 +3611,13 @@ fn edge_mask(to: u64) -> u8 {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    if args.check_pair_ids {
+        let right = args
+            .right
+            .as_deref()
+            .context("--check-pair-ids requires paired input")?;
+        fastx::validate_pair_ids(&args.left, right)?;
+    }
     if (args.v2_resolve_low_k_thread_gaps || args.v2_low_k_thread_gap_max_states.is_some())
         && args.engine != AssemblyEngine::V2
     {
@@ -3621,6 +3634,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     if args.engine == AssemblyEngine::V2 {
         return run_v2(&args);
     }
+    if args.v2_balanced {
+        bail!("--v2-balanced requires --engine v2");
+    }
+    validate_legacy_paths(&args)?;
     let pipeline_start = Instant::now();
     let requested_k = args.k;
     let requested_min_count = args.min_count;
@@ -4369,17 +4386,15 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
 
     let phase_start = Instant::now();
     if primary_output_continuous_full {
-        let temporary_output = path_with_suffix(&args.output, ".continuous-full.tmp.fa");
+        let parent = args
+            .output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let staging = tempfile::tempdir_in(parent)?;
+        let temporary_output = staging.path().join("transcripts.fa");
         let detail_output = path_with_suffix(&args.output, ".stitch.detail.tsv");
         let summary_output = path_with_suffix(&args.output, ".stitch.summary.tsv");
-        if temporary_output.exists() {
-            remove_file(&temporary_output).with_context(|| {
-                format!(
-                    "failed to remove stale continuous-full output {}",
-                    temporary_output.display()
-                )
-            })?;
-        }
         let stitched = stitch::run_continuous_full(
             &args.output,
             &args.left,
@@ -4457,7 +4472,6 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 args.no_auto_download_db,
                 args.db_lock_timeout_secs,
                 args.db_lock_poll_ms,
-                args.db_lock_stale_secs,
             ),
             diamond_bin: args.diamond_bin.clone(),
             diamond_threads: args.swissprot_diamond_threads,
@@ -4505,6 +4519,113 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     Ok(())
 }
 
+fn validate_legacy_paths(args: &AssembleArgs) -> Result<()> {
+    let mut inputs = vec![
+        ("left input", Some(args.left.as_path())),
+        ("right input", args.right.as_deref()),
+    ];
+    if args.profile_only {
+        return validate_paths(&inputs, &[("report", args.report.as_deref())], None);
+    }
+    inputs.extend(
+        args.continuous_full_proper_mate_view
+            .iter()
+            .map(|p| ("mate view", Some(p.as_path()))),
+    );
+    let mut outputs = vec![
+        ("assembly output", Some(args.output.as_path())),
+        ("report", args.report.as_deref()),
+        ("bridges", args.bridges.as_deref()),
+        ("pair links", args.pair_links.as_deref()),
+        ("components", args.components.as_deref()),
+        ("gfa", args.gfa.as_deref()),
+        ("paths", args.paths.as_deref()),
+        ("junction contigs", args.junction_contigs.as_deref()),
+        // In component-paths mode the primary and component FASTA may be explicitly identical.
+        (
+            "component paths",
+            args.component_paths.as_deref().filter(|p| {
+                args.primary_output_mode != PrimaryOutputMode::ComponentPaths || *p != args.output
+            }),
+        ),
+        ("component confidence", args.component_confidence.as_deref()),
+        (
+            "component read terminal candidates",
+            args.component_read_terminal_candidates.as_deref(),
+        ),
+        (
+            "component read terminal applied",
+            args.component_read_terminal_applied.as_deref(),
+        ),
+        (
+            "component boundary join candidates",
+            args.component_boundary_join_candidates.as_deref(),
+        ),
+        (
+            "component source sink candidates",
+            args.component_source_sink_candidates.as_deref(),
+        ),
+        (
+            "component source sink candidate records",
+            args.component_source_sink_candidate_records.as_deref(),
+        ),
+        (
+            "path approx overlap candidates tsv",
+            args.path_approx_overlap_candidates_tsv.as_deref(),
+        ),
+    ];
+    let mut generated = Vec::new();
+    if let Some(prefix) = &args.component_tier_prefix {
+        for tier in [
+            ComponentConfidenceTier::Hard,
+            ComponentConfidenceTier::Normal,
+            ComponentConfidenceTier::Soft,
+        ] {
+            generated.push(component_tier_fasta_path(prefix, tier));
+        }
+    }
+    if args.primary_output_mode == PrimaryOutputMode::ContinuousFull {
+        generated.push(path_with_suffix(&args.output, ".stitch.detail.tsv"));
+        generated.push(path_with_suffix(&args.output, ".stitch.summary.tsv"));
+        outputs.push((
+            "stitch candidates",
+            args.continuous_full_candidates_out.as_deref(),
+        ));
+        outputs.push((
+            "mate span diagnostics",
+            args.continuous_full_proper_mate_span_diagnostics_out
+                .as_deref(),
+        ));
+    }
+    if args.swissprot_guide != SwissProtGuideMode::Off {
+        inputs.push(("Swiss-Prot reference", args.swissprot_fasta.as_deref()));
+        // Candidate queries can be FASTAs produced by this assembly. Annotation checks
+        // them against its outputs once those FASTAs exist.
+        let queries = swissprot_candidate_queries(args)?;
+        generated.push(
+            args.swissprot_evidence_out
+                .clone()
+                .unwrap_or_else(|| path_with_suffix(&args.output, ".swissprot.tsv")),
+        );
+        for query in &queries {
+            generated.push(path_with_suffix(&query.fasta_path, ".swissprot.tsv"));
+        }
+        if args.swissprot_candidate_summary.is_some() || !queries.is_empty() {
+            generated.push(
+                args.swissprot_candidate_summary
+                    .clone()
+                    .unwrap_or_else(|| path_with_suffix(&args.output, ".swissprot.candidates.tsv")),
+            );
+        }
+    }
+    outputs.extend(
+        generated
+            .iter()
+            .map(|p| ("sidecar output", Some(p.as_path()))),
+    );
+    validate_paths(&inputs, &outputs, None)
+}
+
 fn run_v2(args: &AssembleArgs) -> Result<()> {
     if args.profile_only {
         bail!("--profile-only is not yet supported by --engine v2");
@@ -4536,15 +4657,14 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
             min_count: args.v2_min_count,
             rescue_min_count: args.v2_rescue_min_count,
             rescue_min_mean_quality: args.v2_rescue_min_mean_quality,
-            buckets: if balanced {
-                mintx_v2::balanced_bucket_count(
+            buckets: args.v2_buckets.unwrap_or_else(|| {
+                mintx_v2::default_bucket_count(
+                    balanced,
                     &args.left,
                     args.right.as_deref(),
                     &args.v2_long_reads,
                 )
-            } else {
-                args.v2_buckets
-            },
+            }),
             threads: args.v2_threads,
             max_bucket_records: args.max_bucket_kmers,
             keep_temps: args.keep_temps,
@@ -4699,19 +4819,9 @@ fn swissprot_candidate_queries(args: &AssembleArgs) -> Result<Vec<swissprot::Swi
         })
     })
     .collect::<Vec<_>>();
-    for spec in &args.swissprot_candidate_fastas {
-        let Some((label, path)) = spec.split_once('=') else {
-            bail!("--swissprot-candidate-fasta must use LABEL=PATH, got {spec}");
-        };
-        if label.is_empty() || path.is_empty() {
-            bail!("--swissprot-candidate-fasta must use non-empty LABEL=PATH, got {spec}");
-        }
-        queries.push(swissprot::SwissProtQuery {
-            label: label.to_string(),
-            fasta_path: PathBuf::from(path),
-            evidence_path: None,
-        });
-    }
+    queries.extend(swissprot::candidate_queries_from_specs(
+        &args.swissprot_candidate_fastas,
+    )?);
     Ok(queries)
 }
 
@@ -4949,7 +5059,6 @@ fn resolve_auto_degraded_component_preset(
     preflight_args.k = AUTO_DEGRADED_PREFLIGHT_K;
     preflight_args.min_count = AUTO_DEGRADED_PREFLIGHT_MIN_COUNT;
     preflight_args.component_preset = ComponentPreset::Default;
-    preflight_args.work_dir = args.work_dir.join("auto-degraded-preflight");
     preflight_args.keep_temps = false;
     preflight_args.report = None;
     preflight_args.profile_only = false;
@@ -6001,8 +6110,8 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
     if args.split_buckets == 0 {
         bail!("--split-buckets must be greater than zero");
     }
-    if args.merge_fan_in == 0 {
-        bail!("--merge-fan-in must be greater than zero");
+    if args.merge_fan_in < 2 {
+        bail!("--merge-fan-in must be at least 2");
     }
     Ok(())
 }
@@ -6067,9 +6176,33 @@ fn count_kmers_in_memory(args: &AssembleArgs) -> Result<KmerCountResult> {
     })
 }
 
+fn scratch_directory(parent: &Path, prefix: &str, keep: bool) -> Result<tempfile::TempDir> {
+    create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
+    let dir = tempfile::Builder::new()
+        .prefix(prefix)
+        .disable_cleanup(keep)
+        .tempdir_in(parent)?;
+    if keep {
+        eprintln!(
+            "mintx: retaining temporary files in {}",
+            dir.path().display()
+        );
+    }
+    Ok(dir)
+}
+
 fn count_kmers_bucketed(args: &AssembleArgs) -> Result<KmerCountResult> {
-    create_dir_all(&args.work_dir)
-        .with_context(|| format!("failed to create {}", args.work_dir.display()))?;
+    let scratch = scratch_directory(&args.work_dir, "count-", args.keep_temps)?;
+    let mut local = args.clone();
+    local.work_dir = scratch.path().to_owned();
+    let result = count_in_bucket_directory(&local)?;
+    if !args.keep_temps {
+        scratch.close()?;
+    }
+    Ok(result)
+}
+
+fn count_in_bucket_directory(args: &AssembleArgs) -> Result<KmerCountResult> {
     let bucket_paths = bucket_paths(&args.work_dir, args.buckets);
     let mut writers = Vec::with_capacity(args.buckets);
     for path in &bucket_paths {
@@ -7029,24 +7162,9 @@ fn build_unitigs(solid: &impl SolidKmerIndex, k: usize, min_len: usize) -> Vec<U
 }
 
 fn build_unitigs_with_ggcat(args: &AssembleArgs, solid: &SolidKmers) -> Result<Vec<Unitig>> {
-    let graph_path = path_with_suffix(&args.output, ".ggcat-provider.gfa");
-    let temp_dir = path_with_suffix(&args.output, ".ggcat-provider-tmp");
-    if graph_path.exists() {
-        remove_file(&graph_path).with_context(|| {
-            format!(
-                "failed to remove stale GGCAT graph {}",
-                graph_path.display()
-            )
-        })?;
-    }
-    if temp_dir.exists() {
-        remove_dir_all(&temp_dir).with_context(|| {
-            format!(
-                "failed to remove stale GGCAT temporary directory {}",
-                temp_dir.display()
-            )
-        })?;
-    }
+    let scratch = scratch_directory(&args.work_dir, "ggcat-", args.keep_temps)?;
+    let graph_path = scratch.path().join("unitigs.gfa");
+    let temp_dir = scratch.path().join("tmp");
     let mut command = Command::new(&args.ggcat_bin);
     command
         .arg("build")
@@ -7087,8 +7205,7 @@ fn build_unitigs_with_ggcat(args: &AssembleArgs, solid: &SolidKmers) -> Result<V
         );
     }
     if !args.keep_temps {
-        remove_file(&graph_path).ok();
-        remove_dir_all(&temp_dir).ok();
+        scratch.close()?;
     }
     Ok(unitigs)
 }
@@ -7345,6 +7462,7 @@ fn write_fasta(
             writer.write_all(b"\n")?;
         }
     }
+    writer.flush()?;
     Ok(output_stats_from_lengths(&mut lengths))
 }
 
@@ -7360,12 +7478,6 @@ fn copy_component_primary_output(primary_path: &Path, component_path: &Path) -> 
         )
     })?;
     Ok(())
-}
-
-fn path_with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut value = path.as_os_str().to_os_string();
-    value.push(suffix);
-    PathBuf::from(value)
 }
 
 fn write_gfa(path: &Path, unitigs: &[Unitig], solid: &SolidKmers, k: usize) -> Result<usize> {
@@ -7404,6 +7516,7 @@ fn write_gfa(path: &Path, unitigs: &[Unitig], solid: &SolidKmers, k: usize) -> R
             }
         }
     }
+    writer.flush()?;
     Ok(links)
 }
 
@@ -11141,6 +11254,7 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
     writeln!(writer, "assembled_bases\t{}", stats.assembled_bases)?;
     writeln!(writer, "n50\t{}", stats.n50)?;
     writeln!(writer, "max_len\t{}", stats.max_len)?;
+    writer.flush()?;
     Ok(())
 }
 
@@ -12517,6 +12631,7 @@ fn write_transcript_paths(
         output_filter,
         approx_overlap_candidates_tsv,
     )?;
+    writer.flush()?;
     Ok(summarize_transcript_paths_with_pair_links(
         inference,
         unitigs,
@@ -12600,6 +12715,7 @@ fn write_junction_contigs(
         },
         None,
     )?;
+    writer.flush()?;
     Ok(summarize_path_list(&paths, unitigs, k, min_len))
 }
 
@@ -14131,6 +14247,7 @@ fn write_approx_selected_path_overlap_candidate_diagnostics(
             String::from_utf8_lossy(&candidate_sequence),
         )?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -18050,7 +18167,9 @@ fn write_boundary_join_candidate_diagnostics_fasta(
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     let mut writer = BufWriter::new(file);
-    write_boundary_join_candidate_diagnostics(&mut writer, diagnostics)
+    write_boundary_join_candidate_diagnostics(&mut writer, diagnostics)?;
+    writer.flush()?;
+    Ok(())
 }
 
 fn write_boundary_join_candidate_diagnostics<W: Write>(
@@ -18812,6 +18931,7 @@ fn write_component_confidence_tsv(
                 .unwrap_or_default(),
         )?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -18940,6 +19060,7 @@ fn write_component_tier_fastas(
             &internal_delete_evidence,
             &record_ids,
         )?;
+        writer.flush()?;
     }
     Ok(())
 }
@@ -22962,7 +23083,9 @@ fn read_terminal_extension_support_conflicts(
 
 fn write_empty_read_terminal_candidate_tsv(path: &Path) -> Result<()> {
     let mut writer = BufWriter::new(File::create(path)?);
-    write_read_terminal_candidate_tsv_header(&mut writer)
+    write_read_terminal_candidate_tsv_header(&mut writer)?;
+    writer.flush()?;
+    Ok(())
 }
 
 fn write_empty_read_terminal_applied_tsv(path: &Path) -> Result<()> {
@@ -23047,6 +23170,7 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
         ];
         writeln!(writer, "{}", fields.join("\t"))?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -23168,6 +23292,7 @@ fn write_read_terminal_candidate_tsv(
         ];
         writeln!(writer, "{}", fields.join("\t"))?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -23638,15 +23763,7 @@ fn add_paired_read_terminal_extend_sequences(
     let mut right_reader = fastx::FastxReader::from_path(right)?;
     let mut left_seq = Vec::new();
     let mut right_seq = Vec::new();
-    loop {
-        let has_left = left_reader.next_sequence_into(&mut left_seq)?;
-        let has_right = right_reader.next_sequence_into(&mut right_seq)?;
-        if has_left != has_right {
-            bail!("paired read files have different record counts");
-        }
-        if !has_left {
-            break;
-        }
+    while left_reader.next_pair_into(Some(&mut right_reader), &mut left_seq, &mut right_seq)? {
         let left_idx = orient_read_terminal_sequence(&left_seq, revcomp_left)
             .and_then(|oriented| add_read_terminal_extend_sequence(oriented, config, evidence));
         let right_idx = orient_read_terminal_sequence(&right_seq, revcomp_right)
@@ -35607,6 +35724,7 @@ fn write_component_source_sink_candidates(
         0,
     );
     write_path_sequence_records_fasta(&mut writer, "MinTx_s2s", &records, None, false)?;
+    writer.flush()?;
     Ok(summarize_path_sequence_records(&records))
 }
 
@@ -35666,6 +35784,7 @@ fn write_component_source_sink_candidate_records(
         ];
         writeln!(writer, "{}", fields.join("\t"))?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -35855,6 +35974,7 @@ fn write_components(path: &Path, analysis: &ComponentAnalysis) -> Result<()> {
             unitig_ids
         )?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -35909,6 +36029,7 @@ fn write_bridges(path: &Path, bridges: &HashMap<(usize, usize), u32>) -> Result<
     for (&(from, to), &count) in rows {
         writeln!(writer, "MinTx_u{}\tMinTx_u{}\t{}", from + 1, to + 1, count)?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -35939,6 +36060,7 @@ fn write_pair_links(
             is_path_compatible(unitigs, from, to)
         )?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -51124,6 +51246,7 @@ mod tests {
         }
 
         let args = AssembleArgs {
+            check_pair_ids: false,
             engine: AssemblyEngine::Legacy,
             left: PathBuf::from("left.fq"),
             right: None,
@@ -51139,7 +51262,7 @@ mod tests {
             v2_min_count: 2,
             v2_rescue_min_count: 2,
             v2_rescue_min_mean_quality: 30,
-            v2_buckets: 2,
+            v2_buckets: Some(2),
             v2_threads: 1,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
@@ -51597,6 +51720,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&temp_dir).unwrap();
         let args = AssembleArgs {
+            check_pair_ids: false,
             engine: AssemblyEngine::Legacy,
             left: PathBuf::from("left.fq"),
             right: None,
@@ -51612,7 +51736,7 @@ mod tests {
             v2_min_count: 2,
             v2_rescue_min_count: 2,
             v2_rescue_min_mean_quality: 30,
-            v2_buckets: 2,
+            v2_buckets: Some(2),
             v2_threads: 1,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
@@ -52084,6 +52208,7 @@ mod tests {
         }
 
         let args = AssembleArgs {
+            check_pair_ids: false,
             engine: AssemblyEngine::Legacy,
             left: PathBuf::from("left.fq"),
             right: None,
@@ -52099,7 +52224,7 @@ mod tests {
             v2_min_count: 2,
             v2_rescue_min_count: 2,
             v2_rescue_min_mean_quality: 30,
-            v2_buckets: 2,
+            v2_buckets: Some(2),
             v2_threads: 1,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,

@@ -224,21 +224,8 @@ fn finish_compact_narrow_bucket_reference(
         write_aggregated_compact_chunk(&chunk, &observations)?;
         chunks.push(chunk);
     }
-    let mut output = Vec::new();
-    merge_chunks(
-        &chunks,
-        &mut output,
-        options.min_count,
-        options.rescue_min_count,
-        options.rescue_min_mean_quality,
-        options.rescue_min_anchor_count,
-    )?;
-    if !options.keep_temps {
-        for chunk in chunks {
-            let _ = remove_file(chunk);
-        }
-    }
-    Ok(output)
+    drop(reader);
+    finish_chunks(chunks, options)
 }
 
 #[test]

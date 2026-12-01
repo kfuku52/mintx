@@ -197,7 +197,7 @@ def build_mintx_command(
         "assemble",
         "-1",
         args.left,
-        *([] if not args.right else ["-2", args.right]),
+        *(["-2", args.right, "--check-pair-ids"] if args.right else []),
         "-k",
         str(args.k),
         "-m",

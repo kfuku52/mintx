@@ -1,13 +1,12 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
-use std::fs::{create_dir_all, remove_dir_all, remove_file, File};
+use std::fs::{create_dir_all, remove_file, File};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
 
@@ -17,6 +16,23 @@ const COMPACT_OBSERVATION_BYTES: usize = 8;
 const SHORT_OBSERVATION_BYTES: usize = 7;
 const WIDE_OBSERVATION_BYTES: usize = 17;
 const AGGREGATE_BYTES: usize = 32;
+const MAX_MERGE_INPUTS: usize = 32;
+
+/// Descriptor budget for one of two simultaneous counters, leaving room for
+/// input streams, standard descriptors and the other pipeline files.
+pub fn count_file_budget() -> usize {
+    #[cfg(unix)]
+    {
+        let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+        // getrlimit initializes the struct on success.
+        if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, limit.as_mut_ptr()) } == 0 {
+            let soft = unsafe { limit.assume_init() }.rlim_cur;
+            let limit = usize::try_from(soft).unwrap_or(usize::MAX);
+            return (limit.saturating_sub(16) / 2).max(1);
+        }
+    }
+    64
+}
 const ANCHOR_EVIDENCE_TAG: u8 = 1 << 7;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -518,7 +534,7 @@ impl Default for CountOptions {
 
 pub struct ExactBucketCounter {
     options: CountOptions,
-    run_dir: PathBuf,
+    run_dir: tempfile::TempDir,
     writers: Vec<BufWriter<File>>,
     observations: u64,
     invalid_windows: u64,
@@ -542,20 +558,14 @@ impl ExactBucketCounter {
                 options.work_dir.display()
             )
         })?;
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let run_dir = options.work_dir.join(format!(
-            "count-k{}-{}-{nonce}",
-            options.k,
-            std::process::id()
-        ));
-        create_dir_all(&run_dir)?;
+        let run_dir = tempfile::Builder::new()
+            .prefix(&format!("count-k{}-", options.k))
+            .disable_cleanup(options.keep_temps)
+            .tempdir_in(&options.work_dir)?;
         let mut writers = Vec::with_capacity(options.buckets);
         for index in 0..options.buckets {
             writers.push(BufWriter::new(File::create(
-                run_dir.join(format!("bucket-{index:05}.obs")),
+                run_dir.path().join(format!("bucket-{index:05}.obs")),
             )?));
         }
         Ok(Self {
@@ -740,14 +750,19 @@ impl ExactBucketCounter {
             ..Spectrum::default()
         };
         for bucket in 0..self.options.buckets {
-            let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
+            let path = self.run_dir.path().join(format!("bucket-{bucket:05}.obs"));
             spectrum.temporary_bytes += path.metadata().map(|m| m.len()).unwrap_or(0);
         }
-        let workers = self.options.threads.min(self.options.buckets);
+        let worker_limit = (count_file_budget() / (MAX_MERGE_INPUTS + 1)).max(1);
+        let workers = self
+            .options
+            .threads
+            .min(self.options.buckets)
+            .min(worker_limit);
         if workers == 1 {
             for bucket in 0..self.options.buckets {
-                let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
-                let entries = finish_bucket(&self.options, &self.run_dir, &path, bucket)?;
+                let path = self.run_dir.path().join(format!("bucket-{bucket:05}.obs"));
+                let entries = finish_bucket(&self.options, self.run_dir.path(), &path, bucket)?;
                 // Bucket arrival sizes must not choose a geometric spare capacity
                 // for the full spectrum. Reserve only the actual retained entries.
                 spectrum.entries.reserve_exact(entries.len());
@@ -760,7 +775,7 @@ impl ExactBucketCounter {
                 for _ in 0..workers {
                     let sender = sender.clone();
                     let options = &self.options;
-                    let run_dir = &self.run_dir;
+                    let run_dir = self.run_dir.path();
                     let next_bucket = &next_bucket;
                     scope.spawn(move || loop {
                         let bucket = next_bucket.fetch_add(1, Ordering::Relaxed);
@@ -785,20 +800,11 @@ impl ExactBucketCounter {
                 Ok(())
             })?;
         }
-        for bucket in 0..self.options.buckets {
-            let path = self.run_dir.join(format!("bucket-{bucket:05}.obs"));
-            if !self.options.keep_temps {
-                let _ = remove_file(path);
-            }
-        }
         spectrum.entries.sort_unstable_by_key(|entry| entry.bits);
         if !self.options.keep_temps {
-            remove_dir_all(&self.run_dir).with_context(|| {
-                format!(
-                    "failed to remove v2 count directory {}",
-                    self.run_dir.display()
-                )
-            })?;
+            self.run_dir
+                .close()
+                .context("failed to remove v2 count directory")?;
         }
         Ok(spectrum)
     }
@@ -874,21 +880,8 @@ fn finish_bucket(
         write_aggregated_chunk(&chunk, &observations)?;
         chunks.push(chunk);
     }
-    let mut output = Vec::new();
-    merge_chunks(
-        &chunks,
-        &mut output,
-        options.min_count,
-        options.rescue_min_count,
-        options.rescue_min_mean_quality,
-        options.rescue_min_anchor_count,
-    )?;
-    if !options.keep_temps {
-        for chunk in chunks {
-            let _ = remove_file(chunk);
-        }
-    }
-    Ok(output)
+    drop(reader);
+    finish_chunks(chunks, options)
 }
 
 fn uses_short_observations(options: &CountOptions) -> bool {
@@ -965,21 +958,8 @@ fn finish_compact_bucket_width<const WIDTH: usize>(
         write_aggregated_compact_chunk(&chunk, &observations)?;
         chunks.push(chunk);
     }
-    let mut output = Vec::new();
-    merge_chunks(
-        &chunks,
-        &mut output,
-        options.min_count,
-        options.rescue_min_count,
-        options.rescue_min_mean_quality,
-        options.rescue_min_anchor_count,
-    )?;
-    if !options.keep_temps {
-        for chunk in chunks {
-            let _ = remove_file(chunk);
-        }
-    }
-    Ok(output)
+    drop(reader);
+    finish_chunks(chunks, options)
 }
 
 /// Keep the input allocation and exact output request inside the original
@@ -1193,21 +1173,8 @@ fn finish_narrow_bucket(
         write_aggregated_narrow_chunk(&chunk, &observations)?;
         chunks.push(chunk);
     }
-    let mut output = Vec::new();
-    merge_chunks(
-        &chunks,
-        &mut output,
-        options.min_count,
-        options.rescue_min_count,
-        options.rescue_min_mean_quality,
-        options.rescue_min_anchor_count,
-    )?;
-    if !options.keep_temps {
-        for chunk in chunks {
-            let _ = remove_file(chunk);
-        }
-    }
-    Ok(output)
+    drop(reader);
+    finish_chunks(chunks, options)
 }
 
 fn read_narrow_observation(reader: &mut impl Read) -> Result<Option<(u64, u8)>> {
@@ -1315,14 +1282,54 @@ fn write_aggregated_chunk(path: &Path, observations: &[(u128, u8)]) -> Result<()
     Ok(())
 }
 
-fn merge_chunks(
-    paths: &[PathBuf],
-    output: &mut Vec<KmerCount>,
-    min_count: u32,
-    rescue_min_count: u32,
-    rescue_min_mean_quality: u8,
-    rescue_min_anchor_count: u32,
-) -> Result<()> {
+fn finish_chunks(mut paths: Vec<PathBuf>, options: &CountOptions) -> Result<Vec<KmerCount>> {
+    // Limit concurrently open inputs per bucket even for very small memory budgets.
+    let fan_in = count_file_budget()
+        .saturating_sub(1)
+        .clamp(2, MAX_MERGE_INPUTS);
+    let mut pass = 0;
+    while paths.len() > fan_in {
+        let mut merged = Vec::with_capacity(paths.len().div_ceil(fan_in));
+        for group in paths.chunks(fan_in) {
+            if group.len() == 1 {
+                merged.push(group[0].clone());
+                continue;
+            }
+            let path = group[0].with_extension(format!("pass-{pass}.agg"));
+            let mut writer = BufWriter::new(File::create(&path)?);
+            merge_chunks(group, |entry| write_aggregate(&mut writer, entry))?;
+            writer.flush()?;
+            if !options.keep_temps {
+                for input in group {
+                    remove_file(input)?;
+                }
+            }
+            merged.push(path);
+        }
+        paths = merged;
+        pass += 1;
+    }
+
+    let mut output = Vec::new();
+    merge_chunks(&paths, |entry| {
+        if entry.count >= options.min_count
+            || (entry.count >= options.rescue_min_count
+                && entry.mean_quality() >= options.rescue_min_mean_quality as f64
+                && entry.anchor_count >= options.rescue_min_anchor_count)
+        {
+            output.push(entry);
+        }
+        Ok(())
+    })?;
+    if !options.keep_temps {
+        for path in paths {
+            remove_file(path)?;
+        }
+    }
+    Ok(output)
+}
+
+fn merge_chunks(paths: &[PathBuf], mut emit: impl FnMut(KmerCount) -> Result<()>) -> Result<()> {
     let mut readers = paths
         .iter()
         .map(|path| File::open(path).map(BufReader::new))
@@ -1368,19 +1375,12 @@ fn merge_chunks(
                 )));
             }
         }
-        let mean_quality = total_quality as f64 / total_count.max(1) as f64;
-        if total_count >= min_count
-            || (total_count >= rescue_min_count
-                && mean_quality >= rescue_min_mean_quality as f64
-                && total_anchor_count >= rescue_min_anchor_count)
-        {
-            output.push(KmerCount {
-                bits,
-                count: total_count,
-                quality_sum: total_quality,
-                anchor_count: total_anchor_count,
-            });
-        }
+        emit(KmerCount {
+            bits,
+            count: total_count,
+            quality_sum: total_quality,
+            anchor_count: total_anchor_count,
+        })?;
     }
     Ok(())
 }
@@ -1795,6 +1795,43 @@ mod tests {
         let canonical = canonical_bits(bits, seq.len());
         let reverse = encode_kmer(&reverse_complement_sequence(seq)).unwrap();
         assert_eq!(canonical.bits, bits.min(reverse));
+    }
+
+    #[test]
+    fn external_merge_applies_the_support_floor_only_after_all_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths = Vec::new();
+        for i in 0..70 {
+            let path = dir.path().join(format!("chunk-{i}.agg"));
+            write_aggregate(
+                &mut File::create(&path).unwrap(),
+                KmerCount {
+                    bits: 13,
+                    count: 1,
+                    quality_sum: 35,
+                    anchor_count: 1,
+                },
+            )
+            .unwrap();
+            paths.push(path);
+        }
+        let options = CountOptions {
+            min_count: 100,
+            rescue_min_count: 70,
+            rescue_min_mean_quality: 35,
+            rescue_min_anchor_count: 70,
+            ..Default::default()
+        };
+        assert_eq!(
+            finish_chunks(paths, &options).unwrap(),
+            [KmerCount {
+                bits: 13,
+                count: 70,
+                quality_sum: 2450,
+                anchor_count: 70,
+            }]
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

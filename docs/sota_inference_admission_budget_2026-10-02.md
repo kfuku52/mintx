@@ -39,7 +39,7 @@ weighted supportは生成seed由来の `R+2P+4L`、riskは `4*unsupported+non_do
 
 ## Artifactと次の検証
 
-Machine-readable結果は [v6-admission-budget-counterfactual.json](../work/sota-20261002/v6-admission-budget-counterfactual.json)。SHA256は `97eed086eb84cf3e1fc7b10f6c299aa1c0376e9883e29fd1e0a7732a5068ce97`。
+Machine-readable結果は [v6-admission-budget-counterfactual.json](historical_evidence.md#receipt-0c8be86ce316)。SHA256は `97eed086eb84cf3e1fc7b10f6c299aa1c0376e9883e29fd1e0a7732a5068ce97`。
 
 - raw journal: `work/sota-20261002/inference-admission-budget-counterfactual/runs/20261002T171632Z-raw_gap-8be508d42f/execution.json`
 - corrected journal: `work/sota-20261002/inference-admission-budget-counterfactual/runs/20261002T172024Z-corrected_gap-0bdba2c375/execution.json`
