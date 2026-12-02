@@ -830,23 +830,27 @@ pub fn run_with_recovery_refinements(
         low_config.accumulated_low_k = 0;
         low_config.multi_k_rescue = false;
         low_config.adaptive_high_k = 0;
-        let low_pass = run_correction_pass(&low_config, &low_solid, config.min_count)?;
+        let low_pass = run_correction_pass(
+            &low_config,
+            low_solid,
+            config.min_count,
+            recovery.correct_low_k_evidence,
+        )?;
         count_low_correction_ingest_ms = low_pass.ingest_ms;
         count_low_correction_finish_ms = low_pass.finish_ms;
         temporary_bytes = temporary_bytes.saturating_add(low_pass.spectrum.temporary_bytes);
         accumulated_spectrum = Some(low_pass.spectrum);
-        if recovery.correct_low_k_evidence {
-            low_k_evidence_solid = Some(low_solid);
-        }
+        low_k_evidence_solid = low_pass.retained_solid;
     }
     if config.spectral_correction {
-        let mut solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
+        let solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
         let mut retry_keys = (!config.sparse_correction_recount
             && config.adaptive_solid
             && config.adaptive_solid_min_count > config.min_count)
             .then(|| AdaptiveRetryKeys::new(&spectrum, config.k, config.adaptive_solid_min_count));
         release_initial_correction_entries(&mut spectrum, config.sparse_correction_recount);
-        let mut pass = run_correction_pass(&config, &solid, config.min_count)?;
+        let retain_solid = config.observed_edges || primary_evidence.apply;
+        let mut pass = run_correction_pass(&config, solid, config.min_count, retain_solid)?;
         count_primary_correction_ingest_ms =
             count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
         count_primary_correction_finish_ms =
@@ -869,6 +873,8 @@ pub fn run_with_recovery_refinements(
         );
         adaptive_triggered = effective_min_count > config.min_count;
         if adaptive_triggered {
+            // The retry replaces the previous pass and its model.
+            drop(pass);
             let (retry_solid, retained) = if config.sparse_correction_recount {
                 spectrum
                     .entries
@@ -885,9 +891,7 @@ pub fn run_with_recovery_refinements(
             };
             adaptive_filtered_kmers = solid_kmers_before_correction.saturating_sub(retained);
             solid_kmers_before_correction = retained;
-            solid = retry_solid;
-            drop(pass);
-            pass = run_correction_pass(&config, &solid, effective_min_count)?;
+            pass = run_correction_pass(&config, retry_solid, effective_min_count, retain_solid)?;
             count_primary_correction_ingest_ms =
                 count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
             count_primary_correction_finish_ms =
@@ -903,16 +907,14 @@ pub fn run_with_recovery_refinements(
         corrected_reads = pass.corrected_reads;
         corrected_bases = pass.corrected_bases;
         correction_mercy_reads = pass.mercy_reads;
-        correction_index_bytes = solid.memory_bytes();
+        correction_index_bytes = pass.index_bytes;
         adaptive_high_spectrum = pass.adaptive_high_spectrum.take();
         if config.sparse_correction_recount {
             spectrum = merge_spectra(spectrum, pass.spectrum);
         } else {
             spectrum = pass.spectrum;
         }
-        if config.observed_edges || primary_evidence.apply {
-            correction_solid = Some(solid);
-        }
+        correction_solid = pass.retained_solid;
     }
     let count_ms = count_started.elapsed().as_millis();
     let count_other_ms = [
@@ -3568,6 +3570,8 @@ fn consensus_sequence(
 }
 
 struct CorrectionPass {
+    retained_solid: Option<ExactKmerSet>,
+    index_bytes: usize,
     spectrum: mintx_kmer::Spectrum,
     adaptive_high_spectrum: Option<mintx_kmer::Spectrum>,
     corrected_reads: u64,
@@ -3645,8 +3649,9 @@ fn release_initial_correction_entries(spectrum: &mut Spectrum, sparse_recount: b
 
 fn run_correction_pass(
     config: &Config,
-    solid: &ExactKmerSet,
+    solid: ExactKmerSet,
     min_count: u32,
+    retain_solid: bool,
 ) -> Result<CorrectionPass> {
     let mut counter = ExactBucketCounter::new(CountOptions {
         k: config.k,
@@ -3693,14 +3698,14 @@ fn run_correction_pass(
             anchor_quality: config.correction_anchor_quality,
             max_weak_run: config.correction_max_weak_run,
         },
-        solid,
+        &solid,
         &mut counter,
-        config.sparse_correction_recount.then_some(solid),
+        config.sparse_correction_recount.then_some(&solid),
         adaptive_high_counter.as_mut(),
     )?;
     for path in &config.long_reads {
         if config.sparse_correction_recount {
-            ingest_path_without_stats_excluding(path, false, solid, &mut counter)?;
+            ingest_path_without_stats_excluding(path, false, &solid, &mut counter)?;
         } else {
             ingest_path_without_stats(path, false, &mut counter)?;
         }
@@ -3709,6 +3714,10 @@ fn run_correction_pass(
         }
     }
     let ingest_ms = ingest_started.elapsed().as_millis();
+    let index_bytes = solid.memory_bytes();
+    // Bucket merging no longer probes this model. Only later short-read
+    // evidence and observed edges use the original correction keys.
+    let retained_solid = retain_solid.then_some(solid);
     let finish_started = Instant::now();
     let spectrum = counter.finish()?;
     let adaptive_high_spectrum = adaptive_high_counter
@@ -3716,6 +3725,8 @@ fn run_correction_pass(
         .transpose()?;
     let finish_ms = finish_started.elapsed().as_millis();
     Ok(CorrectionPass {
+        retained_solid,
+        index_bytes,
         spectrum,
         adaptive_high_spectrum,
         corrected_reads: correction_stats.corrected_reads,
