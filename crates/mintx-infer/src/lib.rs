@@ -3838,15 +3838,11 @@ fn fit_abundances(
         .unwrap_or(0);
     let mut by_unitig = vec![Vec::<usize>::new(); max_unitig + 1];
     for (transcript_index, transcript) in transcripts.iter().enumerate() {
-        let mut ids = transcript
-            .path
-            .iter()
-            .map(|unitig| unitig.id)
-            .collect::<Vec<_>>();
-        ids.sort_unstable();
-        ids.dedup();
-        for id in ids {
-            by_unitig[id].push(transcript_index);
+        for unitig in &transcript.path {
+            let posting = &mut by_unitig[unitig.id];
+            if posting.last() != Some(&transcript_index) {
+                posting.push(transcript_index);
+            }
         }
     }
     let classes = evidence
@@ -5487,6 +5483,27 @@ mod tests {
         assert_eq!(fit_abundances(&mut transcripts, &evidence, 10), 1);
         assert!(transcripts[0].abundance > 0.99);
         assert!(transcripts[1].abundance < 0.01);
+    }
+
+    #[test]
+    fn a_repeated_unitig_does_not_give_a_transcript_extra_abundance() {
+        let a = OrientedUnitig {
+            id: 0,
+            forward: true,
+        };
+        let b = OrientedUnitig {
+            id: 1,
+            forward: true,
+        };
+        let mut evidence = EvidenceHypergraph::default();
+        evidence.add_read(vec![a]);
+        let mut transcripts = [
+            test_transcript(vec![a, b, a.reverse()]),
+            test_transcript(vec![a]),
+        ];
+        assert_eq!(fit_abundances(&mut transcripts, &evidence, 10), 1);
+        assert_eq!(transcripts[0].abundance, 0.5);
+        assert_eq!(transcripts[1].abundance, 0.5);
     }
 
     #[test]
