@@ -923,20 +923,11 @@ fn finish_compact_bucket_width<const WIDTH: usize>(
     let mut chunks = Vec::new();
     loop {
         let mut observations = Vec::<u64>::with_capacity(chunk_capacity);
-        if WIDTH == SHORT_OBSERVATION_BYTES {
-            read_compact_observation_batch::<WIDTH>(
-                &mut reader,
-                &mut observations,
-                options.max_records_in_memory,
-            )?;
-        } else {
-            for _ in 0..options.max_records_in_memory {
-                match read_compact_observation::<WIDTH>(&mut reader)? {
-                    Some(value) => observations.push(value),
-                    None => break,
-                }
-            }
-        }
+        read_compact_observation_batch::<WIDTH>(
+            &mut reader,
+            &mut observations,
+            options.max_records_in_memory,
+        )?;
         if observations.is_empty() {
             break;
         }
