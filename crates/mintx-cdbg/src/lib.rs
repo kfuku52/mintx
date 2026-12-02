@@ -834,17 +834,7 @@ impl PackedUnitigStore {
 
     pub fn sequence(&self, id: usize, forward: bool) -> Vec<u8> {
         let unitig = &self.unitigs[id];
-        let mut seq = Vec::with_capacity(unitig.len);
-        for offset in 0..unitig.len {
-            let position = unitig.start_base + offset;
-            let word = self.words[position / 32];
-            seq.push(decode_base(((word >> ((position % 32) * 2)) & 3) as u8));
-        }
-        if forward {
-            seq
-        } else {
-            reverse_complement_sequence(&seq)
-        }
+        self.decode_range(unitig, forward, 0..unitig.len)
     }
 
     /// Decode only an oriented sequence interval without materializing the
@@ -863,21 +853,28 @@ impl PackedUnitigStore {
         if range.start > range.end || range.end > unitig.len {
             bail!("invalid oriented unitig sequence interval");
         }
-        Ok(range
-            .map(|offset| {
-                let oriented_offset = if forward {
-                    offset
-                } else {
-                    unitig.len - 1 - offset
-                };
-                let position = unitig.start_base + oriented_offset;
-                let mut code = ((self.words[position / 32] >> ((position % 32) * 2)) & 3) as u8;
-                if !forward {
-                    code ^= 3;
-                }
-                decode_base(code)
-            })
-            .collect())
+        Ok(self.decode_range(unitig, forward, range))
+    }
+
+    fn decode_range(
+        &self,
+        unitig: &Unitig,
+        forward: bool,
+        range: std::ops::Range<usize>,
+    ) -> Vec<u8> {
+        let code_at =
+            |position: usize| ((self.words[position / 32] >> ((position % 32) * 2)) & 3) as u8;
+        if forward {
+            (unitig.start_base + range.start..unitig.start_base + range.end)
+                .map(|position| decode_base(code_at(position)))
+                .collect()
+        } else {
+            let end = unitig.start_base + unitig.len;
+            (end - range.end..end - range.start)
+                .rev()
+                .map(|position| decode_base(code_at(position) ^ 3))
+                .collect()
+        }
     }
 
     pub fn oriented_start_state(&self, unitig: OrientedUnitig) -> usize {
