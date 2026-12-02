@@ -862,19 +862,22 @@ impl PackedUnitigStore {
         forward: bool,
         range: std::ops::Range<usize>,
     ) -> Vec<u8> {
-        let code_at =
-            |position: usize| ((self.words[position / 32] >> ((position % 32) * 2)) & 3) as u8;
         if forward {
             (unitig.start_base + range.start..unitig.start_base + range.end)
-                .map(|position| decode_base(code_at(position)))
+                .map(|position| self.decoded_base(position, 0))
                 .collect()
         } else {
             let end = unitig.start_base + unitig.len;
             (end - range.end..end - range.start)
                 .rev()
-                .map(|position| decode_base(code_at(position) ^ 3))
+                .map(|position| self.decoded_base(position, 3))
                 .collect()
         }
+    }
+
+    fn decoded_base(&self, position: usize, complement: u8) -> u8 {
+        let code = ((self.words[position / 32] >> ((position % 32) * 2)) & 3) as u8;
+        decode_base(code ^ complement)
     }
 
     pub fn oriented_start_state(&self, unitig: OrientedUnitig) -> usize {
@@ -1217,11 +1220,23 @@ impl UnitigGraph {
             if !self.successors(pair[0]).contains(&pair[1]) {
                 bail!("unitig path contains a graph-incompatible transition");
             }
-            let next = self.store.sequence(pair[1].id, pair[1].forward);
-            if sequence.len() < k || next.len() < k || sequence[sequence.len() - k..] != next[..k] {
-                bail!("unitig path boundary does not share the expected k-mer");
+            let unitig = &self.store.unitigs[pair[1].id];
+            let positions = unitig.start_base..unitig.start_base + unitig.len;
+            if pair[1].forward {
+                append_overlapping_bases(
+                    &mut sequence,
+                    positions.map(|position| self.store.decoded_base(position, 0)),
+                    k,
+                )?;
+            } else {
+                append_overlapping_bases(
+                    &mut sequence,
+                    positions
+                        .rev()
+                        .map(|position| self.store.decoded_base(position, 3)),
+                    k,
+                )?;
             }
-            sequence.extend_from_slice(&next[k..]);
         }
         Ok(sequence)
     }
@@ -1263,6 +1278,24 @@ impl UnitigGraph {
         }
         Ok(())
     }
+}
+
+fn append_overlapping_bases(
+    sequence: &mut Vec<u8>,
+    mut next: impl ExactSizeIterator<Item = u8>,
+    k: usize,
+) -> Result<()> {
+    if sequence.len() < k
+        || next.len() < k
+        || !next
+            .by_ref()
+            .take(k)
+            .eq(sequence[sequence.len() - k..].iter().copied())
+    {
+        bail!("unitig path boundary does not share the expected k-mer");
+    }
+    sequence.extend(next);
+    Ok(())
 }
 
 fn oriented_index(unitig: OrientedUnitig) -> usize {
