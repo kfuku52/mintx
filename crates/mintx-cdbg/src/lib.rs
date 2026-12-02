@@ -1004,59 +1004,63 @@ impl UnitigGraph {
                 starts.push((store.oriented_start_state(oriented), oriented));
             }
         }
-        starts.sort_unstable_by_key(|&(state, oriented)| (state, oriented_index(oriented)));
-        let rows = store.len() * 2;
-        let mut outgoing = Vec::new();
-        let mut out_offsets = Vec::with_capacity(rows + 1);
-        out_offsets.push(0);
-        let mut in_offsets = vec![0_usize; rows + 1];
-        for id in 0..store.len() {
-            for forward in [true, false] {
-                let current = OrientedUnitig { id, forward };
-                let end = store.oriented_end_state(current);
-                let first = starts.partition_point(|&(state, _)| state < end);
-                let row_start = outgoing.len();
-                for &(_, next) in starts[first..]
-                    .iter()
-                    .take_while(|&&(state, _)| state == end)
-                {
-                    if next != current.reverse() {
-                        // Each oriented unitig contributes one start, so no
-                        // source-target pair is repeated in this row.
-                        outgoing.push(next);
-                        in_offsets[oriented_index(next) + 1] += 1;
+        starts.sort_unstable();
+        let rows = starts.len();
+        // Reversing a start gives an end on the opposite state of the same
+        // k-mer node. Every start owns exactly one outgoing row after reversal.
+        let groups = || {
+            starts
+                .chunk_by(|left, right| left.0 / 2 == right.0 / 2)
+                .map(|group| {
+                    let split = group.partition_point(|&(state, _)| state & 1 == 0);
+                    group.split_at(split)
+                })
+        };
+        let mut out_offsets = vec![0; rows + 1];
+        for (even, odd) in groups() {
+            for (sources, targets) in [(even, odd), (odd, even)] {
+                for &(_, start) in sources {
+                    out_offsets[oriented_index(start.reverse()) + 1] = targets.len();
+                }
+            }
+        }
+        for row in 0..rows {
+            out_offsets[row + 1] += out_offsets[row];
+        }
+        let edges = out_offsets[rows];
+        let placeholder = OrientedUnitig {
+            id: 0,
+            forward: false,
+        };
+        let mut outgoing = vec![placeholder; edges];
+        for (even, odd) in groups() {
+            for (sources, targets) in [(even, odd), (odd, even)] {
+                for &(_, start) in sources {
+                    let row = oriented_index(start.reverse());
+                    let neighbors = &mut outgoing[out_offsets[row]..out_offsets[row + 1]];
+                    for (slot, &(_, next)) in neighbors.iter_mut().zip(targets) {
+                        *slot = next;
                     }
                 }
-                outgoing[row_start..].sort_unstable();
-                out_offsets.push(outgoing.len());
             }
         }
         drop(starts);
-        for row in 1..=rows {
-            in_offsets[row] += in_offsets[row - 1];
-        }
-        let mut next_slot = in_offsets[..rows].to_vec();
-        let mut incoming = vec![
-            OrientedUnitig {
-                id: 0,
-                forward: true
-            };
-            outgoing.len()
-        ];
-        for (row, bounds) in out_offsets.windows(2).enumerate() {
-            let source = OrientedUnitig {
-                id: row / 2,
-                forward: row % 2 == 0,
-            };
-            for &target in &outgoing[bounds[0]..bounds[1]] {
-                let cursor = &mut next_slot[oriented_index(target)];
-                incoming[*cursor] = source;
-                *cursor += 1;
-            }
-        }
-        drop(next_slot);
-        for bounds in in_offsets.windows(2) {
-            incoming[bounds[0]..bounds[1]].sort_unstable();
+        let mut incoming = Vec::with_capacity(edges);
+        let mut in_offsets = Vec::with_capacity(rows + 1);
+        in_offsets.push(0);
+        for row in 0..rows {
+            // The predecessors are reversed successors of the opposite row.
+            // Sorting restores the (ID, orientation) order even when both
+            // orientations of one unitig share a boundary.
+            let reverse = row ^ 1;
+            let start = incoming.len();
+            incoming.extend(
+                outgoing[out_offsets[reverse]..out_offsets[reverse + 1]]
+                    .iter()
+                    .map(|next| next.reverse()),
+            );
+            incoming[start..].sort_unstable();
+            in_offsets.push(incoming.len());
         }
         Ok(Self {
             store,
