@@ -1489,19 +1489,14 @@ fn deduplicate_path_candidates(mut candidates: Vec<Candidate>) -> Vec<Candidate>
 
 fn safe_paths(graph: &UnitigGraph) -> Vec<Vec<OrientedUnitig>> {
     let mut paths = Vec::new();
-    let mut used = HashSet::new();
     let mut used_ids = vec![false; graph.store.len()];
     for id in 0..graph.store.len() {
         for forward in [true, false] {
             let start = OrientedUnitig { id, forward };
-            if graph.predecessors(start).len() == 1 {
-                continue;
-            }
-            if used.contains(&start) || used.contains(&start.reverse()) {
+            if used_ids[id] || graph.predecessors(start).len() == 1 {
                 continue;
             }
             let mut path = vec![start];
-            used.insert(start);
             used_ids[start.id] = true;
             let mut current = start;
             while graph.successors(current).len() == 1 {
@@ -1510,7 +1505,6 @@ fn safe_paths(graph: &UnitigGraph) -> Vec<Vec<OrientedUnitig>> {
                     break;
                 }
                 path.push(next);
-                used.insert(next);
                 used_ids[next.id] = true;
                 current = next;
             }
