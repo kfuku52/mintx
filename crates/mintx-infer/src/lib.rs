@@ -402,7 +402,8 @@ fn infer_impl(
         let confidence = confidence_from_base(candidate.confidence_base, ambiguous_transitions);
         let transcript = Transcript {
             path,
-            sequence: sequence.clone(),
+            // The map key owns the sequence until duplicate paths are merged.
+            sequence: Vec::new(),
             tier,
             confidence,
             read_support: candidate.read_support,
@@ -422,8 +423,12 @@ fn infer_impl(
     let materialization_ms = materialization_started.elapsed().as_millis();
     let deduplicated_candidates = by_sequence.len();
     let mut transcripts = by_sequence
-        .into_values()
-        .filter(|transcript| transcript.sequence.len() >= options.min_len)
+        .into_iter()
+        .filter(|(sequence, _)| sequence.len() >= options.min_len)
+        .map(|(sequence, mut transcript)| {
+            transcript.sequence = sequence;
+            transcript
+        })
         .collect::<Vec<_>>();
     // Materialized transcripts own their paths; EM reads only evidence classes.
     // Release both owners of the shared short-support map before fitting.
