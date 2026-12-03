@@ -2,6 +2,7 @@ mod active_regions;
 mod correction;
 mod fragment_validation;
 mod local_repair;
+mod threshold_diagnostics;
 mod weak_tip_support;
 
 use std::collections::{HashMap, HashSet};
@@ -188,6 +189,7 @@ impl Config {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            None,
         )
     }
 
@@ -657,8 +659,42 @@ pub fn run_with_recovery_refinements(
     low_k_threading: LowKThreadGapConfig,
     recovery: RecoveryRefinementConfig,
 ) -> Result<RunStats> {
+    run_with_threshold_diagnostics(
+        config,
+        repair,
+        fragment_validation,
+        threading,
+        primary_evidence,
+        low_k_threading,
+        recovery,
+        None,
+    )
+}
+
+/// Write an optional audit of sample-specific threshold estimates while
+/// running the configured assembly.
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_threshold_diagnostics(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+    threading: ThreadGapConfig,
+    primary_evidence: PrimaryEvidenceCorrectionConfig,
+    low_k_threading: LowKThreadGapConfig,
+    recovery: RecoveryRefinementConfig,
+    threshold_audit: Option<&Path>,
+) -> Result<RunStats> {
     config.validate_settings()?;
-    validate_run_paths(&config, &repair, &fragment_validation, &recovery)?;
+    validate_run_paths(
+        &config,
+        &repair,
+        &fragment_validation,
+        &recovery,
+        threshold_audit,
+    )?;
+    if threshold_audit.is_some() && config.right.is_none() {
+        bail!("threshold audit requires paired reads");
+    }
     validate_recovery_refinements(&config, &recovery)?;
     if recovery.preserve_phase_origins
         && (!config.whole_path_witness || !config.component_flow || config.max_path_variants < 2)
@@ -1212,6 +1248,9 @@ pub fn run_with_recovery_refinements(
         0
     };
     let mut evidence = EvidenceHypergraph::default();
+    if threshold_audit.is_some() {
+        evidence.enable_fragment_span_audit();
+    }
     if config.bcec_audit.is_some() {
         evidence.enable_bcec_audit(BcecAuditConfig {
             insert_bin_width: config.bcec_insert_bin,
@@ -1385,6 +1424,11 @@ pub fn run_with_recovery_refinements(
         .as_ref()
         .map(|rescue| rescue.evidence_classes)
         .unwrap_or(0);
+    let boundary_support = threshold_audit.and_then(|_| {
+        low_k_rescue
+            .as_ref()
+            .map(|rescue| threshold_diagnostics::support_histogram(&rescue.inference.transcripts))
+    });
     let (boundary_rescue, deferred_rescue) = low_k_rescue
         .map(|rescue| {
             partition_low_k_boundary_candidates(
@@ -1518,6 +1562,19 @@ pub fn run_with_recovery_refinements(
         fragment_run.audit_ms = audit_started.elapsed().as_millis();
     }
 
+    if let Some(path) = threshold_audit {
+        let fragment_spans = evidence.take_fragment_span_audit();
+        write_atomic(path, "threshold-audit", false, |writer| {
+            threshold_diagnostics::write_rows(
+                writer,
+                fragment_spans.as_ref(),
+                config.max_pair_fragment_bases,
+                evidence.stats.uniquely_bridged_pairs,
+                boundary_support.as_ref(),
+                config.multi_k_boundary_min_pair_support,
+            )
+        })?;
+    }
     write_fasta_atomic(&config.output, &inference, &config)?;
     if let Some(path) = &config.confidence {
         write_confidence(path, &inference)?;
@@ -4130,6 +4187,7 @@ fn thread_pairs_with_store_models(
     std::thread::scope(|scope| -> Result<()> {
         let capture_ambiguous_pair_links = evidence.capture_ambiguous_pair_links;
         let bcec_audit_config = evidence.bcec_audit_config();
+        let audit_fragment_spans = evidence.fragment_span_audit_mut().is_some();
         let mut senders = Vec::with_capacity(threads);
         let mut workers = Vec::with_capacity(threads);
         for _ in 0..threads {
@@ -4143,6 +4201,9 @@ fn thread_pairs_with_store_models(
                     local.capture_ambiguous_pair_links = capture_ambiguous_pair_links;
                     if let Some(config) = bcec_audit_config {
                         local.enable_bcec_audit(config);
+                    }
+                    if audit_fragment_spans {
+                        local.enable_fragment_span_audit();
                     }
                     for batch in receiver {
                         for (mut left, mut right) in batch {
@@ -4356,6 +4417,9 @@ fn thread_pair_records(
         graph,
         k,
     );
+    if let Some(audit) = evidence.fragment_span_audit_mut() {
+        audit.observe_calibration(&left_path, &right_path, &left.seq, &right.seq, graph);
+    }
     evidence.add_pair(
         left_path,
         right_path,
@@ -6242,6 +6306,7 @@ fn validate_run_paths(
     repair: &LocalRepairConfig,
     fragment: &FragmentValidationConfig,
     recovery: &RecoveryRefinementConfig,
+    threshold_audit: Option<&Path>,
 ) -> Result<()> {
     let mut inputs = vec![
         ("left input", Some(config.left.as_path())),
@@ -6265,6 +6330,7 @@ fn validate_run_paths(
         ("weak-tip snapshot", repair.weak_tip_regions.as_deref()),
         ("fragment-validation audit", fragment.audit.as_deref()),
         ("weak-tip-support audit", recovery.weak_tip_audit.as_deref()),
+        ("threshold audit", threshold_audit),
     ];
     if let Some(paths) = &tiers {
         outputs.extend(paths.iter().map(|p| ("tier output", Some(p.as_path()))));
@@ -6815,6 +6881,7 @@ mod tests {
                 weak_tip_audit: Some(audit),
                 ..Default::default()
             },
+            None,
         )
         .unwrap_err();
         assert!(error.to_string().contains("aliases left input"), "{error}");
@@ -8380,7 +8447,8 @@ mod tests {
                     audit: Some(path),
                     ..Default::default()
                 },
-                &Default::default()
+                &Default::default(),
+                None,
             )
             .is_err());
         }
@@ -8399,7 +8467,8 @@ mod tests {
                     ..Default::default()
                 },
                 &Default::default(),
-                &Default::default()
+                &Default::default(),
+                None,
             )
             .is_err());
         }

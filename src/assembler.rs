@@ -122,6 +122,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub v2_bcec_audit: Option<PathBuf>,
 
+    /// Write sample-specific fragment span and low-k boundary support diagnostics.
+    #[arg(long)]
+    pub v2_threshold_audit: Option<PathBuf>,
+
     /// Insert-span bin width used by --v2-bcec-audit.
     #[arg(long, default_value_t = 16)]
     pub v2_bcec_insert_bin: usize,
@@ -306,9 +310,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 4)]
     pub v2_multi_k_rescue_min_pair_support: u32,
 
-    /// Minimum pair support for applying terminal completion to a v2 low-k rescue; 0 disables.
-    #[arg(long, default_value_t = 0)]
-    pub v2_multi_k_boundary_min_pair_support: u32,
+    /// Minimum pair support for applying terminal completion to a v2 low-k rescue.
+    /// Defaults to 20 in balanced and 0 otherwise; 0 defers all candidates.
+    #[arg(long)]
+    pub v2_multi_k_boundary_min_pair_support: Option<u32>,
 
     /// Higher k built from already corrected v2 reads for adaptive cross-k completion; 0 disables.
     #[arg(long, default_value_t = 0)]
@@ -3634,7 +3639,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     if (args.v2_preserve_phase_origins
         || args.v2_correct_low_k_evidence
         || args.v2_protect_fragment_supported_weak_tips
-        || args.v2_weak_tip_support_audit.is_some())
+        || args.v2_weak_tip_support_audit.is_some()
+        || args.v2_threshold_audit.is_some())
         && args.engine != AssemblyEngine::V2
     {
         bail!("v2 recovery refinements require --engine v2");
@@ -4643,7 +4649,7 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
         bail!("--profile-only is not yet supported by --engine v2");
     }
     let balanced = args.v2_balanced;
-    let stats = mintx_v2::run_with_recovery_refinements(
+    let stats = mintx_v2::run_with_threshold_diagnostics(
         mintx_v2::Config {
             left: args.left.clone(),
             right: args.right.clone(),
@@ -4708,11 +4714,9 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
             multi_k_rescue: balanced || args.v2_multi_k_rescue,
             multi_k_rescue_min_read_support: args.v2_multi_k_rescue_min_read_support,
             multi_k_rescue_min_pair_support: args.v2_multi_k_rescue_min_pair_support,
-            multi_k_boundary_min_pair_support: if balanced {
-                20
-            } else {
-                args.v2_multi_k_boundary_min_pair_support
-            },
+            multi_k_boundary_min_pair_support: args
+                .v2_multi_k_boundary_min_pair_support
+                .unwrap_or(if balanced { 20 } else { 0 }),
             adaptive_high_k: args.v2_adaptive_high_k,
             adaptive_high_k_min_pair_support: args.v2_adaptive_high_k_min_pair_support,
             component_flow: balanced || args.v2_component_flow,
@@ -4799,6 +4803,7 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
             protect_fragment_supported_weak_tips: args.v2_protect_fragment_supported_weak_tips,
             weak_tip_audit: args.v2_weak_tip_support_audit.clone(),
         },
+        args.v2_threshold_audit.as_deref(),
     )?;
     eprintln!(
         "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
@@ -51306,6 +51311,7 @@ mod tests {
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
             v2_bcec_audit: None,
+            v2_threshold_audit: None,
             v2_bcec_insert_bin: 16,
             v2_read_store: None,
             v2_active_regions: None,
@@ -51354,7 +51360,7 @@ mod tests {
             v2_multi_k_rescue: false,
             v2_multi_k_rescue_min_read_support: 8,
             v2_multi_k_rescue_min_pair_support: 4,
-            v2_multi_k_boundary_min_pair_support: 0,
+            v2_multi_k_boundary_min_pair_support: None,
             v2_component_flow: false,
             v2_component_flow_min_coverage: 1.0,
             v2_component_flow_max_paths: 64,
@@ -51780,6 +51786,7 @@ mod tests {
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
             v2_bcec_audit: None,
+            v2_threshold_audit: None,
             v2_bcec_insert_bin: 16,
             v2_read_store: None,
             v2_active_regions: None,
@@ -51828,7 +51835,7 @@ mod tests {
             v2_multi_k_rescue: false,
             v2_multi_k_rescue_min_read_support: 8,
             v2_multi_k_rescue_min_pair_support: 4,
-            v2_multi_k_boundary_min_pair_support: 0,
+            v2_multi_k_boundary_min_pair_support: None,
             v2_component_flow: false,
             v2_component_flow_min_coverage: 1.0,
             v2_component_flow_max_paths: 64,
@@ -52268,6 +52275,7 @@ mod tests {
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
             v2_bcec_audit: None,
+            v2_threshold_audit: None,
             v2_bcec_insert_bin: 16,
             v2_read_store: None,
             v2_active_regions: None,
@@ -52316,7 +52324,7 @@ mod tests {
             v2_multi_k_rescue: false,
             v2_multi_k_rescue_min_read_support: 8,
             v2_multi_k_rescue_min_pair_support: 4,
-            v2_multi_k_boundary_min_pair_support: 0,
+            v2_multi_k_boundary_min_pair_support: None,
             v2_component_flow: false,
             v2_component_flow_min_coverage: 1.0,
             v2_component_flow_max_paths: 64,

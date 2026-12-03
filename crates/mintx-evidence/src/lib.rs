@@ -6,7 +6,9 @@ use mintx_kmer::for_each_canonical_kmer;
 
 #[cfg(test)]
 mod canonical_path_tests;
+mod fragment_spans;
 mod thread_gaps;
+pub use fragment_spans::{FragmentSpanAudit, CALIBRATION_WINDOWS};
 pub use thread_gaps::{ThreadGapOptions, ThreadGapResult, ThreadGapStats};
 
 #[derive(Debug, Clone, Copy)]
@@ -723,6 +725,7 @@ pub struct EvidenceHypergraph {
     pub capture_ambiguous_pair_links: bool,
     pub stats: EvidenceStats,
     pub bcec_audit: Option<BcecAudit>,
+    fragment_span_audit: Option<FragmentSpanAudit>,
     class_index: HashMap<Vec<OrientedUnitig>, usize>,
 }
 
@@ -739,7 +742,24 @@ impl EvidenceHypergraph {
         self.bcec_audit.take()
     }
 
+    pub fn enable_fragment_span_audit(&mut self) {
+        self.fragment_span_audit = Some(FragmentSpanAudit::default());
+    }
+
+    pub fn fragment_span_audit_mut(&mut self) -> Option<&mut FragmentSpanAudit> {
+        self.fragment_span_audit.as_mut()
+    }
+
+    pub fn take_fragment_span_audit(&mut self) -> Option<FragmentSpanAudit> {
+        self.fragment_span_audit.take()
+    }
+
     pub fn merge(&mut self, mut other: Self) {
+        if let Some(source) = other.fragment_span_audit.take() {
+            self.fragment_span_audit
+                .get_or_insert_with(FragmentSpanAudit::default)
+                .merge(source);
+        }
         assert_eq!(
             self.bcec_audit.is_some(),
             other.bcec_audit.is_some(),
@@ -859,6 +879,19 @@ impl EvidenceHypergraph {
         );
         if let Some(audit) = &mut self.bcec_audit {
             audit.observe(&decision, graph, k);
+        }
+        if let Some(audit) = &mut self.fragment_span_audit {
+            if let PairDecision::Accepted {
+                estimated_fragment_span,
+                ..
+            }
+            | PairDecision::RejectedOverlength {
+                estimated_fragment_span,
+                ..
+            } = &decision
+            {
+                audit.observe_bridge(*estimated_fragment_span);
+            }
         }
         self.apply_pair(decision);
     }
@@ -1003,6 +1036,7 @@ enum PairDecision {
     RejectedOverlength {
         left: ThreadedRead,
         right: ThreadedRead,
+        estimated_fragment_span: usize,
     },
 }
 
@@ -1073,7 +1107,13 @@ fn decide_pair(
             estimated_fragment_span,
         },
         PairCombination::RejectedGeometry => PairDecision::RejectedGeometry { left, right },
-        PairCombination::RejectedOverlength => PairDecision::RejectedOverlength { left, right },
+        PairCombination::RejectedOverlength(estimated_fragment_span) => {
+            PairDecision::RejectedOverlength {
+                left,
+                right,
+                estimated_fragment_span,
+            }
+        }
         PairCombination::Ambiguous => PairDecision::Ambiguous {
             left,
             right,
@@ -1289,7 +1329,7 @@ fn combine_pair_paths(
                 return PairCombination::RejectedGeometry;
             };
             if estimated_fragment_span > max_fragment_bases {
-                return PairCombination::RejectedOverlength;
+                return PairCombination::RejectedOverlength(estimated_fragment_span);
             }
             return PairCombination::Accepted {
                 path: combined,
@@ -1330,7 +1370,7 @@ fn combine_pair_paths(
         return PairCombination::RejectedGeometry;
     };
     if estimated_fragment_span > max_fragment_bases {
-        return PairCombination::RejectedOverlength;
+        return PairCombination::RejectedOverlength(estimated_fragment_span);
     }
     let internal_bases = bridge[1..bridge.len().saturating_sub(1)]
         .iter()
@@ -1350,7 +1390,7 @@ enum PairCombination {
         estimated_fragment_span: usize,
     },
     RejectedGeometry,
-    RejectedOverlength,
+    RejectedOverlength(usize),
     Ambiguous,
 }
 
@@ -1660,8 +1700,15 @@ mod tests {
         );
         assert!(matches!(
             combine_pair_paths(&left, &right, &graph, 5, 4, 1000, 11),
-            PairCombination::RejectedOverlength
+            PairCombination::RejectedOverlength(12)
         ));
+        let mut evidence = EvidenceHypergraph::default();
+        evidence.enable_fragment_span_audit();
+        evidence.add_pair(left, right, &graph, 5, 4, 1000, 11);
+        assert_eq!(evidence.stats.rejected_overlength_fragment_pairs, 1);
+        let audit = evidence.take_fragment_span_audit().unwrap();
+        assert_eq!(audit.bridges_within(11), Some(0));
+        assert_eq!(audit.bridges_within(12), Some(1));
     }
 
     #[test]

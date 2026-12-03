@@ -76,6 +76,9 @@ struct Args {
     /// Snapshot bounded primary weak tips before pruning.
     #[arg(long)]
     weak_tip_regions: Option<PathBuf>,
+    /// Write sample-specific fragment span and low-k boundary support diagnostics.
+    #[arg(long)]
+    threshold_audit: Option<PathBuf>,
     /// Canonical closed-syncmer seed length for --read-store.
     #[arg(long, default_value_t = 21)]
     read_store_seed_k: usize,
@@ -291,7 +294,7 @@ fn main() -> Result<()> {
             &args.long_reads,
         )
     });
-    let stats = mintx_v2::run_with_recovery_refinements(
+    let stats = mintx_v2::run_with_threshold_diagnostics(
         mintx_v2::Config {
             left: args.left,
             right: args.right,
@@ -431,6 +434,7 @@ fn main() -> Result<()> {
             protect_fragment_supported_weak_tips: args.protect_fragment_supported_weak_tips,
             weak_tip_audit: args.weak_tip_support_audit,
         },
+        args.threshold_audit.as_deref(),
     )?;
     eprintln!(
         "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",

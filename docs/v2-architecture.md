@@ -96,6 +96,40 @@ is at least 0.20, the first-pass solid set is rebuilt at count 5 and correction
 is rerun; otherwise count 3 is retained. The correction, mercy, adaptive-filter,
 anchor, exact-set byte, and timing counters are written to the run report.
 
+### Sample-specific threshold diagnostics
+
+Add `--v2-threshold-audit thresholds.tsv` to a paired-end v2 assembly to
+record candidate thresholds alongside the configured assembly. The audit
+uses the existing graph-threading and low-k rescue stages. It needs no
+reference assembly or additional input pass.
+
+- **Maximum paired fragment span.** The audit samples one in four oriented
+  placements by hash. Both reads must match their complete intervals within
+  the same unitig and be in fragment order. The three groups have
+  512–1,023, 1,024–2,047, and at least 2,048 bases of available sequence
+  after the start of the left read. The audit reports their medians,
+  99th and 99.5th percentiles. It uses the two longest adjacent groups
+  with at least 1,000 observations each. It recommends the larger-window
+  group's 99.5th percentile when both 99.5th percentiles fit within the
+  smaller window and their difference is within 10% of the larger-window
+  group's estimate. Otherwise it reports the configured
+  cutoff as the recommendation. These counts are read pairs, including
+  possible duplicates. The estimated change counts only primary pairs
+  with a unique bridge and compatible placement under the current
+  graph and search limits. It includes spans rejected by the configured
+  cutoff. An experiment can replay the recommendation with
+  `--v2-max-pair-fragment-bases`.
+- **Minimum low-k boundary support.** The audit writes the histogram of
+  accumulated pair support before candidates are split into early and
+  deferred merges, including the zero-support bin when present. Early
+  candidates still pass the existing merge and extension checks. Use
+  `--v2-multi-k-boundary-min-pair-support` to compare explicit thresholds
+  with balanced's default of 20. An explicit zero defers all candidates.
+
+Compare each candidate threshold independently for expressed transcript
+and splice-junction recovery, proper-pair rate, and split-chimera
+candidates on held-out libraries before adopting it.
+
 ## Remaining algorithmic work before promotion
 
 The current vertical slice implements the complete pipeline, but it is not yet
