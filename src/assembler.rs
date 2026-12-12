@@ -371,7 +371,7 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 1000)]
     pub v2_overlap_stitch_max_overlap: usize,
 
-    /// Minimum novel suffix contributed by a reciprocal v2 stitch partner.
+    /// Minimum novel bases contributed by each parent of a reciprocal v2 stitch.
     #[arg(long, default_value_t = 100)]
     pub v2_overlap_stitch_min_novel: usize,
 

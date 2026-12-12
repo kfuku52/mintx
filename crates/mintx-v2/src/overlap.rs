@@ -1,0 +1,354 @@
+//! Reciprocal, exact suffix/prefix joins. Sequences come in consecutive
+//! forward/reverse-complement pairs. An end's opposite orientation is i ^ 1.
+
+const BASE: u64 = 0x100000001b3;
+const MAX_BUCKET: usize = 32;
+
+fn hash(sequence: &[u8]) -> u64 {
+    sequence
+        .iter()
+        .fold(0_u64, |h, &b| h.wrapping_mul(BASE).wrapping_add(b as u64))
+}
+
+struct PrefixIndex {
+    prefixes: Vec<(u64, usize)>,
+    present: Vec<u64>,
+    power: u64,
+}
+
+impl PrefixIndex {
+    fn new(sequences: &[&[u8]], ordinary: usize, minimum: usize) -> Self {
+        let mut prefixes = sequences
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i < ordinary || i % 2 == 1)
+            .map(|(i, s)| (hash(&s[..minimum]), i))
+            .collect::<Vec<_>>();
+        prefixes.sort_unstable();
+        let mut present = vec![0_u64; prefixes.len().next_power_of_two()];
+        for &(h, _) in &prefixes {
+            let (idx, bit) = Self::slot(h, present.len());
+            present[idx] |= bit;
+        }
+        let power = (0..minimum).fold(1u64, |p, _| p.wrapping_mul(BASE));
+        Self {
+            prefixes,
+            present,
+            power,
+        }
+    }
+
+    // Most windows have no match. Test a bit before searching the sorted
+    // index. Both filters allow collisions, so verify the full overlap below.
+    fn slot(hash: u64, words: usize) -> (usize, u64) {
+        (
+            (hash >> 32) as usize & (words - 1),
+            1u64 << ((hash >> 26) & 63),
+        )
+    }
+
+    fn candidates(&self, h: u64) -> &[(u64, usize)] {
+        let (idx, bit) = Self::slot(h, self.present.len());
+        if self.present[idx] & bit == 0 {
+            return &[];
+        }
+        let begin = self.prefixes.partition_point(|e| e.0 < h);
+        let rest = &self.prefixes[begin..];
+        &rest[..rest.partition_point(|e| e.0 == h)]
+    }
+}
+
+/// Return one representative per reverse-complement pair of joins. All
+/// supplied sequences must have room for the minimum overlap and novel flank.
+/// After the ordinary orientations, alternative pairs expose only the
+/// corrected suffix and its reverse-complement prefix.
+pub(super) fn joins(
+    seqs: &[&[u8]],
+    alternate_ends: &[usize],
+    min: usize,
+    max: usize,
+    novel: usize,
+) -> Vec<(usize, usize, usize)> {
+    if seqs.is_empty() {
+        return Vec::new();
+    }
+    let ordinary = seqs.len() - 2 * alternate_ends.len();
+    let original = |i: usize| {
+        if i < ordinary {
+            i
+        } else {
+            alternate_ends[(i - ordinary) / 2]
+        }
+    };
+    let index = PrefixIndex::new(seqs, ordinary, min);
+    let mut occupied = vec![false; ordinary];
+    let mut outgoing = vec![None; seqs.len()];
+    let mut seen = vec![usize::MAX; seqs.len()];
+    'source: for (i, &left) in seqs.iter().enumerate() {
+        if i >= ordinary && i % 2 == 1 {
+            continue;
+        }
+        // A proposed edit can only rescue an otherwise unresolved end
+        // with no ordinary match. Never override a choice or a conflict.
+        if i >= ordinary && occupied[original(i)] {
+            continue;
+        }
+        let tail = &left[left.len().saturating_sub(max)..];
+        let mut h = hash(&tail[..min]);
+        let mut edge: Option<(usize, usize)> = None;
+        // Rolling the prefix-sized window across the suffix visits possible
+        // overlap lengths from longest to shortest in linear time.
+        for start in 0..=tail.len() - min {
+            if start > 0 {
+                h = h
+                    .wrapping_mul(BASE)
+                    .wrapping_add(tail[start + min - 1] as u64)
+                    .wrapping_sub((tail[start - 1] as u64).wrapping_mul(index.power));
+            }
+            let candidates = index.candidates(h);
+            if candidates.len() > MAX_BUCKET {
+                // A skipped repetitive bucket cannot certify uniqueness.
+                occupied[original(i)] = true;
+                continue 'source;
+            }
+            let suffix = &tail[start..];
+            for &(_, j) in candidates {
+                if original(i) / 2 == original(j ^ 1) / 2
+                    || (i >= ordinary && j >= ordinary)
+                    || seen[j] == i
+                    || !seqs[j].starts_with(suffix)
+                {
+                    continue;
+                }
+                // A shorter periodic match must not manufacture a novel
+                // flank when the longest match contains one of the parents.
+                seen[j] = i;
+                if left.len() - suffix.len() < novel || seqs[j].len() - suffix.len() < novel {
+                    continue;
+                }
+                // Even before the proposed change the two parents must
+                // already agree on the full minimum number of bases.
+                let extension = if i >= ordinary {
+                    left.len() - seqs[original(i)].len() + 1
+                } else if j >= ordinary {
+                    seqs[j].len() - seqs[original(j ^ 1)].len() + 1
+                } else {
+                    0
+                };
+                if suffix.len() - min < extension {
+                    continue;
+                }
+                occupied[original(i)] = true;
+                if let Some((previous, n)) = edge {
+                    // Nested parents may spell the exact same extension.
+                    // Retain its longest witness, never a distinct alternative.
+                    if seqs[previous][n..] == seqs[j][suffix.len()..] && n > suffix.len() {
+                        continue;
+                    }
+                    continue 'source;
+                }
+                edge = Some((j, suffix.len()));
+            }
+        }
+        outgoing[i] = edge;
+    }
+    outgoing
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &edge)| {
+            let (j, n) = edge?;
+            (i < (j ^ 1) && outgoing[j ^ 1] == Some((i ^ 1, n))).then_some((i, j, n))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mintx_kmer::reverse_complement_sequence;
+
+    fn orientations(records: &[Vec<u8>]) -> Vec<Vec<u8>> {
+        records
+            .iter()
+            .flat_map(|s| [s.clone(), reverse_complement_sequence(s)])
+            .collect()
+    }
+
+    fn exhaustive(
+        seqs: &[&[u8]],
+        min: usize,
+        max: usize,
+        novel: usize,
+    ) -> Vec<(usize, usize, usize)> {
+        let mut edges = Vec::new();
+        for (i, &left) in seqs.iter().enumerate() {
+            for (j, &right) in seqs.iter().enumerate() {
+                if i / 2 == j / 2 {
+                    continue;
+                }
+                let limit = max.min(left.len()).min(right.len());
+                if let Some(n) = (min..=limit).rev().find(|&n| left.ends_with(&right[..n])) {
+                    if left.len() - n >= novel && right.len() - n >= novel {
+                        edges.push((i, j, n));
+                    }
+                }
+            }
+        }
+        edges
+            .iter()
+            .copied()
+            .filter(|&(i, j, n)| {
+                if i >= (j ^ 1) {
+                    return false;
+                }
+                let joined = [seqs[i], &seqs[j][n..]].concat();
+                edges.iter().all(|&(a, b, m)| {
+                    (a != i && b != j)
+                        || (a == i && b == j)
+                        || (m < n && [seqs[a], &seqs[b][m..]].concat() == joined)
+                })
+            })
+            .collect()
+    }
+
+    fn random_dna(state: &mut u64, n: usize) -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                *state ^= *state << 13;
+                *state ^= *state >> 7;
+                *state ^= *state << 17;
+                b"ACGT"[(*state & 3) as usize]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn finds_internal_anchors_and_checks_both_ends() {
+        let dna = random_dna(&mut 193319, 1400);
+        for overlap in [99, 100, 101, 169, 208, 1000, 1001] {
+            let left = dna[..200 + overlap].to_vec();
+            let right = reverse_complement_sequence(&dna[200..]);
+            let records = orientations(&[left.clone(), right.clone()]);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let actual = joins(&seqs, &[], 100, 1000, 100);
+            assert_eq!(actual, exhaustive(&seqs, 100, 1000, 100));
+            assert_eq!(actual.len(), usize::from((100..=1000).contains(&overlap)));
+        }
+        // Different overlap lengths compete, including an exact-minimum
+        // match that used to appear unique from one direction.
+        for records in [
+            [
+                dna[..400].to_vec(),
+                dna[300..680].to_vec(),
+                dna[231..700].to_vec(),
+            ],
+            [
+                dna[..400].to_vec(),
+                dna[300..680].to_vec(),
+                dna[10..508].to_vec(),
+            ],
+            [
+                dna[..400].to_vec(),
+                dna[99..680].to_vec(),
+                dna[800..1100].to_vec(),
+            ],
+        ] {
+            let records = orientations(&records);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            assert!(exhaustive(&seqs, 100, 1000, 100).is_empty());
+            assert!(joins(&seqs, &[], 100, 1000, 100).is_empty());
+        }
+    }
+
+    #[test]
+    fn identical_extension_from_nested_parents_is_one_choice() {
+        let dna = random_dna(&mut 1909, 1000);
+        let mut reads = [
+            dna[..600].to_vec(),
+            dna[440..].to_vec(),
+            dna[500..].to_vec(),
+        ];
+        for mismatch in [false, true] {
+            if mismatch {
+                reads[2][200] = if reads[2][200] == b'A' { b'T' } else { b'A' };
+            }
+            let records = orientations(&reads);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let actual = joins(&seqs, &[], 100, 1000, 100);
+            assert_eq!(actual, exhaustive(&seqs, 100, 1000, 100));
+            if mismatch {
+                assert!(actual.is_empty());
+            } else {
+                assert_eq!(actual, [(0, 2, 160)]);
+            }
+        }
+    }
+
+    #[test]
+    fn rolling_overlaps_match_all_pairs_with_repeats_and_containments() {
+        let mut state = 123_456;
+        for i in 0..128 {
+            let mut dna = random_dna(&mut state, 80);
+            if i % 2 == 0 {
+                dna[16..40].copy_from_slice(b"ACACACACACACACACACACACAC");
+            }
+            let reads = (0..7)
+                .map(|_| {
+                    let seed = random_dna(&mut state, 2);
+                    let start = (seed[0] as usize + state as u8 as usize) % 45;
+                    let len = 12 + seed[1] as usize % 19;
+                    dna[start..start + len].to_vec()
+                })
+                .collect::<Vec<_>>();
+            let records = orientations(&reads);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            for (min, max, novel) in [(2, 10, 2), (4, usize::MAX, 3), (6, 6, 6)] {
+                assert_eq!(
+                    joins(&seqs, &[], min, max, novel),
+                    exhaustive(&seqs, min, max, novel),
+                    "case {i}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_edit_cannot_supply_missing_overlap_or_resolve_competing_paths() {
+        let dna = random_dna(&mut 4919, 370);
+        let mut parent = dna[..181].to_vec();
+        parent[180] = if parent[180] == b'A' { b'T' } else { b'A' };
+        let alternative = dna[..208].to_vec();
+        for start in [80, 81] {
+            let records =
+                orientations(&[parent.clone(), dna[start..].to_vec(), alternative.clone()]);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            // The corrected terminal base and 27 added bases must be in
+            // addition to the 100 already matching bases.
+            assert_eq!(
+                joins(&seqs, &[0], 100, 200, 50).len(),
+                usize::from(start == 80)
+            );
+            // Reject proposals from two copies of the same parent.
+            assert!(joins(&seqs, &[2], 100, 200, 50).is_empty());
+        }
+        let mut competitor = parent[80..].to_vec();
+        competitor.extend(random_dna(&mut 117, 100));
+        let records = orientations(&[parent, dna[80..].to_vec(), competitor, alternative]);
+        let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        assert_eq!(joins(&seqs, &[0], 100, 200, 50), [(0, 4, 101)]);
+    }
+
+    #[test]
+    fn unresolved_repetitive_anchor_cannot_certify_uniqueness() {
+        let dna = random_dna(&mut 777, 300);
+        let mut reads = vec![dna[..150].to_vec(), dna[100..].to_vec()];
+        for i in 0..=MAX_BUCKET {
+            let mut repeat = dna[60..110].to_vec();
+            repeat.extend(random_dna(&mut (i as u64 + 1), 90));
+            reads.push(repeat);
+        }
+        let records = orientations(&reads);
+        let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        assert!(!joins(&seqs, &[], 50, 100, 40).iter().any(|e| e.0 == 0));
+    }
+}

@@ -433,8 +433,9 @@ fn downstream_paired_overextension_preserves_same_parent_fields_and_counters() -
         merge_low_k_transcripts(&mut a, oracle.transcripts, &config);
         merge_low_k_transcripts(&mut b, shadow.transcripts, &config);
         let expected_parent = metadata(&a.transcripts[0]);
-        let sa = extend_transcript_terminals_paired(&mut a, &config, 1, 1, 1.0, 100, 1)?;
-        let sb = extend_transcript_terminals_paired(&mut b, &config, 1, 1, 1.0, 100, 1)?;
+        let (sa, alt_a) = extend_transcript_terminals_paired(&mut a, &config, 1, 1, 1.0, 100, 1)?;
+        let (sb, alt_b) = extend_transcript_terminals_paired(&mut b, &config, 1, 1, 1.0, 100, 1)?;
+        assert!(alt_a.is_empty() && alt_b.is_empty());
         assert_eq!(sa.preserved_parents, 1);
         assert_eq!(format!("{sa:?}"), format!("{sb:?}"));
         assert_eq!(metadata(&a.transcripts[0]), expected_parent);
