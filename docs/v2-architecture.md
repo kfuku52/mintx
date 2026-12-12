@@ -96,6 +96,14 @@ is at least 0.20, the first-pass solid set is rebuilt at count 5 and correction
 is rerun; otherwise count 3 is retained. The correction, mercy, adaptive-filter,
 anchor, exact-set byte, and timing counters are written to the run report.
 
+For k = 21–32 and tables with at least 65,536 slots, v2 also indexes
+three masked projections of each solid key in a bitmap of up to 16 MiB.
+Each projection omits one block of positions. A single substitution in
+that block preserves the other two blocks on both strands. A negative
+lookup rules out all substitutions in the block. Positive lookups still
+need an exact key match to supply a vote. The correction index byte count
+includes the bitmap.
+
 ### Sample-specific threshold diagnostics
 
 Add `--v2-threshold-audit thresholds.tsv` to a paired-end v2 assembly to
@@ -269,12 +277,36 @@ cross-species holdout: buckwheat 0.041850 to 0.045225, human 0.109525 to
 Human GENCODE-v50 expressed reciprocal-90 recovery rose from seven to eight;
 RNA-Bloom recovered six and rnaSPAdes nine on that low-depth subset.
 
-The final reciprocal-overlap layer addresses the remaining case where two
-already supported fragments terminate inside the same transcript. It joins a
-suffix and prefix only when at least 100 bases agree exactly, the edge is unique
-from both ends, the partner contributes at least 100 novel bases, and neither
-orientation comes from the same record. Reverse-complement-equivalent outputs
-are canonicalized at the same time. On the 1M panel, 393 unique stitched
+The reciprocal-overlap layer joins supported fragments using exact suffix
+and prefix matches. Balanced scans all possible starts of 100–1,000 base
+overlaps on both strands. Each parent must contribute at least 100 novel
+bases. Canonical duplicates count once. Nested partners spelling the same
+extension use the longest matching witness. Distinct alternatives at either
+end and unresolved repetitive anchors veto a join. Both parents must have
+no unsupported ambiguous transitions. With a positive pair threshold and
+paired input, each needs pair, long-read or sufficient read support and at
+least one must meet the pair threshold. These are parent-level checks.
+They cannot prove that one physical fragment spans the overlap.
+
+During the first paired terminal pass, stitchable paths with dominant
+transitions and at least two supporting pairs can also query one base
+inside either end. These queries share the read scan and use separate
+counters. Each proposed base needs at least two consistent paired
+observations and a threefold lead over the runner-up. Stricter configured
+thresholds still apply. A proposed replacement of the last base requires
+at least k additional bases. The two original records must agree on the
+full minimum overlap before counting any proposed bases. The whole
+proposal must match the other parent exactly. A join may use at most
+one proposed end. The original parent sequences and paths are retained.
+
+Paired competitive pruning also screens non-high primary records when
+discovery support thresholds are enabled. Paths with an unsupported fork
+and fewer read plus pair observations than non-dominant transitions stay
+in the tier outputs. Long-read support exempts a path from this additional
+screen. See the [three-panel evaluation](recovery_2026-12-12.md) for the
+effects of these changes and the correction speed measurements.
+
+In the original 1M boundary experiment, 393 unique stitched
 sequences were proposed, 392 were novel relative to the canonical output, and
 659 reverse-complement duplicates were removed. Relative to the boundary-only
 profile, overall/expressed bidirectional-90 recovery rose from 569/450 to
