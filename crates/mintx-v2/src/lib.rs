@@ -3710,6 +3710,7 @@ fn run_correction_pass(
     min_count: u32,
     retain_solid: bool,
 ) -> Result<CorrectionPass> {
+    let solid = solid.with_substitution_filter();
     let mut counter = ExactBucketCounter::new(CountOptions {
         k: config.k,
         buckets: config.buckets,

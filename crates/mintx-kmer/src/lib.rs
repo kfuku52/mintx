@@ -91,6 +91,7 @@ enum ExactKeyTable {
 pub struct ExactKmerSet {
     k: usize,
     table: ExactKeyTable,
+    substitutions: Option<SubstitutionFilter>,
 }
 
 impl ExactKmerSet {
@@ -131,7 +132,11 @@ impl ExactKmerSet {
                 mask: capacity - 1,
             }
         };
-        Ok(Self { k, table })
+        Ok(Self {
+            k,
+            table,
+            substitutions: None,
+        })
     }
 
     pub fn contains(&self, bits: u128) -> bool {
@@ -149,19 +154,91 @@ impl ExactKmerSet {
         }
     }
 
-    pub fn memory_bytes(&self) -> usize {
-        match &self.table {
-            ExactKeyTable::Narrow { keys, occupied, .. } => {
-                keys.capacity() * size_of::<u64>() + occupied.capacity() * size_of::<u64>()
-            }
-            ExactKeyTable::Wide { keys, occupied, .. } => {
-                keys.capacity() * size_of::<u128>() + occupied.capacity() * size_of::<u64>()
+    /// Speed up negative substitution probes for large short-read models.
+    /// Exact membership is still required for every vote.
+    pub fn with_substitution_filter(mut self) -> Self {
+        if let ExactKeyTable::Narrow { keys, occupied, .. } = &self.table {
+            if self.k >= 21 && keys.len() >= (1 << 16) {
+                let mut filter = SubstitutionFilter::new(self.k, keys.len());
+                for (slot, &key) in keys.iter().enumerate() {
+                    if occupied_at(occupied, slot) {
+                        filter.insert(key, self.k);
+                    }
+                }
+                self.substitutions = Some(filter);
             }
         }
+        self
+    }
+
+    pub fn memory_bytes(&self) -> usize {
+        let filter_bytes = self
+            .substitutions
+            .as_ref()
+            .map_or(0, |f| f.words.capacity() * size_of::<u64>());
+        filter_bytes
+            + match &self.table {
+                ExactKeyTable::Narrow { keys, occupied, .. } => {
+                    keys.capacity() * size_of::<u64>() + occupied.capacity() * size_of::<u64>()
+                }
+                ExactKeyTable::Wide { keys, occupied, .. } => {
+                    keys.capacity() * size_of::<u128>() + occupied.capacity() * size_of::<u64>()
+                }
+            }
     }
 
     pub fn k(&self) -> usize {
         self.k
+    }
+}
+
+/// Removing the third of a window containing a proposed edit must leave
+/// the same flanking bases as some solid key. One negative probe rules out
+/// all three replacements at every position in that third. Reverse strands
+/// exchange the two outer blocks and preserve the middle one.
+#[derive(Debug)]
+struct SubstitutionFilter {
+    words: Vec<u64>,
+    blocks: [u64; 3],
+}
+
+impl SubstitutionFilter {
+    fn new(k: usize, capacity: usize) -> Self {
+        let outer = bit_mask(k / 3) as u64;
+        let high = outer << (2 * (k - k / 3));
+        Self {
+            // At most 16 MiB per model. A saturated filter remains exact.
+            words: vec![0; (capacity / 4).min(1 << 21)],
+            blocks: [outer, (bit_mask(k) as u64) ^ (outer | high), high],
+        }
+    }
+
+    #[inline]
+    fn probe(&self, forward: u64, reverse: u64, block: usize) -> (usize, u64) {
+        let projection = (forward & !self.blocks[block]).min(reverse & !self.blocks[2 - block]);
+        let hash = hash_bits(u128::from(projection));
+        let mask = (1_u64 << (hash & 63)) | (1_u64 << ((hash >> 6) & 63));
+        ((hash >> 12) & (self.words.len() - 1), mask)
+    }
+
+    fn insert(&mut self, key: u64, k: usize) {
+        let reverse = reverse_complement_bits(u128::from(key), k) as u64;
+        for block in 0..3 {
+            let (slot, mask) = self.probe(key, reverse, block);
+            self.words[slot] |= mask;
+        }
+    }
+
+    #[inline]
+    fn possible_edits(&self, forward: u64, reverse: u64) -> u64 {
+        let mut edits = 0;
+        for block in 0..3 {
+            let (slot, mask) = self.probe(forward, reverse, block);
+            if self.words[slot] & mask == mask {
+                edits |= self.blocks[block];
+            }
+        }
+        edits
     }
 }
 
@@ -271,14 +348,22 @@ pub fn correct_isolated_substitutions(
         reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
         valid += 1;
         if valid >= k {
-            windows[index + 1 - k] = Some((forward, reverse));
+            windows[index + 1 - k] = Some((forward, reverse, u64::MAX));
         }
     }
     let mut coverage_delta = vec![0_i32; seq.len() + 1];
-    for (start, value) in windows.iter().enumerate() {
-        if value.is_some_and(|(forward, reverse)| solid.contains(forward.min(reverse))) {
+    for (start, value) in windows.iter_mut().enumerate() {
+        let Some((forward, reverse, edits)) = value else {
+            continue;
+        };
+        if solid.contains((*forward).min(*reverse)) {
             coverage_delta[start] += 1;
             coverage_delta[start + k] -= 1;
+        } else if let Some(filter) = &solid.substitutions {
+            *edits = filter.possible_edits(*forward as u64, *reverse as u64);
+            if *edits == 0 {
+                *value = None;
+            }
         }
     }
     let mut active = 0_i32;
@@ -308,11 +393,16 @@ pub fn correct_isolated_substitutions(
         debug_assert_eq!(ranked_len, ranked.len());
         for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
             let start = first_start + relative_start;
-            let Some((window, reverse_window)) = *value else {
+            let Some((window, reverse_window, edits)) = *value else {
                 continue;
             };
             let offset = position - start;
             let shift = 2 * (k - 1 - offset);
+            // A shift >= 64 occurs only for unfiltered wide keys, where
+            // every bit is set and the wrapped offset always passes.
+            if edits & 1_u64.wrapping_shl(shift as u32) == 0 {
+                continue;
+            }
             let reverse_shift = 2 * offset;
             let window = window & !(3_u128 << shift);
             let reverse_window = reverse_window & !(3_u128 << reverse_shift);
@@ -2219,6 +2309,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn substitution_filter_preserves_both_strands_and_edit_boundaries() {
+        let truth = b"ACACAGCTTTGTTCGTGGCAAATTGAAGCTAAGGCATACAGACTTAGGGACATGGTATGAGCATTTGGCGATCGTA";
+        for k in [20, 21, 22, 23, 27, 31, 32, 33, MAX_K] {
+            let keys = truth
+                .windows(k)
+                .map(|s| canonical_bits(encode_kmer(s).unwrap(), k).bits)
+                .collect::<Vec<_>>();
+            // Reserve a production-sized table with a small, known set of keys.
+            let make =
+                || ExactKmerSet::from_keys((0..24000).map(|i| keys[i % keys.len()]), k).unwrap();
+            let bytes = make().memory_bytes();
+            let model = make().with_substitution_filter();
+            let filtered = (21..=32).contains(&k);
+            assert_eq!(model.substitutions.is_some(), filtered);
+            assert_eq!(model.memory_bytes() > bytes, filtered);
+            for strand in [truth.to_vec(), reverse_complement_sequence(truth)] {
+                for i in 0..strand.len() {
+                    let mut read = strand.clone();
+                    read[i] = decode_base(encode_base(read[i]).unwrap() ^ 1);
+                    // A single supporting window is enough to exercise both
+                    // extreme offsets, including the high bit of a 32-mer.
+                    assert_eq!(
+                        correct_isolated_substitutions(&read, &model, 1, 1),
+                        (strand.clone(), 1),
+                        "k={k}, position={i}"
+                    );
+                }
+                let mut read = strand;
+                read[7] = b'N';
+                read[k] = b'a';
+                read[k + 3] = b'T';
+                assert_eq!(
+                    correct_isolated_substitutions(&read, &model, 2, 2),
+                    correct_isolated_substitutions_reference(&read, &model, 2, 2)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn substitution_filter_never_resolves_a_tie_by_dropping_a_vote() {
+        let k = 27;
+        let keys = [1_u128, 2];
+        let model = ExactKmerSet::from_keys((0..24000).map(|i| keys[i % 2]), k)
+            .unwrap()
+            .with_substitution_filter();
+        assert!(model.substitutions.is_some());
+        let seq = vec![b'A'; k];
+        assert_eq!(correct_isolated_substitutions(&seq, &model, 1, 1), (seq, 0));
     }
 
     #[test]
