@@ -7,6 +7,7 @@ mod overlap;
 mod paired_bridge;
 #[cfg(test)]
 mod paired_bridge_tests;
+mod phase_conflict;
 mod threshold_diagnostics;
 mod weak_tip_support;
 
@@ -1619,7 +1620,7 @@ pub fn run_with_options(
             )
         })?;
     }
-    let selected = select_primary(&inference.transcripts, &config);
+    let selected = select_primary(&inference.transcripts, &config, &unitig_graph, &evidence);
     write_fasta_atomic(&config.output, &inference, &selected)?;
     if let Some(path) = &config.confidence {
         write_confidence(path, &inference)?;
@@ -5174,32 +5175,89 @@ fn path_validated_candidate_passes(transcript: &mintx_infer::Transcript, config:
         && transcript.unsupported_ambiguous_transitions == 0
 }
 
-// Keep unresolved paths available in the tiers. A sparse seed may support
-// several different paths through the same component. When its evidence is
-// marginal, prefer stronger, fully supported placements for both ends.
-fn select_primary(transcripts: &[Transcript], config: &Config) -> Vec<bool> {
+#[derive(Default)]
+struct EndSupport {
+    pairs: u32,
+    unique: Option<(usize, EndSide)>,
+}
+
+impl EndSupport {
+    fn observe(&mut self, index: usize, side: EndSide, pairs: u32) {
+        if pairs > self.pairs {
+            self.pairs = pairs;
+            self.unique = Some((index, side));
+        } else if pairs == self.pairs {
+            self.unique = None;
+        }
+    }
+
+    // Require more than the lookup k-mer and enough sequence after the
+    // divergence to distinguish a competing path from a simple truncation.
+    fn divergent_match<'a>(
+        &self,
+        transcripts: &'a [Transcript],
+        seq: &[u8],
+        side: EndSide,
+        k: usize,
+    ) -> Option<(usize, std::borrow::Cow<'a, [u8]>)> {
+        use std::borrow::Cow;
+        let (index, other_side) = self.unique?;
+        let other = transcripts[index].sequence.as_slice();
+        let oriented = if side == other_side {
+            Cow::Borrowed(other)
+        } else {
+            Cow::Owned(reverse_complement_sequence(other))
+        };
+        let common = match side {
+            EndSide::Prefix => common_prefix_length(seq, &oriented),
+            EndSide::Suffix => common_suffix_length(seq, &oriented),
+        };
+        (common >= 2 * k && other.len() - common >= k).then_some((common, oriented))
+    }
+}
+
+// An internal substitution or indel can stop both terminal matches even
+// when the alternatives agree elsewhere. Require independent placements
+// at the same resolution as the terminal matches.
+fn share_anchor(a: &[u8], b: &[u8], span: usize) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let anchors = short.windows(span).collect::<HashSet<_>>();
+    long.windows(span).any(|window| anchors.contains(window))
+}
+
+fn select_primary(
+    transcripts: &[Transcript],
+    config: &Config,
+    graph: &UnitigGraph,
+    evidence: &EvidenceHypergraph,
+) -> Vec<bool> {
     let mut selected = transcripts
         .iter()
         .map(|t| primary_candidate_passes(t, config))
         .collect::<Vec<_>>();
-    if !config.fragment_competitive_prune
-        || config.right.is_none()
-        || config.discovery_min_pair_support == 0
+    if config.fragment_competitive_prune
+        && config.right.is_some()
+        && config.discovery_min_pair_support > 0
     {
-        return selected;
+        prune_competing_ends(transcripts, config, &mut selected);
+        phase_conflict::prune(transcripts, config, graph, evidence, &mut selected);
     }
+    selected
+}
+
+fn prune_competing_ends(transcripts: &[Transcript], config: &Config, selected: &mut [bool]) {
     let k = config.k;
-    // Encode each end looking inward, so reverse complements swap ends
-    // without confusing a prefix with the opposite side of a repeat.
+    // Encode each end looking inward. Preserve the order for comparing
+    // sequences and sort only for the strand-independent joint lookup.
     let ends = |seq: &[u8]| {
         let first = mintx_kmer::encode_kmer(&seq[..k]).unwrap();
         let last = mintx_kmer::encode_kmer(&seq[seq.len() - k..]).unwrap();
-        let reverse = mintx_kmer::reverse_complement_bits(last, k);
-        [first.min(reverse), first.max(reverse)]
+        [first, mintx_kmer::reverse_complement_bits(last, k)]
     };
-    let mut support = HashMap::<u128, u32>::new();
+    let joint = |[a, b]: [u128; 2]| [a.min(b), a.max(b)];
+    let mut support = HashMap::<u128, EndSupport>::new();
     let mut joint_support = HashMap::<[u128; 2], u32>::new();
-    let mut marginal = Vec::new();
+    let mut candidates = Vec::new();
     for (i, t) in transcripts.iter().enumerate() {
         if !selected[i]
             || t.tier == ConfidenceTier::High
@@ -5214,51 +5272,64 @@ fn select_primary(transcripts: &[Transcript], config: &Config) -> Vec<bool> {
         let risk = t
             .non_dominant_transitions
             .saturating_add(t.unsupported_ambiguous_transitions);
-        if observations >= risk {
+        let marginal = observations < risk;
+        if !marginal && (t.non_dominant_transitions < 2 || t.sequence.len() <= 4 * k) {
             continue;
         }
         let keys = ends(&t.sequence);
         if keys[0] == keys[1] {
             continue;
         }
-        marginal.push((i, keys));
-        joint_support.insert(keys, 0);
+        candidates.push((i, keys, marginal));
+        joint_support.insert(joint(keys), 0);
         for key in keys {
-            support.insert(key, 0);
+            support.entry(key).or_default();
         }
     }
-    if marginal.is_empty() {
-        return selected;
+    if candidates.is_empty() {
+        return;
     }
     // Only index queried ends. A rejected record can never serve as
     // evidence for excluding another one.
-    for (t, &keep) in transcripts.iter().zip(&selected) {
-        if keep
+    for (i, t) in transcripts.iter().enumerate() {
+        if selected[i]
             && t.unsupported_ambiguous_transitions == 0
             && t.pair_support >= config.discovery_min_pair_support.max(2)
             && t.sequence.len() >= 2 * k
         {
             let keys = ends(&t.sequence);
-            if let Some(best) = joint_support.get_mut(&keys) {
+            if let Some(best) = joint_support.get_mut(&joint(keys)) {
                 *best = (*best).max(t.pair_support);
             }
-            for key in keys {
+            for (key, side) in keys.into_iter().zip([EndSide::Prefix, EndSide::Suffix]) {
                 if let Some(best) = support.get_mut(&key) {
-                    *best = (*best).max(t.pair_support);
+                    best.observe(i, side, t.pair_support);
                 }
             }
         }
     }
-    for (i, keys) in marginal {
-        // A single stronger transcript carrying both ends is also
-        // consistent with alternative internal splicing. The split-path
-        // screen cannot distinguish that case, so keep both candidates.
-        let pairs = transcripts[i].pair_support;
-        if joint_support[&keys] <= pairs && keys.iter().all(|key| support[key] > pairs) {
-            selected[i] = false;
+    for (i, keys, marginal) in candidates {
+        let t = &transcripts[i];
+        let [left, right] = keys.map(|key| &support[&key]);
+        if left.pairs.min(right.pairs) <= t.pair_support {
+            continue;
+        }
+        // A supported path with both ends can indicate alternative splicing.
+        let shared = joint_support[&joint(keys)];
+        if marginal {
+            selected[i] = shared > t.pair_support;
+        } else if shared == 0 {
+            // For stronger seeds, require two distinct, unambiguous winners
+            // whose matching stretches leave a gap inside this candidate.
+            let seq = &t.sequence;
+            if let (Some((a, first)), Some((b, second))) = (
+                left.divergent_match(transcripts, seq, EndSide::Prefix, k),
+                right.divergent_match(transcripts, seq, EndSide::Suffix, k),
+            ) {
+                selected[i] = a + b >= seq.len() || share_anchor(&first, &second, 2 * k);
+            }
         }
     }
-    selected
 }
 
 fn write_fasta_atomic(path: &Path, inference: &InferenceResult, selected: &[bool]) -> Result<()> {
@@ -9735,14 +9806,189 @@ mod tests {
         }
     }
 
-    #[test]
-    fn competing_paths_need_strictly_stronger_supported_evidence_at_both_ends() {
+    fn paired_selection_config(k: usize) -> Config {
         let mut config = low_k_thread_test_config(&std::env::temp_dir());
-        config.k = 5;
+        config.k = k;
         config.primary_min_confidence = 0.0;
         config.fragment_competitive_prune = true;
         config.right = Some(PathBuf::from("right.fq"));
         config.discovery_min_pair_support = 2;
+        config.discovery_min_read_support = 8;
+        config
+    }
+
+    #[test]
+    fn competing_ends_of_stronger_seeds_must_diverge_and_leave_an_internal_gap() {
+        let config = paired_selection_config(5);
+        let mut tx = paired_stitch_parent();
+        tx.tier = ConfidenceTier::Discovery;
+        tx.sequence = b"AACCGTTAGGACACTGGTATC".to_vec();
+        tx.read_support = 20;
+        tx.ambiguous_transitions = 2;
+        tx.non_dominant_transitions = 2;
+        tx.unsupported_ambiguous_transitions = 1;
+        let mut left = paired_stitch_parent();
+        left.sequence = b"AACCGTTAGGCTAAA".to_vec();
+        left.pair_support = 4;
+        let mut right = paired_stitch_parent();
+        right.sequence = b"GACTTCACTGGTATC".to_vec();
+        right.pair_support = 3;
+        let mut rows = vec![tx, left, right];
+        let keep = |rows: &[Transcript]| {
+            let mut selected = vec![true; rows.len()];
+            prune_competing_ends(rows, &config, &mut selected);
+            selected
+        };
+        for mask in 0..8 {
+            let mut oriented = rows.clone();
+            for (i, t) in oriented.iter_mut().enumerate() {
+                if mask & (1 << i) != 0 {
+                    t.sequence = reverse_complement_sequence(&t.sequence);
+                }
+            }
+            assert_eq!(keep(&oriented), [false, true, true]);
+            oriented.reverse();
+            assert_eq!(keep(&oriented), [true, true, false]);
+        }
+        let mut related = rows.clone();
+        let block = b"GGCAATAAGC";
+        related[1].sequence.extend_from_slice(block);
+        related[2].sequence = [block.as_slice(), &related[2].sequence].concat();
+        assert!(keep(&related)[0]);
+        related[2].sequence = reverse_complement_sequence(&related[2].sequence);
+        assert!(keep(&related)[0]);
+        let mut shared = paired_stitch_parent();
+        shared.sequence = reverse_complement_sequence(&rows[0].sequence);
+        rows.push(shared);
+        assert!(keep(&rows)[0]); // even a weaker joint placement vetoes this screen
+        rows[3] = rows[1].clone();
+        rows[3].sequence[11] = b'A';
+        assert!(keep(&rows)[0]); // tie for best prefix
+        rows[3].pair_support -= 1;
+        assert!(!keep(&rows)[0]);
+        rows.pop();
+        for alternative in [
+            b"AACCGTTAGACTAAA".as_slice(), // anchor shorter than 2k
+            b"AACCGTTAGGCTAA",             // less than k beyond the fork
+            b"AACCGTTAGGATCAAT",
+        ] {
+            // the two matches touch
+            let mut trial = rows.clone();
+            trial[1].sequence = alternative.to_vec();
+            assert!(keep(&trial)[0]);
+        }
+        rows[0].non_dominant_transitions = 1;
+        assert!(keep(&rows)[0]);
+    }
+
+    #[test]
+    fn unsupported_crossovers_require_two_unanimous_alternatives_and_no_link() {
+        use mintx_cdbg::OrientedUnitig;
+        use mintx_evidence::EvidenceClass;
+        for span in [23, 46, 47] {
+            // Two transcripts share either one junction k-mer or a short unitig.
+            let middle = low_k_thread_dna(span, 128);
+            let arm = |base, seed| {
+                let mut seq = low_k_thread_dna(38, seed);
+                seq.push(base);
+                seq.extend(&middle);
+                seq.push(base);
+                seq.extend(low_k_thread_dna(37, seed + 1));
+                seq
+            };
+            let graph = low_k_thread_native_graph(&[arm(b'A', 51), arm(b'C', 91)]);
+            let first = (0..graph.store.unitigs.len())
+                .flat_map(|id| [true, false].map(|forward| OrientedUnitig { id, forward }))
+                .find(|&u| {
+                    graph.successors(u).len() == if span == 23 { 2 } else { 1 }
+                        && graph.predecessors(u).is_empty()
+                })
+                .unwrap();
+            let mut path = vec![first];
+            if span > 23 {
+                let shared = graph.successors(first)[0];
+                assert_eq!(graph.store.unitigs[shared.id].len, span);
+                path.push(shared);
+            }
+            let exits = graph.successors(*path.last().unwrap());
+            let last = exits[0];
+            path.push(last);
+            let other = *graph
+                .predecessors(path[1])
+                .iter()
+                .find(|&&u| u != first)
+                .unwrap();
+            let mut left = path.clone();
+            *left.last_mut().unwrap() = exits[1];
+            let mut right = path.clone();
+            right[0] = other;
+            let mut evidence = EvidenceHypergraph::default();
+            let paired = |path, pair_support| EvidenceClass {
+                path,
+                pair_support,
+                read_support: 0,
+                long_support: 0,
+            };
+            evidence
+                .classes
+                .push(paired(reverse_oriented_path(left), 8));
+            evidence.classes.push(paired(right, 7));
+            let mut tx = paired_stitch_parent();
+            tx.tier = ConfidenceTier::Discovery;
+            tx.ambiguous_transitions = 2;
+            tx.unsupported_ambiguous_transitions = 1;
+            tx.non_dominant_transitions = 1;
+            tx.path = path.clone();
+            tx.read_support = 8; // Still eligible when the pair threshold is disabled.
+            let mut config = paired_selection_config(23);
+            let keep = |t: &Transcript, ev: &EvidenceHypergraph, cfg: &Config| {
+                select_primary(std::slice::from_ref(t), cfg, &graph, ev)[0]
+            };
+            assert!(keep(&tx, &evidence, &config));
+            evidence.classes[1].pair_support += 1;
+            assert_eq!(keep(&tx, &evidence, &config), span > 46);
+            if span > 46 {
+                continue;
+            }
+            tx.path = reverse_oriented_path(tx.path);
+            assert!(!keep(&tx, &evidence, &config));
+            tx.long_support = 1;
+            assert!(keep(&tx, &evidence, &config));
+            tx.long_support = 0;
+            tx.tier = ConfidenceTier::High;
+            assert!(keep(&tx, &evidence, &config));
+            tx.tier = ConfidenceTier::Discovery;
+            tx.unsupported_ambiguous_transitions = 0;
+            assert!(keep(&tx, &evidence, &config));
+            tx.unsupported_ambiguous_transitions = 1;
+            config.discovery_min_pair_support = 0;
+            assert!(keep(&tx, &evidence, &config));
+            config.discovery_min_pair_support = 2;
+            config.fragment_competitive_prune = false;
+            assert!(keep(&tx, &evidence, &config));
+            config.fragment_competitive_prune = true;
+            config.right = None;
+            assert!(keep(&tx, &evidence, &config));
+            config.right = Some(PathBuf::from("right.fq"));
+            evidence.pair_links.insert((first, last), 1);
+            assert!(keep(&tx, &evidence, &config));
+            evidence.pair_links.clear();
+            evidence
+                .ambiguous_pair_links
+                .insert((last.reverse(), first.reverse()), 1);
+            assert!(keep(&tx, &evidence, &config));
+            evidence.ambiguous_pair_links.clear();
+            evidence.add_read(path);
+            assert!(keep(&tx, &evidence, &config));
+        }
+    }
+
+    #[test]
+    fn competing_paths_need_strictly_stronger_supported_evidence_at_both_ends() {
+        let mut config = paired_selection_config(5);
+        let graph = low_k_thread_native_graph(&[low_k_thread_dna(80, 71)]);
+        let evidence = EvidenceHypergraph::default();
+        let select = |tx: &[Transcript], cfg: &Config| select_primary(tx, cfg, &graph, &evidence);
         let mut weak = paired_stitch_parent();
         weak.tier = ConfidenceTier::Discovery;
         weak.read_support = 0;
@@ -9756,8 +10002,8 @@ mod tests {
         right.sequence = reverse_complement_sequence(b"GCAGCAATGACCTGTGGATC");
         right.pair_support = 3;
         let mut inputs = [weak, left, right];
-        assert_eq!(select_primary(&inputs, &config), [false, true, true]);
-        assert_eq!(select_primary(&inputs[..2], &config), [true, true]);
+        assert_eq!(select(&inputs, &config), [false, true, true]);
+        assert_eq!(select(&inputs[..2], &config), [true, true]);
         let mut shared = paired_stitch_parent();
         shared.sequence = b"AACCGTTCCTGATGGATC".to_vec();
         for reverse in [false, true] {
@@ -9767,32 +10013,32 @@ mod tests {
             let mut candidates = inputs.to_vec();
             shared.pair_support = 2;
             candidates.push(shared.clone());
-            assert!(!select_primary(&candidates, &config)[0]);
+            assert!(!select(&candidates, &config)[0]);
             candidates[3].pair_support = 3;
-            assert!(select_primary(&candidates, &config)[0]);
+            assert!(select(&candidates, &config)[0]);
             candidates[3].unsupported_ambiguous_transitions = 1;
-            assert!(!select_primary(&candidates, &config)[0]);
+            assert!(!select(&candidates, &config)[0]);
         }
         inputs[2].pair_support = 2;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
         inputs[2].pair_support = 3;
         inputs[2].unsupported_ambiguous_transitions = 1;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
         inputs[2].unsupported_ambiguous_transitions = 0;
         inputs[0].read_support = 1;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
         inputs[0].read_support = 0;
         inputs[0].long_support = 1;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
         inputs[0].long_support = 0;
         inputs[0].tier = ConfidenceTier::High;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
         inputs[0].tier = ConfidenceTier::Discovery;
         config.fragment_competitive_prune = false;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
         config.fragment_competitive_prune = true;
         config.right = None;
-        assert!(select_primary(&inputs, &config)[0]);
+        assert!(select(&inputs, &config)[0]);
     }
 
     #[test]

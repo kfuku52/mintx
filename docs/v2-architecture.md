@@ -412,9 +412,33 @@ must have the same inward-facing end, more paired support, at least two
 pairs, the configured pair minimum and no unsupported transitions. The
 test skips paths shorter than 2k and paths with indistinguishable ends.
 If any one stronger alternative has both ends, the records may instead
-represent different internal splice choices. Both remain in the primary
-output in this case. The end pair is unordered to cover either strand.
-The tier files, confidence table and graph are unchanged by this selection.
+represent different internal splice choices. The end test keeps both in
+that case. The end pair is unordered to cover either strand.
+
+For paths with at least as many observations as risk factors, the end
+test requires at least two non-dominant transitions and an unsupported
+fork. No eligible alternative may share both ends, even at lower support.
+At each end, a unique winner by pair count must beat the candidate, match
+at least 2k bases inward and continue at least k bases from the first
+difference. The two matching stretches must leave an internal gap. The
+test keeps the candidate if the winners themselves share any exact 2k
+block when oriented to match the candidate. Small sequence differences
+can interrupt both terminal matches within the same transcript.
+
+The same paired mode separately checks unsupported paths for crossovers
+at a junction or across one shared unitig of length at most 2k. For
+example, fragments leaving A-B must always continue to a different exit
+than C, and those entering B-C must always arrive from somewhere other
+than A. Each side must have a single observed alternative with enough
+pairs to meet both discovery thresholds and a minimum of two. Any read
+supporting A-B-C or a pair link between A and C, even an ambiguous link,
+vetoes that local exclusion. The check skips repeated unitigs within a
+window, inspects both strands and counts each evidence class's pairs at
+most once per direction and context.
+
+These final checks only change the primary FASTA. All original candidates
+remain available in the all-tier FASTA, and the confidence table, tier
+files and graph are unchanged.
 
 The [December 2026 comparison](terminal_2026-12-16.md) records recovery,
 split alignments, lost junctions and repeated timings. On the 1M input,
