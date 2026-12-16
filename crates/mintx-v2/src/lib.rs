@@ -861,17 +861,28 @@ pub fn run_with_options(
     let read_store_observe_ms = read_store_observe_ns / 1_000_000;
     let read_store_ms = read_store_observe_ms.saturating_add(read_store_finalize_ms);
     let count_initial_finish_started = Instant::now();
-    let mut spectrum = counter.finish()?;
-    let mut accumulated_spectrum = accumulated_counter
-        .map(ExactBucketCounter::finish)
+    let full_recount = config.spectral_correction && !config.sparse_correction_recount;
+    let correct_low_k = config.multi_k_rescue && config.spectral_correction;
+    let retry_threshold = (config.adaptive_solid
+        && config.adaptive_solid_min_count > config.min_count)
+        .then_some(config.adaptive_solid_min_count);
+    let initial = finish_initial(counter, config.k, full_recount, retry_threshold)?;
+    let accumulated = accumulated_counter
+        .map(|low| {
+            finish_initial(
+                low,
+                config.accumulated_low_k,
+                config.multi_k_rescue && full_recount,
+                None,
+            )
+        })
         .transpose()?;
     let count_initial_finish_ms = count_initial_finish_started.elapsed().as_millis();
-    let mut solid_kmers_before_correction = spectrum.entries.len();
-    let mut temporary_bytes = spectrum.temporary_bytes.saturating_add(
-        accumulated_spectrum
+    let mut solid_kmers_before_correction = initial.len();
+    let mut temporary_bytes = initial.spectrum.temporary_bytes.saturating_add(
+        accumulated
             .as_ref()
-            .map(|value| value.temporary_bytes)
-            .unwrap_or(0),
+            .map_or(0, |a| a.spectrum.temporary_bytes),
     );
     let mut corrected_reads = 0_u64;
     let mut corrected_bases = 0_u64;
@@ -888,16 +899,10 @@ pub fn run_with_options(
     let mut count_low_correction_finish_ms = 0_u128;
     let mut count_primary_correction_ingest_ms = 0_u128;
     let mut count_primary_correction_finish_ms = 0_u128;
-    if config.multi_k_rescue && config.spectral_correction {
+    let accumulated_spectrum = if correct_low_k {
         let low_k = config.accumulated_low_k;
-        let low_solid = {
-            let initial = accumulated_spectrum
-                .take()
-                .expect("validated multi-k rescue has a low-k spectrum");
-            // The index owns the keys. Drop the superseded counts before
-            // building the replacement spectrum in the correction pass.
-            ExactKmerSet::from_spectrum(&initial, low_k)?
-        };
+        let low_initial = accumulated.expect("validated low-k counter");
+        let low_solid = correction_index(low_initial.keys, &low_initial.spectrum, low_k)?;
         let mut low_config = config.clone();
         low_config.k = low_k;
         low_config.work_dir = config.work_dir.join("multi-k-correction");
@@ -916,16 +921,21 @@ pub fn run_with_options(
         count_low_correction_ingest_ms = low_pass.ingest_ms;
         count_low_correction_finish_ms = low_pass.finish_ms;
         temporary_bytes = temporary_bytes.saturating_add(low_pass.spectrum.temporary_bytes);
-        accumulated_spectrum = Some(low_pass.spectrum);
         low_k_evidence_solid = low_pass.retained_solid;
-    }
+        // A sparse pass excludes the original solid keys. The low-k graph
+        // needs them alongside newly rescued entries, just like the primary.
+        Some(if config.sparse_correction_recount {
+            merge_spectra(low_initial.spectrum, low_pass.spectrum)
+        } else {
+            low_pass.spectrum
+        })
+    } else {
+        accumulated.map(|a| a.spectrum)
+    };
+    let mut spectrum = initial.spectrum;
     if config.spectral_correction {
-        let solid = ExactKmerSet::from_spectrum(&spectrum, config.k)?;
-        let mut retry_keys = (!config.sparse_correction_recount
-            && config.adaptive_solid
-            && config.adaptive_solid_min_count > config.min_count)
-            .then(|| AdaptiveRetryKeys::new(&spectrum, config.k, config.adaptive_solid_min_count));
-        release_initial_correction_entries(&mut spectrum, config.sparse_correction_recount);
+        let retry_keys = initial.retry_keys;
+        let solid = correction_index(initial.keys, &spectrum, config.k)?;
         let retain_solid = config.observed_edges || primary_evidence.apply;
         let mut pass = run_correction_pass(&config, solid, config.min_count, retain_solid)?;
         count_primary_correction_ingest_ms =
@@ -961,10 +971,9 @@ pub fn run_with_options(
                     spectrum.entries.len(),
                 )
             } else {
-                retry_keys
-                    .take()
-                    .expect("configured adaptive retry keys")
-                    .into_index(config.k)?
+                let keys = retry_keys.expect("configured adaptive retry keys");
+                let retained = keys.len();
+                (keys.into_index(config.k)?, retained)
             };
             adaptive_filtered_kmers = solid_kmers_before_correction.saturating_sub(retained);
             solid_kmers_before_correction = retained;
@@ -4135,53 +4144,107 @@ fn choose_effective_min_count(
     }
 }
 
-enum AdaptiveRetryKeys {
+// A full recount only needs the first pass for membership. Its spectrum
+// retains the counters, while the keys live in compact, unordered arrays.
+// Sparse recounts and uncorrected graphs need the original sorted entries.
+struct InitialCounts {
+    spectrum: Spectrum,
+    keys: Option<CorrectionKeys>,
+    retry_keys: Option<CorrectionKeys>,
+}
+
+impl InitialCounts {
+    fn len(&self) -> usize {
+        self.keys
+            .as_ref()
+            .map_or(self.spectrum.entries.len(), CorrectionKeys::len)
+    }
+}
+
+fn finish_initial(
+    counter: ExactBucketCounter,
+    k: usize,
+    keys_only: bool,
+    retry_threshold: Option<u32>,
+) -> Result<InitialCounts> {
+    if !keys_only {
+        return Ok(InitialCounts {
+            spectrum: counter.finish()?,
+            keys: None,
+            retry_keys: None,
+        });
+    }
+    // The same canonical key always maps to one bucket. Its count and
+    // rescue evidence are final before choosing either membership set.
+    let mut keys = CorrectionKeys::new(k);
+    let mut retry_keys = retry_threshold.map(|_| CorrectionKeys::new(k));
+    let totals = counter.finish_buckets(|entries| {
+        keys.extend(entries.iter().map(|e| e.bits));
+        if let (Some(threshold), Some(eligible)) = (retry_threshold, &mut retry_keys) {
+            eligible.extend(
+                entries
+                    .iter()
+                    .filter(|e| e.count >= threshold)
+                    .map(|e| e.bits),
+            );
+        }
+    })?;
+    Ok(InitialCounts {
+        spectrum: Spectrum {
+            entries: vec![],
+            observations: totals.observations,
+            invalid_windows: totals.invalid_windows,
+            temporary_bytes: totals.temporary_bytes,
+        },
+        keys: Some(keys),
+        retry_keys,
+    })
+}
+
+enum CorrectionKeys {
     Narrow(Vec<u64>),
     Wide(Vec<u128>),
 }
 
-impl AdaptiveRetryKeys {
-    fn new(spectrum: &Spectrum, k: usize, min_count: u32) -> Self {
-        let eligible = || {
-            spectrum
-                .entries
-                .iter()
-                .filter(move |entry| entry.count >= min_count)
-        };
-        let len = eligible().count();
-        if k <= 32 {
-            let mut keys = Vec::with_capacity(len);
-            keys.extend(eligible().map(|entry| entry.bits as u64));
-            Self::Narrow(keys)
-        } else {
-            let mut keys = Vec::with_capacity(len);
-            keys.extend(eligible().map(|entry| entry.bits));
-            Self::Wide(keys)
-        }
-    }
-
-    fn into_index(self, k: usize) -> Result<(ExactKmerSet, usize)> {
-        match self {
-            Self::Narrow(keys) => {
-                let len = keys.len();
-                Ok((
-                    ExactKmerSet::from_keys(keys.into_iter().map(u128::from), k)?,
-                    len,
-                ))
-            }
-            Self::Wide(keys) => {
-                let len = keys.len();
-                Ok((ExactKmerSet::from_keys(keys.into_iter(), k)?, len))
-            }
-        }
+fn correction_index(
+    keys: Option<CorrectionKeys>,
+    spectrum: &Spectrum,
+    k: usize,
+) -> Result<ExactKmerSet> {
+    match keys {
+        Some(keys) => keys.into_index(k),
+        None => ExactKmerSet::from_spectrum(spectrum, k),
     }
 }
 
-fn release_initial_correction_entries(spectrum: &mut Spectrum, sparse_recount: bool) {
-    // The ordinary pass owns an exact index; only a sparse recount later
-    // merges original counts. An adaptive full retry keeps compact keys.
-    if !sparse_recount {
-        spectrum.entries = Vec::new();
+impl CorrectionKeys {
+    fn new(k: usize) -> Self {
+        if k <= 32 {
+            Self::Narrow(Vec::new())
+        } else {
+            Self::Wide(Vec::new())
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(keys) => keys.len(),
+            Self::Wide(keys) => keys.len(),
+        }
+    }
+
+    fn extend(&mut self, entries: impl Iterator<Item = u128>) {
+        match self {
+            Self::Narrow(keys) => keys.extend(entries.map(|k| k as u64)),
+            Self::Wide(keys) => keys.extend(entries),
+        }
+    }
+
+    fn into_index(self, k: usize) -> Result<ExactKmerSet> {
+        match self {
+            Self::Narrow(keys) => ExactKmerSet::from_keys(keys.into_iter().map(u128::from), k),
+            Self::Wide(keys) => ExactKmerSet::from_keys(keys.into_iter(), k),
+        }
     }
 }
 
@@ -7047,48 +7110,105 @@ mod tests {
     use super::*;
 
     #[test]
-    fn correction_entry_release_preserves_membership_metadata_and_retry_counts() {
-        for k in [3, 37] {
-            let sequence = low_k_thread_dna(90, 471);
-            let counts = sequence
-                .windows(k)
-                .enumerate()
-                .map(|(i, window)| (window, if i % 2 == 0 { 3 } else { 7 }))
-                .collect::<Vec<_>>();
-            for sparse in [false, true] {
-                let mut spectrum = spectrum_from_counts(&counts, k);
-                spectrum.observations = 973;
-                spectrum.invalid_windows = 17;
-                spectrum.temporary_bytes = 4097;
-                let old = spectrum.entries.clone();
-                let solid = ExactKmerSet::from_spectrum(&spectrum, k).unwrap();
-                let keys = AdaptiveRetryKeys::new(&spectrum, k, 5);
-                release_initial_correction_entries(&mut spectrum, sparse);
-                let (retry, retained) = keys.into_index(k).unwrap();
-                assert_eq!(
-                    retained,
-                    old.iter().filter(|entry| entry.count >= 5).count()
-                );
-                for entry in &old {
-                    assert!(solid.contains(entry.bits));
-                    assert_eq!(retry.contains(entry.bits), entry.count >= 5);
+    fn initial_correction_keys_preserve_membership_metadata_and_retry_counts() {
+        let root = std::env::temp_dir().join(format!("mintx-initial-keys-{}", std::process::id()));
+        let sequence = low_k_thread_dna(97, 471);
+        for k in [3, 23, 27, 29, 32, 33, 63] {
+            let count = |threads| {
+                let mut counter = ExactBucketCounter::new(CountOptions {
+                    k,
+                    threads,
+                    buckets: 7,
+                    min_count: 3,
+                    rescue_min_count: 2,
+                    rescue_min_anchor_count: 1,
+                    rescue_min_mean_quality: 50,
+                    max_records_in_memory: if threads == 1 { 1000 } else { 17 },
+                    work_dir: root.clone(),
+                    ..Default::default()
+                })
+                .unwrap();
+                for (i, window) in sequence.windows(k).take(20).enumerate() {
+                    for _ in 0..[1, 2, 3, 5, 7][i % 5] {
+                        counter
+                            .ingest_window_evidence(window, &[55], Some(&[i % 2 == 0]))
+                            .unwrap();
+                    }
                 }
-                assert_eq!(
-                    (
-                        spectrum.observations,
-                        spectrum.invalid_windows,
-                        spectrum.temporary_bytes
-                    ),
-                    (973, 17, 4097)
-                );
-                if sparse {
-                    assert_eq!(spectrum.entries, old);
-                } else {
-                    assert!(spectrum.entries.is_empty());
-                    assert_eq!(spectrum.entries.capacity(), 0);
+                counter.ingest(&vec![b'N'; k], None).unwrap();
+                counter
+            };
+            let full = count(1).finish().unwrap();
+            assert!(full.entries.iter().any(|e| e.count < 5));
+            assert!(full.entries.iter().any(|e| e.count >= 5));
+            for threads in [1, 3] {
+                for (keys_only, threshold) in [
+                    (false, Some(5)),
+                    (true, None),
+                    (true, Some(5)),
+                    (true, Some(u32::MAX)),
+                ] {
+                    let initial = finish_initial(count(threads), k, keys_only, threshold).unwrap();
+                    assert_eq!(initial.len(), full.entries.len());
+                    assert_eq!(initial.spectrum.observations, full.observations);
+                    assert_eq!(initial.spectrum.invalid_windows, full.invalid_windows);
+                    assert_eq!(initial.spectrum.temporary_bytes, full.temporary_bytes);
+                    if !keys_only {
+                        assert!(initial.keys.is_none() && initial.retry_keys.is_none());
+                        assert_eq!(initial.spectrum.entries, full.entries);
+                        continue;
+                    }
+                    assert_eq!(initial.spectrum.entries.capacity(), 0);
+                    let keys = initial.keys.unwrap();
+                    assert_eq!(matches!(&keys, CorrectionKeys::Narrow(_)), k <= 32);
+                    let solid = keys.into_index(k).unwrap();
+                    assert!(full.entries.iter().all(|entry| solid.contains(entry.bits)));
+                    assert_eq!(initial.retry_keys.is_some(), threshold.is_some());
+                    if let Some(threshold) = threshold {
+                        let eligible = initial.retry_keys.unwrap();
+                        assert_eq!(
+                            eligible.len(),
+                            full.entries.iter().filter(|e| e.count >= threshold).count()
+                        );
+                        let retry = eligible.into_index(k).unwrap();
+                        for entry in &full.entries {
+                            assert_eq!(retry.contains(entry.bits), entry.count >= threshold);
+                        }
+                    }
                 }
             }
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn adaptive_retry_uses_the_same_eligible_keys_for_full_and_sparse_recounts() {
+        let root = std::env::temp_dir().join(format!("mintx-initial-retry-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let common = String::from_utf8(low_k_thread_dna(90, 471)).unwrap();
+        let rare = String::from_utf8(low_k_thread_dna(90, 812)).unwrap();
+        for sparse in [false, true] {
+            let mut config = low_k_thread_test_config(&root);
+            config.threads = 4;
+            config.spectral_correction = true;
+            config.adaptive_solid = true;
+            config.adaptive_solid_correction_rate = 0.0;
+            config.sparse_correction_recount = sparse;
+            let mut reads = String::new();
+            for i in 0..10 {
+                let read = if i < 7 { &common } else { &rare };
+                reads.push_str(&format!("@r{i}\n{read}\n+\n{}\n", "I".repeat(read.len())));
+            }
+            fs::write(&config.left, reads).unwrap();
+            let expected = common.len() + 1 - config.k;
+            let stats = run(config).unwrap();
+            assert!(stats.adaptive_triggered);
+            assert_eq!(stats.effective_min_count, 5);
+            assert_eq!(stats.solid_kmers_before_correction, expected);
+            assert_eq!(stats.adaptive_filtered_kmers, expected);
+            assert_eq!(stats.accumulated_low_kmers, 2 * (common.len() + 1 - 23));
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     pub(super) fn low_k_thread_test_config(root: &Path) -> Config {

@@ -686,6 +686,14 @@ impl Default for CountOptions {
     }
 }
 
+/// Input and storage totals independent of the retained key representation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CountTotals {
+    pub observations: u64,
+    pub invalid_windows: u64,
+    pub temporary_bytes: u64,
+}
+
 pub struct ExactBucketCounter {
     options: CountOptions,
     run_dir: tempfile::TempDir,
@@ -922,20 +930,40 @@ impl ExactBucketCounter {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<Spectrum> {
+    pub fn finish(self) -> Result<Spectrum> {
+        let mut entries = Vec::new();
+        let stats = self.finish_buckets(|bucket| {
+            // Keep the capacity independent of parallel bucket arrival order.
+            entries.reserve_exact(bucket.len());
+            entries.extend_from_slice(bucket);
+        })?;
+        entries.sort_unstable_by_key(|entry| entry.bits);
+        Ok(Spectrum {
+            entries,
+            observations: stats.observations,
+            invalid_windows: stats.invalid_windows,
+            temporary_bytes: stats.temporary_bytes,
+        })
+    }
+
+    /// Visit retained counts one bucket at a time, without constructing or
+    /// sorting a complete spectrum. The caller receives each retained key
+    /// exactly once. Bucket order may vary across threads. A later I/O error
+    /// can still fail the count after some buckets have been visited.
+    pub fn finish_buckets(mut self, mut visit: impl FnMut(&[KmerCount])) -> Result<CountTotals> {
         for writer in &mut self.writers {
             writer.flush()?;
         }
         drop(std::mem::take(&mut self.writers));
 
-        let mut spectrum = Spectrum {
+        let mut totals = CountTotals {
             observations: self.observations,
             invalid_windows: self.invalid_windows,
-            ..Spectrum::default()
+            temporary_bytes: 0,
         };
         for bucket in 0..self.options.buckets {
             let path = self.run_dir.path().join(format!("bucket-{bucket:05}.obs"));
-            spectrum.temporary_bytes += path.metadata().map(|m| m.len()).unwrap_or(0);
+            totals.temporary_bytes += path.metadata().map(|m| m.len()).unwrap_or(0);
         }
         let worker_limit = (count_file_budget() / (MAX_MERGE_INPUTS + 1)).max(1);
         let workers = self
@@ -947,15 +975,13 @@ impl ExactBucketCounter {
             for bucket in 0..self.options.buckets {
                 let path = self.run_dir.path().join(format!("bucket-{bucket:05}.obs"));
                 let entries = finish_bucket(&self.options, self.run_dir.path(), &path, bucket)?;
-                // Bucket arrival sizes must not choose a geometric spare capacity
-                // for the full spectrum. Reserve only the actual retained entries.
-                spectrum.entries.reserve_exact(entries.len());
-                spectrum.entries.extend(entries);
+                visit(&entries);
             }
         } else {
             let next_bucket = AtomicUsize::new(0);
             thread::scope(|scope| -> Result<()> {
-                let (sender, receiver) = mpsc::channel();
+                // Bound completed buckets waiting on a slower visitor.
+                let (sender, receiver) = mpsc::sync_channel(workers);
                 for _ in 0..workers {
                     let sender = sender.clone();
                     let options = &self.options;
@@ -978,19 +1004,17 @@ impl ExactBucketCounter {
                     let entries = receiver
                         .recv()
                         .map_err(|_| anyhow::anyhow!("v2 bucket worker stopped unexpectedly"))??;
-                    spectrum.entries.reserve_exact(entries.len());
-                    spectrum.entries.extend(entries);
+                    visit(&entries);
                 }
                 Ok(())
             })?;
         }
-        spectrum.entries.sort_unstable_by_key(|entry| entry.bits);
         if !self.options.keep_temps {
             self.run_dir
                 .close()
                 .context("failed to remove v2 count directory")?;
         }
-        Ok(spectrum)
+        Ok(totals)
     }
 }
 

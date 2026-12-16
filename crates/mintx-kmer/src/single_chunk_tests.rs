@@ -44,6 +44,48 @@ fn aggregates(root: &Path) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
+fn bucket_visitor_reports_final_counts_and_propagates_late_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let mut config = options(root.path(), 3, false);
+    config.k = 5;
+    config.buckets = 5;
+    let counter = |threads| {
+        let mut config = config.clone();
+        config.threads = threads;
+        let mut counter = ExactBucketCounter::new(config).unwrap();
+        for _ in 0..7 {
+            counter.ingest(b"ACGTTANAGCTTGCA", None).unwrap();
+        }
+        counter
+    };
+    let full = counter(1).finish().unwrap();
+    assert!(!full.entries.is_empty());
+    for threads in [1, 3] {
+        let mut visited = Vec::new();
+        let mut buckets = 0;
+        let totals = counter(threads)
+            .finish_buckets(|entries| {
+                buckets += 1;
+                visited.extend_from_slice(entries);
+            })
+            .unwrap();
+        visited.sort_unstable_by_key(|entry| entry.bits);
+        assert_eq!(buckets, config.buckets);
+        assert_eq!(visited, full.entries);
+        assert_eq!(totals.observations, full.observations);
+        assert_eq!(totals.invalid_windows, full.invalid_windows);
+        assert_eq!(totals.temporary_bytes, full.temporary_bytes);
+    }
+    let broken = counter(1);
+    let run = broken.run_dir.path().to_owned();
+    remove_file(run.join("bucket-00004.obs")).unwrap();
+    let mut visits = 0;
+    assert!(broken.finish_buckets(|_| visits += 1).is_err());
+    assert_eq!(visits, 4);
+    assert!(!run.exists());
+}
+
+#[test]
 fn single_chunk_matches_frozen_spill_path_at_thresholds_and_retains_requested_files() {
     let root = std::env::temp_dir().join(format!(
         "mintx-single-chunk-thresholds-{}",

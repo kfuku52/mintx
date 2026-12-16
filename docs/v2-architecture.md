@@ -98,6 +98,19 @@ IDs, sequences and qualities. The same records pass through both writers
 in input order. Single-thread and read-store runs keep their serial input
 paths.
 
+When correction will recount all keys, the first pass consumes each
+completed bucket directly. Counts and quality evidence have already been
+aggregated for each key within its bucket. The correction model needs
+only exact membership, so it stores unsorted 64-bit keys for k up to 32
+and 128-bit keys above that. If an adaptive retry is possible, it saves
+the keys meeting the retry threshold separately. The final graph still
+uses a sorted spectrum with the complete counts.
+
+The experimental `--v2-sparse-correction-recount` skips keys already in
+the correction model. In this mode the original sorted entries are retained
+and merged with the rescued entries for both the primary and low-k graphs.
+Without correction, the graph uses the first-pass spectrum directly.
+
 The default `--v2-spectral-correction` pass first corrects only uniquely
 supported isolated substitutions. It then recounts low-frequency k-mers only
 where the weak window is bounded on both sides by first-pass solid windows.
