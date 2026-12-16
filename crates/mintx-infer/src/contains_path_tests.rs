@@ -124,10 +124,28 @@ fn random_path(state: &mut u64, length: usize) -> Vec<OrientedUnitig> {
         .collect()
 }
 
+#[test]
+fn repeated_matches_reuse_the_same_class_across_both_orientations() {
+    let unitig = |id| OrientedUnitig { id, forward: true };
+    let needle = [unitig(1), unitig(2), unitig(1)];
+    let backwards = reverse(&needle);
+    let mut matches = path_matcher(&needle);
+    for container in [
+        &needle[..],
+        &[unitig(1), unitig(2), unitig(3)],
+        &backwards,
+        &needle[..1],
+        &needle,
+        &backwards,
+    ] {
+        assert_eq!(matches(container), frozen_contains_path(container, &needle));
+    }
+}
+
 fn check(container: &[OrientedUnitig], needle: &[OrientedUnitig]) {
     let expected = frozen_contains_path(container, needle);
     assert_eq!(
-        contains_path(container, needle),
+        path_matcher(needle)(container),
         expected,
         "container {container:?}, needle {needle:?}"
     );

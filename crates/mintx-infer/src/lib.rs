@@ -369,6 +369,9 @@ fn infer_impl(
 
     let materialization_started = Instant::now();
     let mut by_sequence = HashMap::<Vec<u8>, Transcript>::new();
+    // The pre-filter statistic counts distinct sequences of every length.
+    // Short ones cannot merge with a retained transcript, so keep only keys.
+    let mut short_sequences = HashSet::new();
     for candidate in candidates {
         if candidate.path.is_empty() {
             continue;
@@ -376,6 +379,10 @@ fn infer_impl(
         let path = candidate.path.into_vec();
         let sequence = graph.materialize_path(&path, k)?;
         let reverse = reverse_complement_sequence(&sequence);
+        if sequence.len() < options.min_len {
+            short_sequences.insert(sequence.min(reverse));
+            continue;
+        }
         let (sequence, path) = if reverse < sequence {
             (
                 reverse,
@@ -421,19 +428,18 @@ fn infer_impl(
             .or_insert(transcript);
     }
     let materialization_ms = materialization_started.elapsed().as_millis();
-    let deduplicated_candidates = by_sequence.len();
+    let deduplicated_candidates = by_sequence.len() + short_sequences.len();
+    drop(short_sequences);
+    // Materialized transcripts own their paths; EM reads only evidence classes.
+    drop(local_phase_index);
+    drop(phase_index);
     let mut transcripts = by_sequence
         .into_iter()
-        .filter(|(sequence, _)| sequence.len() >= options.min_len)
         .map(|(sequence, mut transcript)| {
             transcript.sequence = sequence;
             transcript
         })
         .collect::<Vec<_>>();
-    // Materialized transcripts own their paths; EM reads only evidence classes.
-    // Release both owners of the shared short-support map before fitting.
-    drop(local_phase_index);
-    drop(phase_index);
     let abundance_started = Instant::now();
     let equivalence_classes = fit_abundances(&mut transcripts, evidence, options.em_iterations);
     let competitively_pruned_candidates =
@@ -557,24 +563,35 @@ impl CandidatePath {
         }
     }
 
-    fn reverse_complement(&self) -> Self {
-        match self {
+    fn reverse_complement(mut self) -> Self {
+        match &mut self {
             Self::Narrow(path) => {
-                let mut reverse = Vec::with_capacity(path.len());
-                reverse.extend(path.iter().rev().map(|word| word ^ 1));
-                Self::Narrow(reverse)
+                path.reverse();
+                for word in path {
+                    *word ^= 1;
+                }
             }
             Self::Wide(path) => {
-                Self::Wide(path.iter().rev().map(|unitig| unitig.reverse()).collect())
+                path.reverse();
+                for unitig in path {
+                    *unitig = unitig.reverse();
+                }
             }
         }
+        self
     }
 
     fn canonical(self) -> Self {
-        let reverse = self.reverse_complement();
-        match reverse.cmp(&self) {
-            Ordering::Less => reverse,
-            _ => self,
+        if self
+            .iter()
+            .rev()
+            .map(OrientedUnitig::reverse)
+            .cmp(self.iter())
+            .is_lt()
+        {
+            self.reverse_complement()
+        } else {
+            self
         }
     }
 
@@ -1244,12 +1261,13 @@ fn select_component_flow_alternatives(
 ) -> Result<Vec<Candidate>> {
     let baseline_paths = baseline
         .iter()
-        .map(|candidate| candidate.path.clone())
+        .map(|candidate| &candidate.path)
         .collect::<HashSet<_>>();
     let alternatives = deduplicate_path_candidates(expanded)
         .into_iter()
         .filter(|candidate| !baseline_paths.contains(&candidate.path))
         .collect::<Vec<_>>();
+    drop(baseline_paths);
     let alternatives =
         select_component_flow_candidates(alternatives, &baseline, graph, phase_index, k, options)?;
     if options.joint_path_cover {
@@ -1467,24 +1485,20 @@ fn deduplicate_path_candidates(mut candidates: Vec<Candidate>) -> Vec<Candidate>
         candidate.path = std::mem::take(&mut candidate.path).canonical();
     }
     candidates.sort_unstable_by(|left, right| left.path.cmp(&right.path));
-    let mut deduplicated = Vec::<Candidate>::with_capacity(candidates.len());
-    for candidate in candidates {
-        if let Some(existing) = deduplicated
-            .last_mut()
-            .filter(|existing| existing.path == candidate.path)
-        {
-            existing.safe |= candidate.safe;
-            existing.evidence_supported |= candidate.evidence_supported;
-            existing.confidence_base = existing.confidence_base.max(candidate.confidence_base);
-            existing.read_support = existing.read_support.saturating_add(candidate.read_support);
-            existing.pair_support = existing.pair_support.saturating_add(candidate.pair_support);
-            existing.long_support = existing.long_support.saturating_add(candidate.long_support);
-        } else {
-            deduplicated.push(candidate);
+    candidates.dedup_by(|candidate, existing| {
+        if existing.path != candidate.path {
+            return false;
         }
-    }
-    deduplicated.shrink_to_fit();
-    deduplicated
+        existing.safe |= candidate.safe;
+        existing.evidence_supported |= candidate.evidence_supported;
+        existing.confidence_base = existing.confidence_base.max(candidate.confidence_base);
+        existing.read_support = existing.read_support.saturating_add(candidate.read_support);
+        existing.pair_support = existing.pair_support.saturating_add(candidate.pair_support);
+        existing.long_support = existing.long_support.saturating_add(candidate.long_support);
+        true
+    });
+    candidates.shrink_to_fit();
+    candidates
 }
 
 fn safe_paths(graph: &UnitigGraph) -> Vec<Vec<OrientedUnitig>> {
@@ -3845,30 +3859,43 @@ fn fit_abundances(
             }
         }
     }
-    let classes = evidence
-        .classes
-        .iter()
-        .filter_map(|class| {
-            // Containment requires every evidence unitig to occur in the
-            // transcript. Start from the rarest unitig's posting list rather
-            // than scanning every transcript for every evidence class.
-            let candidates = class
-                .path
-                .iter()
-                .filter_map(|unitig| by_unitig.get(unitig.id))
-                .min_by_key(|indices| indices.len())?;
-            let compatible = candidates
+    // These lists are traversed together on every EM iteration. Store their
+    // members contiguously and keep the exclusive end of each nonempty list.
+    let mut members = Vec::new();
+    let mut classes = Vec::new();
+    for class in &evidence.classes {
+        // Containment requires every evidence unitig to occur in the
+        // transcript. Start from the rarest unitig's posting list.
+        let Some(candidates) = class
+            .path
+            .iter()
+            .filter_map(|unitig| by_unitig.get(unitig.id))
+            .min_by_key(|indices| indices.len())
+        else {
+            continue;
+        };
+        let start = members.len();
+        let mut matches = path_matcher(&class.path);
+        members.extend(
+            candidates
                 .iter()
                 .copied()
-                .filter(|&index| contains_path(&transcripts[index].path, &class.path))
-                .collect::<Vec<_>>();
-            (!compatible.is_empty()).then(|| (compatible, class.total_support() as f64))
-        })
-        .collect::<Vec<_>>();
+                .filter(|&index| matches(&transcripts[index].path)),
+        );
+        if members.len() != start {
+            classes.push((members.len(), class.total_support() as f64));
+        }
+    }
+    drop(by_unitig);
     let mut abundance = vec![1.0 / transcripts.len() as f64; transcripts.len()];
+    let mut next = Vec::new();
     for _ in 0..iterations {
-        let mut next = vec![0.0; transcripts.len()];
-        for (compatible, count) in &classes {
+        next.clear();
+        next.resize(transcripts.len(), 0.0);
+        let mut start = 0;
+        for &(end, count) in &classes {
+            let compatible = &members[start..end];
+            start = end;
             let denominator = compatible
                 .iter()
                 .map(|&index| abundance[index])
@@ -3887,7 +3914,7 @@ fn fit_abundances(
         for value in &mut next {
             *value /= total;
         }
-        abundance = next;
+        std::mem::swap(&mut abundance, &mut next);
     }
     for (transcript, abundance) in transcripts.iter_mut().zip(abundance) {
         transcript.abundance = abundance;
@@ -3906,27 +3933,30 @@ fn prune_competitively_unexplained(transcripts: &mut Vec<Transcript>, min_abunda
     before.saturating_sub(transcripts.len())
 }
 
-fn contains_path(container: &[OrientedUnitig], needle: &[OrientedUnitig]) -> bool {
-    if needle.is_empty() || needle.len() > container.len() {
-        return false;
+// All candidates for one evidence class share a needle. Build its reverse
+// only on the first forward miss and reuse it for contiguous slice comparisons.
+fn path_matcher(needle: &[OrientedUnitig]) -> impl FnMut(&[OrientedUnitig]) -> bool + '_ {
+    let mut reverse = Vec::new();
+    move |container| {
+        if needle.is_empty() || needle.len() > container.len() {
+            return false;
+        }
+        if container
+            .windows(needle.len())
+            .any(|window| window == needle)
+        {
+            return true;
+        }
+        if needle.len() == 1 {
+            return container.contains(&needle[0].reverse());
+        }
+        if reverse.is_empty() {
+            reverse.extend(needle.iter().rev().map(|unitig| unitig.reverse()));
+        }
+        container
+            .windows(reverse.len())
+            .any(|window| window == reverse)
     }
-    if container
-        .windows(needle.len())
-        .any(|window| window == needle)
-    {
-        return true;
-    }
-    if needle.len() == 1 {
-        return container.contains(&needle[0].reverse());
-    }
-    let reverse = needle
-        .iter()
-        .rev()
-        .map(|unitig| unitig.reverse())
-        .collect::<Vec<_>>();
-    container
-        .windows(reverse.len())
-        .any(|window| window == reverse)
 }
 
 fn canonical_path(path: Vec<OrientedUnitig>) -> Vec<OrientedUnitig> {
@@ -4184,8 +4214,11 @@ mod tests {
                 CandidatePath::from(original.clone()),
                 CandidatePath::Wide(original.clone()),
             ] {
-                assert_eq!(path.reverse_complement().into_vec(), expected_reverse);
-                assert_eq!(path.reverse_complement().reverse_complement(), path);
+                assert_eq!(
+                    path.clone().reverse_complement().into_vec(),
+                    expected_reverse
+                );
+                assert_eq!(path.clone().reverse_complement().reverse_complement(), path);
                 assert_eq!(
                     path.clone().canonical().into_vec(),
                     canonical_path(original.clone())
@@ -4497,6 +4530,42 @@ mod tests {
                 s.witness_index_bytes,
             ],
         )
+    }
+
+    #[test]
+    fn minimum_length_preserves_the_pre_filter_distinct_sequence_count() {
+        let graph = packing_graph_fixture();
+        let run = |min_len| {
+            infer(
+                &graph,
+                &EvidenceHypergraph::default(),
+                5,
+                InferOptions {
+                    min_len,
+                    ..InferOptions::default()
+                },
+            )
+            .unwrap()
+        };
+        let all = run(0);
+        let longest = all
+            .transcripts
+            .iter()
+            .map(|t| t.sequence.len())
+            .max()
+            .unwrap();
+        for min_len in 1..=longest + 1 {
+            let filtered = run(min_len);
+            assert_eq!(
+                filtered.stats.deduplicated_candidates,
+                all.transcripts.len()
+            );
+            assert!(filtered.transcripts.iter().map(|t| &t.sequence).eq(all
+                .transcripts
+                .iter()
+                .filter(|t| t.sequence.len() >= min_len)
+                .map(|t| &t.sequence)));
+        }
     }
 
     #[test]
@@ -5483,6 +5552,22 @@ mod tests {
         assert_eq!(fit_abundances(&mut transcripts, &evidence, 10), 1);
         assert!(transcripts[0].abundance > 0.99);
         assert!(transcripts[1].abundance < 0.01);
+    }
+
+    #[test]
+    fn zero_abundance_and_unmatched_classes_do_not_shift_later_members() {
+        let unitig = |id| OrientedUnitig { id, forward: true };
+        let mut evidence = EvidenceHypergraph::default();
+        for (id, read_support) in [(0, 0), (3, 5), (1, 1), (2, 3)] {
+            evidence.classes.push(EvidenceClass {
+                path: vec![unitig(id)],
+                read_support,
+                ..Default::default()
+            });
+        }
+        let mut transcripts = [0, 1, 2].map(|id| test_transcript(vec![unitig(id)]));
+        assert_eq!(fit_abundances(&mut transcripts, &evidence, 3), 3);
+        assert_eq!(transcripts.map(|t| t.abundance), [0.0, 0.25, 0.75]);
     }
 
     #[test]
