@@ -2938,7 +2938,8 @@ struct TerminalEndIndex {
     // Query IDs following the original records refer to these parents.
     inset: Vec<TerminalInset>,
     keys: TerminalEndKeys,
-    ranges: Vec<(usize, usize)>,
+    offsets: Vec<usize>,
+    present: Vec<u8>,
     ends: Vec<IndexedEnd>,
     slots: Vec<u32>,
     mask: usize,
@@ -3072,8 +3073,9 @@ impl TerminalEndIndex {
                 offset += 1;
             }
             index.keys.push(key);
-            index.ranges.push((start, index.ends.len()));
+            index.offsets.push(start);
         }
+        index.offsets.push(index.ends.len());
         assert!(index.keys.len() < u32::MAX as usize);
         let mut capacity = 8_usize;
         while capacity.saturating_mul(7) / 10 < index.keys.len() {
@@ -3082,9 +3084,12 @@ impl TerminalEndIndex {
                 .expect("terminal index is too large");
         }
         index.slots.resize(capacity, 0);
+        index.present.resize(capacity, 0);
         index.mask = capacity - 1;
         for key_index in 0..index.keys.len() {
-            let mut slot = hash_terminal_bits(index.keys.bits(key_index)) & index.mask;
+            let hash = hash_terminal_bits(index.keys.bits(key_index));
+            index.present[hash & index.mask] |= terminal_filter_bit(hash);
+            let mut slot = hash & index.mask;
             while index.slots[slot] != 0 {
                 slot = (slot + 1) & index.mask;
             }
@@ -3110,7 +3115,13 @@ impl TerminalEndIndex {
         keys: &[Key],
         key: Key,
     ) -> &[IndexedEnd] {
-        let mut slot = hash_terminal_bits(key.into()) & self.mask;
+        let hash = hash_terminal_bits(key.into());
+        let mut slot = hash & self.mask;
+        // Most read windows miss. Only probe the key table if some key
+        // has this home slot and the same three high bits of the hash.
+        if self.present[slot] & terminal_filter_bit(hash) == 0 {
+            return &[];
+        }
         loop {
             let encoded = self.slots[slot];
             if encoded == 0 {
@@ -3118,12 +3129,15 @@ impl TerminalEndIndex {
             }
             let index = encoded as usize - 1;
             if keys[index] == key {
-                let (start, end) = self.ranges[index];
-                return &self.ends[start..end];
+                return &self.ends[self.offsets[index]..self.offsets[index + 1]];
             }
             slot = (slot + 1) & self.mask;
         }
     }
+}
+
+fn terminal_filter_bit(hash: usize) -> u8 {
+    1 << (hash >> (usize::BITS - 3))
 }
 
 fn hash_terminal_bits(bits: u128) -> usize {

@@ -554,7 +554,8 @@ fn index_payload_bytes(index: &TerminalEndIndex) -> usize {
         TerminalEndKeys::Wide(keys) => keys.capacity() * std::mem::size_of::<u128>(),
     };
     keys_bytes
-        + index.ranges.capacity() * std::mem::size_of::<(usize, usize)>()
+        + index.offsets.capacity() * std::mem::size_of::<usize>()
+        + index.present.capacity() * std::mem::size_of::<u8>()
         + index.ends.capacity() * std::mem::size_of::<IndexedEnd>()
         + index.slots.capacity() * std::mem::size_of::<u32>()
 }

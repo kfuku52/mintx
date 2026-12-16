@@ -98,6 +98,30 @@ fn compare(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) {
 }
 
 #[test]
+fn shared_filter_bit_still_requires_an_exact_terminal_key() {
+    // With two distinct keys the initial slot mask is 7. Place both
+    // in its last bucket and force a third, absent key past the filter.
+    let mut keys = (0..1 << 14).filter(|&key| {
+        let hash = hash_terminal_bits(key);
+        hash & 7 == 7
+            && terminal_filter_bit(hash) == 1
+            && mintx_kmer::canonical_bits(key, 7).bits == key
+    });
+    let a = keys.next().unwrap();
+    let b = keys.next().unwrap();
+    let absent = keys.next().unwrap();
+    let mut inference = fixture();
+    inference.transcripts.truncate(1);
+    inference.transcripts[0].sequence =
+        [mintx_kmer::decode_kmer(a, 7), mintx_kmer::decode_kmer(b, 7)].concat();
+    let index = TerminalEndIndex::build_selected(&inference, 7, None);
+    assert_eq!(index.mask, 7);
+    assert_eq!(index.get(a)[0].side, EndSide::Prefix);
+    assert_eq!(index.get(b)[0].side, EndSide::Suffix);
+    assert!(index.get(absent).is_empty());
+}
+
+#[test]
 fn terminal_queries_match_reference_for_supported_k_and_selection_masks() {
     let inference = fixture();
     let empty = InferenceResult::default();
