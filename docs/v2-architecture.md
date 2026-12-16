@@ -280,7 +280,7 @@ Human GENCODE-v50 expressed reciprocal-90 recovery rose from seven to eight;
 RNA-Bloom recovered six and rnaSPAdes nine on that low-depth subset.
 
 The reciprocal-overlap layer joins supported fragments using exact suffix
-and prefix matches. Balanced scans all possible starts of 100–1,000 base
+and prefix matches. The main balanced search scans all starts of 100–1,000 base
 overlaps on both strands. Each parent must contribute at least 100 novel
 bases. Canonical duplicates count once. Nested partners spelling the same
 extension use the longest matching witness. Distinct alternatives at either
@@ -289,6 +289,36 @@ no unsupported ambiguous transitions. With a positive pair threshold and
 paired input, each needs pair, long-read or sufficient read support and at
 least one must meet the pair threshold. These are parent-level checks.
 They cannot prove that one physical fragment spans the overlap.
+
+With paired short reads, the balanced CLI also checks 20–99 base exact
+overlaps between ordinary parents. Each must contribute at least 100
+novel bases by default. Both need read support, at least four pairs,
+the discovery pair minimum and no unsupported or non-dominant transitions.
+Existing matches, unresolved choices and terminal conflicts in the main
+search veto the affected ends. The second search checks reciprocity
+only for eligible sources, keeping weak partners in the prefix index
+so that they can still block an ambiguous join.
+
+The same input scan used for disputed bases checks pairs on the two
+novel flanks. Each mate must match at least two non-overlapping k-mers
+outside the shared sequence, in a consistent inward placement. Repeated
+markers and palindromes cannot establish a placement. The fragment span
+includes the overlap and cannot exceed the configured limit. At least
+two pairs must support the join, with different outer positions on each
+flank. Stricter mate, terminal and discovery support minima still apply.
+The join preserves its parents. Even correctly placed pairs provide
+limited evidence about splice choices far from the overlap.
+
+This search requires paired terminal extension, competitive pruning, a
+positive discovery pair threshold, k ≥ 20 and a novel flank minimum of
+at least 2k. It skips long-read inputs and reverse-complemented left
+libraries. Specifying `--v2-overlap-stitch-min-overlap` explicitly
+(`--overlap-stitch-min-overlap` in the standalone CLI) applies that
+minimum to all joins. In particular, setting it to 100 restores the prior
+balanced search. Existing library entrypoints keep their overlap limits.
+Use `run_with_options` with `RunOptions::paired_bridges` to opt in.
+When enabled, the report adds `paired_bridge_min_overlap` and
+`paired_bridge_supported` (before final sequence deduplication).
 
 During the first paired terminal pass, stitchable paths with dominant
 transitions and at least two supporting pairs can also query the sequence

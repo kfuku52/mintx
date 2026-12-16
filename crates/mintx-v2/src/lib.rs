@@ -4,6 +4,9 @@ mod disputed;
 mod fragment_validation;
 mod local_repair;
 mod overlap;
+mod paired_bridge;
+#[cfg(test)]
+mod paired_bridge_tests;
 mod threshold_diagnostics;
 mod weak_tip_support;
 
@@ -686,6 +689,42 @@ pub fn run_with_threshold_diagnostics(
     recovery: RecoveryRefinementConfig,
     threshold_audit: Option<&Path>,
 ) -> Result<RunStats> {
+    run_with_options(
+        config,
+        repair,
+        fragment_validation,
+        threading,
+        primary_evidence,
+        low_k_threading,
+        recovery,
+        RunOptions {
+            threshold_audit,
+            ..RunOptions::default()
+        },
+    )
+}
+
+/// Optional controls for the full pipeline. Older entrypoints retain the
+/// configured minimum overlap for every join.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RunOptions<'a> {
+    pub threshold_audit: Option<&'a Path>,
+    /// Allow short exact overlaps only with independent flanking pair evidence.
+    pub paired_bridges: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_options(
+    config: Config,
+    repair: LocalRepairConfig,
+    fragment_validation: FragmentValidationConfig,
+    threading: ThreadGapConfig,
+    primary_evidence: PrimaryEvidenceCorrectionConfig,
+    low_k_threading: LowKThreadGapConfig,
+    recovery: RecoveryRefinementConfig,
+    options: RunOptions<'_>,
+) -> Result<RunStats> {
+    let threshold_audit = options.threshold_audit;
     config.validate_settings()?;
     validate_run_paths(
         &config,
@@ -1480,11 +1519,9 @@ pub fn run_with_threshold_diagnostics(
         stitch_reciprocal_overlaps(
             &mut inference,
             &config,
-            config.overlap_stitch_min_overlap,
-            config.overlap_stitch_max_overlap,
-            config.overlap_stitch_min_novel,
             &alternatives,
             &paired_extension_stats.displaced,
+            options.paired_bridges,
         )?
     } else {
         OverlapStitchStats::default()
@@ -1734,6 +1771,7 @@ pub fn run_with_threshold_diagnostics(
                 .correct_low_k_evidence
                 .then_some(&low_k_evidence_run),
             low_k_evidence_index_bytes,
+            overlap_stitch_stats.paired_bridges,
         )?;
         stats.total_ms = started.elapsed().as_millis();
     }
@@ -1813,6 +1851,7 @@ impl LowKRescueMergeStats {
 
 #[derive(Debug, Default, Clone, Copy)]
 struct OverlapStitchStats {
+    paired_bridges: Option<usize>,
     candidates: usize,
     accepted: usize,
     canonical_duplicates: usize,
@@ -2470,12 +2509,13 @@ fn merge_adaptive_high_k(
 fn stitch_reciprocal_overlaps(
     inference: &mut InferenceResult,
     config: &Config,
-    min_overlap: usize,
-    max_overlap: usize,
-    min_novel: usize,
     alternatives: &[StitchAlternative],
     displaced: &[Vec<u8>],
+    paired_bridges: bool,
 ) -> Result<OverlapStitchStats> {
+    let min_overlap = config.overlap_stitch_min_overlap;
+    let max_overlap = config.overlap_stitch_max_overlap;
+    let min_novel = config.overlap_stitch_min_novel;
     // Canonical copies of one sequence must not compete with each other.
     // Reuse the reverse complement for overlap lookup and keep the original
     // path orientation in sync with the sequence chosen for output.
@@ -2553,12 +2593,45 @@ fn stitch_reciprocal_overlaps(
     matches
         .disputed
         .retain(|&(i, j, _)| strong(parent(i)) && strong(parent(j)));
-    let supported = disputed::supported(&sequences, matches.disputed, config)?;
+    let mut bridges = Vec::new();
+    let search_bridges = paired_bridges
+        && config.right.is_some()
+        && config.long_reads.is_empty()
+        && !config.revcomp_left
+        && config.k >= paired_bridge::MIN_OVERLAP
+        && config.k <= min_novel / 2
+        && min_overlap > paired_bridge::MIN_OVERLAP
+        && config.paired_terminal_extension_rounds > 0
+        && config.fragment_competitive_prune
+        && config.discovery_min_pair_support > 0;
+    if search_bridges {
+        // Count every competing ordinary partner before checking parental
+        // support. Do not extend edited alternatives or displace a longer
+        // match, an ambiguous end or an unresolved terminal disagreement.
+        let short = overlap::joins(
+            &sequences[..2 * ordinary_parents],
+            &[],
+            paired_bridge::MIN_OVERLAP,
+            max_overlap,
+            min_novel,
+        );
+        bridges = short.exact;
+        bridges.retain(|&(i, j, n)| {
+            n < min_overlap
+                && !matches.blocked[i]
+                && !matches.blocked[j ^ 1]
+                && strong(parent(i))
+                && strong(parent(j))
+        });
+    }
+    let supported = disputed::supported(&sequences, matches.disputed, bridges, config)?;
+    let bridge_count = search_bridges.then_some(supported.bridges.len());
+    matches.exact.extend(supported.bridges);
     for (i, j, overlap, clip) in matches
         .exact
         .into_iter()
         .map(|(i, j, n)| (i, j, n, 0))
-        .chain(supported.into_iter().map(|(i, j, n)| (i, j, n, 1)))
+        .chain(supported.disputed.into_iter().map(|(i, j, n)| (i, j, n, 1)))
     {
         let left = &inference.transcripts[originals[i / 2]];
         let right = &inference.transcripts[originals[j / 2]];
@@ -2582,6 +2655,7 @@ fn stitch_reciprocal_overlaps(
     inference.transcripts.retain(|_| !keep.next().unwrap());
     inference.transcripts.extend(stitched);
     Ok(OverlapStitchStats {
+        paired_bridges: bridge_count,
         candidates,
         accepted,
         canonical_duplicates,
@@ -5441,6 +5515,7 @@ fn write_report(
     guarded_weak_unitigs: usize,
     low_k_evidence_run: Option<&PrimaryEvidenceCorrectionRun>,
     low_k_evidence_index_bytes: usize,
+    paired_bridges: Option<usize>,
 ) -> Result<()> {
     ensure_parent(path)?;
     let mut writer = BufWriter::new(File::create(path)?);
@@ -6017,6 +6092,14 @@ fn write_report(
         "reciprocal_overlap_stitch\t{}",
         config.reciprocal_overlap_stitch
     )?;
+    if let Some(n) = paired_bridges {
+        writeln!(
+            writer,
+            "paired_bridge_min_overlap\t{}",
+            paired_bridge::MIN_OVERLAP
+        )?;
+        writeln!(writer, "paired_bridge_supported\t{n}")?;
+    }
     writeln!(
         writer,
         "overlap_stitch_min_overlap\t{}",
@@ -9404,7 +9487,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    fn paired_stitch_parent() -> Transcript {
+    pub(super) fn paired_stitch_parent() -> Transcript {
         Transcript {
             path: Vec::new(),
             sequence: b"AACCGTTAGGCACTTGGATC".to_vec(),
@@ -9485,14 +9568,8 @@ mod tests {
     fn disputed_join_checks_distinct_read_placements_and_keeps_the_originals() {
         let root = std::env::temp_dir().join(format!("mintx-disputed-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
-        let mut config = low_k_thread_test_config(&root);
-        config.k = 5;
-        config.right = Some(root.join("right.fq"));
-        config.terminal_extension_min_support = 1;
-        config.terminal_extension_dominance = 1.0;
-        config.discovery_min_pair_support = 2;
+        let mut config = paired_inset_config(&root);
         config.fragment_competitive_prune = true;
-        config.paired_terminal_extension_rounds = 1;
         let mut a = paired_stitch_parent();
         a.read_support = 1;
         a.pair_support = 4;
@@ -9521,7 +9598,7 @@ mod tests {
                     ..Default::default()
                 };
                 let stats =
-                    stitch_reciprocal_overlaps(&mut result, &config, 10, 21, 8, &[], &[]).unwrap();
+                    stitch_reciprocal_overlaps(&mut result, &config, &[], &[], false).unwrap();
                 assert_eq!(stats.accepted, usize::from(distinct));
                 assert_eq!(result.transcripts[0].sequence, canonical(&a.sequence));
                 assert_eq!(result.transcripts[1].sequence, canonical(&b.sequence));
@@ -9645,11 +9722,9 @@ mod tests {
             let stitch = stitch_reciprocal_overlaps(
                 &mut result,
                 &config,
-                10,
-                21,
-                8,
                 &alternatives,
                 &paired.displaced,
+                false,
             )
             .unwrap();
             assert_eq!(stitch.canonical_duplicates, 1);
@@ -9704,8 +9779,7 @@ mod tests {
                 );
                 inference.transcripts.push(partner.clone());
                 let stats =
-                    stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &alts, &[])
-                        .unwrap();
+                    stitch_reciprocal_overlaps(&mut inference, &config, &alts, &[], false).unwrap();
                 assert_eq!(stats.accepted, usize::from(ok));
                 assert_eq!(
                     inference.transcripts[0].sequence,
@@ -9730,6 +9804,7 @@ mod tests {
         config.right = Some(PathBuf::from("right.fq"));
         config.reciprocal_overlap_stitch = true;
         config.overlap_stitch_min_overlap = 10;
+        config.overlap_stitch_max_overlap = 21;
         config.overlap_stitch_min_novel = 8;
         config.terminal_extension_max_bases = 20;
         config.terminal_extension_min_support = 1;
@@ -9778,9 +9853,8 @@ mod tests {
             let mut partner = paired_stitch_parent();
             partner.sequence = dna[8..].to_vec();
             inference.transcripts.push(partner);
-            let stats =
-                stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &proposals, &[])
-                    .unwrap();
+            let stats = stitch_reciprocal_overlaps(&mut inference, &config, &proposals, &[], false)
+                .unwrap();
             assert_eq!(stats.accepted, 1);
             assert_eq!(
                 inference.transcripts[0].sequence,
@@ -10076,9 +10150,9 @@ mod tests {
             fragment_competitive_prune: false,
             fragment_prune_min_abundance: 1e-10,
             reciprocal_overlap_stitch: false,
-            overlap_stitch_min_overlap: 100,
-            overlap_stitch_max_overlap: 1000,
-            overlap_stitch_min_novel: 100,
+            overlap_stitch_min_overlap: 6,
+            overlap_stitch_max_overlap: 30,
+            overlap_stitch_min_novel: 6,
             spectral_correction: false,
             corrected_min_count: 2,
             correction_min_gain: 2,
@@ -10165,8 +10239,7 @@ mod tests {
             transcripts: vec![left, duplicate, right],
             ..InferenceResult::default()
         };
-        let stats =
-            stitch_reciprocal_overlaps(&mut inference, &config, 6, 30, 6, &[], &[]).unwrap();
+        let stats = stitch_reciprocal_overlaps(&mut inference, &config, &[], &[], false).unwrap();
         assert_eq!(stats.canonical_duplicates, 1);
         assert_eq!(inference.transcripts.len(), 3);
         assert_eq!(stats.candidates, 1);

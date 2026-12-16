@@ -363,9 +363,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub v2_reciprocal_overlap_stitch: bool,
 
-    /// Minimum exact overlap used by reciprocal v2 fragment stitching.
-    #[arg(long, default_value_t = 100)]
-    pub v2_overlap_stitch_min_overlap: usize,
+    /// Minimum exact overlap (default 100). Setting this explicitly also
+    /// disables shorter pair-supported bridges in the balanced profile.
+    #[arg(long)]
+    pub v2_overlap_stitch_min_overlap: Option<usize>,
 
     /// Maximum overlap searched by reciprocal v2 fragment stitching.
     #[arg(long, default_value_t = 1000)]
@@ -4649,7 +4650,7 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
         bail!("--profile-only is not yet supported by --engine v2");
     }
     let balanced = args.v2_balanced;
-    let stats = mintx_v2::run_with_threshold_diagnostics(
+    let stats = mintx_v2::run_with_options(
         mintx_v2::Config {
             left: args.left.clone(),
             right: args.right.clone(),
@@ -4729,7 +4730,7 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
             fragment_competitive_prune: balanced || args.v2_fragment_competitive_prune,
             fragment_prune_min_abundance: args.v2_fragment_prune_min_abundance,
             reciprocal_overlap_stitch: balanced || args.v2_reciprocal_overlap_stitch,
-            overlap_stitch_min_overlap: args.v2_overlap_stitch_min_overlap,
+            overlap_stitch_min_overlap: args.v2_overlap_stitch_min_overlap.unwrap_or(100),
             overlap_stitch_max_overlap: args.v2_overlap_stitch_max_overlap,
             overlap_stitch_min_novel: args.v2_overlap_stitch_min_novel,
             spectral_correction: args.v2_spectral_correction || !args.v2_no_spectral_correction,
@@ -4803,7 +4804,10 @@ fn run_v2(args: &AssembleArgs) -> Result<()> {
             protect_fragment_supported_weak_tips: args.v2_protect_fragment_supported_weak_tips,
             weak_tip_audit: args.v2_weak_tip_support_audit.clone(),
         },
-        args.v2_threshold_audit.as_deref(),
+        mintx_v2::RunOptions {
+            threshold_audit: args.v2_threshold_audit.as_deref(),
+            paired_bridges: balanced && args.v2_overlap_stitch_min_overlap.is_none(),
+        },
     )?;
     eprintln!(
         "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
@@ -51371,7 +51375,7 @@ mod tests {
             v2_fragment_competitive_prune: false,
             v2_fragment_prune_min_abundance: 1e-10,
             v2_reciprocal_overlap_stitch: false,
-            v2_overlap_stitch_min_overlap: 100,
+            v2_overlap_stitch_min_overlap: None,
             v2_overlap_stitch_max_overlap: 1000,
             v2_overlap_stitch_min_novel: 100,
             v2_spectral_correction: false,
@@ -51846,7 +51850,7 @@ mod tests {
             v2_fragment_competitive_prune: false,
             v2_fragment_prune_min_abundance: 1e-10,
             v2_reciprocal_overlap_stitch: false,
-            v2_overlap_stitch_min_overlap: 100,
+            v2_overlap_stitch_min_overlap: None,
             v2_overlap_stitch_max_overlap: 1000,
             v2_overlap_stitch_min_novel: 100,
             v2_spectral_correction: false,
@@ -52335,7 +52339,7 @@ mod tests {
             v2_fragment_competitive_prune: false,
             v2_fragment_prune_min_abundance: 1e-10,
             v2_reciprocal_overlap_stitch: false,
-            v2_overlap_stitch_min_overlap: 100,
+            v2_overlap_stitch_min_overlap: None,
             v2_overlap_stitch_max_overlap: 1000,
             v2_overlap_stitch_min_novel: 100,
             v2_spectral_correction: false,

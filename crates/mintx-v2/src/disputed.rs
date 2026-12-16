@@ -1,8 +1,9 @@
-//! Check the single conflicting terminal base against distinct input pairs.
+//! Validate terminal disagreements and short exact overlaps in a single pair scan.
 //! Only candidate sites that survived reciprocal competition reach this pass.
 use super::{
     collect_observations_bounded, hash_terminal_bits, read_paired_terminal_records, Config,
 };
+use crate::paired_bridge;
 use anyhow::Result;
 use mintx_kmer::{
     canonical_bits, encode_kmer, for_each_canonical_kmer, reverse_complement_sequence,
@@ -57,8 +58,18 @@ impl Evidence {
     }
 }
 
+enum Marker<'a> {
+    Disputed(Site<'a>),
+    Flank(paired_bridge::Anchor),
+}
+
+enum Observation {
+    Base(usize, Vote),
+    Bridge(usize, [usize; 2]),
+}
+
 struct Index<'a> {
-    sites: HashMap<u128, Option<Site<'a>>>,
+    sites: HashMap<u128, Option<Marker<'a>>>,
     present: Vec<u64>,
     k: usize,
 }
@@ -68,7 +79,7 @@ impl<'a> Index<'a> {
         Self {
             k,
             sites: HashMap::new(),
-            present: vec![0; 1024],
+            present: Vec::new(),
         }
     }
 
@@ -80,8 +91,7 @@ impl<'a> Index<'a> {
         if marker == mintx_kmer::reverse_complement_bits(marker, self.k) {
             return;
         }
-        let h = hash_terminal_bits(key.bits);
-        self.present[(h >> 6) & 1023] |= 1 << (h & 63);
+
         let tail = &right[n..n + self.k];
         let site = Site {
             index,
@@ -93,19 +103,55 @@ impl<'a> Index<'a> {
         self.sites
             .entry(key.bits)
             .and_modify(|s| *s = None)
-            .or_insert(Some(site));
+            .or_insert(Some(Marker::Disputed(site)));
     }
 
-    fn observe(&self, pair: [&[u8]; 2]) -> Vec<(usize, Vote)> {
+    fn add_bridges(&mut self, seqs: &[&[u8]], bridges: &[(usize, usize, usize)], config: &Config) {
+        paired_bridge::anchors(
+            seqs,
+            bridges,
+            self.k,
+            config.max_pair_fragment_bases,
+            |key, anchor| {
+                // A shared marker cannot identify a novel flank. Preserve
+                // existing disputed sites and their evidence unmodified.
+                self.sites
+                    .entry(key)
+                    .and_modify(|s| {
+                        if matches!(s, Some(Marker::Flank(_))) {
+                            *s = None;
+                        }
+                    })
+                    .or_insert(Some(Marker::Flank(anchor)));
+            },
+        );
+    }
+
+    fn prepare_filter(&mut self) {
+        self.present = vec![0; self.sites.len().next_power_of_two().max(1024)];
+        let mask = self.present.len() - 1;
+        for &key in self.sites.keys() {
+            let h = hash_terminal_bits(key);
+            self.present[(h >> 6) & mask] |= 1 << (h & 63);
+        }
+    }
+
+    fn observe(&self, pair: [&[u8]; 2], min_hits: usize) -> Vec<Observation> {
+        let mut placement = paired_bridge::Pair::default();
         let mut votes = Vec::new();
         for (mate, seq) in pair.into_iter().enumerate() {
             for_each_canonical_kmer(seq, self.k, |p, key| {
                 let h = hash_terminal_bits(key.bits);
-                if self.present[(h >> 6) & 1023] & (1 << (h & 63)) == 0 {
+                if self.present[(h >> 6) & (self.present.len() - 1)] & (1 << (h & 63)) == 0 {
                     return;
                 }
-                let Some(Some(site)) = self.sites.get(&key.bits) else {
-                    return;
+                let site = match self.sites.get(&key.bits) {
+                    Some(Some(Marker::Disputed(site))) => site,
+                    Some(Some(Marker::Flank(marker))) => {
+                        placement.observe(mate, p, key, *marker);
+                        return;
+                    }
+                    _ => return,
                 };
                 let reverse = key.forward != site.forward;
                 let (base, expected, span) = if reverse {
@@ -129,56 +175,87 @@ impl<'a> Index<'a> {
                 } else {
                     return;
                 };
-                if let Some((_, existing)) = votes.iter_mut().find(|(i, _)| *i == site.index) {
+                if let Some(existing) = votes.iter_mut().find_map(|v| match v {
+                    Observation::Base(i, x) if *i == site.index => Some(x),
+                    _ => None,
+                }) {
                     if *existing != vote {
                         *existing = Vote::Ambiguous;
                     }
                 } else {
-                    votes.push((site.index, vote));
+                    votes.push(Observation::Base(site.index, vote));
                 }
             });
+        }
+        if let Some((id, reach)) = placement.placement(min_hits) {
+            votes.push(Observation::Bridge(id, reach));
         }
         votes
     }
 }
 
+#[derive(Default)]
+pub(super) struct Supported {
+    pub disputed: Vec<(usize, usize, usize)>,
+    pub bridges: Vec<(usize, usize, usize)>,
+}
+
 pub(super) fn supported(
     seqs: &[&[u8]],
     mut joins: Vec<(usize, usize, usize)>,
+    mut bridges: Vec<(usize, usize, usize)>,
     config: &Config,
-) -> Result<Vec<(usize, usize, usize)>> {
+) -> Result<Supported> {
     let Some(right) = &config.right else {
-        return Ok(Vec::new());
+        return Ok(Supported::default());
     };
     if config.paired_terminal_extension_rounds == 0
         || !config.fragment_competitive_prune
         || config.discovery_min_pair_support == 0
     {
-        return Ok(Vec::new());
+        return Ok(Supported::default());
     }
     joins.retain(|&(_, j, n)| n >= config.k && seqs[j].len() - n >= config.k);
-    if joins.is_empty() {
-        return Ok(joins);
+    if joins.is_empty() && bridges.is_empty() {
+        return Ok(Supported::default());
     }
     let mut index = Index::new(config.k);
     for (id, &(_, j, n)) in joins.iter().enumerate() {
         index.add(id, seqs[j], n);
     }
+    index.add_bridges(seqs, &bridges, config);
+    index.prepare_filter();
+    let mut support: Vec<_> = (0..bridges.len())
+        .map(|_| paired_bridge::Support::default())
+        .collect();
     if index.sites.values().all(Option::is_none) {
-        return Ok(Vec::new());
+        return Ok(Supported::default());
     }
     let mut evidence: Vec<_> = (0..joins.len()).map(|_| Evidence::default()).collect();
     collect_observations_bounded(
         config.threads,
         |sink| read_paired_terminal_records(&config.left, right, |a, b| sink((a.seq, b.seq))),
         |(a, b): &(Vec<u8>, Vec<u8>)| a.len().saturating_add(b.len()),
-        |(a, b)| index.observe([&a, &b]),
+        |(a, b)| index.observe([&a, &b], config.paired_terminal_extension_min_mate_kmers),
         std::mem::size_of_val,
-        |(id, vote)| evidence[id].add(vote),
+        |observation| match observation {
+            Observation::Base(id, vote) => evidence[id].add(vote),
+            Observation::Bridge(id, reach) => {
+                support[id].add(reach, bridges[id].2, config.max_pair_fragment_bases)
+            }
+        },
     )?;
     let mut evidence = evidence.into_iter();
     joins.retain(|_| evidence.next().unwrap().accepts(config));
-    Ok(joins)
+    let mut support = support.into_iter();
+    let min = config
+        .discovery_min_pair_support
+        .max(config.terminal_extension_min_support);
+    bridges.retain(|_| support.next().unwrap().accepts(min));
+    Ok(Supported {
+        disputed: joins,
+        bridges,
+    })
 }
 
 #[cfg(test)]
@@ -191,6 +268,7 @@ mod tests {
         let mut index = Index::new(5);
         let target = b"CTAGCGTTAC";
         index.add(0, target, 5);
+        index.prepare_filter();
         let reverse = reverse_complement_sequence(target);
         for (reads, expected) in [
             ([&target[..], &[][..]], Vote::Spans(0, false, 0)),
@@ -200,13 +278,13 @@ mod tests {
             ([&target[..], b"CTAGCA"], Vote::Ambiguous),
             ([&target[..], &target[..]], Vote::Ambiguous),
         ] {
-            let hits = index.observe(reads);
+            let hits = index.observe(reads, 2);
             assert_eq!(hits.len(), 1);
-            assert!(hits[0] == (0, expected));
+            assert!(matches!(hits[0],Observation::Base(0,v) if v==expected));
         }
-        assert!(index.observe([b"CTAGCN", b"CTAGC"]).is_empty());
+        assert!(index.observe([b"CTAGCN", b"CTAGC"], 2).is_empty());
         index.add(1, target, 5);
-        assert!(index.observe([target, b""]).is_empty());
+        assert!(index.observe([target, b""], 2).is_empty());
     }
 
     #[test]
@@ -246,9 +324,15 @@ mod tests {
         config.right = Some(Default::default());
         let seqs: &[&[u8]] = &[b"ACGTACGT", b"TTNGATGC", b"ATCCAAGA"];
         let invalid = vec![(0, 0, 4), (0, 1, 4)];
-        assert!(supported(seqs, invalid, &config).unwrap().is_empty());
+        assert!(supported(seqs, invalid, vec![], &config)
+            .unwrap()
+            .disputed
+            .is_empty());
         let repeated = vec![(0, 2, 4), (1, 2, 4)];
-        assert!(supported(seqs, repeated, &config).unwrap().is_empty());
-        assert!(supported(seqs, vec![(0, 2, 4)], &config).is_err());
+        assert!(supported(seqs, repeated, vec![], &config)
+            .unwrap()
+            .disputed
+            .is_empty());
+        assert!(supported(seqs, vec![(0, 2, 4)], vec![], &config).is_err());
     }
 }

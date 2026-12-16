@@ -67,6 +67,7 @@ pub(super) struct AlternateEnd {
 
 #[derive(Default)]
 pub(super) struct Matches {
+    pub blocked: Vec<bool>,
     pub exact: Vec<(usize, usize, usize)>,
     pub disputed: Vec<(usize, usize, usize)>,
 }
@@ -201,7 +202,14 @@ pub(super) fn joins(
             (i < (j ^ 1) && outgoing[j ^ 1] == Some((i ^ 1, n))).then_some((i, j, n))
         })
         .collect();
-    Matches { exact, disputed }
+    for (busy, choices) in occupied.iter_mut().zip(alternatives) {
+        *busy |= choices != 0;
+    }
+    Matches {
+        exact,
+        disputed,
+        blocked: occupied,
+    }
 }
 
 #[cfg(test)]

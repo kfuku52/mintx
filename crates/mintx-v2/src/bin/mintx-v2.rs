@@ -223,8 +223,10 @@ struct Args {
     /// Join reciprocal-unique overlaps, allowing read-supported terminal corrections in paired mode.
     #[arg(long)]
     reciprocal_overlap_stitch: bool,
-    #[arg(long, default_value_t = 100)]
-    overlap_stitch_min_overlap: usize,
+    /// Minimum exact overlap (default 100). Setting this explicitly also
+    /// disables shorter pair-supported bridges in the balanced profile.
+    #[arg(long)]
+    overlap_stitch_min_overlap: Option<usize>,
     #[arg(long, default_value_t = 1000)]
     overlap_stitch_max_overlap: usize,
     #[arg(long, default_value_t = 100)]
@@ -294,7 +296,7 @@ fn main() -> Result<()> {
             &args.long_reads,
         )
     });
-    let stats = mintx_v2::run_with_threshold_diagnostics(
+    let stats = mintx_v2::run_with_options(
         mintx_v2::Config {
             left: args.left,
             right: args.right,
@@ -361,7 +363,7 @@ fn main() -> Result<()> {
             fragment_competitive_prune: balanced || args.fragment_competitive_prune,
             fragment_prune_min_abundance: args.fragment_prune_min_abundance,
             reciprocal_overlap_stitch: balanced || args.reciprocal_overlap_stitch,
-            overlap_stitch_min_overlap: args.overlap_stitch_min_overlap,
+            overlap_stitch_min_overlap: args.overlap_stitch_min_overlap.unwrap_or(100),
             overlap_stitch_max_overlap: args.overlap_stitch_max_overlap,
             overlap_stitch_min_novel: args.overlap_stitch_min_novel,
             spectral_correction: args.spectral_correction || !args.no_spectral_correction,
@@ -434,7 +436,10 @@ fn main() -> Result<()> {
             protect_fragment_supported_weak_tips: args.protect_fragment_supported_weak_tips,
             weak_tip_audit: args.weak_tip_support_audit,
         },
-        args.threshold_audit.as_deref(),
+        mintx_v2::RunOptions {
+            threshold_audit: args.threshold_audit.as_deref(),
+            paired_bridges: balanced && args.overlap_stitch_min_overlap.is_none(),
+        },
     )?;
     eprintln!(
         "MinTx v2: {} records, {} retained k-mers, {} unitigs, {} transcripts, {:.3}s",
