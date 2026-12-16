@@ -602,6 +602,23 @@ exit. Both competing connections must meet the pair floor and at least
 one must beat the candidate's combined support. A mate link between A
 and B or from X to either side of the path vetoes this exclusion.
 
+When ambiguous pair links are recorded, the [weak crossover
+check](weak_crossovers_2026-12-17.md) also considers paths with at least
+two non-dominant transitions, even if both transitions have support.
+For A-X-B, X must have one entry and one exit, span at most 2k + 1
+bases, and leave at least 4k graph bases on each side. Both edges must
+occur exactly once in the same single evidence class, with one or two
+pairs and no independent single-read or long-read support. A mate link
+across either edge, even an ambiguous link, protects the path.
+
+A must have exactly one other exit D and B exactly one other entry E.
+Each alternative needs at least eight pairs and must meet both discovery
+thresholds. Skip shared arms, alternatives already on the path and
+adjacent bubbles where A and E share a start or D and B share an end.
+Only exclude a path if graph traversal proves D cannot reach E. If
+the forward search exceeds 64 states, try the reverse strand from E.
+If neither search resolves connectivity, keep the path.
+
 These final checks only change the primary FASTA. All original candidates
 remain available in the all-tier FASTA, and the confidence table, tier
 files and graph are unchanged.
