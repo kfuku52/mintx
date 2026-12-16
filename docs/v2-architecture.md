@@ -87,7 +87,9 @@ The canonical scanner and substitution correction share a rolling scan
 of both strands. A byte lookup encodes bases. An invalid byte resets
 both words and the consecutive-base count. The scan selects `u64` for
 k ≤ 32 and `u128` for larger valid k, once per sequence. It still emits
-`u128` keys and keeps the forward strand on ties.
+`u128` keys and keeps the forward strand on ties. The
+[rolling scan evaluation](rolling_scan_2026-12-17.md) compares runtime
+and output hashes with the previous implementation.
 
 The balanced command-line profile uses 256 exact hash buckets for regular
 inputs totaling at least 64 MiB when the Unix soft open-file limit is at least
