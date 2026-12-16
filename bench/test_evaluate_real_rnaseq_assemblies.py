@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import csv
 import json
 import os
@@ -17,6 +18,47 @@ from bench import evaluate_real_rnaseq_assemblies as evaluate
 
 
 class RealRnaseqEvaluationTests(unittest.TestCase):
+    def test_exact_containment_matches_direct_substring_search(self) -> None:
+        rng = random.Random(318)
+        prefix = "A" * 24
+        families = [
+            [],
+            [""],
+            ["", "N", "ACGTN", "ACGTN"],
+            ["AA", "AA", "TT", "CC"],
+            [prefix, prefix + "T", prefix + "G", "C" + prefix * 3 + "T"],
+        ]
+        for _ in range(30):
+            parents = ["".join(rng.choices("ACGTN", k=120)) for _ in range(8)]
+            fragments = []
+            for parent in parents:
+                start = rng.randrange(40)
+                child = parent[start : start + 72]
+                fragments.extend([child, child[-24:], child[8:48], child[:24] + "A" * 24])
+            family = parents + fragments + parents[:2]
+            rng.shuffle(family)
+            families.append(family)
+        for records in families:
+            counts = collections.Counter(records)
+            expected = {
+                seq for seq in counts
+                if any(len(seq) < len(other) and seq in other for other in counts)
+            }
+            self.assertEqual(evaluate.exact_contained_sequences(counts), expected)
+
+    def test_contained_copies_are_counted_separately_from_exact_duplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            fasta = Path(root) / "assembly.fa"
+            parent = "G" + "AC" * 30
+            child = parent[-24:]
+            records = [child, parent, child, parent, "T" * 24]
+            fasta.write_text("".join(f">{i}\n{seq}\n" for i, seq in enumerate(records)))
+            stats = evaluate.fasta_stats(fasta)
+            self.assertEqual(stats["exact_contained_sequences"], "2")
+            self.assertEqual(stats["exact_duplicate_sequences"], "2")
+            self.assertEqual(stats["nonredundant_sequences"], "2")
+            self.assertEqual(stats["redundant_sequence_fraction"], "0.60000000")
+
     @staticmethod
     def manifest_inputs(root: Path) -> argparse.Namespace:
         inputs = {}

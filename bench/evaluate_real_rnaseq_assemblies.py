@@ -374,28 +374,23 @@ def fasta_stats(path: Path) -> dict[str, str]:
 
 
 def exact_contained_sequences(counts: collections.Counter[str]) -> set[str]:
-    sequences = sorted(counts, key=lambda seq: (-len(seq), seq))
+    sequences = sorted(counts, key=len, reverse=True)
     if not sequences:
         return set()
-    seed_len = min(24, min(map(len, sequences)))
-    longer: list[str] = []
-    seed_index: dict[str, list[int]] = collections.defaultdict(list)
+    seed_len = min(24, len(sequences[-1]))
+    # Only prefixes of actual queries will ever be looked up. Index each
+    # possible container once per matching prefix, even in repetitive regions.
+    containers: dict[str, list[str]] = {seq[:seed_len]: [] for seq in sequences}
     contained: set[str] = set()
     for sequence in sequences:
-        if len(sequence) >= seed_len:
-            candidates = seed_index.get(sequence[:seed_len], ())
-            if any(sequence in longer[index] for index in candidates):
-                contained.add(sequence)
-        elif any(sequence in item for item in longer):
+        if any(sequence in other for other in containers[sequence[:seed_len]]):
             contained.add(sequence)
-        index = len(longer)
-        longer.append(sequence)
-        seen: set[str] = set()
-        for offset in range(max(1, len(sequence) - seed_len + 1)):
-            seed = sequence[offset : offset + seed_len]
-            if seed not in seen:
-                seed_index[seed].append(index)
-                seen.add(seed)
+            # Its container also contains every substring of this sequence.
+            continue
+        for offset in range(len(sequence) - seed_len + 1):
+            bucket = containers.get(sequence[offset : offset + seed_len])
+            if bucket is not None and (not bucket or bucket[-1] is not sequence):
+                bucket.append(sequence)
     return contained
 
 
