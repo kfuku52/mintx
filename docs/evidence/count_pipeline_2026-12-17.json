@@ -1,0 +1,519 @@
+{
+  "environment": {
+    "hardware": "Apple M2 Max 12-core, 64 GiB",
+    "os": "macOS 27.0.1 arm64",
+    "rust": "1.94.0",
+    "build": "cargo build --release --locked",
+    "evaluation_schema": 4,
+    "threads": 8,
+    "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 8 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --work-dir tmp --v2-tier-prefix tier --component-confidence confidence.tsv --gfa graph.gfa",
+    "dates_jst": [
+      "2026-12-17"
+    ],
+    "evaluation_command_profile": "TAIR10, Ensembl Plants 63, minimap2 2.30, Bowtie 2, Salmon TPM >= 1",
+    "comparison": "Serial assemblies, fresh output directory for each run, one warm-up per arm excluded, three measured trials per arm. Time and memory recorded for fixed1m and third only. Other panels for equivalence only.",
+    "measurement": "Monotonic wall time, wait4 user plus system CPU time and peak RSS (macOS bytes divided by 1048576), internal report timers in ms, and 1-minute load average before each run. Medians of measured trials."
+  },
+  "commits": {
+    "fastflank": "7cad8c9ea8a4ff82714ae8f1df2c666fb102894f",
+    "streamcount": "d68b84c24f2dc5952f345aff55d19a5dd0bc1398"
+  },
+  "binary_sha256": {
+    "fastflank": "04cbfd98ca319f1a264e4a0e74dc657faa9abe391c7194a44f9e604ff215b618",
+    "streamcount": "70c01695e25deb1cc5ae4dec5703b093b0ecb32495e1d00313c0819d82d9c30c"
+  },
+  "quality_source": "paired_bridges_2026-12-17.json",
+  "panels": {
+    "holdout": {
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "salmon_quant_sha256": "4448beb2b93531d9fb54c850fb1a737c0b248ba5812fcf9053ddcb2400aa5875",
+      "evaluation_signature": "ef84cd541efe99b8b014401e6a9222818b8754511cef4c8166f71682606e5957",
+      "identical_output_sha256": {
+        "tier.path-validated.fa": "a5cf26a0edc8731d97b713d68132d4368674a0d22b5f9caa3d8aee4422e88155",
+        "tier.high.fa": "5fd2a32e9fe367f942fb7b79f0bfcd1a01c26060babda5ab8b585b386a198c2c",
+        "tier.fragment.fa": "f9a746f6951fbdf862ea5ff5974ab48b2e43b6077b0adbab0ca27b44187a7045",
+        "confidence.tsv": "94e7a11f6f3260ff87ae76cbf98f3fb628a4ee1c64b8719130f2d2f61947c7ae",
+        "tier.all.fa": "7384c56f8e6ac9f2caeadf1e6a194cfe9fbd806883d0b5e893dbe6f771931af7",
+        "graph.gfa": "f0cc9ffd8162edfcfdee897a0e6a61cf015caa155997acb0f7e0ac67a2ee07a1",
+        "tier.discovery.fa": "5746c44563f346a830b68bf70cda24a8066c35772cb25f5ec8acad23089f1d32",
+        "transcripts.fa": "d6f607572a1df2df32f50523ca148d9a833b824ae65cac4169c648ae3897ae04"
+      },
+      "identical_non_timing_report_fields": 179,
+      "count_inputs": {
+        "buckets": 256,
+        "input_records": 1000000,
+        "corrected_reads": 111511
+      },
+      "quality_from_identical_fasta": {
+        "remap_pairs": 500000,
+        "expressed_bidirectional_90_recovered": 485,
+        "reference_bidirectional_90_recovered": 727,
+        "chimera_candidate_sequences": 2025,
+        "remap_proper_pair_rate": 0.846264,
+        "expressed_junctions_recovered": 48214
+      },
+      "comparison": "One new assembly verified against the previous fastflank assembly. Excluded from timing."
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "salmon_quant_sha256": "934b7b06cc06597b6be6cb2e8e0e72d22be806721c562cc6d086454150c6ee7b",
+      "evaluation_signature": "bb895c27df142b27cec8afdacbc37ac055e0930577bf5e68e7a6e1382cd082b6",
+      "identical_output_sha256": {
+        "tier.path-validated.fa": "83527c4db90bbe7fab6063baf089d972ff818870f0bbea71b5b074681fa03ddf",
+        "tier.high.fa": "741d58be1a810a47eab768ee1a31a94bd70437bf2d841ce670cd1491f2d84b23",
+        "tier.fragment.fa": "4ec46637a7d33cf50b823a1ec82a528a23a84fb1e97ba3433a5a73e44169b881",
+        "confidence.tsv": "33a678e77d0809dbc5156672ae605c12aa8b61a8d3f1abb87b9a85af408d824f",
+        "tier.all.fa": "89cd57a1882b0b3ea41abe2643d3cee6bddcf2dfd03922453b41df581aa02869",
+        "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+        "tier.discovery.fa": "af95af0eb5c4008c6fecf9c0112de42e095270e5dda300473ae612baa37dde6e",
+        "transcripts.fa": "0938b5832d96b3c81343e72c16798e89ebb2016e2d00efdaadcec03774e311a7"
+      },
+      "identical_non_timing_report_fields": 179,
+      "count_inputs": {
+        "buckets": 256,
+        "input_records": 6000000,
+        "corrected_reads": 400874
+      },
+      "quality_from_identical_fasta": {
+        "remap_pairs": 3000000,
+        "expressed_bidirectional_90_recovered": 1499,
+        "reference_bidirectional_90_recovered": 1782,
+        "chimera_candidate_sequences": 102,
+        "remap_proper_pair_rate": 0.79847833,
+        "expressed_junctions_recovered": 53004
+      },
+      "comparison": "One new assembly verified against the previous fastflank assembly. Excluded from timing."
+    },
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "salmon_quant_sha256": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764",
+      "evaluation_signature": "c5b49a03500cb4f79fd3c8f2156d9ba12801041f756b4dd28a349eabb4dcd091",
+      "identical_output_sha256": {
+        "tier.path-validated.fa": "0b2ab4ba9fc387ae596d8d01ec0c010e74065708e5ddf1511060ad152d9745cc",
+        "tier.high.fa": "9838727e4f9b3db9c5073eb1945df488224702d48755a5faf6ba8eca6636c2b3",
+        "tier.fragment.fa": "9092a79fcf255697d51715ce9018308defd665a80754b229fc30e246cdc05e6b",
+        "confidence.tsv": "704f661bd0e6cebfe68aa6a563687a1377d36dd021975e911a4be3d640d9ce51",
+        "tier.all.fa": "bc7983ee1e6d8d20198706c87c8d62af6168370a020ced0ba7b4c9ecd9850795",
+        "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+        "tier.discovery.fa": "bf771cb8c58cc08d54d066043a911b6806223e28324eac9a5b3da914a158c391",
+        "transcripts.fa": "0daefbc9c7894cf7db8030ca1a7d4c585b41820f640f1427ba1f1b19050875bc"
+      },
+      "identical_non_timing_report_fields": 179,
+      "count_inputs": {
+        "buckets": 256,
+        "input_records": 2000000,
+        "corrected_reads": 158171
+      },
+      "quality_from_identical_fasta": {
+        "remap_pairs": 1000000,
+        "expressed_bidirectional_90_recovered": 474,
+        "reference_bidirectional_90_recovered": 597,
+        "chimera_candidate_sequences": 65,
+        "remap_proper_pair_rate": 0.820447,
+        "expressed_junctions_recovered": 34164
+      },
+      "benchmark": {
+        "order": [
+          "fastflank",
+          "streamcount",
+          "streamcount",
+          "fastflank",
+          "fastflank",
+          "streamcount"
+        ],
+        "arms": {
+          "fastflank": {
+            "warmup": {
+              "wall_s": 43.432,
+              "cpu_s": 166.1744,
+              "peak_mib": 1442.125,
+              "count_ms": 13896,
+              "count_initial_ingest_ms": 4388,
+              "count_initial_finish_ms": 1496,
+              "count_low_correction_ingest_ms": 3059,
+              "count_low_correction_finish_ms": 832,
+              "count_primary_correction_ingest_ms": 2857,
+              "count_primary_correction_finish_ms": 882,
+              "count_other_ms": 382,
+              "load_1m": 6.499
+            },
+            "repetitions": [
+              {
+                "wall_s": 44.6945,
+                "cpu_s": 168.597,
+                "peak_mib": 1418.656,
+                "count_ms": 14050,
+                "count_initial_ingest_ms": 4369,
+                "count_initial_finish_ms": 1561,
+                "count_low_correction_ingest_ms": 3067,
+                "count_low_correction_finish_ms": 902,
+                "count_primary_correction_ingest_ms": 2850,
+                "count_primary_correction_finish_ms": 915,
+                "count_other_ms": 386,
+                "load_1m": 7.322
+              },
+              {
+                "wall_s": 44.4205,
+                "cpu_s": 167.4261,
+                "peak_mib": 1386.656,
+                "count_ms": 14390,
+                "count_initial_ingest_ms": 4394,
+                "count_initial_finish_ms": 1638,
+                "count_low_correction_ingest_ms": 3228,
+                "count_low_correction_finish_ms": 913,
+                "count_primary_correction_ingest_ms": 2890,
+                "count_primary_correction_finish_ms": 924,
+                "count_other_ms": 403,
+                "load_1m": 8.739
+              },
+              {
+                "wall_s": 42.9529,
+                "cpu_s": 164.5983,
+                "peak_mib": 1395.484,
+                "count_ms": 13728,
+                "count_initial_ingest_ms": 4288,
+                "count_initial_finish_ms": 1614,
+                "count_low_correction_ingest_ms": 2933,
+                "count_low_correction_finish_ms": 882,
+                "count_primary_correction_ingest_ms": 2792,
+                "count_primary_correction_finish_ms": 847,
+                "count_other_ms": 372,
+                "load_1m": 8.25
+              }
+            ],
+            "median": {
+              "wall_s": 44.4205,
+              "cpu_s": 167.4261,
+              "peak_mib": 1395.484,
+              "count_ms": 14050,
+              "count_initial_ingest_ms": 4369,
+              "count_initial_finish_ms": 1614,
+              "count_low_correction_ingest_ms": 3067,
+              "count_low_correction_finish_ms": 902,
+              "count_primary_correction_ingest_ms": 2850,
+              "count_primary_correction_finish_ms": 915,
+              "count_other_ms": 386,
+              "load_1m": 8.25
+            }
+          },
+          "streamcount": {
+            "warmup": {
+              "wall_s": 40.0905,
+              "cpu_s": 158.4238,
+              "peak_mib": 1458.406,
+              "count_ms": 10194,
+              "count_initial_ingest_ms": 2162,
+              "count_initial_finish_ms": 1475,
+              "count_low_correction_ingest_ms": 2306,
+              "count_low_correction_finish_ms": 873,
+              "count_primary_correction_ingest_ms": 2154,
+              "count_primary_correction_finish_ms": 853,
+              "count_other_ms": 371,
+              "load_1m": 5.528
+            },
+            "repetitions": [
+              {
+                "wall_s": 40.5112,
+                "cpu_s": 159.0778,
+                "peak_mib": 1459.656,
+                "count_ms": 10395,
+                "count_initial_ingest_ms": 2197,
+                "count_initial_finish_ms": 1515,
+                "count_low_correction_ingest_ms": 2320,
+                "count_low_correction_finish_ms": 871,
+                "count_primary_correction_ingest_ms": 2170,
+                "count_primary_correction_finish_ms": 934,
+                "count_other_ms": 388,
+                "load_1m": 7.321
+              },
+              {
+                "wall_s": 40.2275,
+                "cpu_s": 158.7671,
+                "peak_mib": 1255.281,
+                "count_ms": 10275,
+                "count_initial_ingest_ms": 2176,
+                "count_initial_finish_ms": 1556,
+                "count_low_correction_ingest_ms": 2263,
+                "count_low_correction_finish_ms": 861,
+                "count_primary_correction_ingest_ms": 2142,
+                "count_primary_correction_finish_ms": 908,
+                "count_other_ms": 369,
+                "load_1m": 7.674
+              },
+              {
+                "wall_s": 39.7479,
+                "cpu_s": 157.5986,
+                "peak_mib": 1281.797,
+                "count_ms": 10782,
+                "count_initial_ingest_ms": 2175,
+                "count_initial_finish_ms": 1769,
+                "count_low_correction_ingest_ms": 2314,
+                "count_low_correction_finish_ms": 1052,
+                "count_primary_correction_ingest_ms": 2267,
+                "count_primary_correction_finish_ms": 823,
+                "count_other_ms": 382,
+                "load_1m": 7.379
+              }
+            ],
+            "median": {
+              "wall_s": 40.2275,
+              "cpu_s": 158.7671,
+              "peak_mib": 1281.797,
+              "count_ms": 10395,
+              "count_initial_ingest_ms": 2176,
+              "count_initial_finish_ms": 1556,
+              "count_low_correction_ingest_ms": 2314,
+              "count_low_correction_finish_ms": 871,
+              "count_primary_correction_ingest_ms": 2170,
+              "count_primary_correction_finish_ms": 908,
+              "count_other_ms": 382,
+              "load_1m": 7.379
+            }
+          }
+        }
+      }
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "salmon_quant_sha256": "b0bf8959ace8fbc8b07a4ec02b79190923de12878b8db1d91518a9ef8b9bb9ab",
+      "evaluation_signature": "fdc096ff4c015c743af08daeb5d116c241fe171e40624d323b9b7eea2eb62e8b",
+      "identical_output_sha256": {
+        "tier.path-validated.fa": "c68c3b2fc78d07b51e944e69af8788805b51e13d6c385a0859ab2566abd8ae3d",
+        "tier.high.fa": "79a40fc75d0eca370cd8559735a03c661eba480fe404a25a5278a5a278f6de80",
+        "tier.fragment.fa": "036935801b0a78fc21556ad37aa415f8823594a5837aea2f3f22ddb40d78a8f0",
+        "confidence.tsv": "18b1dcf325b95d46c2ee2a74c15cd267f7dec699010d3f9a4fccb924e9bbb13b",
+        "tier.all.fa": "9cf25e62d3da786cb77d094f3bf55e182beb33aa58de61d2d76f975d22a47d67",
+        "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+        "tier.discovery.fa": "309f9d0a13362eabf7c10cb4b5d7b3ad4e9439dd4a9454f1420b2393c910c99f",
+        "transcripts.fa": "ed61ecf40ddeda4edfdbdef60b2b99ca9727ef76ace8cf5513f6a3569157386f"
+      },
+      "identical_non_timing_report_fields": 179,
+      "count_inputs": {
+        "buckets": 256,
+        "input_records": 1000000,
+        "corrected_reads": 94794
+      },
+      "quality_from_identical_fasta": {
+        "remap_pairs": 500000,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 429,
+        "remap_proper_pair_rate": 0.841928,
+        "expressed_junctions_recovered": 41429
+      },
+      "benchmark": {
+        "order": [
+          "fastflank",
+          "streamcount",
+          "streamcount",
+          "fastflank",
+          "fastflank",
+          "streamcount"
+        ],
+        "arms": {
+          "fastflank": {
+            "warmup": {
+              "wall_s": 34.471,
+              "cpu_s": 125.5731,
+              "peak_mib": 1199.891,
+              "count_ms": 11595,
+              "count_initial_ingest_ms": 3402,
+              "count_initial_finish_ms": 1430,
+              "count_low_correction_ingest_ms": 2427,
+              "count_low_correction_finish_ms": 785,
+              "count_primary_correction_ingest_ms": 2311,
+              "count_primary_correction_finish_ms": 818,
+              "count_other_ms": 422,
+              "load_1m": 5.59
+            },
+            "repetitions": [
+              {
+                "wall_s": 34.669,
+                "cpu_s": 127.2978,
+                "peak_mib": 1407.953,
+                "count_ms": 11718,
+                "count_initial_ingest_ms": 3339,
+                "count_initial_finish_ms": 1503,
+                "count_low_correction_ingest_ms": 2467,
+                "count_low_correction_finish_ms": 788,
+                "count_primary_correction_ingest_ms": 2391,
+                "count_primary_correction_finish_ms": 795,
+                "count_other_ms": 435,
+                "load_1m": 9.02
+              },
+              {
+                "wall_s": 36.0144,
+                "cpu_s": 128.0198,
+                "peak_mib": 1388.281,
+                "count_ms": 11758,
+                "count_initial_ingest_ms": 3479,
+                "count_initial_finish_ms": 1516,
+                "count_low_correction_ingest_ms": 2320,
+                "count_low_correction_finish_ms": 828,
+                "count_primary_correction_ingest_ms": 2296,
+                "count_primary_correction_finish_ms": 880,
+                "count_other_ms": 439,
+                "load_1m": 9.523
+              },
+              {
+                "wall_s": 35.9248,
+                "cpu_s": 127.5077,
+                "peak_mib": 1399.172,
+                "count_ms": 12125,
+                "count_initial_ingest_ms": 3492,
+                "count_initial_finish_ms": 1682,
+                "count_low_correction_ingest_ms": 2483,
+                "count_low_correction_finish_ms": 788,
+                "count_primary_correction_ingest_ms": 2275,
+                "count_primary_correction_finish_ms": 955,
+                "count_other_ms": 450,
+                "load_1m": 8.987
+              }
+            ],
+            "median": {
+              "wall_s": 35.9248,
+              "cpu_s": 127.5077,
+              "peak_mib": 1399.172,
+              "count_ms": 11758,
+              "count_initial_ingest_ms": 3479,
+              "count_initial_finish_ms": 1516,
+              "count_low_correction_ingest_ms": 2467,
+              "count_low_correction_finish_ms": 788,
+              "count_primary_correction_ingest_ms": 2296,
+              "count_primary_correction_finish_ms": 880,
+              "count_other_ms": 439,
+              "load_1m": 9.02
+            }
+          },
+          "streamcount": {
+            "warmup": {
+              "wall_s": 32.345,
+              "cpu_s": 120.0626,
+              "peak_mib": 1581.438,
+              "count_ms": 9094,
+              "count_initial_ingest_ms": 1662,
+              "count_initial_finish_ms": 1512,
+              "count_low_correction_ingest_ms": 1879,
+              "count_low_correction_finish_ms": 780,
+              "count_primary_correction_ingest_ms": 1797,
+              "count_primary_correction_finish_ms": 1049,
+              "count_other_ms": 415,
+              "load_1m": 7.0
+            },
+            "repetitions": [
+              {
+                "wall_s": 32.3735,
+                "cpu_s": 119.7107,
+                "peak_mib": 1294.328,
+                "count_ms": 9077,
+                "count_initial_ingest_ms": 1623,
+                "count_initial_finish_ms": 1502,
+                "count_low_correction_ingest_ms": 1901,
+                "count_low_correction_finish_ms": 1034,
+                "count_primary_correction_ingest_ms": 1728,
+                "count_primary_correction_finish_ms": 878,
+                "count_other_ms": 411,
+                "load_1m": 9.159
+              },
+              {
+                "wall_s": 32.4421,
+                "cpu_s": 120.4773,
+                "peak_mib": 1580.609,
+                "count_ms": 8964,
+                "count_initial_ingest_ms": 1646,
+                "count_initial_finish_ms": 1454,
+                "count_low_correction_ingest_ms": 1865,
+                "count_low_correction_finish_ms": 972,
+                "count_primary_correction_ingest_ms": 1798,
+                "count_primary_correction_finish_ms": 814,
+                "count_other_ms": 415,
+                "load_1m": 7.088
+              },
+              {
+                "wall_s": 33.2837,
+                "cpu_s": 121.1009,
+                "peak_mib": 1579.625,
+                "count_ms": 9383,
+                "count_initial_ingest_ms": 1749,
+                "count_initial_finish_ms": 1912,
+                "count_low_correction_ingest_ms": 1872,
+                "count_low_correction_finish_ms": 810,
+                "count_primary_correction_ingest_ms": 1797,
+                "count_primary_correction_finish_ms": 802,
+                "count_other_ms": 441,
+                "load_1m": 8.659
+              }
+            ],
+            "median": {
+              "wall_s": 32.4421,
+              "cpu_s": 120.4773,
+              "peak_mib": 1579.625,
+              "count_ms": 9077,
+              "count_initial_ingest_ms": 1646,
+              "count_initial_finish_ms": 1502,
+              "count_low_correction_ingest_ms": 1872,
+              "count_low_correction_finish_ms": 972,
+              "count_primary_correction_ingest_ms": 1797,
+              "count_primary_correction_finish_ms": 814,
+              "count_other_ms": 415,
+              "load_1m": 8.659
+            }
+          }
+        }
+      },
+      "supplemental_rss": {
+        "method": "Four additional serial assemblies excluded from timing. Sample RSS via psutil 7.2.2, sleep 25 ms between samples. Times are relative to process launch. Approximate stage boundaries from internal report timers, ignoring launch overhead. All outputs and non-timing report fields match.",
+        "runs": [
+          {
+            "arm": "streamcount",
+            "wait4_peak_mib": 1583.922,
+            "time_of_max_sample_s": 12.3142,
+            "largest_sample_mib": 1583.641,
+            "count_end_ms": 9084,
+            "proposal_end_ms": 12818,
+            "largest_sample_during_count_mib": 1492.406
+          },
+          {
+            "arm": "fastflank",
+            "wait4_peak_mib": 1317.938,
+            "time_of_max_sample_s": 20.1036,
+            "largest_sample_mib": 1317.531,
+            "count_end_ms": 11534,
+            "proposal_end_ms": 15014,
+            "largest_sample_during_count_mib": 1003.609
+          },
+          {
+            "arm": "fastflank",
+            "wait4_peak_mib": 1283.781,
+            "time_of_max_sample_s": 13.0783,
+            "largest_sample_mib": 1283.172,
+            "count_end_ms": 11360,
+            "proposal_end_ms": 14910,
+            "largest_sample_during_count_mib": 1216.125
+          },
+          {
+            "arm": "streamcount",
+            "wait4_peak_mib": 1579.938,
+            "time_of_max_sample_s": 12.2567,
+            "largest_sample_mib": 1579.516,
+            "count_end_ms": 9254,
+            "proposal_end_ms": 12762,
+            "largest_sample_during_count_mib": 1488.672
+          }
+        ]
+      }
+    }
+  }
+}
