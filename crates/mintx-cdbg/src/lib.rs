@@ -1308,36 +1308,48 @@ fn compact_unitigs(graph: &BidirectedGraph) -> Result<PackedUnitigStore> {
     let mut store = PackedUnitigStore::default();
     let mut seen_sequences = HashSet::<Vec<u8>>::new();
 
+    // Resolve independent starts concurrently, but commit both orientations
+    // in the same state/base order as the serial traversal. Pure cycles have
+    // no boundary and are handled by the second pass.
+    let mut batch = Vec::new();
     for state in 0..state_count {
         if graph.in_degree(state) == 1 && graph.out_degree(state) == 1 {
             continue;
         }
-        let outgoing_mask = graph.nodes[state / 2].out_mask[state & 1];
-        for base in 0_u8..4 {
-            // Earlier walks can mark reverse arcs in this state, so inspect
-            // the live used mask for every base before resolving its target.
-            if outgoing_mask & (1 << base) == 0 || used[state] & (1 << base) != 0 {
-                continue;
+        let mut pending = graph.nodes[state / 2].out_mask[state & 1] & !used[state];
+        while pending != 0 {
+            let base = pending.trailing_zeros() as u8;
+            pending &= pending - 1;
+            batch.push(PendingWalk {
+                start: state,
+                base,
+                steps: Vec::new(),
+            });
+            if batch.len() == WALK_BATCH {
+                commit_walks(
+                    graph,
+                    &mut batch,
+                    &mut used,
+                    &mut store,
+                    &mut seen_sequences,
+                )?;
+                batch.clear();
             }
-            let Some(next) = graph.successor(state, base) else {
-                continue;
-            };
-            let walk = walk_unitig(graph, state, base, next, &mut used);
-            add_walk(graph, walk, &mut store, &mut seen_sequences)?;
         }
     }
+    commit_walks(
+        graph,
+        &mut batch,
+        &mut used,
+        &mut store,
+        &mut seen_sequences,
+    )?;
     for state in 0..state_count {
-        let outgoing_mask = graph.nodes[state / 2].out_mask[state & 1];
-        for base in 0_u8..4 {
-            // Earlier walks can mark reverse arcs in this state, so inspect
-            // the live used mask for every base before resolving its target.
-            if outgoing_mask & (1 << base) == 0 || used[state] & (1 << base) != 0 {
-                continue;
-            }
-            let Some(next) = graph.successor(state, base) else {
-                continue;
-            };
-            let walk = walk_unitig(graph, state, base, next, &mut used);
+        let mut pending = graph.nodes[state / 2].out_mask[state & 1] & !used[state];
+        while pending != 0 {
+            let base = pending.trailing_zeros() as u8;
+            pending &= pending - 1;
+            let walk = walk_unitig(graph, state, base, &mut used, &[]);
             add_walk(graph, walk, &mut store, &mut seen_sequences)?;
         }
     }
@@ -1360,61 +1372,129 @@ fn compact_unitigs(graph: &BidirectedGraph) -> Result<PackedUnitigStore> {
     Ok(store)
 }
 
+// At most 16 MiB of steps per batch on a 64-bit target. The serial
+// traversal continues beyond the prefix, so these are not path limits.
+const WALK_BATCH: usize = 4096;
+const WALK_PREFIX: usize = 256;
+
+struct PendingWalk {
+    start: usize,
+    base: u8,
+    steps: Vec<WalkStep>,
+}
+
+#[derive(Clone, Copy)]
+struct WalkStep {
+    next: usize,
+    count: u32,
+    quality: u8,
+    reverse_base: u8,
+    next_base: Option<u8>,
+}
+
+fn walk_step(graph: &BidirectedGraph, state: usize, base: u8) -> Option<WalkStep> {
+    let next = graph.successor(state, base)?;
+    let node = &graph.nodes[next / 2];
+    let outgoing = node.out_mask[next & 1];
+    let linear = outgoing.is_power_of_two() && node.in_mask[next & 1].is_power_of_two();
+    // In the reverse orientation, complementing the first base gives
+    // the last base of the stored forward k-mer.
+    let bits = graph.nodes[state / 2].bits;
+    let reverse_base = if state & 1 == 0 {
+        ((bits >> (2 * (graph.k - 1))) as u8 & 3) ^ 3
+    } else {
+        bits as u8 & 3
+    };
+    Some(WalkStep {
+        next,
+        count: node.count,
+        quality: node.mean_quality,
+        reverse_base,
+        next_base: linear.then(|| outgoing.trailing_zeros() as u8),
+    })
+}
+
+fn commit_walks(
+    graph: &BidirectedGraph,
+    batch: &mut [PendingWalk],
+    used: &mut [u8],
+    store: &mut PackedUnitigStore,
+    seen: &mut HashSet<Vec<u8>>,
+) -> Result<()> {
+    if graph.build_threads > 1 && batch.len() >= 128 {
+        let chunk_size = batch.len().div_ceil(graph.build_threads).max(64);
+        thread::scope(|scope| {
+            for chunk in batch.chunks_mut(chunk_size) {
+                scope.spawn(move || {
+                    for walk in chunk {
+                        let mut state = walk.start;
+                        let mut base = walk.base;
+                        while walk.steps.len() < WALK_PREFIX {
+                            let Some(step) = walk_step(graph, state, base) else {
+                                break;
+                            };
+                            walk.steps.push(step);
+                            let Some(b) = step.next_base else { break };
+                            state = step.next;
+                            base = b;
+                        }
+                    }
+                });
+            }
+        });
+    }
+    for pending in batch {
+        if used[pending.start] & (1 << pending.base) != 0 {
+            continue;
+        }
+        let walk = walk_unitig(graph, pending.start, pending.base, used, &pending.steps);
+        add_walk(graph, walk, store, seen)?;
+    }
+    Ok(())
+}
+
 struct Walk {
     seq: Vec<u8>,
     start_state: usize,
     end_state: usize,
-    nodes: Vec<usize>,
+    coverage_sum: u64,
+    quality_sum: u64,
 }
 
 fn walk_unitig(
     graph: &BidirectedGraph,
     start: usize,
-    first_base: u8,
-    first_next: usize,
+    mut base: u8,
     used: &mut [u8],
+    prefetched: &[WalkStep],
 ) -> Walk {
+    let mut remaining = prefetched.iter().copied();
     let mut seq = decode_kmer(graph.oriented_bits(start), graph.k);
-    let mut nodes = vec![start / 2];
+    let mut coverage_sum = graph.nodes[start / 2].count as u64;
+    let mut quality_sum = graph.nodes[start / 2].mean_quality as u64;
     let mut state = start;
-    let mut base = first_base;
-    let mut next = first_next;
-    loop {
-        if used[state] & (1 << base) != 0 {
-            break;
-        }
-        mark_arc_and_reverse(graph, used, state, base, next);
-        seq.push(decode_base(base));
-        nodes.push(next / 2);
-        state = next;
-        if graph.in_degree(state) != 1 || graph.out_degree(state) != 1 {
-            break;
-        }
-        let Some((next_base, next_state)) = graph.successors(state).next() else {
+    // The live mask always wins over speculation, including when a walk
+    // meets its own reverse strand in the middle of a prefetched prefix.
+    while used[state] & (1 << base) == 0 {
+        let Some(step) = remaining.next().or_else(|| walk_step(graph, state, base)) else {
             break;
         };
-        base = next_base;
-        next = next_state;
+        used[state] |= 1 << base;
+        used[BidirectedGraph::reverse_state(step.next)] |= 1 << step.reverse_base;
+        seq.push(decode_base(base));
+        coverage_sum += step.count as u64;
+        quality_sum += step.quality as u64;
+        state = step.next;
+        let Some(b) = step.next_base else { break };
+        base = b;
     }
     Walk {
         seq,
         start_state: start,
         end_state: state,
-        nodes,
+        coverage_sum,
+        quality_sum,
     }
-}
-
-fn mark_arc_and_reverse(
-    graph: &BidirectedGraph,
-    used: &mut [u8],
-    state: usize,
-    base: u8,
-    next: usize,
-) {
-    used[state] |= 1 << base;
-    let first = ((graph.oriented_bits(state) >> (2 * (graph.k - 1))) & 3) as u8;
-    let reverse_base = first ^ 3;
-    used[BidirectedGraph::reverse_state(next)] |= 1 << reverse_base;
 }
 
 fn add_walk(
@@ -1423,6 +1503,10 @@ fn add_walk(
     store: &mut PackedUnitigStore,
     seen: &mut HashSet<Vec<u8>>,
 ) -> Result<()> {
+    // Another walk may already have consumed the first arc in reverse.
+    if walk.seq.len() == graph.k {
+        return Ok(());
+    }
     let reverse = reverse_complement_sequence(&walk.seq);
     let (seq, start_state, end_state) = if reverse < walk.seq {
         (
@@ -1436,19 +1520,13 @@ fn add_walk(
     if !seen.insert(seq.clone()) {
         return Ok(());
     }
-    let (coverage_sum, quality_sum) = walk.nodes.iter().fold((0_u64, 0_u64), |acc, &index| {
-        (
-            acc.0 + graph.nodes[index].count as u64,
-            acc.1 + graph.nodes[index].mean_quality as u64,
-        )
-    });
-    let count = walk.nodes.len().max(1);
+    let count = seq.len() - graph.k + 1;
     store.push(
         &seq,
         start_state,
         end_state,
-        coverage_sum as f32 / count as f32,
-        quality_sum as f32 / count as f32,
+        walk.coverage_sum as f32 / count as f32,
+        walk.quality_sum as f32 / count as f32,
         count,
     )?;
     Ok(())

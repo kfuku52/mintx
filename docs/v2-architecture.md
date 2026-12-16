@@ -68,8 +68,10 @@ tracked research inventory and clean-room transfer notes are in
    and is merge-counted exactly.
 3. A k-mer and its reverse complement have one graph node. Both oriented graph
    states remain traversable.
-4. Traversing an edge marks its reverse-complement edge, so unitigs are emitted
-   once rather than once per strand.
+4. Traversing an edge marks its reverse-complement edge. Workers look up
+   the first 256 steps of up to 4,096 boundary walks at a time. A single
+   traversal applies the live edge mask in state and base order, continues
+   longer walks and handles cycles. Prefetch limits never truncate a unitig.
 5. Graph-path joins must exist in the unitig graph. Branch extension requires
    unique topology or phased read/fragment evidence with a dominance margin.
    Paired bridges additionally require inward-facing offset geometry and a

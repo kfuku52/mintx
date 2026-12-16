@@ -66,7 +66,9 @@ fn frozen_walk_unitig(
         let Some(next) = graph.successor(state, base) else {
             break;
         };
-        mark_arc_and_reverse(graph, used, state, base, next);
+        used[state] |= 1 << base;
+        let first = ((graph.oriented_bits(state) >> (2 * (graph.k - 1))) & 3) as u8;
+        used[BidirectedGraph::reverse_state(next)] |= 1 << (first ^ 3);
         seq.push(decode_base(base));
         nodes.push(next / 2);
         state = next;
@@ -82,7 +84,11 @@ fn frozen_walk_unitig(
         seq,
         start_state: start,
         end_state: state,
-        nodes,
+        coverage_sum: nodes.iter().map(|&i| graph.nodes[i].count as u64).sum(),
+        quality_sum: nodes
+            .iter()
+            .map(|&i| graph.nodes[i].mean_quality as u64)
+            .sum(),
     }
 }
 
@@ -283,18 +289,30 @@ fn assert_compaction_equal(graph: &BidirectedGraph) {
 
     // Compare private walks too, including an already-used first arc and
     // premarked reverse arcs. The outer-loop oracle checks traversal ordering.
-    for (state, base, next) in (0..graph.nodes.len() * 2)
+    for (state, base, _) in (0..graph.nodes.len() * 2)
         .flat_map(|state| graph.successors(state).map(move |(b, n)| (state, b, n)))
         .take(32)
     {
         for pattern in [0_u8, 1 << base, 0b1010] {
             let mut actual_used = vec![pattern; graph.nodes.len() * 2];
             let mut expected_used = actual_used.clone();
-            let a = walk_unitig(graph, state, base, next, &mut actual_used);
+            let a = walk_unitig(graph, state, base, &mut actual_used, &[]);
             let b = frozen_walk_unitig(graph, state, base, &mut expected_used);
             assert_eq!(
-                (a.seq, a.start_state, a.end_state, a.nodes),
-                (b.seq, b.start_state, b.end_state, b.nodes)
+                (
+                    a.seq,
+                    a.start_state,
+                    a.end_state,
+                    a.coverage_sum,
+                    a.quality_sum
+                ),
+                (
+                    b.seq,
+                    b.start_state,
+                    b.end_state,
+                    b.coverage_sum,
+                    b.quality_sum
+                )
             );
             assert_eq!(actual_used, expected_used);
         }
@@ -357,8 +375,8 @@ fn random_sequences(k: usize, seed: u64) -> Vec<Vec<u8>> {
         .map(|_| next_base(&mut state))
         .collect::<Vec<_>>();
     let mut branch = backbone.clone();
-    for pos in k + 4..k + 11 {
-        branch[pos] = b"ACGT"[(mintx_kmer::encode_base(branch[pos]).unwrap() + 1) as usize & 3];
+    for base in &mut branch[k + 4..k + 11] {
+        *base = b"ACGT"[(mintx_kmer::encode_base(*base).unwrap() + 1) as usize & 3];
     }
     let isolated = (0..k).map(|_| next_base(&mut state)).collect::<Vec<_>>();
     vec![
@@ -491,4 +509,25 @@ fn frozen_weak_tip_matches_attachment_length_trust_and_missing_successor_boundar
     }
     assert_compaction_equal(&isolated_graph);
     assert_weak_predicates_equal(&isolated_graph);
+}
+
+#[test]
+fn batched_walks_match_serial_order_past_batch_and_prefix_boundaries() {
+    let mut seed = 577;
+    let mut sequences = (0..2200)
+        .map(|_| (0..36).map(|_| next_base(&mut seed)).collect::<Vec<u8>>())
+        .collect::<Vec<_>>();
+    let long = (0..WALK_PREFIX * 2 + 60)
+        .map(|_| next_base(&mut seed))
+        .collect::<Vec<_>>();
+    let mut hairpin = long.clone();
+    hairpin.extend(reverse_complement_sequence(&long));
+    sequences.extend([long, hairpin]);
+    let graph = graph_from_sequences(&sequences, 27, 4);
+    let starts = (0..2 * graph.nodes.len())
+        .filter(|&s| graph.in_degree(s) != 1 || graph.out_degree(s) != 1)
+        .map(|s| graph.out_degree(s) as usize)
+        .sum::<usize>();
+    assert!(starts > WALK_BATCH);
+    assert_compaction_equal(&graph);
 }
