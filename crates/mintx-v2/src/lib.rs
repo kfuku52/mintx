@@ -9971,6 +9971,123 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_arms_require_multiple_forks_and_stronger_alternatives() {
+        use mintx_cdbg::OrientedUnitig;
+        use mintx_evidence::EvidenceClass;
+        let config = paired_selection_config(23);
+        for span in [24, 45, 46, 70] {
+            // A -> X -> B with other paths A -> C and D -> B. The two
+            // junction k-mers overlap in X when its length is less than 2k.
+            let x = low_k_thread_dna(span, 112);
+            let mut prefix = low_k_thread_dna(50, 221);
+            prefix.push(b'A');
+            let mut suffix = vec![b'C'];
+            suffix.extend(low_k_thread_dna(50, 322));
+            let change = |b| if b == b'G' { b'T' } else { b'G' };
+            let mut alternate_left = prefix.clone();
+            alternate_left.extend(&x[..23]);
+            alternate_left.push(change(x[23]));
+            alternate_left.extend(low_k_thread_dna(40, 456));
+            let mut alternate_right = low_k_thread_dna(40, 920);
+            alternate_right.push(change(x[span - 24]));
+            alternate_right.extend(&x[span - 23..]);
+            alternate_right.extend(&suffix);
+            let sequence = [prefix, x, suffix].concat();
+            let mut other_start = sequence.clone();
+            other_start[20] = change(other_start[20]);
+            let graph = low_k_thread_native_graph(&[
+                sequence.clone(),
+                alternate_left,
+                alternate_right,
+                other_start,
+            ]);
+            let a = (0..graph.store.unitigs.len())
+                .flat_map(|id| [true, false].map(|forward| OrientedUnitig { id, forward }))
+                .find(|&u| {
+                    graph.successors(u).len() == 2
+                        && graph.predecessors(u).len() == 2
+                        && graph
+                            .successors(u)
+                            .iter()
+                            .any(|&next| graph.successors(next).len() == 1)
+                })
+                .unwrap();
+            let start = graph.predecessors(a)[0];
+            let middle = *graph
+                .successors(a)
+                .iter()
+                .find(|&&u| graph.successors(u).len() == 1)
+                .unwrap();
+            assert_eq!(graph.store.unitigs[middle.id].len, span);
+            let b = graph.successors(middle)[0];
+            let c = *graph.successors(a).iter().find(|&&u| u != middle).unwrap();
+            let d = *graph
+                .predecessors(b)
+                .iter()
+                .find(|&&u| u != middle)
+                .unwrap();
+            let class = |path, pair_support| EvidenceClass {
+                path,
+                pair_support,
+                read_support: 0,
+                long_support: 0,
+            };
+            let mut tx = paired_stitch_parent();
+            tx.tier = ConfidenceTier::Discovery;
+            tx.read_support = 8;
+            tx.pair_support = 2;
+            tx.sequence = sequence;
+            tx.ambiguous_transitions = 2;
+            tx.non_dominant_transitions = 2;
+            tx.unsupported_ambiguous_transitions = 2;
+            let keep = |t: &Transcript, ev: &EvidenceHypergraph| {
+                select_primary(std::slice::from_ref(t), &config, &graph, ev)[0]
+            };
+            for path in [
+                vec![start, a, middle, b],
+                vec![b.reverse(), middle.reverse(), a.reverse(), start.reverse()],
+            ] {
+                tx.path = path;
+                let mut ev = EvidenceHypergraph::default();
+                ev.classes.push(class(vec![c.reverse(), a.reverse()], 10));
+                ev.classes.push(class(vec![d, b], 8));
+                assert!(keep(&tx, &ev)); // a tie does not overrule the seed
+                ev.classes[0].pair_support = 11;
+                assert!(!keep(&tx, &ev));
+                tx.unsupported_ambiguous_transitions = 1;
+                assert!(keep(&tx, &ev));
+                tx.unsupported_ambiguous_transitions = 2;
+                tx.long_support = 1;
+                assert!(keep(&tx, &ev));
+                tx.long_support = 0;
+                tx.tier = ConfidenceTier::High;
+                assert!(keep(&tx, &ev));
+                tx.tier = ConfidenceTier::Discovery;
+                ev.ambiguous_pair_links
+                    .insert((middle.reverse(), a.reverse()), 1);
+                assert!(keep(&tx, &ev));
+                ev.ambiguous_pair_links.clear();
+                // An ambiguous placement two steps away still reaches X.
+                ev.ambiguous_pair_links.insert((start, middle), 1);
+                assert!(keep(&tx, &ev));
+                ev.ambiguous_pair_links.clear();
+                ev.pair_links.insert((a, b), 1);
+                assert_eq!(keep(&tx, &ev), span < 46);
+                ev.pair_links.clear();
+                ev.classes[1].pair_support = 7;
+                assert_eq!(keep(&tx, &ev), span < 46);
+                ev.classes.pop();
+                assert_eq!(keep(&tx, &ev), span < 46);
+                ev.classes.push(EvidenceClass {
+                    read_support: 1,
+                    ..class(vec![a, middle], 0)
+                });
+                assert!(keep(&tx, &ev));
+            }
+        }
+    }
+
+    #[test]
     fn unsupported_crossovers_require_two_unanimous_alternatives_and_no_link() {
         use mintx_cdbg::OrientedUnitig;
         use mintx_evidence::EvidenceClass;
