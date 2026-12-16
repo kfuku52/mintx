@@ -302,9 +302,12 @@ The balanced boundary checkpoint uses one ordinary read-consensus round with
 single-observation admission, followed by one mate-geometry-validated round.
 The ordinary observation still requires up to 50 terminal bases of exact
 agreement; paired observations additionally require exact mate k-mers within
-the allowed fragment span.  A paired result is reverted when cumulative added
-sequence exceeds 100 bases or 25% of its pre-paired length.  On the 1M panel,
-this raised overall/expressed bidirectional-90 recovery from 399/309 to 569/450,
+the allowed fragment span. The original sequence is kept when cumulative
+growth exceeds 100 bases or 25% of the pre-paired length. A single round
+checks this bound before allocating the extended sequence. Multiple rounds
+save the original sequence and confidence on the first change and restore
+both if the final result exceeds either limit. In the original 1M experiment,
+bounded extension raised overall/expressed bidirectional-90 recovery from 399/309 to 569/450,
 both-mate explanation from 0.833396 to 0.876344, proper-pair rate from 0.754406
 to 0.808805, and expressed splice recall from 0.258675 to 0.295153.  Redundancy
 fell from 0.130460 to 0.086025.  Conservative split-chimera candidates rose from
@@ -394,14 +397,36 @@ without a second transcript to join. This requires short paired reads
 only, competitive pruning, a positive discovery pair threshold, read
 support and at least four supporting pairs on the path. The original
 terminal base must have just one read vote at the natural end of the
-extension, and just one inset vote ending there. At least two other pairs
-must agree on a different base and the next k bases. Their usable spans
-must differ, with no conflicting votes through those k bases. Stricter
-configured support and dominance thresholds apply. Direct paired evidence
+extension, and just one inset vote ending there. Direct paired evidence
 for extension on either end or repairs qualifying on both ends vetoes
-replacement. The repair adds k bases to the paired extension count.
+replacement. The consensus rule requires at least two other pairs to
+agree on a different base and the next k bases. Their usable spans must
+differ, with no conflicting votes through those k bases. Stricter
+configured support and dominance thresholds apply.
+
+With k ≥ 20, ordinary paired orientation, minimum support 1 and dominance
+1, the same scan also tests FASTQ observations individually. Each mate's
+central 2k bases must have exactly one contiguous placement within the
+allowed fragment span. The inferred spans must be distinct. Ambiguous
+placements within a pair, missing qualities, clipped overhangs and
+ambiguous bases disqualify this route. Every continuing overhang must
+have Phred scores of at least 20 throughout.
+
+- With one continuing pair, the proposed base needs a score of at least
+  30 and a lead of at least 5 over the read ending at the disputed base.
+- With two continuing pairs, their overhangs must differ in length.
+  The shorter must exceed k/3 bases and agree with the longer through
+  its penultimate base.
+
+The longer observation can add at most a quarter of the parent length
+before trimming. Discard its two outermost bases to protect subsequent
+exact overlaps, then require at least k new bases. If the consensus rule
+also succeeds, prefer the longer repair only when it includes the entire
+confirmed prefix. The paired extension count includes the actual growth.
 Identical copies of the displaced sequence, including reverse complements,
-are excluded during overlap deduplication.
+are excluded during overlap deduplication. The
+[terminal repair evaluation](terminal_witnesses_2026-12-17.md) details
+the gains and the allocation measurements for ordinary extensions.
 
 If only the last base disagrees, the exact suffix before that base can
 also nominate a join. Each end must have just one such partner and no
