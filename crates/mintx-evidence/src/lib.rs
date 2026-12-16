@@ -1461,6 +1461,61 @@ fn path_coordinate(
     coordinate.checked_add(unitig_offset)
 }
 
+// A bounded reverse breadth-first search gives lower bounds for the
+// remaining hops. Hash collisions only underestimate the distance, and
+// incomplete levels cannot exclude a path.
+struct BridgeBounds {
+    target: OrientedUnitig,
+    hops: [u8; 128],
+    complete: usize,
+}
+
+impl BridgeBounds {
+    fn slot(node: OrientedUnitig) -> usize {
+        (node.id ^ ((node.forward as usize) << 6)) & 127
+    }
+
+    fn new(target: OrientedUnitig, graph: &UnitigGraph, max_hops: usize) -> Self {
+        let mut bounds = Self {
+            target,
+            hops: [u8::MAX; 128],
+            complete: 0,
+        };
+        let mut queue = [target; 32];
+        let mut end = 1;
+        let mut begin = 0;
+        bounds.hops[Self::slot(target)] = 0;
+        for depth in 1..=max_hops.min(queue.len()) {
+            let next = end;
+            for index in begin..next {
+                for &node in graph.predecessors(queue[index]) {
+                    let slot = Self::slot(node);
+                    if bounds.hops[slot] != u8::MAX && queue[..end].contains(&node) {
+                        continue;
+                    }
+                    if end == queue.len() {
+                        return bounds;
+                    }
+                    bounds.hops[slot] = bounds.hops[slot].min(depth as u8);
+                    queue[end] = node;
+                    end += 1;
+                }
+            }
+            bounds.complete = depth;
+            if next == end {
+                bounds.complete = max_hops;
+                break;
+            }
+            begin = next;
+        }
+        bounds
+    }
+
+    fn possible(&self, node: OrientedUnitig, remaining: usize) -> bool {
+        remaining > self.complete || self.hops[Self::slot(node)] as usize <= remaining
+    }
+}
+
 fn unique_bridge(
     start: OrientedUnitig,
     target: OrientedUnitig,
@@ -1472,13 +1527,21 @@ fn unique_bridge(
     if start == target {
         return Some(vec![start]);
     }
+    if max_hops == 0 || graph.successors(start).is_empty() || graph.predecessors(target).is_empty()
+    {
+        return None;
+    }
+    let bounds = BridgeBounds::new(target, graph, max_hops);
+    if !bounds.possible(start, max_hops) {
+        return None;
+    }
     let mut solutions = Vec::new();
     let mut path = vec![start];
     // Short searches already keep every visited node in path. Avoid allocating
     // and hashing a second copy, while retaining constant-time lookup for long paths.
     let mut seen = (max_hops > 32).then(|| HashSet::from([start]));
     enumerate_bridges(
-        target,
+        &bounds,
         graph,
         k,
         max_hops,
@@ -1492,7 +1555,7 @@ fn unique_bridge(
 }
 
 fn enumerate_bridges(
-    target: OrientedUnitig,
+    bounds: &BridgeBounds,
     graph: &UnitigGraph,
     k: usize,
     max_hops: usize,
@@ -1502,18 +1565,20 @@ fn enumerate_bridges(
     seen: &mut Option<HashSet<OrientedUnitig>>,
     solutions: &mut Vec<Vec<OrientedUnitig>>,
 ) {
-    if solutions.len() > 1 || path.len().saturating_sub(1) >= max_hops {
-        return;
-    }
+    // A non-target may be visited only if another hop remains.
+    let remaining = max_hops - path.len();
     let current = *path.last().unwrap();
     for &next in graph.successors(current) {
-        if next == target {
+        if next == bounds.target {
             let mut solution = path.clone();
             solution.push(next);
             solutions.push(solution);
             if solutions.len() > 1 {
                 return;
             }
+            continue;
+        }
+        if remaining == 0 || !bounds.possible(next, remaining) {
             continue;
         }
         let already_seen = match seen {
@@ -1533,7 +1598,7 @@ fn enumerate_bridges(
         }
         path.push(next);
         enumerate_bridges(
-            target,
+            bounds,
             graph,
             k,
             max_hops,
@@ -1544,6 +1609,9 @@ fn enumerate_bridges(
             solutions,
         );
         path.pop();
+        if solutions.len() > 1 {
+            return;
+        }
         if let Some(seen) = seen {
             seen.remove(&next);
         }
@@ -2038,6 +2106,61 @@ mod tests {
         let reversed =
             canonical_exact_fragment_key(&reverse_left, &reverse_right, &[reverse], 10, &graph);
         assert_eq!(forward, reversed);
+    }
+
+    #[test]
+    fn bounded_bridge_search_matches_simple_paths_when_reverse_queue_fills() {
+        let words: Vec<_> = (0..64)
+            .map(|bits| mintx_kmer::decode_kmer(bits, 3))
+            .collect();
+        let counts: Vec<_> = words.iter().map(|word| (word.as_slice(), 5)).collect();
+        let graph = BidirectedGraph::from_spectrum(
+            &spectrum_from_counts(&counts, 3),
+            3,
+            GraphOptions::default(),
+        )
+        .unwrap();
+        let graph = UnitigGraph::build(&graph).unwrap();
+        let nodes: Vec<_> = (0..graph.store.len())
+            .flat_map(|id| [true, false].map(move |forward| OrientedUnitig { id, forward }))
+            .collect();
+        assert!(nodes.len() > 128);
+        assert!(nodes
+            .iter()
+            .any(|&target| BridgeBounds::new(target, &graph, 4).complete < 4));
+
+        // Enumerate every simple path from a source without a target or a
+        // reverse bound. Retain a destination only if its path is unique.
+        for &start in nodes.iter().step_by(47) {
+            for limit in [0, 1, 2, 3, 4] {
+                let mut expected = BTreeMap::new();
+                let mut pending = vec![vec![start]];
+                while let Some(path) = pending.pop() {
+                    let last = *path.last().unwrap();
+                    if path.len() <= limit {
+                        for &next in graph.successors(last) {
+                            if !path.contains(&next) {
+                                let mut longer = path.clone();
+                                longer.push(next);
+                                pending.push(longer);
+                            }
+                        }
+                    }
+                    expected
+                        .entry(last)
+                        .and_modify(|v| *v = None)
+                        .or_insert(Some(path));
+                }
+                for &target in &nodes {
+                    let actual = unique_bridge(start, target, &graph, 3, limit, usize::MAX);
+                    assert_eq!(
+                        actual,
+                        expected.remove(&target).flatten(),
+                        "{start:?} to {target:?}, {limit} hops"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
