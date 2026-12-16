@@ -3398,6 +3398,7 @@ fn repair_singleton_end(
     direct: &EndConsensus,
     inset: &EndConsensus,
     witnesses: &mut [terminal_witness::Evidence; 2],
+    noise: terminal_witness::FirstCycleNoise,
     config: &Config,
 ) -> Option<Vec<u8>> {
     // Inset nomination already requires a primary path without unsupported
@@ -3421,7 +3422,7 @@ fn repair_singleton_end(
             return None;
         }
         let confirmed = confirmed_overhang(base, counts, stops, config);
-        let extended = evidence.resolve(base, seq.len(), config);
+        let extended = evidence.resolve(base, seq.len(), config, noise);
         match (confirmed, extended) {
             // A longer read may continue an existing repair only if it
             // reproduces the entire independently confirmed prefix.
@@ -3505,6 +3506,12 @@ fn extend_transcript_terminals_paired(
                 && config.fragment_competitive_prune
                 && config.discovery_min_pair_support > 0
             {
+                let noise = terminal_witness::FirstCycleNoise::estimate(
+                    inference,
+                    &end_index.inset,
+                    &witnesses,
+                    config.k,
+                );
                 for ((inset, votes), evidence) in end_index
                     .inset
                     .iter()
@@ -3521,6 +3528,7 @@ fn extend_transcript_terminals_paired(
                         &consensus[id],
                         votes,
                         evidence,
+                        noise,
                         config,
                     ) {
                         repairs.push((id, sequence));
@@ -3672,14 +3680,28 @@ fn paired_terminal_pair_observations(
         (right.seq.as_slice(), right_reverse.as_slice()),
     ];
     let mut observations = Vec::new();
-    for (read, mate, quality) in [
-        (reads[0], reads[1], left.qual.as_deref()),
-        (reads[1], reads[0], right.qual.as_deref()),
+    for (read, mate, source, quality) in [
+        (
+            reads[0],
+            reads[1],
+            terminal_witness::Mate::First,
+            left.qual.as_deref(),
+        ),
+        (
+            reads[1],
+            reads[0],
+            terminal_witness::Mate::Second,
+            right.qual.as_deref(),
+        ),
     ] {
         collect_paired_terminal_observations(
             read,
             mate,
-            if config.revcomp_left { None } else { quality },
+            if config.revcomp_left {
+                None
+            } else {
+                quality.map(|q| (source, q))
+            },
             index,
             inference,
             config.k,
@@ -3923,7 +3945,7 @@ fn collect_observations_bounded<T: Send, U: Send>(
 fn collect_paired_terminal_observations(
     (read, reverse_read): (&[u8], &[u8]),
     (mate, reverse_mate): (&[u8], &[u8]),
-    quality: Option<&[u8]>,
+    quality: Option<(terminal_witness::Mate, &[u8])>,
     end_index: &TerminalEndIndex,
     inference: &InferenceResult,
     k: usize,
@@ -4024,12 +4046,13 @@ fn collect_paired_terminal_observations(
                     .checked_sub(inference.transcripts.len())
                     .filter(|&id| end_index.inset[id].bases == 1 && k >= paired_bridge::MIN_OVERLAP)
                     .and_then(|_| {
+                        let (source, quality) = quality?;
                         terminal_witness::placement(
                             mate,
                             transcript,
                             side,
                             overhang,
-                            quality?.get(..end_position + 1 - k)?,
+                            (source, quality.get(..end_position + 1 - k)?),
                             k,
                             max_fragment_bases,
                         )
