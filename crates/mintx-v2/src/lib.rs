@@ -2608,21 +2608,16 @@ fn stitch_reciprocal_overlaps(
         // Count every competing ordinary partner before checking parental
         // support. Do not extend edited alternatives or displace a longer
         // match, an ambiguous end or an unresolved terminal disagreement.
-        let short = overlap::joins(
+        let short = overlap::joins_from(
             &sequences[..2 * ordinary_parents],
             &[],
             paired_bridge::MIN_OVERLAP,
             max_overlap,
             min_novel,
+            |i| !matches.blocked[i] && strong(parent(i)),
         );
         bridges = short.exact;
-        bridges.retain(|&(i, j, n)| {
-            n < min_overlap
-                && !matches.blocked[i]
-                && !matches.blocked[j ^ 1]
-                && strong(parent(i))
-                && strong(parent(j))
-        });
+        bridges.retain(|&(_, _, n)| n < min_overlap);
     }
     let supported = disputed::supported(&sequences, matches.disputed, bridges, config)?;
     let bridge_count = search_bridges.then_some(supported.bridges.len());

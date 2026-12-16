@@ -18,12 +18,12 @@ struct PrefixIndex {
 
 impl PrefixIndex {
     fn new(sequences: &[&[u8]], ordinary: usize, minimum: usize) -> Self {
-        let mut prefixes = sequences
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i < ordinary || i % 2 == 1)
-            .map(|(i, s)| (hash(&s[..minimum]), i))
-            .collect::<Vec<_>>();
+        // Both orientations of each ordinary parent and one orientation
+        // per alternative contribute a prefix.
+        let mut prefixes = Vec::with_capacity(ordinary + (sequences.len() - ordinary) / 2);
+        for i in (0..ordinary).chain((ordinary + 1..sequences.len()).step_by(2)) {
+            prefixes.push((hash(&sequences[i][..minimum]), i));
+        }
         prefixes.sort_unstable();
         let mut present = vec![0_u64; prefixes.len().next_power_of_two()];
         for &(h, _) in &prefixes {
@@ -83,6 +83,19 @@ pub(super) fn joins(
     max: usize,
     novel: usize,
 ) -> Matches {
+    joins_from(seqs, alternate_ends, min, max, novel, |_| true)
+}
+
+/// A reciprocal exact match needs two eligible sources. All prefixes,
+/// including those of ineligible parents, still compete for each source.
+pub(super) fn joins_from(
+    seqs: &[&[u8]],
+    alternate_ends: &[AlternateEnd],
+    min: usize,
+    max: usize,
+    novel: usize,
+    eligible: impl Fn(usize) -> bool,
+) -> Matches {
     if seqs.is_empty() {
         return Matches::default();
     }
@@ -105,7 +118,7 @@ pub(super) fn joins(
     let mut outgoing = vec![None; seqs.len()];
     let mut seen = vec![usize::MAX; seqs.len()];
     'source: for (i, &left) in seqs.iter().enumerate() {
-        if i >= ordinary && i % 2 == 1 {
+        if (i >= ordinary && i % 2 == 1) || !eligible(i) {
             continue;
         }
         // A proposed edit can only rescue an otherwise unresolved end
@@ -353,10 +366,18 @@ mod tests {
             let records = orientations(&reads);
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
             for (min, max, novel) in [(2, 10, 2), (4, usize::MAX, 3), (6, 6, 6)] {
+                let mut expected = exhaustive(&seqs, min, max, novel);
                 assert_eq!(
                     joins(&seqs, &[], min, max, novel).exact,
-                    exhaustive(&seqs, min, max, novel),
+                    expected,
                     "case {i}"
+                );
+                let eligible = |end: usize| end % 3 != i % 3;
+                expected.retain(|&(a, b, _)| eligible(a) && eligible(b ^ 1));
+                assert_eq!(
+                    joins_from(&seqs, &[], min, max, novel, eligible).exact,
+                    expected,
+                    "selected ends in case {i}"
                 );
             }
         }
