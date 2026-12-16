@@ -58,13 +58,20 @@ impl PrefixIndex {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct AlternateEnd {
+    pub source: usize,
+    // Number of original bases from the edited position through the end.
+    pub replaced: usize,
+}
+
 /// Return one representative per reverse-complement pair of joins. All
 /// supplied sequences must have room for the minimum overlap and novel flank.
 /// After the ordinary orientations, alternative pairs expose only the
 /// corrected suffix and its reverse-complement prefix.
 pub(super) fn joins(
     seqs: &[&[u8]],
-    alternate_ends: &[usize],
+    alternate_ends: &[AlternateEnd],
     min: usize,
     max: usize,
     novel: usize,
@@ -77,8 +84,12 @@ pub(super) fn joins(
         if i < ordinary {
             i
         } else {
-            alternate_ends[(i - ordinary) / 2]
+            alternate_ends[(i - ordinary) / 2].source
         }
+    };
+    let unconfirmed = |i: usize| {
+        let alt = alternate_ends[(i - ordinary) / 2];
+        seqs[i].len() - seqs[alt.source].len() + alt.replaced
     };
     let index = PrefixIndex::new(seqs, ordinary, min);
     let mut occupied = vec![false; ordinary];
@@ -129,9 +140,9 @@ pub(super) fn joins(
                 // Even before the proposed change the two parents must
                 // already agree on the full minimum number of bases.
                 let extension = if i >= ordinary {
-                    left.len() - seqs[original(i)].len() + 1
+                    unconfirmed(i)
                 } else if j >= ordinary {
-                    seqs[j].len() - seqs[original(j ^ 1)].len() + 1
+                    unconfirmed(j)
                 } else {
                     0
                 };
@@ -315,6 +326,14 @@ mod tests {
     #[test]
     fn an_edit_cannot_supply_missing_overlap_or_resolve_competing_paths() {
         let dna = random_dna(&mut 4919, 370);
+        let alt = [AlternateEnd {
+            source: 0,
+            replaced: 1,
+        }];
+        let same_parent = [AlternateEnd {
+            source: 2,
+            replaced: 1,
+        }];
         let mut parent = dna[..181].to_vec();
         parent[180] = if parent[180] == b'A' { b'T' } else { b'A' };
         let alternative = dna[..208].to_vec();
@@ -325,17 +344,37 @@ mod tests {
             // The corrected terminal base and 27 added bases must be in
             // addition to the 100 already matching bases.
             assert_eq!(
-                joins(&seqs, &[0], 100, 200, 50).len(),
+                joins(&seqs, &alt, 100, 200, 50).len(),
                 usize::from(start == 80)
             );
             // Reject proposals from two copies of the same parent.
-            assert!(joins(&seqs, &[2], 100, 200, 50).is_empty());
+            assert!(joins(&seqs, &same_parent, 100, 200, 50).is_empty());
         }
         let mut competitor = parent[80..].to_vec();
         competitor.extend(random_dna(&mut 117, 100));
         let records = orientations(&[parent, dna[80..].to_vec(), competitor, alternative]);
         let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        assert_eq!(joins(&seqs, &[0], 100, 200, 50), [(0, 4, 101)]);
+        assert_eq!(joins(&seqs, &alt, 100, 200, 50), [(0, 4, 101)]);
+    }
+
+    #[test]
+    fn minimum_overlap_excludes_every_base_from_an_internal_edit_onward() {
+        let dna = random_dna(&mut 518, 370);
+        let mut parent = dna[..197].to_vec();
+        parent[180] = if parent[180] == b'A' { b'T' } else { b'A' };
+        let alt = [AlternateEnd {
+            source: 0,
+            replaced: 17,
+        }];
+        for start in [80, 81] {
+            let records =
+                orientations(&[parent.clone(), dna[start..].to_vec(), dna[..224].to_vec()]);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            assert_eq!(
+                joins(&seqs, &alt, 100, 200, 50).len(),
+                usize::from(start == 80)
+            );
+        }
     }
 
     #[test]

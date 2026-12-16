@@ -291,22 +291,33 @@ least one must meet the pair threshold. These are parent-level checks.
 They cannot prove that one physical fragment spans the overlap.
 
 During the first paired terminal pass, stitchable paths with dominant
-transitions and at least two supporting pairs can also query one base
-inside either end. These queries share the read scan and use separate
-counters. Each proposed base needs at least two consistent paired
-observations and a threefold lead over the runner-up. Stricter configured
-thresholds still apply. A proposed replacement of the last base requires
-at least k additional bases. The two original records must agree on the
-full minimum overlap before counting any proposed bases. The whole
-proposal must match the other parent exactly. A join may use at most
-one proposed end. The original parent sequences and paths are retained.
+transitions and at least two supporting pairs can also query the sequence
+one base and up to k − 1 bases inside each end. The extension and overlap
+limits must leave room for k new bases. The queries share one read scan
+but use separate counters. Each proposed base requires two consistent
+paired observations and a threefold lead over the next base. Stricter
+configured thresholds still apply. Conflicting corrections veto the edit.
+
+A proposal may change one base within that interval and must extend at
+least k bases beyond the original end. The original records must agree on
+the full minimum overlap before the changed position. The whole proposal
+must match the other parent exactly. Only one end of a join may use a
+correction. The original parent sequences and paths are retained.
 
 Paired competitive pruning also screens non-high primary records when
 discovery support thresholds are enabled. Paths with an unsupported fork
 and fewer read plus pair observations than non-dominant transitions stay
-in the tier outputs. Long-read support exempts a path from this additional
-screen. See the [three-panel evaluation](recovery_2026-12-12.md) for the
-effects of these changes and the correction speed measurements.
+in the tier outputs. Long-read support exempts a path from these screens.
+
+When the discovery pair threshold is positive, the final primary selection
+also checks paths with both unsupported and non-dominant transitions.
+It counts each as a risk factor, so a transition with both flags counts
+twice. If the sum exceeds read plus pair support, both terminal k-mers
+must have stronger alternatives to exclude the path. Each alternative
+must have the same inward-facing end, more paired support, at least two
+pairs, the configured pair minimum and no unsupported transitions. The
+test skips shorter paths than 2k and paths with indistinguishable ends.
+The tier files, confidence table and graph are unchanged by this selection.
 
 In the original 1M boundary experiment, 393 unique stitched
 sequences were proposed, 392 were novel relative to the canonical output, and
