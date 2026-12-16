@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn parallel_spectrum_sort_preserves_wide_keys_and_evidence() {
+    let n = 3 * 128 * 1024 + 7;
+    let entry = |i: u32| KmerCount {
+        bits: ((i as u128) << 70) | 17,
+        count: i + 1,
+        quality_sum: 40 * (i as u64 + 1),
+        anchor_count: i % 9,
+    };
+    let mut entries: Vec<_> = (0..n).map(entry).collect();
+    let mut state = 901_u64;
+    for i in 1..entries.len() {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        entries.swap(i, (state >> 32) as usize % (i + 1));
+    }
+    sort_spectrum(&mut entries, 3);
+    assert!(entries.into_iter().eq((0..n).map(entry)));
+}
+
 fn options(root: &Path, max_records: usize, keep_temps: bool) -> CountOptions {
     CountOptions {
         k: 27,
@@ -61,6 +80,14 @@ fn bucket_visitor_reports_final_counts_and_propagates_late_errors() {
     let full = counter(1).finish().unwrap();
     assert!(!full.entries.is_empty());
     for threads in [1, 3] {
+        let stale = full.entries.clone();
+        let ptr = stale.as_ptr();
+        let reused = counter(threads).finish_reusing(stale).unwrap();
+        assert_eq!(reused.entries.as_ptr(), ptr);
+        assert_eq!(reused.entries, full.entries);
+        assert_eq!(reused.observations, full.observations);
+        assert_eq!(reused.invalid_windows, full.invalid_windows);
+        assert_eq!(reused.temporary_bytes, full.temporary_bytes);
         let mut visited = Vec::new();
         let mut buckets = 0;
         let totals = counter(threads)

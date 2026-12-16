@@ -218,6 +218,20 @@ impl BidirectedGraph {
         Self::from_nodes_with_threads(nodes, k, options, threads)
     }
 
+    /// Discard the graph and return an empty buffer for the next count.
+    /// Reuse the node allocation only when it has the count entry layout.
+    pub fn into_count_buffer(mut self) -> Vec<KmerCount> {
+        if !counts_share_node_layout() {
+            return Vec::new();
+        }
+        self.nodes.clear();
+        let mut nodes = ManuallyDrop::new(self.nodes);
+        // SAFETY: the allocation has the same size and alignment for both
+        // element types. No live nodes remain and the new length is zero.
+        // ManuallyDrop transfers sole ownership, including for capacity zero.
+        unsafe { Vec::from_raw_parts(nodes.as_mut_ptr().cast(), 0, nodes.capacity()) }
+    }
+
     fn from_nodes_with_threads(
         mut nodes: Vec<Node>,
         k: usize,
@@ -722,9 +736,12 @@ fn node_from_kmer_count(entry: KmerCount) -> Node {
     }
 }
 
+fn counts_share_node_layout() -> bool {
+    size_of::<KmerCount>() == size_of::<Node>() && align_of::<KmerCount>() == align_of::<Node>()
+}
+
 fn nodes_from_owned_entries(entries: Vec<KmerCount>) -> Vec<Node> {
-    if size_of::<KmerCount>() != size_of::<Node>() || align_of::<KmerCount>() != align_of::<Node>()
-    {
+    if !counts_share_node_layout() {
         return entries.into_iter().map(node_from_kmer_count).collect();
     }
 
@@ -1820,6 +1837,15 @@ mod tests {
             assert_eq!(actual.out_mask, expected.out_mask);
             assert_eq!(actual.in_mask, expected.in_mask);
         }
+        let ptr = actual.nodes.as_ptr().cast::<KmerCount>();
+        let mut buffer = actual.into_count_buffer();
+        assert!(buffer.is_empty());
+        if counts_share_node_layout() {
+            assert_eq!(buffer.as_ptr(), ptr);
+            assert_eq!(buffer.capacity(), source_capacity);
+        }
+        buffer.extend_from_slice(&spectrum_from_counts(&counts, k).entries);
+        assert_eq!(buffer.len(), expected.nodes.len());
     }
 
     #[test]
@@ -1828,6 +1854,7 @@ mod tests {
             BidirectedGraph::from_entries_with_threads(Vec::new(), 5, GraphOptions::default(), 1)
                 .unwrap();
         assert!(graph.nodes.is_empty());
+        assert!(graph.into_count_buffer().is_empty());
     }
 
     #[test]

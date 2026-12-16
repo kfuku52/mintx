@@ -916,13 +916,31 @@ impl ExactBucketCounter {
     }
 
     pub fn finish(self) -> Result<Spectrum> {
-        let mut entries = Vec::new();
+        self.finish_reusing(Vec::new())
+    }
+
+    /// Finish with the same sorted counts, discarding any previous contents
+    /// of the supplied buffer and using its capacity for the result.
+    pub fn finish_reusing(self, mut entries: Vec<KmerCount>) -> Result<Spectrum> {
+        let threads = self.options.threads;
+        entries.clear();
+        let original_capacity = entries.capacity();
         let stats = self.finish_buckets(|bucket| {
-            // Keep the capacity independent of parallel bucket arrival order.
-            entries.reserve_exact(bucket.len());
+            // Grow in steps instead of reallocating the entire spectrum for
+            // every bucket. Keep slack below a full doubling for large runs.
+            if bucket.len() > entries.capacity() - entries.len() {
+                entries.reserve_exact(bucket.len().max(entries.len() / 8));
+            }
             entries.extend_from_slice(bucket);
         })?;
-        entries.sort_unstable_by_key(|entry| entry.bits);
+        // Keep modest spare space from the supplied buffer for new keys.
+        // Discard slack that depends on the parallel bucket arrival order.
+        if entries.capacity() != original_capacity
+            || original_capacity > entries.len() + entries.len() / 8
+        {
+            entries.shrink_to_fit();
+        }
+        sort_spectrum(&mut entries, threads);
         Ok(Spectrum {
             entries,
             observations: stats.observations,
@@ -1001,6 +1019,23 @@ impl ExactBucketCounter {
         }
         Ok(totals)
     }
+}
+
+// Each retained key belongs to one bucket, so its order is unambiguous.
+// Partition in place before sorting disjoint ranges without a merge buffer.
+fn sort_spectrum(entries: &mut [KmerCount], threads: usize) {
+    let workers = threads.min(entries.len() / (128 * 1024));
+    if workers < 2 {
+        entries.sort_unstable_by_key(|entry| entry.bits);
+        return;
+    }
+    let left_threads = workers / 2;
+    let mid = entries.len() / workers * left_threads;
+    let (left, _, right) = entries.select_nth_unstable_by_key(mid, |entry| entry.bits);
+    thread::scope(|scope| {
+        scope.spawn(move || sort_spectrum(left, left_threads));
+        sort_spectrum(right, workers - left_threads);
+    });
 }
 
 /// Merge two sorted spectra, summing the small number of keys that may occur

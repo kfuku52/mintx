@@ -920,6 +920,7 @@ pub fn run_with_options(
             low_solid,
             config.min_count,
             recovery.correct_low_k_evidence,
+            Vec::new(),
         )?;
         count_low_correction_ingest_ms = low_pass.ingest_ms;
         count_low_correction_finish_ms = low_pass.finish_ms;
@@ -935,12 +936,46 @@ pub fn run_with_options(
     } else {
         accumulated.map(|a| a.spectrum)
     };
+    // The low graph depends only on its own counts. Compact it while the
+    // primary correction model is still just a set of keys. This avoids
+    // retaining two full count arrays through graph construction.
+    let graph_options = GraphOptions::default();
+    let low_graph_started = Instant::now();
+    let mut primary_buffer = Vec::new();
+    let low_graph = if let Some(low_spectrum) = accumulated_spectrum {
+        let low_kmers = low_spectrum.entries.len();
+        let mut low_graph = BidirectedGraph::from_entries_with_threads(
+            low_spectrum.entries,
+            config.accumulated_low_k,
+            graph_options,
+            config.threads,
+        )?;
+        low_graph.prune_inferred_weak_tips(
+            graph_options,
+            config.max_weak_tip_kmers,
+            &HashSet::new(),
+        );
+        let low_unitigs = UnitigGraph::build(&low_graph)?;
+        if full_recount {
+            primary_buffer = low_graph.into_count_buffer();
+        }
+        Some((low_kmers, low_unitigs))
+    } else {
+        None
+    };
+    let low_graph_time = low_graph_started.elapsed();
     let mut spectrum = initial.spectrum;
     if config.spectral_correction {
         let retry_keys = initial.retry_keys;
         let solid = correction_index(initial.keys, &spectrum, config.k)?;
         let retain_solid = config.observed_edges || primary_evidence.apply;
-        let mut pass = run_correction_pass(&config, solid, config.min_count, retain_solid)?;
+        let mut pass = run_correction_pass(
+            &config,
+            solid,
+            config.min_count,
+            retain_solid,
+            primary_buffer,
+        )?;
         count_primary_correction_ingest_ms =
             count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
         count_primary_correction_finish_ms =
@@ -964,6 +999,7 @@ pub fn run_with_options(
         adaptive_triggered = effective_min_count > config.min_count;
         if adaptive_triggered {
             // The retry replaces the previous pass and its model.
+            let retry_buffer = std::mem::take(&mut pass.spectrum.entries);
             drop(pass);
             let (retry_solid, retained) = if config.sparse_correction_recount {
                 spectrum
@@ -980,7 +1016,13 @@ pub fn run_with_options(
             };
             adaptive_filtered_kmers = solid_kmers_before_correction.saturating_sub(retained);
             solid_kmers_before_correction = retained;
-            pass = run_correction_pass(&config, retry_solid, effective_min_count, retain_solid)?;
+            pass = run_correction_pass(
+                &config,
+                retry_solid,
+                effective_min_count,
+                retain_solid,
+                retry_buffer,
+            )?;
             count_primary_correction_ingest_ms =
                 count_primary_correction_ingest_ms.saturating_add(pass.ingest_ms);
             count_primary_correction_finish_ms =
@@ -1005,7 +1047,9 @@ pub fn run_with_options(
         }
         correction_solid = pass.retained_solid;
     }
-    let count_ms = count_started.elapsed().as_millis();
+    // Preserve the existing phase breakdown even though graph work now
+    // separates the two counting passes.
+    let count_ms = (count_started.elapsed() - low_graph_time).as_millis();
     let count_other_ms = [
         count_initial_ingest_ms,
         count_initial_finish_ms,
@@ -1028,30 +1072,25 @@ pub fn run_with_options(
         .count();
 
     let graph_started = Instant::now();
-    let graph_options = GraphOptions::default();
     let mut accumulated_stats = AccumulatedMultiKStats::default();
     let mut low_unitig_graph = None;
     let graph_accumulated_proposal_started = Instant::now();
-    if let Some(low_spectrum) = accumulated_spectrum {
-        let (proposals, stats, low_graph) = build_accumulated_low_k_proposals(
-            &spectrum,
-            config.k,
-            low_spectrum,
-            config.accumulated_low_k,
-            graph_options,
-            config.max_weak_tip_kmers,
-            config.accumulated_min_unitig_coverage,
-            config.accumulated_max_novel_run,
-            config.min_count,
-            config.threads,
-        )?;
-        accumulated_stats = stats;
+    if let Some((low_kmers, low_graph)) = low_graph {
+        let (proposals, gap_runs) =
+            build_accumulated_low_k_proposals(&spectrum, &low_graph.store, &config)?;
+        accumulated_stats = AccumulatedMultiKStats {
+            low_kmers,
+            low_unitigs: low_graph.store.len(),
+            gap_runs,
+            proposed_kmers: proposals.len(),
+        };
         if config.multi_k_rescue {
             low_unitig_graph = Some(low_graph);
         }
-        spectrum = merge_spectra(spectrum, proposals);
+        insert_novel_counts(&mut spectrum.entries, &proposals);
     }
-    let graph_accumulated_proposal_ms = graph_accumulated_proposal_started.elapsed().as_millis();
+    let graph_accumulated_proposal_ms =
+        (graph_accumulated_proposal_started.elapsed() + low_graph_time).as_millis();
     let adaptive_high_started = Instant::now();
     let adaptive_high_build = adaptive_high_spectrum
         .take()
@@ -1216,7 +1255,7 @@ pub fn run_with_options(
     drop(low_unitig_graph);
     drop(low_k_evidence_solid);
     let multi_k_rescue_ms = multi_k_rescue_started.elapsed().as_millis();
-    let graph_ms = graph_started.elapsed().as_millis();
+    let graph_ms = (graph_started.elapsed() + low_graph_time).as_millis();
     let graph_other_ms = [
         graph_accumulated_proposal_ms,
         multi_k_rescue_ms,
@@ -1869,71 +1908,47 @@ struct OverlapStitchStats {
     canonical_duplicates: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_accumulated_low_k_proposals(
     primary: &Spectrum,
-    primary_k: usize,
-    low_spectrum: Spectrum,
-    low_k: usize,
-    graph_options: GraphOptions,
-    max_weak_tip_kmers: usize,
-    min_unitig_coverage: f32,
-    max_novel_run: usize,
-    proposal_count: u32,
-    threads: usize,
-) -> Result<(Spectrum, AccumulatedMultiKStats, UnitigGraph)> {
-    let low_kmers = low_spectrum.entries.len();
-    let mut low_graph = BidirectedGraph::from_entries_with_threads(
-        low_spectrum.entries,
-        low_k,
-        graph_options,
-        threads,
-    )?;
-    low_graph.prune_inferred_weak_tips(graph_options, max_weak_tip_kmers, &HashSet::new());
-    let low_unitigs = UnitigGraph::build(&low_graph)?;
-    // UnitigGraph owns the compacted sequences and adjacency. Release the
-    // per-k-mer graph before allocating primary-key and proposal collections.
-    drop(low_graph);
-    let primary_set = ExactKmerSet::from_spectrum(primary, primary_k)?;
+    low_unitigs: &PackedUnitigStore,
+    config: &Config,
+) -> Result<(Vec<KmerCount>, usize)> {
+    let primary_set = ExactKmerSet::from_spectrum(primary, config.k)?;
     let (mut proposals, gap_runs) = propose_primary_kmers_from_low_unitigs(
         &primary_set,
-        primary_k,
-        &low_unitigs.store,
-        min_unitig_coverage,
-        max_novel_run,
-        proposal_count,
+        config.k,
+        low_unitigs,
+        config.accumulated_min_unitig_coverage,
+        config.accumulated_max_novel_run,
+        config.min_count,
     );
     proposals.sort_unstable_by_key(|entry| entry.bits);
-    let mut unique = Vec::<KmerCount>::with_capacity(proposals.len());
-    for proposal in proposals {
-        if let Some(existing) = unique
-            .last_mut()
-            .filter(|entry| entry.bits == proposal.bits)
-        {
-            if proposal.count > existing.count {
-                *existing = proposal;
-            } else {
-                existing.anchor_count = existing.anchor_count.max(proposal.anchor_count);
-                existing.quality_sum = existing.quality_sum.max(proposal.quality_sum);
-            }
-        } else {
-            unique.push(proposal);
+    // All proposals share the same count and anchor support. Retain
+    // the best quality when several unitigs propose the same key.
+    proposals.dedup_by(|next, retained| {
+        if next.bits != retained.bits {
+            return false;
         }
+        retained.quality_sum = retained.quality_sum.max(next.quality_sum);
+        true
+    });
+    Ok((proposals, gap_runs))
+}
+
+// Both slices are sorted and unique. The exact primary membership test
+// excludes shared keys. Shift each intervening range just once, starting
+// at the high end, without allocating another full primary spectrum.
+fn insert_novel_counts(entries: &mut Vec<KmerCount>, proposals: &[KmerCount]) {
+    let mut end = entries.len();
+    entries.reserve_exact(proposals.len());
+    entries.extend_from_slice(proposals);
+    for (i, proposal) in proposals.iter().enumerate().rev() {
+        let start = entries[..end].partition_point(|entry| entry.bits < proposal.bits);
+        debug_assert!(start == end || entries[start].bits != proposal.bits);
+        entries.copy_within(start..end, start + i + 1);
+        entries[start + i] = *proposal;
+        end = start;
     }
-    let stats = AccumulatedMultiKStats {
-        low_kmers,
-        low_unitigs: low_unitigs.store.len(),
-        gap_runs,
-        proposed_kmers: unique.len(),
-    };
-    Ok((
-        Spectrum {
-            entries: unique,
-            ..Spectrum::default()
-        },
-        stats,
-        low_unitigs,
-    ))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2965,47 +2980,40 @@ fn propose_primary_kmers_from_low_unitigs(
 ) -> (Vec<KmerCount>, usize) {
     let mut proposals = Vec::<KmerCount>::new();
     let mut gap_runs = 0_usize;
+    let count = proposal_count.max(1);
+    let mut gap = Vec::new();
     for id in 0..low_unitigs.len() {
         let unitig = &low_unitigs.unitigs[id];
         if unitig.mean_coverage < min_unitig_coverage || unitig.len < primary_k + 2 {
             continue;
         }
         let sequence = low_unitigs.sequence(id, true);
-        let mut windows = Vec::<(u128, bool)>::new();
-        mintx_kmer::for_each_canonical_kmer(&sequence, primary_k, |_, canonical| {
-            windows.push((canonical.bits, primary.contains(canonical.bits)));
+        // Keep only the current run of absent keys between two exact
+        // hits. A prefix, suffix or overlong run cannot contribute.
+        gap.clear();
+        let mut anchored = false;
+        for_each_canonical_kmer(&sequence, primary_k, |_, canonical| {
+            if primary.contains(canonical.bits) {
+                if !gap.is_empty() {
+                    gap_runs += 1;
+                    let quality = unitig.mean_quality.round().clamp(0.0, 60.0) as u64;
+                    proposals.extend(gap.drain(..).map(|bits| KmerCount {
+                        bits,
+                        count,
+                        quality_sum: quality.saturating_mul(count as u64),
+                        anchor_count: 1,
+                    }));
+                }
+                anchored = true;
+            } else if anchored {
+                if gap.len() == max_novel_run {
+                    gap.clear();
+                    anchored = false;
+                } else {
+                    gap.push(canonical.bits);
+                }
+            }
         });
-        let mut offset = 0_usize;
-        while offset < windows.len() {
-            if windows[offset].1 {
-                offset += 1;
-                continue;
-            }
-            let start = offset;
-            while offset < windows.len() && !windows[offset].1 {
-                offset += 1;
-            }
-            let end = offset;
-            if start == 0
-                || end == windows.len()
-                || end - start > max_novel_run
-                || !windows[start - 1].1
-                || !windows[end].1
-            {
-                continue;
-            }
-            gap_runs += 1;
-            let count = proposal_count.max(1);
-            let quality = unitig.mean_quality.round().clamp(0.0, 60.0) as u64;
-            for &(bits, _) in &windows[start..end] {
-                proposals.push(KmerCount {
-                    bits,
-                    count,
-                    quality_sum: quality.saturating_mul(count as u64),
-                    anchor_count: 1,
-                });
-            }
-        }
     }
     (proposals, gap_runs)
 }
@@ -4366,6 +4374,7 @@ fn run_correction_pass(
     solid: ExactKmerSet,
     min_count: u32,
     retain_solid: bool,
+    buffer: Vec<KmerCount>,
 ) -> Result<CorrectionPass> {
     let solid = solid.with_substitution_filter();
     let mut counter = ExactBucketCounter::new(CountOptions {
@@ -4433,7 +4442,7 @@ fn run_correction_pass(
     // evidence and observed edges use the original correction keys.
     let retained_solid = retain_solid.then_some(solid);
     let finish_started = Instant::now();
-    let spectrum = counter.finish()?;
+    let spectrum = counter.finish_reusing(buffer)?;
     let adaptive_high_spectrum = adaptive_high_counter
         .map(ExactBucketCounter::finish)
         .transpose()?;
@@ -9754,6 +9763,68 @@ mod tests {
         assert_eq!(choose_effective_min_count(3, 5, true, 0.2, 20, 100), 5);
         assert_eq!(choose_effective_min_count(3, 5, false, 0.2, 80, 100), 3);
         assert_eq!(choose_effective_min_count(5, 3, true, 0.2, 80, 100), 5);
+    }
+
+    #[test]
+    fn disjoint_proposals_preserve_sorted_counts_including_both_extremes() {
+        let counts: Vec<_> = (0..10)
+            .map(|i| KmerCount {
+                bits: (i as u128) << 80,
+                count: i + 1,
+                quality_sum: 35 * (i as u64 + 1),
+                anchor_count: i % 2,
+            })
+            .collect();
+        for subset in 0..1_u32 << counts.len() {
+            let (mut entries, proposals): (Vec<_>, Vec<_>) = counts
+                .iter()
+                .copied()
+                .partition(|e| subset & (1 << (e.count - 1)) == 0);
+            insert_novel_counts(&mut entries, &proposals);
+            assert_eq!(entries, counts);
+        }
+    }
+
+    #[test]
+    fn low_k_proposals_match_internal_runs_and_keep_the_best_quality() {
+        let sequence = b"AACCGTTAGGCA";
+        let k = 5;
+        let mut config = low_k_thread_test_config(std::path::Path::new("."));
+        config.k = k;
+        config.min_count = 3;
+        config.accumulated_min_unitig_coverage = 3.0;
+        let mut store = PackedUnitigStore::default();
+        for quality in [20.0, 39.5, 25.0] {
+            store.push(sequence, 0, 0, 10.0, quality, 10).unwrap();
+        }
+        let mut keys = Vec::new();
+        for_each_canonical_kmer(sequence, k, |_, key| keys.push(key.bits));
+        assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+        for mask in 0..1_usize << keys.len() {
+            let present: Vec<_> = (0..keys.len()).filter(|i| mask & (1 << i) != 0).collect();
+            let counts: Vec<_> = present.iter().map(|&i| (&sequence[i..i + k], 5)).collect();
+            let primary = spectrum_from_counts(&counts, k);
+            for limit in [0, 1, 2, usize::MAX] {
+                config.accumulated_max_novel_run = limit;
+                let mut expected = Vec::new();
+                let mut runs = 0;
+                for anchors in present.windows(2) {
+                    let gap = &keys[anchors[0] + 1..anchors[1]];
+                    if !gap.is_empty() && gap.len() <= limit {
+                        runs += 1;
+                        expected.extend_from_slice(gap);
+                    }
+                }
+                expected.sort_unstable();
+                let (proposals, actual_runs) =
+                    build_accumulated_low_k_proposals(&primary, &store, &config).unwrap();
+                assert_eq!(actual_runs, runs * 3);
+                assert!(proposals.iter().map(|e| e.bits).eq(expected));
+                assert!(proposals
+                    .iter()
+                    .all(|e| e.count == 3 && e.quality_sum == 120 && e.anchor_count == 1));
+            }
+        }
     }
 
     #[test]
