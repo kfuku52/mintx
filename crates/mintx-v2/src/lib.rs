@@ -3464,11 +3464,12 @@ fn extend_transcript_terminals_paired(
         .right
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("paired terminal extension requires mate-2 reads"))?;
-    // Retain each original sequence until all rounds finish so an excessive
-    // read-through can be reverted without emitting a redundant parent/child
-    // ladder.
+    // A single round knows the total extension before materializing it.
+    // Multiple rounds need only the original sequence and confidence to
+    // undo a cumulative read-through. Paths and support never change here.
+    let mut stats = TerminalExtensionResult::default();
+    let mut parents = (rounds > 1).then(|| vec![None; inference.transcripts.len()]);
     let mut repairs = Vec::new();
-    let mut parent_hypotheses = vec![None; inference.transcripts.len()];
     let mut alternatives = Vec::new();
     for round in 0..rounds {
         let original_count = inference.transcripts.len();
@@ -3536,18 +3537,20 @@ fn extend_transcript_terminals_paired(
             if prefix.is_empty() && suffix.is_empty() {
                 continue;
             }
-            // Retain only the original boundary hypothesis.  Intermediate
-            // round-by-round ladders are highly redundant and are never needed
-            // to protect the pre-extension reciprocal-coverage call.
-            if parent_hypotheses[index].is_none() {
-                parent_hypotheses[index] = Some(transcript.clone());
-            }
             let added = prefix.len() + suffix.len();
+            if parents.is_none()
+                && !stats.accept_extension(transcript.sequence.len(), added, max_extension)
+            {
+                continue;
+            }
             let mut sequence = Vec::with_capacity(transcript.sequence.len() + added);
             sequence.extend_from_slice(&prefix);
             sequence.extend_from_slice(&transcript.sequence);
             sequence.extend_from_slice(&suffix);
-            transcript.sequence = sequence;
+            let previous = std::mem::replace(&mut transcript.sequence, sequence);
+            if let Some(parents) = &mut parents {
+                parents[index].get_or_insert((previous, transcript.confidence));
+            }
             transcript.confidence = (transcript.confidence + 0.03).min(1.0);
             changed = true;
         }
@@ -3555,12 +3558,9 @@ fn extend_transcript_terminals_paired(
             break;
         }
     }
-    let mut stats = retain_bounded_paired_extensions(
-        inference,
-        parent_hypotheses,
-        max_extension,
-        PAIRED_TERMINAL_MAX_RELATIVE_EXTENSION,
-    );
+    if let Some(parents) = parents {
+        retain_bounded_paired_extensions(inference, parents, max_extension, &mut stats);
+    }
     // A repair has no direct paired extension on either side. The
     // sequence therefore stays fixed through the ordinary rounds. Inset
     // nomination requires at least 4k original bases and a budget > k.
@@ -3577,32 +3577,41 @@ fn extend_transcript_terminals_paired(
     Ok((stats, alternatives))
 }
 
+impl TerminalExtensionResult {
+    fn accept_extension(
+        &mut self,
+        parent_len: usize,
+        added: usize,
+        max_added_bases: usize,
+    ) -> bool {
+        let relative_cap =
+            ((parent_len as f64) * PAIRED_TERMINAL_MAX_RELATIVE_EXTENSION).floor() as usize;
+        if added > max_added_bases.min(relative_cap.max(1)) {
+            self.preserved_parents += 1;
+            return false;
+        }
+        self.records += 1;
+        self.bases += added;
+        true
+    }
+}
+
 fn retain_bounded_paired_extensions(
     inference: &mut InferenceResult,
-    parents: Vec<Option<mintx_infer::Transcript>>,
+    parents: Vec<Option<(Vec<u8>, f64)>>,
     max_added_bases: usize,
-    max_added_fraction: f64,
-) -> TerminalExtensionResult {
-    let mut stats = TerminalExtensionResult::default();
+    stats: &mut TerminalExtensionResult,
+) {
     for (transcript, parent) in inference.transcripts.iter_mut().zip(parents) {
-        let Some(parent) = parent else {
+        let Some((sequence, confidence)) = parent else {
             continue;
         };
-        let added = transcript
-            .sequence
-            .len()
-            .saturating_sub(parent.sequence.len());
-        let relative_cap = ((parent.sequence.len() as f64) * max_added_fraction).floor() as usize;
-        let cap = max_added_bases.min(relative_cap.max(1));
-        if added > cap {
-            *transcript = parent;
-            stats.preserved_parents += 1;
-        } else {
-            stats.records += 1;
-            stats.bases += added;
+        let added = transcript.sequence.len() - sequence.len();
+        if !stats.accept_extension(sequence.len(), added, max_added_bases) {
+            transcript.sequence = sequence;
+            transcript.confidence = confidence;
         }
     }
-    stats
 }
 
 type TerminalObservation = (usize, EndSide, Vec<u8>);
@@ -10624,12 +10633,20 @@ mod tests {
             ],
             ..InferenceResult::default()
         };
-        let stats = retain_bounded_paired_extensions(
+        inference.transcripts[0].confidence = 0.86;
+        inference.transcripts[1].confidence = 0.83;
+        let mut stats = TerminalExtensionResult::default();
+        retain_bounded_paired_extensions(
             &mut inference,
-            vec![Some(short_parent.clone()), Some(long_parent)],
+            vec![
+                Some((short_parent.sequence.clone(), short_parent.confidence)),
+                Some((long_parent.sequence, long_parent.confidence)),
+            ],
             100,
-            0.25,
+            &mut stats,
         );
+        assert_eq!(inference.transcripts[0].confidence, short_parent.confidence);
+        assert_eq!(inference.transcripts[1].confidence, 0.83);
         assert_eq!(stats.preserved_parents, 1);
         assert_eq!(stats.records, 1);
         assert_eq!(stats.bases, 2);
