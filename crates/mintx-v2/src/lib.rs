@@ -10068,6 +10068,126 @@ mod tests {
     }
 
     #[test]
+    fn weak_paired_crossovers_require_disconnected_arms_and_one_unlinked_class() {
+        use mintx_cdbg::OrientedUnitig;
+        use mintx_evidence::EvidenceClass;
+        let config = paired_selection_config(23);
+        for (span, flank, bubble, shared_entry) in [
+            (46, 130, false, false),
+            (47, 92, false, false),
+            (48, 130, false, false),
+            (46, 91, false, false),
+            (46, 130, true, false),
+            (46, 130, false, true),
+        ] {
+            // A-X-B competes with A-D and E-B. In the bubble, D reaches E
+            // through several more junctions on a longer splice path.
+            let x = low_k_thread_dna(span, 112);
+            let prefix = low_k_thread_dna(flank, 221);
+            let suffix = low_k_thread_dna(130, 322);
+            let change = |b| if b == b'G' { b'T' } else { b'G' };
+            let mut left = prefix.clone();
+            left.extend(&x[..23]);
+            left.push(change(x[23]));
+            left.extend(low_k_thread_dna(90, 456));
+            let mut right = low_k_thread_dna(90, 920);
+            if shared_entry {
+                // A and E share their start but D never reaches E. In the
+                // reverse test this becomes a common exit.
+                right[..23].copy_from_slice(&prefix[..23]);
+                right[23] = change(prefix[23]);
+            }
+            right.push(change(x[span - 24]));
+            right.extend(&x[span - 23..]);
+            right.extend(&suffix);
+            let sequence = [prefix, x, suffix].concat();
+            let graph = if bubble {
+                left.extend(right);
+                let mut variant = left.clone();
+                for i in [flank + 70, flank + 150] {
+                    variant[i] = change(variant[i]);
+                }
+                low_k_thread_native_graph(&[sequence.clone(), left, variant])
+            } else {
+                low_k_thread_native_graph(&[sequence.clone(), left, right])
+            };
+            let (a, x) = (0..graph.store.unitigs.len())
+                .flat_map(|id| [true, false].map(|forward| OrientedUnitig { id, forward }))
+                .filter(|&a| graph.predecessors(a).is_empty() && graph.successors(a).len() == 2)
+                .find_map(|a| {
+                    graph
+                        .successors(a)
+                        .iter()
+                        .find(|u| graph.store.unitigs[u.id].len == span)
+                        .map(|&x| (a, x))
+                })
+                .unwrap();
+            let b = graph.successors(x)[0];
+            let d = *graph.successors(a).iter().find(|&&u| u != x).unwrap();
+            let e = *graph.predecessors(b).iter().find(|&&u| u != x).unwrap();
+            let class = |path, pair_support| EvidenceClass {
+                path,
+                pair_support,
+                read_support: 0,
+                long_support: 0,
+            };
+            let mut tx = paired_stitch_parent();
+            tx.sequence = sequence;
+            tx.tier = ConfidenceTier::Discovery;
+            tx.read_support = 10;
+            tx.ambiguous_transitions = 2;
+            tx.non_dominant_transitions = 2;
+            let keep = |t: &Transcript, ev: &EvidenceHypergraph| {
+                select_primary(std::slice::from_ref(t), &config, &graph, ev)[0]
+            };
+            let protected = bubble || shared_entry || span > 47 || flank < 92;
+            for path in [vec![a, x, b], vec![b.reverse(), x.reverse(), a.reverse()]] {
+                tx.path = path;
+                let mut ev = EvidenceHypergraph::default();
+                ev.classes.push(class(vec![d.reverse(), a.reverse()], 8));
+                ev.classes.push(class(vec![e, b], 8));
+                ev.classes.push(class(vec![a, x, b], 2));
+                assert!(keep(&tx, &ev));
+                ev.capture_ambiguous_pair_links = true;
+                assert_eq!(keep(&tx, &ev), protected);
+                tx.tier = ConfidenceTier::High;
+                assert!(keep(&tx, &ev));
+                tx.tier = ConfidenceTier::Discovery;
+                tx.long_support = 1;
+                assert!(keep(&tx, &ev));
+                tx.long_support = 0;
+                tx.non_dominant_transitions = 1;
+                assert!(keep(&tx, &ev));
+                tx.non_dominant_transitions = 2;
+                ev.classes[2].pair_support = 3;
+                assert!(keep(&tx, &ev));
+                ev.classes[2].pair_support = 1;
+                assert_eq!(keep(&tx, &ev), protected);
+                ev.classes[2].read_support = 1;
+                assert!(keep(&tx, &ev));
+                ev.classes[2].read_support = 0;
+                ev.classes.push(class(vec![x.reverse(), a.reverse()], 1));
+                assert!(keep(&tx, &ev));
+                ev.classes.pop();
+                ev.classes[2].path = vec![x, b, a, x];
+                assert!(keep(&tx, &ev));
+                ev.classes[2].path = vec![a, x, b];
+                ev.pair_links.insert((a, b), 1);
+                assert!(keep(&tx, &ev));
+                ev.pair_links.clear();
+                ev.ambiguous_pair_links
+                    .insert((b.reverse(), x.reverse()), 1);
+                assert!(keep(&tx, &ev));
+                ev.ambiguous_pair_links.clear();
+                ev.classes[0].pair_support = 7;
+                assert!(keep(&tx, &ev));
+                ev.classes[0].path.extend([d.reverse(), a.reverse()]);
+                assert!(keep(&tx, &ev));
+            }
+        }
+    }
+
+    #[test]
     fn unsupported_arms_require_multiple_forks_and_stronger_alternatives() {
         use mintx_cdbg::OrientedUnitig;
         use mintx_evidence::EvidenceClass;

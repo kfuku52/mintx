@@ -1,8 +1,9 @@
-//! Detect unsupported crossovers at one junction or across a short shared unitig.
+//! Detect weak crossovers at one junction or across a short shared unitig.
 //! A path through A-B-C is suspect if fragments through A-B consistently go
 //! elsewhere AND those through B-C consistently arrive from somewhere else.
 //! Also check for unobserved arms at multiple unsupported forks.
 
+use super::local_repair::graph_reaches_limited;
 use super::{ConfidenceTier, Config, EvidenceHypergraph, Transcript, UnitigGraph};
 use mintx_cdbg::OrientedUnitig;
 use std::collections::HashMap;
@@ -68,10 +69,24 @@ struct Context {
 
 type Contexts<'a> = HashMap<&'a [OrientedUnitig], Context>;
 
-fn collect(contexts: &mut Contexts<'_>, evidence: &EvidenceHypergraph) {
+fn collect(
+    contexts: &mut Contexts<'_>,
+    edges: &mut HashMap<Edge, EdgeSupport>,
+    evidence: &EvidenceHypergraph,
+) {
     let mut reverse = Vec::new();
     for (id, class) in evidence.classes.iter().enumerate() {
         if class.path.len() < 2 {
+            continue;
+        }
+        if !edges.is_empty() {
+            for w in class.path.windows(2) {
+                if let Some(counts) = edges.get_mut(&edge(w[0], w[1])) {
+                    counts.observe(id, class.pair_support);
+                }
+            }
+        }
+        if contexts.is_empty() {
             continue;
         }
         reverse.clear();
@@ -162,6 +177,158 @@ fn arm_conflict(
         && no_outgoing(start + 1)
 }
 
+// A short connector between two forks can be carried entirely by
+// one observed path. Look for strong continuations on both sides
+// before excluding this combination from the primary output.
+type Edge = (OrientedUnitig, OrientedUnitig);
+
+fn edge(a: OrientedUnitig, b: OrientedUnitig) -> Edge {
+    (a, b).min((b.reverse(), a.reverse()))
+}
+
+#[derive(Default)]
+struct EdgeSupport {
+    pairs: u32,
+    last: Option<usize>,
+    repeated: bool,
+}
+
+impl EdgeSupport {
+    fn observe(&mut self, id: usize, pairs: u32) {
+        // Repeated edges within one class cannot add independent votes.
+        // They also cannot localize the weak passage through the connector.
+        self.repeated |= self.last.is_some();
+        if self.last != Some(id) {
+            self.pairs = self.pairs.saturating_add(pairs);
+            self.last = Some(id);
+        }
+    }
+}
+
+struct Passage {
+    transcript: usize,
+    middle: usize,
+    weak: [Edge; 2],
+    alternatives: [Edge; 2],
+}
+
+// Distinct arms may still form a longer splice bubble. Require proof that
+// no directed path joins them. If both searches run out of budget, keep it.
+fn disconnected(graph: &UnitigGraph, d: OrientedUnitig, e: OrientedUnitig) -> bool {
+    const MAX_STATES: usize = 64;
+    graph_reaches_limited(graph, d, e, MAX_STATES)
+        .or_else(|| graph_reaches_limited(graph, e.reverse(), d.reverse(), MAX_STATES))
+        == Some(false)
+}
+
+fn alternative(options: &[OrientedUnitig], chosen: OrientedUnitig) -> Option<OrientedUnitig> {
+    match options {
+        [a, b] if *a == chosen => Some(*b),
+        [a, b] if *b == chosen => Some(*a),
+        _ => None,
+    }
+}
+
+fn passages(
+    index: usize,
+    tx: &Transcript,
+    graph: &UnitigGraph,
+    k: usize,
+    checks: &mut Vec<Passage>,
+    edges: &mut HashMap<Edge, EdgeSupport>,
+) {
+    if tx.non_dominant_transitions < 2 || tx.path.len() < 3 {
+        return;
+    }
+    let width = |u: OrientedUnitig| graph.store.unitigs[u.id].len - k;
+    let total = tx.path.iter().copied().map(width).sum::<usize>();
+    let mut before = 0;
+    for (start, w) in tx.path.windows(3).enumerate() {
+        let (a, x, b) = (w[0], w[1], w[2]);
+        before += width(a);
+        // The two junction k-mers leave at most one internal base.
+        // Count only graph sequence outside the junctions on each side.
+        if width(x) > k + 1
+            || before.min(total - before - width(x)) < 4 * k
+            || a.id == b.id
+            || a.id == x.id
+            || x.id == b.id
+            || graph.predecessors(x) != [a]
+            || graph.successors(x) != [b]
+        {
+            continue;
+        }
+        let Some(d) = alternative(graph.successors(a), x) else {
+            continue;
+        };
+        let Some(e) = alternative(graph.predecessors(b), x) else {
+            continue;
+        };
+        // Preserve bubbles, including adjacent ones. A and E can start at
+        // the same junction (or D and B end together) even if D cannot
+        // reach E. Such alternatives can belong to the same transcript.
+        if d.id == e.id
+            || graph.store.oriented_start_state(a) == graph.store.oriented_start_state(e)
+            || graph.store.oriented_end_state(b) == graph.store.oriented_end_state(d)
+            || tx.path.iter().any(|u| u.id == d.id || u.id == e.id)
+            || !disconnected(graph, d, e)
+        {
+            continue;
+        }
+        let weak = [edge(a, x), edge(x, b)];
+        let alternatives = [edge(a, d), edge(e, b)];
+        for key in weak.into_iter().chain(alternatives) {
+            edges.entry(key).or_default();
+        }
+        checks.push(Passage {
+            transcript: index,
+            middle: start + 1,
+            weak,
+            alternatives,
+        });
+    }
+}
+
+impl Passage {
+    fn conflict(
+        &self,
+        tx: &Transcript,
+        edges: &HashMap<Edge, EdgeSupport>,
+        evidence: &EvidenceHypergraph,
+        minimum: u32,
+    ) -> bool {
+        let [first, second] = self.weak.map(|key| &edges[&key]);
+        let Some(id) = first.last else { return false };
+        if first.repeated
+            || second.repeated
+            || second.last != Some(id)
+            || !(1..=2).contains(&first.pairs)
+            || self
+                .alternatives
+                .iter()
+                .any(|key| edges[key].pairs < minimum)
+        {
+            return false;
+        }
+        let class = &evidence.classes[id];
+        // The two edges must describe one consecutive walk, not two visits
+        // to the same unitig in a cycle.
+        let middle = tx.path[self.middle].id;
+        if class.read_support != 0
+            || class.long_support != 0
+            || class.path.iter().filter(|u| u.id == middle).count() != 1
+        {
+            return false;
+        }
+        // A mate link may skip the immediate neighbors. Protect either
+        // junction if a fragment reaches across it, even ambiguously.
+        let (left, rest) = tx.path.split_at(self.middle);
+        left.iter()
+            .all(|&a| rest.iter().all(|&b| unlinked(a, b, evidence)))
+            && rest[1..].iter().all(|&b| unlinked(rest[0], b, evidence))
+    }
+}
+
 pub(super) fn prune(
     transcripts: &[Transcript],
     config: &Config,
@@ -172,12 +339,16 @@ pub(super) fn prune(
     let mut contexts = Contexts::new();
     let mut checks = Vec::new();
     let mut arms = Vec::new();
+    let mut crossings = Vec::new();
+    let mut edges = HashMap::new();
     for (index, tx) in transcripts.iter().enumerate() {
-        if !selected[index]
-            || tx.tier == ConfidenceTier::High
-            || tx.long_support > 0
-            || tx.unsupported_ambiguous_transitions == 0
-        {
+        if !selected[index] || tx.tier == ConfidenceTier::High || tx.long_support > 0 {
+            continue;
+        }
+        if evidence.capture_ambiguous_pair_links {
+            passages(index, tx, graph, config.k, &mut crossings, &mut edges);
+        }
+        if tx.unsupported_ambiguous_transitions == 0 {
             continue;
         }
         for len in 2..=3 {
@@ -206,16 +377,24 @@ pub(super) fn prune(
             }
         }
     }
-    if checks.is_empty() && arms.is_empty() {
+    if contexts.is_empty() && edges.is_empty() {
         return;
     }
-    collect(&mut contexts, evidence);
+    collect(&mut contexts, &mut edges, evidence);
     // Each competing arm must meet both discovery floors with independent
     // fragments alone. Seed counts elsewhere on the path cannot phase a fork.
     let minimum = config
         .discovery_min_read_support
         .max(config.discovery_min_pair_support)
         .max(2);
+    for crossing in crossings {
+        let index = crossing.transcript;
+        if selected[index]
+            && crossing.conflict(&transcripts[index], &edges, evidence, minimum.max(8))
+        {
+            selected[index] = false;
+        }
+    }
     for (index, start, w) in arms {
         if !selected[index] {
             continue;

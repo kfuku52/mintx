@@ -687,7 +687,7 @@ fn orientation(unitig: OrientedUnitig) -> &'static str {
     }
 }
 
-fn graph_reaches_limited(
+pub(super) fn graph_reaches_limited(
     graph: &UnitigGraph,
     from: OrientedUnitig,
     to: OrientedUnitig,
