@@ -363,6 +363,8 @@ When enabled, the report adds `paired_bridge_min_overlap` and
 before final sequence deduplication).
 The [paired bridge evaluation](paired_bridges_2026-12-17.md) reports
 recovery, split alignments, redundancy and the cost of the second search.
+The [terminal disagreement evaluation](short_repairs_2026-12-17.md)
+isolates the additional effect of repairing short overlaps.
 
 During the first paired terminal pass, stitchable paths with dominant
 transitions and at least two supporting pairs can also query the sequence
