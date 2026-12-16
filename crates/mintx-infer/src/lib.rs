@@ -1144,9 +1144,7 @@ fn phase_support_for_extension(
     phase_index: &PhaseIndex,
 ) -> u32 {
     for context_len in (1..=path.len().min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
-        let mut query = path[path.len() - context_len..].to_vec();
-        query.push(next);
-        let support = phase_index.support(&query);
+        let support = phase_index.right_support(&path[path.len() - context_len..], next);
         if support > 0 {
             return support;
         }
@@ -1854,17 +1852,20 @@ fn extend_right_variants(
             }
             let current = *candidate.path.last().unwrap();
             let choices = graph.successors(current);
-            let mut ranked = if choices.len() == 1 {
-                vec![(choices[0], 0)]
-            } else {
-                supported_right_choices(
-                    &candidate.path,
-                    choices,
-                    phase_index,
-                    min_support,
-                    dominance_ratio,
-                )
-            };
+            if let [only] = *choices {
+                if candidate.path.contains(&only) {
+                    break;
+                }
+                candidate.path.push(only);
+                continue;
+            }
+            let mut ranked = supported_right_choices(
+                &candidate.path,
+                choices,
+                phase_index,
+                min_support,
+                dominance_ratio,
+            );
             if ranked.is_empty() {
                 ranked.extend(
                     choose_coverage_dominant(choices, graph, coverage_min, coverage_ratio)
@@ -1916,17 +1917,20 @@ fn extend_left_variants(
             }
             let current = candidate.path[0];
             let choices = graph.predecessors(current);
-            let mut ranked = if choices.len() == 1 {
-                vec![(choices[0], 0)]
-            } else {
-                supported_left_choices(
-                    &candidate.path,
-                    choices,
-                    phase_index,
-                    min_support,
-                    dominance_ratio,
-                )
-            };
+            if let [only] = *choices {
+                if candidate.path.contains(&only) {
+                    break;
+                }
+                candidate.path.insert(0, only);
+                continue;
+            }
+            let mut ranked = supported_left_choices(
+                &candidate.path,
+                choices,
+                phase_index,
+                min_support,
+                dominance_ratio,
+            );
             if ranked.is_empty() {
                 ranked.extend(
                     choose_coverage_dominant(choices, graph, coverage_min, coverage_ratio)
@@ -1980,11 +1984,7 @@ fn supported_right_choices(
         let context = &path[path.len() - context_len..];
         let mut ranked = choices
             .iter()
-            .map(|&next| {
-                let mut query = context.to_vec();
-                query.push(next);
-                (next, phase_index.support(&query))
-            })
+            .map(|&next| (next, phase_index.right_support(context, next)))
             .filter(|value| value.1 >= min_support)
             .collect::<Vec<_>>();
         if !ranked.is_empty() {
@@ -2033,12 +2033,7 @@ fn supported_left_choices(
         let context = &path[..context_len];
         let mut ranked = choices
             .iter()
-            .map(|&previous| {
-                let mut query = Vec::with_capacity(context.len() + 1);
-                query.push(previous);
-                query.extend_from_slice(context);
-                (previous, phase_index.support(&query))
-            })
+            .map(|&previous| (previous, phase_index.left_support(previous, context)))
             .filter(|value| value.1 >= min_support)
             .collect::<Vec<_>>();
         if !ranked.is_empty() {
@@ -2077,11 +2072,7 @@ fn choose_phased_right(
         let context = &path[path.len() - context_len..];
         let ranked: Vec<_> = choices
             .iter()
-            .map(|&next| {
-                let mut query = context.to_vec();
-                query.push(next);
-                (next, phase_index.support(&query))
-            })
+            .map(|&next| (next, phase_index.right_support(context, next)))
             .collect();
         if ranked.iter().any(|value| value.1 >= min_support) {
             return choose_ranked(ranked, min_support, min_ratio);
@@ -2105,12 +2096,7 @@ fn choose_phased_left(
         let context = &path[..context_len];
         let ranked: Vec<_> = choices
             .iter()
-            .map(|&previous| {
-                let mut query = Vec::with_capacity(context.len() + 1);
-                query.push(previous);
-                query.extend_from_slice(context);
-                (previous, phase_index.support(&query))
-            })
+            .map(|&previous| (previous, phase_index.left_support(previous, context)))
             .collect();
         if ranked.iter().any(|value| value.1 >= min_support) {
             return choose_ranked(ranked, min_support, min_ratio);
@@ -3400,6 +3386,20 @@ impl PhaseIndex {
         self.support.get(query).copied().unwrap_or(0)
     }
 
+    // Local support queries span at most four context unitigs plus a
+    // candidate. Borrow a slice of a stack buffer for the exact lookup.
+    fn right_support(&self, context: &[OrientedUnitig], next: OrientedUnitig) -> u32 {
+        let mut query = [next; MAX_PHASE_CONTEXT_UNITIGS + 1];
+        query[..context.len()].copy_from_slice(context);
+        self.support(&query[..=context.len()])
+    }
+
+    fn left_support(&self, previous: OrientedUnitig, context: &[OrientedUnitig]) -> u32 {
+        let mut query = [previous; MAX_PHASE_CONTEXT_UNITIGS + 1];
+        query[1..][..context.len()].copy_from_slice(context);
+        self.support(&query[..=context.len()])
+    }
+
     fn without_origins(&self) -> Self {
         Self {
             support: Arc::clone(&self.support),
@@ -3432,6 +3432,9 @@ impl PhaseIndex {
         choices: &[OrientedUnitig],
         min_support: u32,
     ) -> Vec<(OrientedUnitig, u32)> {
+        if !self.witnesses.enabled || choices.is_empty() {
+            return Vec::new();
+        }
         let reversed = path.iter().rev().map(|unitig| unitig.reverse());
         let reversed_choices = choices
             .iter()
@@ -3591,17 +3594,14 @@ impl WitnessIndex {
         min_support: u32,
     ) -> Vec<(OrientedUnitig, u32)>
     where
-        I: IntoIterator<Item = OrientedUnitig>,
+        I: ExactSizeIterator<Item = OrientedUnitig>,
     {
         if !self.enabled || choices.is_empty() {
             return Vec::new();
         }
-        let mut recent = path.into_iter().collect::<VecDeque<_>>();
-        while recent.len() > MAX_WITNESS_CONTEXT_UNITIGS.saturating_sub(1) {
-            recent.pop_front();
-        }
+        let skip = path.len().saturating_sub(MAX_WITNESS_CONTEXT_UNITIGS - 1);
         let mut state = 0_usize;
-        for unitig in recent {
+        for unitig in path.skip(skip) {
             state = self.advance(state, unitig);
         }
         let mut ranked = choices
@@ -3750,16 +3750,15 @@ fn rank_right_transition<P: UnitigPathView + ?Sized>(
     let chosen = path.unitig_at(transition + 1);
     let prefix_len = transition + 1;
     for context_len in (1..=prefix_len.min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
-        let mut query = (prefix_len - context_len..prefix_len)
-            .map(|index| path.unitig_at(index))
-            .collect::<Vec<_>>();
-        query.push(chosen);
-        let last = query.len() - 1;
+        let mut query = [chosen; MAX_PHASE_CONTEXT_UNITIGS + 1];
+        for (i, unitig) in query[..context_len].iter_mut().enumerate() {
+            *unitig = path.unitig_at(prefix_len - context_len + i);
+        }
         let mut chosen_support = 0;
         let mut runner_up = 0;
         for &next in choices {
-            query[last] = next;
-            let support = phase_index.support(&query);
+            query[context_len] = next;
+            let support = phase_index.support(&query[..=context_len]);
             if next == chosen {
                 chosen_support = support;
             } else {
@@ -3783,14 +3782,15 @@ fn rank_left_transition<P: UnitigPathView + ?Sized>(
     let suffix_start = transition + 1;
     let suffix_len = path.unitig_len() - suffix_start;
     for context_len in (1..=suffix_len.min(MAX_PHASE_CONTEXT_UNITIGS)).rev() {
-        let mut query = Vec::with_capacity(context_len + 1);
-        query.push(chosen);
-        query.extend((suffix_start..suffix_start + context_len).map(|index| path.unitig_at(index)));
+        let mut query = [chosen; MAX_PHASE_CONTEXT_UNITIGS + 1];
+        for (i, unitig) in query[1..=context_len].iter_mut().enumerate() {
+            *unitig = path.unitig_at(suffix_start + i);
+        }
         let mut chosen_support = 0;
         let mut runner_up = 0;
         for &previous in choices {
             query[0] = previous;
-            let support = phase_index.support(&query);
+            let support = phase_index.support(&query[..=context_len]);
             if previous == chosen {
                 chosen_support = support;
             } else {
@@ -4289,6 +4289,16 @@ mod tests {
                 witnesses: Arc::new(WitnessIndex::default()),
                 origins: None,
             };
+            for len in 2..=original.len().min(MAX_PHASE_CONTEXT_UNITIGS + 1) {
+                for query in original.windows(len) {
+                    let expected = phase.support(query);
+                    assert_eq!(
+                        phase.right_support(&query[..len - 1], query[len - 1]),
+                        expected
+                    );
+                    assert_eq!(phase.left_support(query[0], &query[1..]), expected);
+                }
+            }
             for path in [
                 CandidatePath::from(original.clone()),
                 CandidatePath::Wide(original.clone()),
