@@ -397,6 +397,18 @@ search veto the affected ends. The second search checks reciprocity
 only for eligible sources, keeping weak partners in the prefix index
 so that they can still block an ambiguous join.
 
+For an exact short overlap, several partners can begin at the same
+offset and differ only in how far their sequences extend. The
+[paired prefix check](paired_prefixes_2026-12-17.md) sorts them by
+length and requires each sequence to be an exact prefix of the next.
+Every partner must choose the same source and overlap in reverse.
+A weak parent, a different offset, a divergent continuation or a
+terminal disagreement blocks this group. The longest partner then
+enters the same flank validation as any other short overlap. Prefix
+groups use only unclaimed markers. A pair that has an inward hit on
+an existing flank or casts a base vote cannot support a prefix group.
+This rule does not apply to the main search or to base corrections.
+
 When just the last base of the left parent disagrees after this match,
 the search can clip that base and use the right parent's continuation.
 It also checks the clipped suffixes of skipped sources for competing
