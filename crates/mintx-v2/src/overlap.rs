@@ -25,10 +25,10 @@ impl PrefixIndex {
             prefixes.push((hash(&sequences[i][..minimum]), i));
         }
         prefixes.sort_unstable();
-        let mut present = vec![0_u64; prefixes.len().next_power_of_two()];
+        let mut present = vec![0_u64; (prefixes.len().next_power_of_two() / 2).max(1)];
         for &(h, _) in &prefixes {
-            let (idx, bit) = Self::slot(h, present.len());
-            present[idx] |= bit;
+            let (idx, mask) = Self::slot(h, present.len());
+            present[idx] |= mask;
         }
         let power = (0..minimum).fold(1u64, |p, _| p.wrapping_mul(BASE));
         Self {
@@ -38,18 +38,21 @@ impl PrefixIndex {
         }
     }
 
-    // Most windows have no match. Test a bit before searching the sorted
-    // index. Both filters allow collisions, so verify the full overlap below.
+    // Check three six-bit fields in one word before searching the sorted
+    // index. Coincident bits are harmless. The full hash and overlap are
+    // still checked on every hit.
     fn slot(hash: u64, words: usize) -> (usize, u64) {
         (
             (hash >> 32) as usize & (words - 1),
-            1u64 << ((hash >> 26) & 63),
+            (1u64 << ((hash >> 26) & 63))
+                | (1u64 << ((hash >> 20) & 63))
+                | (1u64 << ((hash >> 14) & 63)),
         )
     }
 
     fn candidates(&self, h: u64) -> &[(u64, usize)] {
-        let (idx, bit) = Self::slot(h, self.present.len());
-        if self.present[idx] & bit == 0 {
+        let (idx, mask) = Self::slot(h, self.present.len());
+        if self.present[idx] & mask != mask {
             return &[];
         }
         let begin = self.prefixes.partition_point(|e| e.0 < h);
@@ -325,6 +328,23 @@ mod tests {
                 b"ACGT"[(*state & 3) as usize]
             })
             .collect()
+    }
+
+    #[test]
+    fn prefix_filter_collisions_preserve_exact_hash_ranges() {
+        // A single word holds all these prefixes, including duplicates.
+        // The filter doesn't inspect the low 14 bits of the hash.
+        let seqs: &[&[u8]] = &[b"A", b"C", b"A", b"T"];
+        let index = PrefixIndex::new(seqs, seqs.len(), 1);
+        assert_eq!(index.present.len(), 2);
+        assert_eq!(index.present[0], 1);
+        assert_eq!(index.candidates(65), [(65, 0), (65, 2)]);
+        assert_eq!(index.candidates(84), [(84, 3)]);
+        assert!(index.candidates(71).is_empty());
+        let one = PrefixIndex::new(&seqs[..1], 1, 1);
+        assert_eq!(one.candidates(65), [(65, 0)]);
+        let (_, mask) = PrefixIndex::slot((63 << 26) | (32 << 20) | (1 << 14), 1);
+        assert_eq!(mask, (1 << 63) | (1 << 32) | 2);
     }
 
     #[test]
