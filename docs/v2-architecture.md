@@ -141,6 +141,31 @@ and 128-bit keys above that. If an adaptive retry is possible, it saves
 the keys meeting the retry threshold separately. The final graph still
 uses a sorted spectrum with the complete counts.
 
+The final spectrum grows in steps of at least one eighth of its current
+length when another bucket does not fit. It releases excess capacity before
+sorting. For large spectra, workers partition by the full key around an
+order statistic and sort disjoint slices in place. Parallel sorting uses
+at most one worker per 131,072 entries, up to the configured thread count.
+
+When both k values are corrected, the low-k graph is compacted before the
+primary recount. The report attributes this interval to graph construction
+and excludes it from counting. For a full recount, the empty node buffer
+can hold the next spectrum if the element sizes and alignments match.
+An adaptive retry can also reuse the discarded counts' buffer. If a supplied
+buffer holds every bucket without growth and has at most one eighth of the
+result length to spare, the counter keeps its capacity for new keys.
+The compacted unitigs are scanned once the primary keys are available.
+Only the current bounded run of absent keys between two hits is needed.
+Multiple proposals for a key keep the highest
+quality. Since proposed keys are absent from the primary spectrum, the
+sorted entries can be shifted from the end to insert them in place.
+
+During inference, local support queries use a fixed array of up to four
+context unitigs and one candidate. Whole-path queries skip directly to
+the suffix of the history used by the witness index.
+The [spectrum measurements](spectrum_memory_2026-12-17.md) cover both
+the Rust allocations and whole-process resource use.
+
 The experimental `--v2-sparse-correction-recount` skips keys already in
 the correction model. In this mode the original sorted entries are retained
 and merged with the rescued entries for both the primary and low-k graphs.
