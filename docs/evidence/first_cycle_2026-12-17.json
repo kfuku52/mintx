@@ -1,0 +1,2399 @@
+{
+  "commits": {
+    "baseline": "88e20cbac16ee7d48f81e22cafd07fd583e95384",
+    "assembly": "d76115557b74d73859c9181e8c1d70d2c86b5951",
+    "evaluator": "bb3d91079c3fb75a38f05a22354ef4dcf345a203"
+  },
+  "binary_sha256": {
+    "baseline": "9594b81ab4c4e672c47e5bd285d1eac581e7146a39ef686bd4ff4ebb971e8f7c",
+    "updated": "e1ab9b8c32be365baac6e550b74015812bc3e8f47789dee28458324c78428e30"
+  },
+  "environment": {
+    "hardware": "Apple M2 Max 12-core, 64 GiB",
+    "os": "macOS 27.0.1 arm64",
+    "rust": "1.94.0",
+    "build": "cargo build --release --locked",
+    "evaluation_schema": 4,
+    "threads": 8,
+    "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 8 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --work-dir tmp --v2-tier-prefix tier --component-confidence confidence.tsv --gfa graph.gfa",
+    "dates_jst": [
+      "2026-12-17"
+    ],
+    "evaluation_command_profile": "TAIR10, Ensembl Plants 63, minimap2 2.30, Bowtie 2, Salmon TPM >= 1",
+    "comparison": "Quality only for assembly. Independent evaluation processes, one assembly per version on the same inputs. Reused scores only for identical assemblies with matching evaluation signatures. No assembly speed or peak memory comparison."
+  },
+  "prior_evidence": "unsupported_arms_2026-12-17.json",
+  "first_cycle_check": {
+    "k": 27,
+    "minimum_distinct_anchors": 64,
+    "threshold": "Strict majority of stops disagreeing with two interior calls. One vote per distinct oriented inward anchor per mate. Controls are selected sites, not a library-wide error rate.",
+    "instrumentation": "Replayed the baseline paired pass with mate identity and placement tracing. Verified all eight output file hashes and all non-timing report fields against baseline before counting controls."
+  },
+  "panels": {
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "661dd493a5acebf4f348b7709ccf7cee9dbd8a71ee8e2cf1a1f3103aa50c5760",
+        "tier.high.fa": "81e2c3027f1cb135da0425aac18617d946537931715807b0832358e28f80bc74",
+        "tier.fragment.fa": "9e07ad59c728a9dd50760ff2dac02637aa49f6912529513951b773d691f502fe",
+        "confidence.tsv": "d1d8bac7b139ad412642674c4763bb518ee9720dd48d45eaef8f560268d27d33",
+        "tier.all.fa": "e2a7a795643a4ea4a157ae5fdf9d27d36709bcdf0f11ad4ea534317e17d4af4d",
+        "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+        "tier.discovery.fa": "c727617b3f4674e11df9b59408cd26cf0925ea27e92efbdec41026a333e14002",
+        "transcripts.fa": "61502460654849fd203e5ca0eed863c7f51ac07db5d1f464c214dd10ba10cd07"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "a4f69431c2a5efadcc1494ea83efe0f8d20efd113509ebbcf14d33ee5f678e13",
+        "tier.high.fa": "a49acbb6f27e35a5391418bd9e2c4e0db24a2f9e86ce54af9263bd6ac1199ea6",
+        "tier.fragment.fa": "2e5b3cceb427a57e445fd66847bd6b0bd97f2fd37e89c943e9c1cd348b9630ad",
+        "confidence.tsv": "554b551a6c707c7a021e9ba6e28ed30e8e5efb83f1aebe774e46d0029beee06a",
+        "tier.all.fa": "8a07cdaac3d3627737de1ed68bc31e9695dd7a396555f18b0a1f1638d3faa4a3",
+        "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+        "tier.discovery.fa": "1e7ba53aaa48787f61a004a54254c260e313911c10873a712d3b8b1ef85afd1b",
+        "transcripts.fa": "40fc4f3a9866b9249f96bf8c791f54855e6b6f3b0bc7b7bb462ce931ea9be7d9"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {
+        "multi_k_rescue_accepted": [
+          "10861",
+          "11077"
+        ],
+        "multi_k_rescue_exact_duplicates": [
+          "7645",
+          "7429"
+        ],
+        "paired_bridge_supported": [
+          "35",
+          "32"
+        ],
+        "overlap_stitch_candidates": [
+          "535",
+          "616"
+        ],
+        "overlap_stitch_accepted": [
+          "529",
+          "610"
+        ],
+        "overlap_stitch_canonical_duplicates": [
+          "4624",
+          "4840"
+        ],
+        "output_records": [
+          "66041",
+          "66122"
+        ],
+        "output_bases": [
+          "32587186",
+          "32687739"
+        ],
+        "path_validated_records": [
+          "61463",
+          "61544"
+        ],
+        "path_validated_bases": [
+          "29187014",
+          "29287567"
+        ],
+        "candidate_records": [
+          "80656",
+          "80737"
+        ],
+        "paired_terminal_extended_records": [
+          "13068",
+          "13483"
+        ],
+        "paired_terminal_extended_bases": [
+          "749697",
+          "772955"
+        ]
+      },
+      "identical": false,
+      "first_cycle": {
+        "R1": {
+          "anchors": 126,
+          "mismatches": 11,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 173,
+          "mismatches": 130,
+          "enabled": true
+        }
+      },
+      "baseline": {
+        "total_sequences": 66041,
+        "total_bases": 32587186,
+        "exact_contained_sequences": 4744,
+        "expressed_tpm1_transcripts": 19691,
+        "expressed_bidirectional_90_recovered": 478,
+        "reference_bidirectional_90_recovered": 604,
+        "chimera_candidate_sequences": 56,
+        "chimera_candidate_rate": 0.00084796,
+        "annotated_junctions_recovered": 34221,
+        "expressed_junctions_recovered": 34169,
+        "splice_junction_precision": 0.97598608,
+        "expressed_splice_junction_recall": 0.3681092,
+        "remap_pairs": 1000000,
+        "remap_proper_pair_rate": 0.820578,
+        "assembly_sha256": "61502460654849fd203e5ca0eed863c7f51ac07db5d1f464c214dd10ba10cd07",
+        "binary_sha256": "9594b81ab4c4e672c47e5bd285d1eac581e7146a39ef686bd4ff4ebb971e8f7c",
+        "cdna_paf_sha256": "4142de3f17c50a3a06faf88799c2f6519b35b4e313d6d365a428518645bfc422",
+        "genome_paf_sha256": "2b9e7ae20b7ae4d589d6ee5eb21db66b9dda82ce1959fe9eae4b0a9955ee32fa",
+        "chimera_tsv_sha256": "c1e13caef89e7c4d0b9361d78d1ab7732d72de0e1aea44d2a8fd9ab49717e934",
+        "overlap_stitch_accepted": 529
+      },
+      "salmon_quant_sha256": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764",
+      "evaluation_signature": "c5b49a03500cb4f79fd3c8f2156d9ba12801041f756b4dd28a349eabb4dcd091",
+      "comparators": {
+        "rnaspades": {
+          "assembly_sha256": "a0684c2654b388d4c4399dac3f7f90e0a56a94bfad6405bc7f994ed6f6bb6f60",
+          "cdna_paf_sha256": "5a758a34aac94ace6c9e773dc9a3ca8ca7c140854b561ac203704ab9dc85add1",
+          "genome_paf_sha256": "ccef648dea8fb19bcdd3478d75d17c66de984d5ae3e43a59026d4cde2c8fb009",
+          "chimera_tsv_sha256": "1963221c6f468d44883dfe573d00888414eb6ee7300bb3dc9ba0c892a9befb9d",
+          "expressed_bi90": 610,
+          "split_candidates": 4,
+          "at_least_20": 379,
+          "shared": 403,
+          "missing_from_mintx": 207,
+          "missing_from_competitor": 78
+        },
+        "trinity": {
+          "assembly_sha256": "898a1b322fe4a822c98e504c17453f812ff6e5c2fe8f8a032f6b274a7ce56a51",
+          "cdna_paf_sha256": "012c6b3a9d928e480f34e16aed5debef778ba495c2ff873dcd57b58a5ee913fe",
+          "genome_paf_sha256": "784db7899efb802a9c7c44e1bb4a7efae775612303edc433de1512090ca80544",
+          "chimera_tsv_sha256": "81102f0639fc22c3bcc6d51b0db0dc3e93a36a9ba4fa29e0a980ae5648be66f4",
+          "expressed_bi90": 593,
+          "split_candidates": 26,
+          "at_least_20": 376,
+          "shared": 417,
+          "missing_from_mintx": 176,
+          "missing_from_competitor": 64
+        },
+        "rnabloom": {
+          "assembly_sha256": "ab00c33b9be41ad0a88a33ba35db10e019af12b71e0f97806b856376a9dbb079",
+          "cdna_paf_sha256": "63ef45a8826dd7515c9d5838cdd82bb3160c3d89cd38039d0ec204829fbc6e7b",
+          "genome_paf_sha256": "309070dcd5b184c6a710b6b8d5827fad187e9ea2015a444755caad7a5c3b22c8",
+          "chimera_tsv_sha256": "b9a4867de4cd541c21b5e042090e889b99df8ecac66f731db1ccb769bdc31cdb",
+          "expressed_bi90": 465,
+          "split_candidates": 2,
+          "at_least_20": 277,
+          "shared": 374,
+          "missing_from_mintx": 91,
+          "missing_from_competitor": 107
+        }
+      },
+      "shared_comparator_misses": {
+        "before": 121,
+        "after": 119,
+        "recovered": [
+          "AT3G23400.1",
+          "AT5G06980.4"
+        ]
+      },
+      "updated": {
+        "total_sequences": 66122,
+        "total_bases": 32687739,
+        "exact_contained_sequences": 4830,
+        "expressed_tpm1_transcripts": 19691,
+        "expressed_bidirectional_90_recovered": 481,
+        "reference_bidirectional_90_recovered": 607,
+        "chimera_candidate_sequences": 56,
+        "chimera_candidate_rate": 0.00084692,
+        "annotated_junctions_recovered": 34257,
+        "expressed_junctions_recovered": 34205,
+        "splice_junction_precision": 0.97601071,
+        "expressed_splice_junction_recall": 0.36849703,
+        "remap_pairs": 1000000,
+        "remap_proper_pair_rate": 0.821028,
+        "assembly_sha256": "40fc4f3a9866b9249f96bf8c791f54855e6b6f3b0bc7b7bb462ce931ea9be7d9",
+        "binary_sha256": "e1ab9b8c32be365baac6e550b74015812bc3e8f47789dee28458324c78428e30",
+        "cdna_paf_sha256": "16ac8c48e2d3dd7769c2658036ffbdd7da75a184f859d210cc617bd23be28c92",
+        "genome_paf_sha256": "8829331258f917e68770a47130584a324e4f651472fbb08918715ff2c4a214f7",
+        "chimera_tsv_sha256": "7300732396e057c05555be506cc2f341e6f10fcc3b9228aa462821f2ef119285",
+        "overlap_stitch_accepted": 610
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [
+            [
+              "1",
+              1200536,
+              1200642
+            ],
+            [
+              "1",
+              6317743,
+              6317838
+            ],
+            [
+              "1",
+              6585473,
+              6585672
+            ],
+            [
+              "1",
+              9750924,
+              9751204
+            ],
+            [
+              "1",
+              11253004,
+              11253080
+            ],
+            [
+              "1",
+              11569285,
+              11569418
+            ],
+            [
+              "1",
+              19046487,
+              19046580
+            ],
+            [
+              "1",
+              26116256,
+              26116372
+            ],
+            [
+              "1",
+              26116421,
+              26116518
+            ],
+            [
+              "1",
+              28659644,
+              28659774
+            ],
+            [
+              "1",
+              29846289,
+              29846388
+            ],
+            [
+              "2",
+              15483143,
+              15483378
+            ],
+            [
+              "3",
+              2697512,
+              2697581
+            ],
+            [
+              "3",
+              3642563,
+              3642654
+            ],
+            [
+              "3",
+              6018623,
+              6018735
+            ],
+            [
+              "3",
+              6151101,
+              6151202
+            ],
+            [
+              "3",
+              6712947,
+              6713032
+            ],
+            [
+              "3",
+              6713069,
+              6713143
+            ],
+            [
+              "3",
+              17485347,
+              17485420
+            ],
+            [
+              "3",
+              17769418,
+              17769605
+            ],
+            [
+              "3",
+              20085652,
+              20085809
+            ],
+            [
+              "4",
+              328489,
+              328655
+            ],
+            [
+              "4",
+              7968393,
+              7968605
+            ],
+            [
+              "4",
+              12646336,
+              12646420
+            ],
+            [
+              "4",
+              12676637,
+              12676761
+            ],
+            [
+              "4",
+              13615421,
+              13615508
+            ],
+            [
+              "4",
+              15052517,
+              15052602
+            ],
+            [
+              "4",
+              16165240,
+              16165418
+            ],
+            [
+              "4",
+              18495661,
+              18495730
+            ],
+            [
+              "5",
+              3778967,
+              3779046
+            ],
+            [
+              "5",
+              14684661,
+              14684740
+            ],
+            [
+              "5",
+              14684799,
+              14684926
+            ],
+            [
+              "5",
+              19806238,
+              19806351
+            ],
+            [
+              "5",
+              23616609,
+              23616708
+            ],
+            [
+              "5",
+              24208848,
+              24208937
+            ],
+            [
+              "5",
+              24208968,
+              24209073
+            ]
+          ],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_bi90": {
+          "gained": [
+            "AT2G36580.1",
+            "AT3G23400.1",
+            "AT5G06980.4"
+          ],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [
+            [
+              "1",
+              1200536,
+              1200642
+            ],
+            [
+              "1",
+              6317743,
+              6317838
+            ],
+            [
+              "1",
+              6585473,
+              6585672
+            ],
+            [
+              "1",
+              9750924,
+              9751204
+            ],
+            [
+              "1",
+              11253004,
+              11253080
+            ],
+            [
+              "1",
+              11569285,
+              11569418
+            ],
+            [
+              "1",
+              19046487,
+              19046580
+            ],
+            [
+              "1",
+              26116256,
+              26116372
+            ],
+            [
+              "1",
+              26116421,
+              26116518
+            ],
+            [
+              "1",
+              28659644,
+              28659774
+            ],
+            [
+              "1",
+              29846289,
+              29846388
+            ],
+            [
+              "2",
+              15483143,
+              15483378
+            ],
+            [
+              "3",
+              2697512,
+              2697581
+            ],
+            [
+              "3",
+              3642563,
+              3642654
+            ],
+            [
+              "3",
+              6018623,
+              6018735
+            ],
+            [
+              "3",
+              6151101,
+              6151202
+            ],
+            [
+              "3",
+              6712947,
+              6713032
+            ],
+            [
+              "3",
+              6713069,
+              6713143
+            ],
+            [
+              "3",
+              17485347,
+              17485420
+            ],
+            [
+              "3",
+              17769418,
+              17769605
+            ],
+            [
+              "3",
+              20085652,
+              20085809
+            ],
+            [
+              "4",
+              328489,
+              328655
+            ],
+            [
+              "4",
+              7968393,
+              7968605
+            ],
+            [
+              "4",
+              12646336,
+              12646420
+            ],
+            [
+              "4",
+              12676637,
+              12676761
+            ],
+            [
+              "4",
+              13615421,
+              13615508
+            ],
+            [
+              "4",
+              15052517,
+              15052602
+            ],
+            [
+              "4",
+              16165240,
+              16165418
+            ],
+            [
+              "4",
+              18495661,
+              18495730
+            ],
+            [
+              "5",
+              3778967,
+              3779046
+            ],
+            [
+              "5",
+              14684661,
+              14684740
+            ],
+            [
+              "5",
+              14684799,
+              14684926
+            ],
+            [
+              "5",
+              19806238,
+              19806351
+            ],
+            [
+              "5",
+              23616609,
+              23616708
+            ],
+            [
+              "5",
+              24208848,
+              24208937
+            ],
+            [
+              "5",
+              24208968,
+              24209073
+            ]
+          ],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [
+            "AT2G36580.1",
+            "AT3G23400.1",
+            "AT5G06980.4"
+          ],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "ends": {
+        "removed": 422,
+        "added": 503,
+        "matched": 421,
+        "old_54_exact": 0,
+        "new_54_exact": 401,
+        "replacement_spanning_54_exact": 406,
+        "old_only": 0,
+        "new_only": 401,
+        "median_added_bases": 59
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 1745,
+          "reference_after": 1753,
+          "expressed_before": 1402,
+          "expressed_after": 1409,
+          "gained_reference": [
+            "AT1G03475.1",
+            "AT1G29700.1",
+            "AT1G51070.1",
+            "AT1G80780.3",
+            "AT2G40490.1",
+            "AT3G09740.1",
+            "AT4G32930.2",
+            "AT5G54310.1"
+          ],
+          "lost_reference": [],
+          "gained_expressed": [
+            "AT1G03475.1",
+            "AT1G29700.1",
+            "AT1G51070.1",
+            "AT1G80780.3",
+            "AT2G40490.1",
+            "AT3G09740.1",
+            "AT5G54310.1"
+          ],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 604,
+          "reference_after": 607,
+          "expressed_before": 478,
+          "expressed_after": 481,
+          "gained_reference": [
+            "AT2G36580.1",
+            "AT3G23400.1",
+            "AT5G06980.4"
+          ],
+          "lost_reference": [],
+          "gained_expressed": [
+            "AT2G36580.1",
+            "AT3G23400.1",
+            "AT5G06980.4"
+          ],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 211,
+          "reference_after": 213,
+          "expressed_before": 161,
+          "expressed_after": 163,
+          "gained_reference": [
+            "AT4G37390.1",
+            "AT5G06980.2"
+          ],
+          "lost_reference": [],
+          "gained_expressed": [
+            "AT4G37390.1",
+            "AT5G06980.2"
+          ],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 13,
+          "reference_after": 13,
+          "expressed_before": 8,
+          "expressed_after": 8,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        }
+      },
+      "expressed_bi90_mapq": {
+        "0": {
+          "before": 478,
+          "after": 481,
+          "gained": [
+            "AT2G36580.1",
+            "AT3G23400.1",
+            "AT5G06980.4"
+          ],
+          "lost": []
+        },
+        "1": {
+          "before": 335,
+          "after": 337,
+          "gained": [
+            "AT2G36580.1",
+            "AT3G23400.1"
+          ],
+          "lost": []
+        },
+        "20": {
+          "before": 301,
+          "after": 303,
+          "gained": [
+            "AT2G36580.1",
+            "AT3G23400.1"
+          ],
+          "lost": []
+        }
+      },
+      "removed_alignment": {
+        "query_coverage_90": 409,
+        "exact_contained": 0,
+        "bi90_alignments": []
+      },
+      "added_alignment": {
+        "query_coverage_90": 486,
+        "exact_contained": 269,
+        "bi90_alignments": [
+          {
+            "query": "MinTx_v2_tx35248",
+            "reference": "AT3G23400.1",
+            "query_length": 1105,
+            "reference_length": 1186,
+            "query_span": 1095,
+            "reference_span": 1095,
+            "matches": 1095,
+            "block": 1095,
+            "mapq": 60,
+            "expressed": true
+          },
+          {
+            "query": "MinTx_v2_tx73958",
+            "reference": "AT5G06980.4",
+            "query_length": 1248,
+            "reference_length": 1323,
+            "query_span": 1179,
+            "reference_span": 1217,
+            "matches": 1176,
+            "block": 1220,
+            "mapq": 0,
+            "expressed": true
+          },
+          {
+            "query": "MinTx_v2_tx80450",
+            "reference": "AT2G36580.1",
+            "query_length": 1915,
+            "reference_length": 2020,
+            "query_span": 1914,
+            "reference_span": 1914,
+            "matches": 1913,
+            "block": 1914,
+            "mapq": 60,
+            "expressed": true
+          }
+        ]
+      },
+      "containment": {
+        "contained_before": 4744,
+        "contained_after": 4830,
+        "gained": 128,
+        "lost": 42,
+        "gained_retained": 61,
+        "gained_new": 67,
+        "lost_retained": 28,
+        "lost_removed": 14,
+        "gained_new_sole_end_replacement": 67,
+        "gained_with_new_container": 115,
+        "gained_with_new_container_beyond_replacements": 109,
+        "baseline_bi90_lost_if_all_contained_dropped": []
+      },
+      "serial_check": {
+        "same_eight_files": true,
+        "non_timing_report_changes": {
+          "threads": [
+            "8",
+            "1"
+          ]
+        }
+      },
+      "new_bi90_genome_hits": [
+        {
+          "query": "MinTx_v2_tx35248",
+          "qlen": 1105,
+          "qstart": 0,
+          "qend": 1095,
+          "target": "3",
+          "tstart": 8376517,
+          "tend": 8378347,
+          "matches": 1095,
+          "block": 1095,
+          "mapq": 60
+        },
+        {
+          "query": "MinTx_v2_tx73958",
+          "qlen": 1248,
+          "qstart": 0,
+          "qend": 1248,
+          "target": "5",
+          "tstart": 2167573,
+          "tend": 2169417,
+          "matches": 1248,
+          "block": 1248,
+          "mapq": 60
+        },
+        {
+          "query": "MinTx_v2_tx80450",
+          "qlen": 1915,
+          "qstart": 1,
+          "qend": 1915,
+          "target": "2",
+          "tstart": 15339142,
+          "tend": 15343001,
+          "matches": 1913,
+          "block": 1914,
+          "mapq": 60
+        }
+      ],
+      "ambiguous_isoform_case": {
+        "cdna": [
+          {
+            "query": "MinTx_v2_tx73958",
+            "qlen": 1248,
+            "qstart": 26,
+            "qend": 1248,
+            "target": "AT5G06980.2",
+            "tstart": 38,
+            "tend": 1260,
+            "matches": 1222,
+            "block": 1222,
+            "mapq": 1,
+            "cigar": "1222M"
+          },
+          {
+            "query": "MinTx_v2_tx73958",
+            "qlen": 1248,
+            "qstart": 0,
+            "qend": 1248,
+            "target": "AT5G06980.1",
+            "tstart": 454,
+            "tend": 1705,
+            "matches": 1248,
+            "block": 1251,
+            "mapq": 0,
+            "cigar": "817M3D431M"
+          },
+          {
+            "query": "MinTx_v2_tx73958",
+            "qlen": 1248,
+            "qstart": 69,
+            "qend": 1248,
+            "target": "AT5G06980.4",
+            "tstart": 106,
+            "tend": 1323,
+            "matches": 1176,
+            "block": 1220,
+            "mapq": 0,
+            "cigar": "450M3I364M41D362M"
+          },
+          {
+            "query": "MinTx_v2_tx73958",
+            "qlen": 1248,
+            "qstart": 26,
+            "qend": 1126,
+            "target": "AT5G06980.5",
+            "tstart": 246,
+            "tend": 1349,
+            "matches": 1100,
+            "block": 1103,
+            "mapq": 0,
+            "cigar": "695M3D405M"
+          }
+        ],
+        "genome": [
+          {
+            "query": "MinTx_v2_tx73958",
+            "qlen": 1248,
+            "qstart": 0,
+            "qend": 1248,
+            "target": "5",
+            "tstart": 2167573,
+            "tend": 2169417,
+            "matches": 1248,
+            "block": 1248,
+            "mapq": 60,
+            "cigar": "124M86N326M106N163M213N96M88N110M103N429M"
+          }
+        ]
+      }
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "6ff49725f9fd52c6f542afc54bb5dcc1b4f4b478a851de595c104914df6ed0e8",
+        "tier.high.fa": "19d673c8c6635945a7193b159070b716e795de1e97155c55ec6962831f7c73d5",
+        "tier.fragment.fa": "9f40c32bac1a2b27a31a378c43530c39319e4a217a48e47f89d8b75675bdfb55",
+        "confidence.tsv": "564cc7f8bba9b0de67b732378d5ce52ec5c414a066ebdd9a8e2a014867991b8b",
+        "tier.all.fa": "dbb7979f58c8208c31dc9e5c0a42d4298dbeecf0ba6224e0ee2de663a0ccb9dc",
+        "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+        "tier.discovery.fa": "b32cf0580b6a481e93b87e072033ae3ff835775269f2c539f19ef54fe1ce1c4f",
+        "transcripts.fa": "2a0243977702533074e6486cc3767bace2be47c9c554c893a2e4f5923144dd9a"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "c7468d60bd1d0b64e7ddb3b9c2ac8e1ec056fefae9f8de722cc7c0e45c4603af",
+        "tier.high.fa": "a438b4cf046b94cdbce5896cacb981a6bbb39067b14577d8ae03ba97dd219dc8",
+        "tier.fragment.fa": "0dba67df923b2266a9dbc855173f61f51635900b3a953c7dbc6c7aabbee29e7b",
+        "confidence.tsv": "330bc22b9a143aec28303a71f631a7a1259a432c0bce0be54b68987dbf30eb66",
+        "tier.all.fa": "9deb6772ace620366e31958d45b4ae9c5fda184296640479852a4d25c5777f3f",
+        "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+        "tier.discovery.fa": "954dfb19130bb572256dc017bf4938abeedd35c78495914db4d8972576259c4d",
+        "transcripts.fa": "58cecefe5a2b57c78ac4025cce62feb2f149b0f8927dba26bb4c087dbbf2f404"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {
+        "multi_k_rescue_accepted": [
+          "23015",
+          "23090"
+        ],
+        "multi_k_rescue_exact_duplicates": [
+          "13977",
+          "13902"
+        ],
+        "paired_bridge_supported": [
+          "38",
+          "39"
+        ],
+        "overlap_stitch_candidates": [
+          "675",
+          "710"
+        ],
+        "overlap_stitch_accepted": [
+          "666",
+          "701"
+        ],
+        "overlap_stitch_canonical_duplicates": [
+          "9673",
+          "9748"
+        ],
+        "output_records": [
+          "148214",
+          "148248"
+        ],
+        "output_bases": [
+          "86575982",
+          "86619537"
+        ],
+        "path_validated_records": [
+          "133773",
+          "133808"
+        ],
+        "path_validated_bases": [
+          "73929172",
+          "73974011"
+        ],
+        "candidate_records": [
+          "184447",
+          "184482"
+        ],
+        "paired_terminal_extended_records": [
+          "32144",
+          "32320"
+        ],
+        "paired_terminal_extended_bases": [
+          "1885950",
+          "1896443"
+        ]
+      },
+      "identical": false,
+      "first_cycle": {
+        "R1": {
+          "anchors": 102,
+          "mismatches": 9,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 188,
+          "mismatches": 140,
+          "enabled": true
+        }
+      },
+      "baseline": {
+        "total_sequences": 148214,
+        "total_bases": 86575982,
+        "exact_contained_sequences": 11075,
+        "expressed_tpm1_transcripts": 20772,
+        "expressed_bidirectional_90_recovered": 1509,
+        "reference_bidirectional_90_recovered": 1794,
+        "chimera_candidate_sequences": 88,
+        "chimera_candidate_rate": 0.00059374,
+        "annotated_junctions_recovered": 53292,
+        "expressed_junctions_recovered": 53028,
+        "splice_junction_precision": 0.95613327,
+        "expressed_splice_junction_recall": 0.56916538,
+        "remap_pairs": 3000000,
+        "remap_proper_pair_rate": 0.798644,
+        "assembly_sha256": "2a0243977702533074e6486cc3767bace2be47c9c554c893a2e4f5923144dd9a",
+        "binary_sha256": "9594b81ab4c4e672c47e5bd285d1eac581e7146a39ef686bd4ff4ebb971e8f7c",
+        "cdna_paf_sha256": "8af893d3d9cc635e055b58c10a978fe97c0b20f20f40b6046ba6656d38e2b590",
+        "genome_paf_sha256": "1461c820ab7a50c5a3aa8211271eae933e4832d8252af42c7e692a9ff1aa7098",
+        "chimera_tsv_sha256": "d219b3466f0573ec2e768d032fadfffed96e39dea8218287729df08f3460c591",
+        "overlap_stitch_accepted": 666
+      },
+      "salmon_quant_sha256": "934b7b06cc06597b6be6cb2e8e0e72d22be806721c562cc6d086454150c6ee7b",
+      "evaluation_signature": "bb895c27df142b27cec8afdacbc37ac055e0930577bf5e68e7a6e1382cd082b6",
+      "comparators": {
+        "rnaspades": {
+          "assembly_sha256": "04c1460a65bb72b18348df28e3e122cb4d49771b156c0161f84374af91d45834",
+          "cdna_paf_sha256": "6ef790b0a851fe7c32897424b7e31c5aec8e7b5f420f5ab3a5a022fa4624efd0",
+          "genome_paf_sha256": "e31f5633caa06e4e24a6a15aa6e8932ee37488b81ff8869c4e575371aa3ae4ff",
+          "chimera_tsv_sha256": "32712ab4e75acb24b0e119fce010edc86669b451c3283e6467b68b8f3ea2b35a",
+          "expressed_bi90": 1832,
+          "split_candidates": 5,
+          "at_least_20": 1185,
+          "shared": 1195,
+          "missing_from_mintx": 637,
+          "missing_from_competitor": 315
+        }
+      },
+      "updated": {
+        "total_sequences": 148248,
+        "total_bases": 86619537,
+        "exact_contained_sequences": 11106,
+        "expressed_tpm1_transcripts": 20772,
+        "expressed_bidirectional_90_recovered": 1510,
+        "reference_bidirectional_90_recovered": 1796,
+        "chimera_candidate_sequences": 88,
+        "chimera_candidate_rate": 0.0005936,
+        "annotated_junctions_recovered": 53312,
+        "expressed_junctions_recovered": 53048,
+        "splice_junction_precision": 0.95616615,
+        "expressed_splice_junction_recall": 0.56938004,
+        "remap_pairs": 3000000,
+        "remap_proper_pair_rate": 0.79871667,
+        "assembly_sha256": "58cecefe5a2b57c78ac4025cce62feb2f149b0f8927dba26bb4c087dbbf2f404",
+        "binary_sha256": "e1ab9b8c32be365baac6e550b74015812bc3e8f47789dee28458324c78428e30",
+        "cdna_paf_sha256": "347c6cb4eb3cbe4db6ca1d5ce55649286bd2be93faf4d0360853ecb18cddbcc6",
+        "genome_paf_sha256": "520a8a20f6e2a2021673a5c02afcaf0821be2fd2d3661ad8cacab1af0e8718ef",
+        "chimera_tsv_sha256": "74344b188605f321393a4c2041445e42380efa1234a3b9425cadcd4d0bddca37",
+        "overlap_stitch_accepted": 701
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [
+            [
+              "1",
+              6046117,
+              6046318
+            ],
+            [
+              "1",
+              7279133,
+              7279391
+            ],
+            [
+              "1",
+              20284685,
+              20284830
+            ],
+            [
+              "1",
+              20868146,
+              20868286
+            ],
+            [
+              "1",
+              30040559,
+              30040632
+            ],
+            [
+              "2",
+              9459562,
+              9459640
+            ],
+            [
+              "2",
+              10347605,
+              10347709
+            ],
+            [
+              "2",
+              11486259,
+              11486338
+            ],
+            [
+              "3",
+              1409491,
+              1409677
+            ],
+            [
+              "3",
+              5368461,
+              5368837
+            ],
+            [
+              "3",
+              8033819,
+              8034057
+            ],
+            [
+              "3",
+              16982502,
+              16982616
+            ],
+            [
+              "3",
+              17596954,
+              17597033
+            ],
+            [
+              "4",
+              7264879,
+              7264951
+            ],
+            [
+              "5",
+              1123539,
+              1123748
+            ],
+            [
+              "5",
+              4960211,
+              4960316
+            ],
+            [
+              "5",
+              6878791,
+              6878889
+            ],
+            [
+              "5",
+              19345533,
+              19345606
+            ],
+            [
+              "5",
+              19345631,
+              19345724
+            ],
+            [
+              "5",
+              25320163,
+              25320263
+            ]
+          ],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_bi90": {
+          "gained": [
+            "AT3G07680.1"
+          ],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [
+            [
+              "1",
+              6046117,
+              6046318
+            ],
+            [
+              "1",
+              7279133,
+              7279391
+            ],
+            [
+              "1",
+              20284685,
+              20284830
+            ],
+            [
+              "1",
+              20868146,
+              20868286
+            ],
+            [
+              "1",
+              30040559,
+              30040632
+            ],
+            [
+              "2",
+              9459562,
+              9459640
+            ],
+            [
+              "2",
+              10347605,
+              10347709
+            ],
+            [
+              "2",
+              11486259,
+              11486338
+            ],
+            [
+              "3",
+              1409491,
+              1409677
+            ],
+            [
+              "3",
+              5368461,
+              5368837
+            ],
+            [
+              "3",
+              8033819,
+              8034057
+            ],
+            [
+              "3",
+              16982502,
+              16982616
+            ],
+            [
+              "3",
+              17596954,
+              17597033
+            ],
+            [
+              "4",
+              7264879,
+              7264951
+            ],
+            [
+              "5",
+              1123539,
+              1123748
+            ],
+            [
+              "5",
+              4960211,
+              4960316
+            ],
+            [
+              "5",
+              6878791,
+              6878889
+            ],
+            [
+              "5",
+              19345533,
+              19345606
+            ],
+            [
+              "5",
+              19345631,
+              19345724
+            ],
+            [
+              "5",
+              25320163,
+              25320263
+            ]
+          ],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [
+            "AT1G17370.2",
+            "AT3G07680.1"
+          ],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": [
+            [
+              "1",
+              28777603,
+              28779762
+            ]
+          ]
+        }
+      },
+      "ends": {
+        "removed": 180,
+        "added": 214,
+        "matched": 179,
+        "old_54_exact": 0,
+        "new_54_exact": 172,
+        "replacement_spanning_54_exact": 174,
+        "old_only": 0,
+        "new_only": 172,
+        "median_added_bases": 62
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 4303,
+          "reference_after": 4316,
+          "expressed_before": 3600,
+          "expressed_after": 3608,
+          "gained_reference": [
+            "AT1G08820.1",
+            "AT1G17370.1",
+            "AT1G17370.2",
+            "AT2G25310.1",
+            "AT3G22740.1",
+            "AT3G51040.1",
+            "AT3G60260.3",
+            "AT4G18810.1",
+            "AT4G18810.2",
+            "AT5G14420.1",
+            "AT5G14420.3",
+            "AT5G14420.4",
+            "AT5G66070.1"
+          ],
+          "lost_reference": [],
+          "gained_expressed": [
+            "AT1G08820.1",
+            "AT1G17370.1",
+            "AT2G25310.1",
+            "AT3G22740.1",
+            "AT3G51040.1",
+            "AT4G18810.1",
+            "AT5G14420.1",
+            "AT5G66070.1"
+          ],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 1794,
+          "reference_after": 1796,
+          "expressed_before": 1509,
+          "expressed_after": 1510,
+          "gained_reference": [
+            "AT1G17370.2",
+            "AT3G07680.1"
+          ],
+          "lost_reference": [],
+          "gained_expressed": [
+            "AT3G07680.1"
+          ],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 650,
+          "reference_after": 650,
+          "expressed_before": 518,
+          "expressed_after": 518,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 35,
+          "reference_after": 35,
+          "expressed_before": 24,
+          "expressed_after": 24,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        }
+      },
+      "expressed_bi90_mapq": {
+        "0": {
+          "before": 1509,
+          "after": 1510,
+          "gained": [
+            "AT3G07680.1"
+          ],
+          "lost": []
+        },
+        "1": {
+          "before": 1108,
+          "after": 1109,
+          "gained": [
+            "AT3G07680.1"
+          ],
+          "lost": []
+        },
+        "20": {
+          "before": 992,
+          "after": 993,
+          "gained": [
+            "AT3G07680.1"
+          ],
+          "lost": []
+        }
+      },
+      "removed_alignment": {
+        "query_coverage_90": 173,
+        "exact_contained": 0,
+        "bi90_alignments": []
+      },
+      "added_alignment": {
+        "query_coverage_90": 208,
+        "exact_contained": 99,
+        "bi90_alignments": [
+          {
+            "query": "MinTx_v2_tx177",
+            "reference": "AT3G07680.1",
+            "query_length": 1054,
+            "reference_length": 1123,
+            "query_span": 1027,
+            "reference_span": 1027,
+            "matches": 1023,
+            "block": 1027,
+            "mapq": 60,
+            "expressed": true
+          },
+          {
+            "query": "MinTx_v2_tx183920",
+            "reference": "AT1G17370.2",
+            "query_length": 1669,
+            "reference_length": 1763,
+            "query_span": 1650,
+            "reference_span": 1641,
+            "matches": 1641,
+            "block": 1650,
+            "mapq": 0,
+            "expressed": false
+          }
+        ]
+      },
+      "containment": {
+        "contained_before": 11075,
+        "contained_after": 11106,
+        "gained": 59,
+        "lost": 28,
+        "gained_retained": 27,
+        "gained_new": 32,
+        "lost_retained": 19,
+        "lost_removed": 9,
+        "gained_new_sole_end_replacement": 32,
+        "gained_with_new_container": 48,
+        "gained_with_new_container_beyond_replacements": 43,
+        "baseline_bi90_lost_if_all_contained_dropped": [
+          "AT1G12810.1",
+          "AT1G76860.1",
+          "AT2G06050.3",
+          "AT3G10620.1",
+          "AT4G00165.1",
+          "AT4G09760.1",
+          "AT4G36960.1",
+          "AT4G38495.1"
+        ]
+      },
+      "new_bi90_genome_hits": [
+        {
+          "query": "MinTx_v2_tx177",
+          "qlen": 1054,
+          "qstart": 0,
+          "qend": 1054,
+          "target": "3",
+          "tstart": 2455211,
+          "tend": 2456822,
+          "matches": 1050,
+          "block": 1054,
+          "mapq": 60
+        },
+        {
+          "query": "MinTx_v2_tx183920",
+          "qlen": 1669,
+          "qstart": 1,
+          "qend": 1669,
+          "target": "1",
+          "tstart": 5951546,
+          "tend": 5954938,
+          "matches": 1667,
+          "block": 1668,
+          "mapq": 60
+        }
+      ],
+      "unannotated_junction_case": {
+        "common_prefix_bases": 787,
+        "baseline": {
+          "cdna": [
+            {
+              "query": "MinTx_v2_tx109236",
+              "qlen": 1284,
+              "qstart": 0,
+              "qend": 787,
+              "target": "AT1G76680.1",
+              "tstart": 282,
+              "tend": 1069,
+              "matches": 787,
+              "block": 787,
+              "mapq": 46,
+              "cigar": "787M"
+            },
+            {
+              "query": "MinTx_v2_tx109236",
+              "qlen": 1284,
+              "qstart": 0,
+              "qend": 787,
+              "target": "AT1G76680.2",
+              "tstart": 47,
+              "tend": 909,
+              "matches": 787,
+              "block": 862,
+              "mapq": 0,
+              "cigar": "599M75D188M"
+            },
+            {
+              "query": "MinTx_v2_tx109236",
+              "qlen": 1284,
+              "qstart": 534,
+              "qend": 1283,
+              "target": "AT1G76690.1",
+              "tstart": 820,
+              "tend": 1569,
+              "matches": 732,
+              "block": 749,
+              "mapq": 60,
+              "cigar": "749M"
+            }
+          ],
+          "genome": [
+            {
+              "query": "MinTx_v2_tx109236",
+              "qlen": 1284,
+              "qstart": 0,
+              "qend": 1283,
+              "target": "1",
+              "tstart": 28776907,
+              "tend": 28780445,
+              "matches": 1266,
+              "block": 1283,
+              "mapq": 60,
+              "cigar": "292M96N308M2159N683M"
+            }
+          ]
+        },
+        "updated": {
+          "cdna": [
+            {
+              "query": "MinTx_v2_tx101119",
+              "qlen": 1292,
+              "qstart": 0,
+              "qend": 1292,
+              "target": "AT1G76680.1",
+              "tstart": 282,
+              "tend": 1574,
+              "matches": 1292,
+              "block": 1292,
+              "mapq": 20,
+              "cigar": "1292M"
+            },
+            {
+              "query": "MinTx_v2_tx101119",
+              "qlen": 1292,
+              "qstart": 0,
+              "qend": 1292,
+              "target": "AT1G76680.2",
+              "tstart": 47,
+              "tend": 1414,
+              "matches": 1292,
+              "block": 1367,
+              "mapq": 0,
+              "cigar": "599M75D693M"
+            }
+          ],
+          "genome": [
+            {
+              "query": "MinTx_v2_tx101119",
+              "qlen": 1292,
+              "qstart": 0,
+              "qend": 1292,
+              "target": "1",
+              "tstart": 28776907,
+              "tend": 28778370,
+              "matches": 1292,
+              "block": 1292,
+              "mapq": 60,
+              "cigar": "292M96N308M75N692M"
+            }
+          ]
+        }
+      }
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "c68c3b2fc78d07b51e944e69af8788805b51e13d6c385a0859ab2566abd8ae3d",
+        "tier.high.fa": "79a40fc75d0eca370cd8559735a03c661eba480fe404a25a5278a5a278f6de80",
+        "tier.fragment.fa": "036935801b0a78fc21556ad37aa415f8823594a5837aea2f3f22ddb40d78a8f0",
+        "confidence.tsv": "18b1dcf325b95d46c2ee2a74c15cd267f7dec699010d3f9a4fccb924e9bbb13b",
+        "tier.all.fa": "9cf25e62d3da786cb77d094f3bf55e182beb33aa58de61d2d76f975d22a47d67",
+        "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+        "tier.discovery.fa": "309f9d0a13362eabf7c10cb4b5d7b3ad4e9439dd4a9454f1420b2393c910c99f",
+        "transcripts.fa": "426875c9307b61678dd66679b72b4fd7e7098ad2a961a78ade80b8f15b65bd7f"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "c68c3b2fc78d07b51e944e69af8788805b51e13d6c385a0859ab2566abd8ae3d",
+        "tier.high.fa": "79a40fc75d0eca370cd8559735a03c661eba480fe404a25a5278a5a278f6de80",
+        "tier.fragment.fa": "036935801b0a78fc21556ad37aa415f8823594a5837aea2f3f22ddb40d78a8f0",
+        "confidence.tsv": "18b1dcf325b95d46c2ee2a74c15cd267f7dec699010d3f9a4fccb924e9bbb13b",
+        "tier.all.fa": "9cf25e62d3da786cb77d094f3bf55e182beb33aa58de61d2d76f975d22a47d67",
+        "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+        "tier.discovery.fa": "309f9d0a13362eabf7c10cb4b5d7b3ad4e9439dd4a9454f1420b2393c910c99f",
+        "transcripts.fa": "426875c9307b61678dd66679b72b4fd7e7098ad2a961a78ade80b8f15b65bd7f"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "first_cycle": {
+        "R1": {
+          "anchors": 29,
+          "mismatches": 0,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 25,
+          "mismatches": 0,
+          "enabled": false
+        }
+      },
+      "baseline": {
+        "total_sequences": 46991,
+        "total_bases": 27986977,
+        "exact_contained_sequences": 8503,
+        "expressed_tpm1_transcripts": 17766,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 407,
+        "chimera_candidate_rate": 0.00866123,
+        "annotated_junctions_recovered": 41485,
+        "expressed_junctions_recovered": 41429,
+        "splice_junction_precision": 0.98052424,
+        "expressed_splice_junction_recall": 0.47358795,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.841794,
+        "assembly_sha256": "426875c9307b61678dd66679b72b4fd7e7098ad2a961a78ade80b8f15b65bd7f",
+        "binary_sha256": "9594b81ab4c4e672c47e5bd285d1eac581e7146a39ef686bd4ff4ebb971e8f7c",
+        "cdna_paf_sha256": "c7b7596db5ec775cbd464d9af5b4aded4a66304b3c45435903c61f0952b9688d",
+        "genome_paf_sha256": "e557f939a00f2054c41f6d5561b886aeba18233b7f22d52a7ee45a60b1aa859e",
+        "chimera_tsv_sha256": "62e757611b2a56767afaae964d1d2e1f4e3701accbdac505cda5a20d057c437f",
+        "overlap_stitch_accepted": 667
+      },
+      "salmon_quant_sha256": "b0bf8959ace8fbc8b07a4ec02b79190923de12878b8db1d91518a9ef8b9bb9ab",
+      "evaluation_signature": "fdc096ff4c015c743af08daeb5d116c241fe171e40624d323b9b7eea2eb62e8b",
+      "updated": {
+        "total_sequences": 46991,
+        "total_bases": 27986977,
+        "exact_contained_sequences": 8503,
+        "expressed_tpm1_transcripts": 17766,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 407,
+        "chimera_candidate_rate": 0.00866123,
+        "annotated_junctions_recovered": 41485,
+        "expressed_junctions_recovered": 41429,
+        "splice_junction_precision": 0.98052424,
+        "expressed_splice_junction_recall": 0.47358795,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.841794,
+        "assembly_sha256": "426875c9307b61678dd66679b72b4fd7e7098ad2a961a78ade80b8f15b65bd7f",
+        "binary_sha256": "e1ab9b8c32be365baac6e550b74015812bc3e8f47789dee28458324c78428e30",
+        "cdna_paf_sha256": "c7b7596db5ec775cbd464d9af5b4aded4a66304b3c45435903c61f0952b9688d",
+        "genome_paf_sha256": "e557f939a00f2054c41f6d5561b886aeba18233b7f22d52a7ee45a60b1aa859e",
+        "chimera_tsv_sha256": "62e757611b2a56767afaae964d1d2e1f4e3701accbdac505cda5a20d057c437f",
+        "overlap_stitch_accepted": 667
+      }
+    },
+    "holdout": {
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "a5cf26a0edc8731d97b713d68132d4368674a0d22b5f9caa3d8aee4422e88155",
+        "tier.high.fa": "5fd2a32e9fe367f942fb7b79f0bfcd1a01c26060babda5ab8b585b386a198c2c",
+        "tier.fragment.fa": "f9a746f6951fbdf862ea5ff5974ab48b2e43b6077b0adbab0ca27b44187a7045",
+        "confidence.tsv": "94e7a11f6f3260ff87ae76cbf98f3fb628a4ee1c64b8719130f2d2f61947c7ae",
+        "tier.all.fa": "7384c56f8e6ac9f2caeadf1e6a194cfe9fbd806883d0b5e893dbe6f771931af7",
+        "graph.gfa": "f0cc9ffd8162edfcfdee897a0e6a61cf015caa155997acb0f7e0ac67a2ee07a1",
+        "tier.discovery.fa": "5746c44563f346a830b68bf70cda24a8066c35772cb25f5ec8acad23089f1d32",
+        "transcripts.fa": "39c1e122588370c258c233264a28aa2c6fbc66114b5cd755ef8029379a25c9d4"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "a5cf26a0edc8731d97b713d68132d4368674a0d22b5f9caa3d8aee4422e88155",
+        "tier.high.fa": "5fd2a32e9fe367f942fb7b79f0bfcd1a01c26060babda5ab8b585b386a198c2c",
+        "tier.fragment.fa": "f9a746f6951fbdf862ea5ff5974ab48b2e43b6077b0adbab0ca27b44187a7045",
+        "confidence.tsv": "94e7a11f6f3260ff87ae76cbf98f3fb628a4ee1c64b8719130f2d2f61947c7ae",
+        "tier.all.fa": "7384c56f8e6ac9f2caeadf1e6a194cfe9fbd806883d0b5e893dbe6f771931af7",
+        "graph.gfa": "f0cc9ffd8162edfcfdee897a0e6a61cf015caa155997acb0f7e0ac67a2ee07a1",
+        "tier.discovery.fa": "5746c44563f346a830b68bf70cda24a8066c35772cb25f5ec8acad23089f1d32",
+        "transcripts.fa": "39c1e122588370c258c233264a28aa2c6fbc66114b5cd755ef8029379a25c9d4"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "first_cycle": {
+        "R1": {
+          "anchors": 14,
+          "mismatches": 0,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 4,
+          "mismatches": 0,
+          "enabled": false
+        }
+      },
+      "baseline": {
+        "total_sequences": 56711,
+        "total_bases": 31874039,
+        "exact_contained_sequences": 10346,
+        "expressed_tpm1_transcripts": 19593,
+        "expressed_bidirectional_90_recovered": 485,
+        "reference_bidirectional_90_recovered": 727,
+        "chimera_candidate_sequences": 1890,
+        "chimera_candidate_rate": 0.03332687,
+        "annotated_junctions_recovered": 48285,
+        "expressed_junctions_recovered": 48214,
+        "splice_junction_precision": 0.98098373,
+        "expressed_splice_junction_recall": 0.49843895,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.84571,
+        "assembly_sha256": "39c1e122588370c258c233264a28aa2c6fbc66114b5cd755ef8029379a25c9d4",
+        "binary_sha256": "9594b81ab4c4e672c47e5bd285d1eac581e7146a39ef686bd4ff4ebb971e8f7c",
+        "cdna_paf_sha256": "4a0a2ad9c7c8a2d765d97accb2daf3b6dd6fcf28b14f9763457bbc240c65925c",
+        "genome_paf_sha256": "deab4286b1c9908c60c908995b6b96715d9c1fe7776144681e009af079ecdf91",
+        "chimera_tsv_sha256": "a0db44f22d4a53d8cc39294a523917cdbc0457b80cff9b426f4c64a4c8ebb5be",
+        "overlap_stitch_accepted": 792
+      },
+      "salmon_quant_sha256": "4448beb2b93531d9fb54c850fb1a737c0b248ba5812fcf9053ddcb2400aa5875",
+      "evaluation_signature": "ef84cd541efe99b8b014401e6a9222818b8754511cef4c8166f71682606e5957",
+      "updated": {
+        "total_sequences": 56711,
+        "total_bases": 31874039,
+        "exact_contained_sequences": 10346,
+        "expressed_tpm1_transcripts": 19593,
+        "expressed_bidirectional_90_recovered": 485,
+        "reference_bidirectional_90_recovered": 727,
+        "chimera_candidate_sequences": 1890,
+        "chimera_candidate_rate": 0.03332687,
+        "annotated_junctions_recovered": 48285,
+        "expressed_junctions_recovered": 48214,
+        "splice_junction_precision": 0.98098373,
+        "expressed_splice_junction_recall": 0.49843895,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.84571,
+        "assembly_sha256": "39c1e122588370c258c233264a28aa2c6fbc66114b5cd755ef8029379a25c9d4",
+        "binary_sha256": "e1ab9b8c32be365baac6e550b74015812bc3e8f47789dee28458324c78428e30",
+        "cdna_paf_sha256": "4a0a2ad9c7c8a2d765d97accb2daf3b6dd6fcf28b14f9763457bbc240c65925c",
+        "genome_paf_sha256": "deab4286b1c9908c60c908995b6b96715d9c1fe7776144681e009af079ecdf91",
+        "chimera_tsv_sha256": "a0db44f22d4a53d8cc39294a523917cdbc0457b80cff9b426f4c64a4c8ebb5be",
+        "overlap_stitch_accepted": 792
+      }
+    }
+  },
+  "synthetic": {
+    "group_1": {
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "5d4b83ac30e8cb37cecff5c66575a8cdefccc685060515bc7dee31888e94bf56",
+        "tier.high.fa": "8746faad00d350c825d64840b815560657aa84446a6eb49e913d0c7f18a12bf7",
+        "tier.fragment.fa": "67eef22e8d42d144e5fff3abe97e9d3f86006562ff6817e45ef91d29120e4d55",
+        "confidence.tsv": "30ec77a47dda89afaa16d8618e55a324c8f809992f1453532b4af0421c0c4ee2",
+        "tier.all.fa": "addaf3796ad3ec8ed4c4767da1a999ae4d9edbd715a06c11c72838bfca3f77fd",
+        "graph.gfa": "6ee828ad6e0a6f7261b972a65f694dd2176081b2ba03b3c36ea8463b1735d27f",
+        "tier.discovery.fa": "33d98c0dcab65b411ee8049cb2a6358426cae86d2bd3e188658f78c7f3edc40d",
+        "transcripts.fa": "155a16d9f149312ed574739636eebfe0211ed511ba4adc6b5862f3751087c34d"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "5d4b83ac30e8cb37cecff5c66575a8cdefccc685060515bc7dee31888e94bf56",
+        "tier.high.fa": "8746faad00d350c825d64840b815560657aa84446a6eb49e913d0c7f18a12bf7",
+        "tier.fragment.fa": "67eef22e8d42d144e5fff3abe97e9d3f86006562ff6817e45ef91d29120e4d55",
+        "confidence.tsv": "30ec77a47dda89afaa16d8618e55a324c8f809992f1453532b4af0421c0c4ee2",
+        "tier.all.fa": "addaf3796ad3ec8ed4c4767da1a999ae4d9edbd715a06c11c72838bfca3f77fd",
+        "graph.gfa": "6ee828ad6e0a6f7261b972a65f694dd2176081b2ba03b3c36ea8463b1735d27f",
+        "tier.discovery.fa": "33d98c0dcab65b411ee8049cb2a6358426cae86d2bd3e188658f78c7f3edc40d",
+        "transcripts.fa": "155a16d9f149312ed574739636eebfe0211ed511ba4adc6b5862f3751087c34d"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "first_cycle": {
+        "R1": {
+          "anchors": 15,
+          "mismatches": 0,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 16,
+          "mismatches": 0,
+          "enabled": false
+        }
+      },
+      "quality": {
+        "primary": 12847,
+        "primary_sha256": "155a16d9f149312ed574739636eebfe0211ed511ba4adc6b5862f3751087c34d",
+        "paf_sha256": "dd173c6fbb70e0f4d7a67f39ceca8222c8b0a2fa7f0b06aa6ede08410859ee05",
+        "bi90": 3370,
+        "bi95": 2625,
+        "full_exact": 47,
+        "queries_90pct_covered": 11035,
+        "bi90_queries": 4400
+      },
+      "simulation": {
+        "templates_sha256": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261217",
+        "truth_sha256": "0ba6a6614d1093487de2efe74b55ab11e2e934e16f401d0f29f7d4a12722a2f5",
+        "genes": 2000,
+        "templates": 5844,
+        "sampled": 5842,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "first_gene_rank": 1,
+        "last_gene_rank": 2000,
+        "input_sha256": [
+          "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+          "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+        ]
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8336,
+          "distinct_gene_ends": 102
+        },
+        "75": {
+          "both_ends_match": 8175,
+          "distinct_gene_ends": 96
+        },
+        "100": {
+          "both_ends_match": 8126,
+          "distinct_gene_ends": 94
+        }
+      }
+    },
+    "group_2": {
+      "input_sha256": [
+        "b49db76f9aad7bff294b9f37d05b9a2ba365a3b8da8b637a7f856b8afdfab820",
+        "5521f513d6a55bfc51f319002f998a549175fa7639aeb8fdd405740116b2a55d"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "c1f94af17164f4e925368104b8c99271d8a29787ac4716c40b68be73c163dfaf",
+        "tier.high.fa": "2c7e2af4d13e77309389850c7e7d06d80b8e3f7c7e2bc8d951ee5a3eb0d1f373",
+        "tier.fragment.fa": "2ef5002d146369c14ae91d60bc4d7e2f6fd7294456a101489296b94c1292100f",
+        "confidence.tsv": "823c844a5b181d34c9628ad06bbc8a129ed9e083e99ab02aa7ddb534c388c32c",
+        "tier.all.fa": "299e1383c07bcc80cb73d64a38fa97f5dcbd3a1d7019ae363717e3e2f9ad2c24",
+        "graph.gfa": "c1fa30d9c5bed675ca61c7fde0585ee1efd2a04326fa5d6e5a40c123727c5b2d",
+        "tier.discovery.fa": "88f6fc175f7f984198b8876a0f5a7eea0c546deaa9ddc41b1b73e540746cd78f",
+        "transcripts.fa": "94fc7209731639cace681891af1d71485797cc71ff8a16c3da654ce82938e72f"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "c1f94af17164f4e925368104b8c99271d8a29787ac4716c40b68be73c163dfaf",
+        "tier.high.fa": "2c7e2af4d13e77309389850c7e7d06d80b8e3f7c7e2bc8d951ee5a3eb0d1f373",
+        "tier.fragment.fa": "2ef5002d146369c14ae91d60bc4d7e2f6fd7294456a101489296b94c1292100f",
+        "confidence.tsv": "823c844a5b181d34c9628ad06bbc8a129ed9e083e99ab02aa7ddb534c388c32c",
+        "tier.all.fa": "299e1383c07bcc80cb73d64a38fa97f5dcbd3a1d7019ae363717e3e2f9ad2c24",
+        "graph.gfa": "c1fa30d9c5bed675ca61c7fde0585ee1efd2a04326fa5d6e5a40c123727c5b2d",
+        "tier.discovery.fa": "88f6fc175f7f984198b8876a0f5a7eea0c546deaa9ddc41b1b73e540746cd78f",
+        "transcripts.fa": "94fc7209731639cace681891af1d71485797cc71ff8a16c3da654ce82938e72f"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "quality": {
+        "primary": 12964,
+        "primary_sha256": "94fc7209731639cace681891af1d71485797cc71ff8a16c3da654ce82938e72f",
+        "paf_sha256": "09f2160c71812ac23b38061df2c4529c329c275c56927a66e4bc5fb43107abf9",
+        "bi90": 3385,
+        "bi95": 2655,
+        "full_exact": 57,
+        "queries_90pct_covered": 11049,
+        "bi90_queries": 4525
+      },
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "77741985525bdb57cf24758bebf2c076da0622c3062bf886d9e9b88377224581",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261218",
+        "truth_sha256": "7119828de641121f4ae4669b1cc584ed376c0b9389437dc03fa2a723d35a699c",
+        "genes": 2000,
+        "templates": 5830,
+        "sampled": 5822,
+        "first_gene_rank": 2001,
+        "last_gene_rank": 4000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "b49db76f9aad7bff294b9f37d05b9a2ba365a3b8da8b637a7f856b8afdfab820",
+          "5521f513d6a55bfc51f319002f998a549175fa7639aeb8fdd405740116b2a55d"
+        ]
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8495,
+          "distinct_gene_ends": 177
+        },
+        "75": {
+          "both_ends_match": 8303,
+          "distinct_gene_ends": 165
+        },
+        "100": {
+          "both_ends_match": 8236,
+          "distinct_gene_ends": 159
+        }
+      }
+    },
+    "group_3": {
+      "input_sha256": [
+        "3ec904e3b558c8f143f366d4f1b626352a04e0c40d65740cca0a92b5295a2dc5",
+        "116fd3f0bc55c87c1446f8fb70bea92bb916724b438c5c29f7cf2a86e6f12b09"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "8aeab46697ada869988347690a3469a5b8e2326009112c3189d4cfeae5ad9a5c",
+        "tier.high.fa": "8c644ce7576f8b67064ef2d10bcaed0bab6bd4a95190fa839beb76035160f9dd",
+        "tier.fragment.fa": "e808c77aca713b09e931b26235a110ad9e4c1438bfa5e6df5fd40f6eb67f852c",
+        "confidence.tsv": "8b3ec5fb3c98cb3f1f98e635275bf19ffb5c2521298294c6d1509a4be9428ce0",
+        "tier.all.fa": "86569870cecfd22db48faac45db7ec30cfb9cf138e98096fca8f3679c5de4642",
+        "graph.gfa": "b2dd205dbf96dc000e3f9979035da549b15b3a3899cc093331e2da7a20bcb7cf",
+        "tier.discovery.fa": "2bae61e4200c0e768d61aa902237dfd8c9a927e55f49648a2676de95aa00c47e",
+        "transcripts.fa": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "8aeab46697ada869988347690a3469a5b8e2326009112c3189d4cfeae5ad9a5c",
+        "tier.high.fa": "8c644ce7576f8b67064ef2d10bcaed0bab6bd4a95190fa839beb76035160f9dd",
+        "tier.fragment.fa": "e808c77aca713b09e931b26235a110ad9e4c1438bfa5e6df5fd40f6eb67f852c",
+        "confidence.tsv": "8b3ec5fb3c98cb3f1f98e635275bf19ffb5c2521298294c6d1509a4be9428ce0",
+        "tier.all.fa": "86569870cecfd22db48faac45db7ec30cfb9cf138e98096fca8f3679c5de4642",
+        "graph.gfa": "b2dd205dbf96dc000e3f9979035da549b15b3a3899cc093331e2da7a20bcb7cf",
+        "tier.discovery.fa": "2bae61e4200c0e768d61aa902237dfd8c9a927e55f49648a2676de95aa00c47e",
+        "transcripts.fa": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "quality": {
+        "primary": 12732,
+        "primary_sha256": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9",
+        "paf_sha256": "e5b322632942d29deeaced2f64e554b570fad7209b5c15ae4388299393741bf3",
+        "bi90": 3301,
+        "bi95": 2605,
+        "full_exact": 36,
+        "queries_90pct_covered": 10957,
+        "bi90_queries": 4355
+      },
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "77ea715dea8db7047ec0b9385cba1a0f8a8368c1a91021158c6c8e83eca4f3fe",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261219",
+        "truth_sha256": "4f5fb45070de644b77f961d527f5a6e748202f5b6e35c022f68b414a85e78643",
+        "genes": 2000,
+        "templates": 5796,
+        "sampled": 5792,
+        "first_gene_rank": 4001,
+        "last_gene_rank": 6000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "3ec904e3b558c8f143f366d4f1b626352a04e0c40d65740cca0a92b5295a2dc5",
+          "116fd3f0bc55c87c1446f8fb70bea92bb916724b438c5c29f7cf2a86e6f12b09"
+        ]
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8426,
+          "distinct_gene_ends": 104
+        },
+        "75": {
+          "both_ends_match": 8256,
+          "distinct_gene_ends": 98
+        },
+        "100": {
+          "both_ends_match": 8208,
+          "distinct_gene_ends": 99
+        }
+      }
+    },
+    "group_4": {
+      "input_sha256": [
+        "b823fc4e43dfafabd5dea2548ae83d59ccb16089cccbe65ed8db5382a5698af1",
+        "69ce5f75e8587b8c8680940374e143811ecf22be33d8a6d57dd17c0922f820b4"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "28ca90fe80dd93c4798aa4f6e7b599283b84d38cad53de4e2f0c56c516b58613",
+        "tier.high.fa": "3b4f245cf879a69e25ab253bdb47ab40d6cfe9dba0ffd8ddb3bcc91cb272199a",
+        "tier.fragment.fa": "b004eb4e46f1bd600377ff8a34611923ccf9354afcf9bb87d6c212a04a59e78d",
+        "confidence.tsv": "11507125ccfc1a1a412a95e7c9237c3d02833a099549c576449c58da3efbbd46",
+        "tier.all.fa": "ae6d17d48080157cd4a81726eee20e6a6e2dc63247b40973bdf0dbedaa477bdc",
+        "graph.gfa": "0a34c7c5cc155fcc4dcd6d803e4f0d06e9d9a037332927f963ceb7fe6c2ad97c",
+        "tier.discovery.fa": "cc1afaa1295c44bb6365170b8900c039510baf427bcfbfb430c61a06d34ce743",
+        "transcripts.fa": "a8eb3643dca7d701028f42eeb5824ded470322cfb5d1093c69fe6a4fa06e5ac1"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "28ca90fe80dd93c4798aa4f6e7b599283b84d38cad53de4e2f0c56c516b58613",
+        "tier.high.fa": "3b4f245cf879a69e25ab253bdb47ab40d6cfe9dba0ffd8ddb3bcc91cb272199a",
+        "tier.fragment.fa": "b004eb4e46f1bd600377ff8a34611923ccf9354afcf9bb87d6c212a04a59e78d",
+        "confidence.tsv": "11507125ccfc1a1a412a95e7c9237c3d02833a099549c576449c58da3efbbd46",
+        "tier.all.fa": "ae6d17d48080157cd4a81726eee20e6a6e2dc63247b40973bdf0dbedaa477bdc",
+        "graph.gfa": "0a34c7c5cc155fcc4dcd6d803e4f0d06e9d9a037332927f963ceb7fe6c2ad97c",
+        "tier.discovery.fa": "cc1afaa1295c44bb6365170b8900c039510baf427bcfbfb430c61a06d34ce743",
+        "transcripts.fa": "a8eb3643dca7d701028f42eeb5824ded470322cfb5d1093c69fe6a4fa06e5ac1"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "quality": {
+        "primary": 12645,
+        "primary_sha256": "a8eb3643dca7d701028f42eeb5824ded470322cfb5d1093c69fe6a4fa06e5ac1",
+        "paf_sha256": "b1c87817653dee7fb609d2519a223af627c91bc5b628249cb132fb9c917179fe",
+        "bi90": 3384,
+        "bi95": 2682,
+        "full_exact": 55,
+        "queries_90pct_covered": 10847,
+        "bi90_queries": 4342
+      },
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "9b12486891ee8d597e721af04e92eff9f35c71a039048bc9e4b982a634597d63",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261220",
+        "truth_sha256": "b7316e6ce4802f9756b1a12caa4c5939ec1fbf24fdaa861ee160691616c05b59",
+        "genes": 2000,
+        "templates": 5845,
+        "sampled": 5837,
+        "first_gene_rank": 6001,
+        "last_gene_rank": 8000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "b823fc4e43dfafabd5dea2548ae83d59ccb16089cccbe65ed8db5382a5698af1",
+          "69ce5f75e8587b8c8680940374e143811ecf22be33d8a6d57dd17c0922f820b4"
+        ]
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8282,
+          "distinct_gene_ends": 125
+        },
+        "75": {
+          "both_ends_match": 8140,
+          "distinct_gene_ends": 124
+        },
+        "100": {
+          "both_ends_match": 8097,
+          "distinct_gene_ends": 120
+        }
+      }
+    },
+    "group_5": {
+      "input_sha256": [
+        "debeb145821ff11a3244b731cb104285ca04b8cf1e0a6f8ffeb58b02098364dd",
+        "253a6b43c405709c8c13feb704f9d378dec1ea393d8fa9ac237f47eac73cde70"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "eeeac0a630efa0d3ce9b744f7d0436918e9bd6c39a7f64612422c992ce765788",
+        "tier.high.fa": "eee1852926d3801a37bb19513f44ad6509a092b03a2f478ba01374dd9f6c0ba8",
+        "tier.fragment.fa": "b9e2b0d98b3aa7bb0cfd47e1e78a028458630ff3cd2daa75248f511a6ceaf18a",
+        "confidence.tsv": "5468b5f9a54786c7dab9ec762eb17f92aa4fd698b9a1e98d11e1102db9a630b0",
+        "tier.all.fa": "f6d8d41ec173a381dc98b53d54d08df94450d1dd65e0b0768083ba32a13aaaaf",
+        "graph.gfa": "d98cf08a167aa433898bc5d11184c79da31c61f886fa33ae7ab25d10b9723075",
+        "tier.discovery.fa": "39ca28862734a6bcde22f67ba111c523baea6dd30dd8e89f4af0a1301a1df4e3",
+        "transcripts.fa": "51aff0641ea1ba68ddc52aee58125976e2e62674ff30f7aa4dbaf667239741b1"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "eeeac0a630efa0d3ce9b744f7d0436918e9bd6c39a7f64612422c992ce765788",
+        "tier.high.fa": "eee1852926d3801a37bb19513f44ad6509a092b03a2f478ba01374dd9f6c0ba8",
+        "tier.fragment.fa": "b9e2b0d98b3aa7bb0cfd47e1e78a028458630ff3cd2daa75248f511a6ceaf18a",
+        "confidence.tsv": "5468b5f9a54786c7dab9ec762eb17f92aa4fd698b9a1e98d11e1102db9a630b0",
+        "tier.all.fa": "f6d8d41ec173a381dc98b53d54d08df94450d1dd65e0b0768083ba32a13aaaaf",
+        "graph.gfa": "d98cf08a167aa433898bc5d11184c79da31c61f886fa33ae7ab25d10b9723075",
+        "tier.discovery.fa": "39ca28862734a6bcde22f67ba111c523baea6dd30dd8e89f4af0a1301a1df4e3",
+        "transcripts.fa": "51aff0641ea1ba68ddc52aee58125976e2e62674ff30f7aa4dbaf667239741b1"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "quality": {
+        "primary": 12810,
+        "primary_sha256": "51aff0641ea1ba68ddc52aee58125976e2e62674ff30f7aa4dbaf667239741b1",
+        "paf_sha256": "b94c3a089961f1a5f57758bbcd93ad72cda0cbe874b728b5e66ddc4af038d6a8",
+        "bi90": 3337,
+        "bi95": 2674,
+        "full_exact": 38,
+        "queries_90pct_covered": 11026,
+        "bi90_queries": 4378
+      },
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "f440f1152373f7368c96028c2f68dc85b376ec4b091ce056ab5b9d1f9062ba63",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261221",
+        "truth_sha256": "8218e0cb785188119007272cfca20bca60a806e0d89f7111df7516f37c917737",
+        "genes": 2000,
+        "templates": 5832,
+        "sampled": 5830,
+        "first_gene_rank": 8001,
+        "last_gene_rank": 10000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "debeb145821ff11a3244b731cb104285ca04b8cf1e0a6f8ffeb58b02098364dd",
+          "253a6b43c405709c8c13feb704f9d378dec1ea393d8fa9ac237f47eac73cde70"
+        ]
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8203,
+          "distinct_gene_ends": 121
+        },
+        "75": {
+          "both_ends_match": 8042,
+          "distinct_gene_ends": 115
+        },
+        "100": {
+          "both_ends_match": 8005,
+          "distinct_gene_ends": 113
+        }
+      }
+    }
+  },
+  "end_matching": "Pair removed and added primary sequences in both orientations. Require the same full sequence except one changed terminal base and 27 to 100 new bases on that end, with no alternative match on either side. Test each outer 54-mer for an exact substring in either orientation of any TAIR10 cDNA. The 54-base window spanning the edited base uses 26 preceding bases and 27 following bases.",
+  "evaluator_benchmark": {
+    "python": "CPython 3.11.17",
+    "pythonhashseed": 0,
+    "entrypoint": "bench.evaluate_real_rnaseq_assemblies.fasta_stats(path)",
+    "method": "A is original, B optimized. One unreported warmup per version and input. Then one fresh process per measured call in the order shown. A wrapper retained the containment set and hashed sorted sequences with a trailing newline per sequence after the timed call. elapsed is monotonic call time in s. wall includes startup and verification in s. CPU time (s) and peak RSS (MiB) are from wait4. Measurements overlapped in part with assembly and alignment work. No claim about total evaluation time.",
+    "panels": {
+      "fixed1m": {
+        "order": "ABBABAAB",
+        "input_sha256": "40fc4f3a9866b9249f96bf8c791f54855e6b6f3b0bc7b7bb462ce931ea9be7d9",
+        "source_sha256": {
+          "baseline": "832fbcc800d5a63ef1a7fadd0d7e36bcb930e24fde565b0796a0579d1eea7f6d",
+          "optimized": "542009f96663a519782596b6aa251761662d5d9dba7145b7964314a0279d7963"
+        },
+        "identical_contained_sha256": "01df95db6e92b09a01e3fe32b018d4ade694d8233fc9fa10fdf059e252beffd3",
+        "identical_fasta_stats": {
+          "total_sequences": "66122",
+          "total_bases": "32687739",
+          "n50": "653",
+          "n90": "236",
+          "max_length": "5169",
+          "mean_length": "494.354965",
+          "exact_duplicate_sequences": "0",
+          "exact_contained_sequences": "4830",
+          "nonredundant_sequences": "61292",
+          "redundant_sequence_fraction": "0.07304679"
+        },
+        "measurements": {
+          "elapsed": {
+            "baseline": {
+              "median": 13.454569917172194,
+              "minimum": 12.934344084002078,
+              "maximum": 14.933178250212222,
+              "samples": [
+                14.933178250212222,
+                13.463123749941587,
+                13.4460160844028,
+                12.934344084002078
+              ]
+            },
+            "optimized": {
+              "median": 2.73280645837076,
+              "minimum": 2.649580041412264,
+              "maximum": 2.9590583750978112,
+              "samples": [
+                2.9590583750978112,
+                2.7597278747707605,
+                2.7058850419707596,
+                2.649580041412264
+              ]
+            },
+            "reduction_percent": 79.68863757671768,
+            "speedup": 4.923352649420155
+          },
+          "rss_mib": {
+            "baseline": {
+              "median": 3191.1796875,
+              "minimum": 3189.71875,
+              "maximum": 3192.03125,
+              "samples": [
+                3192.03125,
+                3191.390625,
+                3189.71875,
+                3190.96875
+              ]
+            },
+            "optimized": {
+              "median": 76.6875,
+              "minimum": 76.359375,
+              "maximum": 77.375,
+              "samples": [
+                76.453125,
+                77.375,
+                76.921875,
+                76.359375
+              ]
+            },
+            "reduction_percent": 97.59689182340973,
+            "speedup": 41.612775061124694
+          },
+          "cpu": {
+            "baseline": {
+              "median": 13.477262,
+              "minimum": 12.952960000000001,
+              "maximum": 14.724734,
+              "samples": [
+                14.724734,
+                13.489467,
+                13.465057,
+                12.952960000000001
+              ]
+            },
+            "optimized": {
+              "median": 2.7554125000000003,
+              "minimum": 2.679716,
+              "maximum": 2.976332,
+              "samples": [
+                2.976332,
+                2.774705,
+                2.73612,
+                2.679716
+              ]
+            },
+            "reduction_percent": 79.55510177067123,
+            "speedup": 4.891195782845581
+          },
+          "wall": {
+            "baseline": {
+              "median": 13.487748083192855,
+              "minimum": 12.968366499990225,
+              "maximum": 14.973570542410016,
+              "samples": [
+                14.973570542410016,
+                13.497513458132744,
+                13.477982708252966,
+                12.968366499990225
+              ]
+            },
+            "optimized": {
+              "median": 2.7682141249533743,
+              "minimum": 2.6835975842550397,
+              "maximum": 2.9961132500320673,
+              "samples": [
+                2.9961132500320673,
+                2.7965874578803778,
+                2.7398407920263708,
+                2.6835975842550397
+              ]
+            },
+            "reduction_percent": 79.47608371776414,
+            "speedup": 4.872364446670119
+          }
+        }
+      },
+      "real3m": {
+        "order": "ABBA",
+        "input_sha256": "58cecefe5a2b57c78ac4025cce62feb2f149b0f8927dba26bb4c087dbbf2f404",
+        "source_sha256": {
+          "baseline": "832fbcc800d5a63ef1a7fadd0d7e36bcb930e24fde565b0796a0579d1eea7f6d",
+          "optimized": "542009f96663a519782596b6aa251761662d5d9dba7145b7964314a0279d7963"
+        },
+        "identical_contained_sha256": "d515cc53abb7f3259051a7ec081dd607f5ea37f719b1f520c3e6782d2164e7cb",
+        "identical_fasta_stats": {
+          "total_sequences": "148248",
+          "total_bases": "86619537",
+          "n50": "784",
+          "n90": "286",
+          "max_length": "5296",
+          "mean_length": "584.288065",
+          "exact_duplicate_sequences": "0",
+          "exact_contained_sequences": "11106",
+          "nonredundant_sequences": "137142",
+          "redundant_sequence_fraction": "0.07491501"
+        },
+        "measurements": {
+          "elapsed": {
+            "baseline": {
+              "median": 36.55228245817125,
+              "minimum": 33.67125445837155,
+              "maximum": 39.43331045797095,
+              "samples": [
+                33.67125445837155,
+                39.43331045797095
+              ]
+            },
+            "optimized": {
+              "median": 7.762444750173017,
+              "minimum": 7.758962291292846,
+              "maximum": 7.765927209053189,
+              "samples": [
+                7.765927209053189,
+                7.758962291292846
+              ]
+            },
+            "reduction_percent": 78.76344723737566,
+            "speedup": 4.708862173525491
+          },
+          "rss_mib": {
+            "baseline": {
+              "median": 6346.5234375,
+              "minimum": 6346.1875,
+              "maximum": 6346.859375,
+              "samples": [
+                6346.1875,
+                6346.859375
+              ]
+            },
+            "optimized": {
+              "median": 157.0546875,
+              "minimum": 156.703125,
+              "maximum": 157.40625,
+              "samples": [
+                157.40625,
+                156.703125
+              ]
+            },
+            "reduction_percent": 97.52534298428643,
+            "speedup": 40.409640352186244
+          },
+          "cpu": {
+            "baseline": {
+              "median": 36.4042345,
+              "minimum": 33.696811000000004,
+              "maximum": 39.111658,
+              "samples": [
+                33.696811000000004,
+                39.111658
+              ]
+            },
+            "optimized": {
+              "median": 7.7988765,
+              "minimum": 7.794951,
+              "maximum": 7.802802,
+              "samples": [
+                7.802802,
+                7.794951
+              ]
+            },
+            "reduction_percent": 78.57700729842294,
+            "speedup": 4.6678819058104075
+          },
+          "wall": {
+            "baseline": {
+              "median": 36.59551291633397,
+              "minimum": 33.710295541677624,
+              "maximum": 39.48073029099032,
+              "samples": [
+                33.710295541677624,
+                39.48073029099032
+              ]
+            },
+            "optimized": {
+              "median": 7.803409250220284,
+              "minimum": 7.799211542122066,
+              "maximum": 7.807606958318502,
+              "samples": [
+                7.807606958318502,
+                7.799211542122066
+              ]
+            },
+            "reduction_percent": 78.67659549393193,
+            "speedup": 4.689682642916737
+          }
+        }
+      }
+    }
+  }
+}

@@ -444,11 +444,25 @@ placements within a pair, missing qualities, clipped overhangs and
 ambiguous bases disqualify this route. Every continuing overhang must
 have Phred scores of at least 20 throughout.
 
+The first cycle of a read can be unreliable even with high reported
+quality. The [first-cycle check](first_cycle_2026-12-17.md) measures
+disagreement separately for R1 and R2 using the same paired pass. Each
+control has one observation ending at the disputed base and two others
+that agree there and continue for at least k more bases. The continuing
+overhangs differ in length. Each distinct inward-facing k-mer counts
+once per mate. With at least 64 controls and disagreement at more than
+half of them, the first cycle of that mate is flagged for this assembly.
+
 - With one continuing pair, the proposed base needs a score of at least
   30 and a lead of at least 5 over the read ending at the disputed base.
+  If the latter's first cycle is flagged, a score of at least 30 that
+  matches or exceeds the original score suffices.
 - With two continuing pairs, their overhangs must differ in length.
   The shorter must exceed k/3 bases and agree with the longer through
-  its penultimate base.
+  its penultimate base. If both the stopping and shorter observations
+  have flagged first cycles, the minimum can fall to five bases when
+  the longer observation meets the same quality test as a lone
+  continuing pair. Agreement through the penultimate base still applies.
 
 The longer observation can add at most a quarter of the parent length
 before trimming. Discard its two outermost bases to protect subsequent
