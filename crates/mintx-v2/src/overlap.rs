@@ -72,6 +72,7 @@ pub(super) struct AlternateEnd {
 pub(super) struct Matches {
     pub blocked: Vec<bool>,
     pub exact: Vec<(usize, usize, usize)>,
+    pub prefixes: Vec<(usize, usize, usize)>,
     pub disputed: Vec<(usize, usize, usize)>,
     pub nested: Vec<(usize, usize, usize)>,
 }
@@ -84,7 +85,7 @@ fn joins(
     max: usize,
     novel: usize,
 ) -> Matches {
-    joins_from(seqs, alternate_ends, min, max, novel, |_| true, |_| true)
+    joins_from::<false>(seqs, alternate_ends, min, max, novel, |_| true, |_| true)
 }
 
 /// Return one representative per reverse-complement pair of joins. All
@@ -93,7 +94,9 @@ fn joins(
 /// corrected suffix and its reverse-complement prefix.
 /// A reciprocal exact match needs two eligible sources. All prefixes,
 /// including those of ineligible parents, still compete for each source.
-pub(super) fn joins_from(
+/// PAIRED_PREFIXES is only for the short search. Its exact matches must
+/// still pass the independent paired-flank check before they can be joined.
+pub(super) fn joins_from<const PAIRED_PREFIXES: bool>(
     seqs: &[&[u8]],
     alternate_ends: &[AlternateEnd],
     min: usize,
@@ -121,6 +124,7 @@ pub(super) fn joins_from(
     let mut occupied = vec![false; ordinary];
     let mut disputed = Vec::new();
     let mut pending = Vec::new();
+    let mut prefix_groups = Vec::new();
     let mut alternatives = vec![0u8; ordinary];
     let mut outgoing = vec![None; seqs.len()];
     let mut seen = vec![usize::MAX; seqs.len()];
@@ -136,6 +140,7 @@ pub(super) fn joins_from(
         let tail = &left[left.len().saturating_sub(max)..];
         let mut h = hash(&tail[..min]);
         let mut edge: Option<(usize, usize)> = None;
+        let mut tied = Vec::new();
         // Rolling the prefix-sized window across the suffix visits possible
         // overlap lengths from longest to shortest in linear time.
         for start in 0..=tail.len() - min {
@@ -170,6 +175,12 @@ pub(super) fn joins_from(
                         && seqs[j].len() >= n.saturating_add(novel)
                         && seqs[j].starts_with(&suffix[..n])
                     {
+                        // A tie used to end this search immediately. Inspect
+                        // the rest only to veto the new group, never to change
+                        // eligibility for an existing repair.
+                        if !tied.is_empty() {
+                            continue 'source;
+                        }
                         alternatives[i] = alternatives[i].saturating_add(1);
                         alternatives[j ^ 1] = alternatives[j ^ 1].saturating_add(1);
                         if alternatives[i] == 1 && alternatives[j ^ 1] == 1 {
@@ -207,9 +218,27 @@ pub(super) fn joins_from(
                 }
                 occupied[original(i)] = true;
                 if let Some((previous, n)) = edge {
+                    // Several partners can start at the same offset and
+                    // differ only in how far their sequences extend. Keep
+                    // all of them for reciprocal checks in the paired pass.
+                    if PAIRED_PREFIXES
+                        && n == suffix.len()
+                        && i < ordinary
+                        && previous < ordinary
+                        && j < ordinary
+                    {
+                        if tied.is_empty() {
+                            tied.push(previous);
+                        }
+                        tied.push(j);
+                        continue;
+                    }
                     // Nested parents may spell the exact same extension.
                     // Retain its longest witness, never a distinct alternative.
-                    if seqs[previous][n..] == seqs[j][suffix.len()..] && n > suffix.len() {
+                    if tied.is_empty()
+                        && n > suffix.len()
+                        && seqs[previous][n..] == seqs[j][suffix.len()..]
+                    {
                         continue;
                     }
                     continue 'source;
@@ -217,7 +246,11 @@ pub(super) fn joins_from(
                 edge = Some((j, suffix.len()));
             }
         }
-        outgoing[i] = edge;
+        if tied.is_empty() {
+            outgoing[i] = edge;
+        } else if let Some((_, n)) = edge {
+            prefix_groups.push((i, n, tied));
+        }
     }
     // Exact matches, ambiguous ends and existing paired corrections
     // always take precedence over a disputed base.
@@ -259,11 +292,30 @@ pub(super) fn joins_from(
             (i < (j ^ 1) && outgoing[j ^ 1] == Some((i ^ 1, n))).then_some((i, j, n))
         })
         .collect();
+    let mut prefixes = Vec::new();
+    for (i, n, mut group) in prefix_groups {
+        // Every partner must independently choose this source in reverse.
+        // A weak, disputed or ambiguous copy is not evidence of uniqueness.
+        if alternatives[i] != 0
+            || group
+                .iter()
+                .any(|&j| alternatives[j ^ 1] != 0 || outgoing[j ^ 1] != Some((i ^ 1, n)))
+        {
+            continue;
+        }
+        group.sort_unstable_by_key(|&j| seqs[j].len());
+        if group.windows(2).all(|w| seqs[w[1]].starts_with(seqs[w[0]])) {
+            // Only the tied side can nominate this pair. Its own outgoing
+            // slot is empty, so the reciprocal scan cannot emit it again.
+            prefixes.push((i, *group.last().unwrap(), n));
+        }
+    }
     for (busy, choices) in occupied.iter_mut().zip(alternatives) {
         *busy |= choices != 0;
     }
     Matches {
         exact,
+        prefixes,
         disputed,
         nested,
         blocked: occupied,
@@ -410,6 +462,41 @@ mod tests {
     }
 
     #[test]
+    fn paired_prefixes_need_a_single_offset_and_unanimous_reverse_matches() {
+        let dna = random_dna(&mut 5891, 800);
+        let check = |extra: Option<Vec<u8>>, expected: bool| {
+            let mut parents = vec![
+                dna[272..550].to_vec(),
+                dna[272..700].to_vec(),
+                dna[272..620].to_vec(),
+                dna[..300].to_vec(),
+            ];
+            parents.extend(extra);
+            let records = orientations(&parents);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let run =
+                |skip| joins_from::<true>(&seqs, &[], 20, 1000, 100, |i| i != skip, |_| false);
+            assert!(joins(&seqs, &[], 20, 1000, 100).exact.is_empty());
+            let paired = run(usize::MAX);
+            assert!(paired.exact.is_empty());
+            assert_eq!(paired.prefixes.contains(&(6, 2, 28)), expected);
+            // The middle-length competitor also has to qualify.
+            assert!(!run(5).prefixes.contains(&(6, 2, 28)));
+        };
+        check(None, true);
+        check(Some(dna[278..620].to_vec()), false);
+        // A second left continuation makes the reverse lookup ambiguous.
+        let mut alternative = dna[..300].to_vec();
+        alternative[110] = if alternative[110] == b'A' { b'C' } else { b'A' };
+        check(Some(alternative), false);
+        // A shorter directional disagreement found after the tied prefix
+        // bucket must still veto the join.
+        let mut disputed = dna[278..620].to_vec();
+        disputed[21] = if disputed[21] == b'A' { b'C' } else { b'A' };
+        check(Some(disputed), false);
+    }
+
+    #[test]
     fn rolling_overlaps_match_all_pairs_with_repeats_and_containments() {
         let mut state = 123_456;
         for i in 0..128 {
@@ -437,7 +524,7 @@ mod tests {
                 let eligible = |end: usize| end % 3 != i % 3;
                 expected.retain(|&(a, b, _)| eligible(a) && eligible(b ^ 1));
                 assert_eq!(
-                    joins_from(&seqs, &[], min, max, novel, eligible, |_| false).exact,
+                    joins_from::<false>(&seqs, &[], min, max, novel, eligible, |_| false).exact,
                     expected,
                     "selected ends in case {i}"
                 );
@@ -537,7 +624,7 @@ mod tests {
             let records = orientations(input);
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
             let run = |nested: bool| {
-                joins_from(
+                joins_from::<false>(
                     &seqs,
                     &[],
                     100,

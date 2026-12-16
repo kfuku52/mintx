@@ -2611,7 +2611,7 @@ fn stitch_reciprocal_overlaps(
             && t.read_support > 0
             && t.pair_support >= config.discovery_min_pair_support.max(4)
     };
-    let mut matches = overlap::joins_from(
+    let mut matches = overlap::joins_from::<false>(
         &sequences,
         &alternate_ends,
         min_overlap,
@@ -2623,8 +2623,7 @@ fn stitch_reciprocal_overlaps(
     matches
         .disputed
         .retain(|&(i, j, _)| strong(parent(i)) && strong(parent(j)));
-    let mut bridges = Vec::new();
-    let mut repairs = Vec::new();
+    let mut short = overlap::Matches::default();
     let search_bridges = paired_bridges
         && config.right.is_some()
         && config.long_reads.is_empty()
@@ -2641,7 +2640,7 @@ fn stitch_reciprocal_overlaps(
         // match, an ambiguous end or an unresolved terminal disagreement.
         let ordinary = &sequences[..2 * ordinary_parents];
         let eligible = |i: usize| !matches.blocked[i] && strong(parent(i));
-        let short = overlap::joins_from(
+        short = overlap::joins_from::<true>(
             ordinary,
             &[],
             paired_bridge::MIN_OVERLAP,
@@ -2650,17 +2649,15 @@ fn stitch_reciprocal_overlaps(
             eligible,
             |_| false,
         );
-        bridges = short.exact;
-        bridges.retain(|&(_, _, n)| n < min_overlap);
-        repairs = short.disputed;
-        paired_bridge::retain_unique_repairs(ordinary, &mut repairs, min_overlap, eligible);
+        short.exact.retain(|&(_, _, n)| n < min_overlap);
+        short.prefixes.retain(|&(_, _, n)| n < min_overlap);
+        paired_bridge::retain_unique_repairs(ordinary, &mut short.disputed, min_overlap, eligible);
     }
     let supported = disputed::supported(
         &sequences,
         matches.disputed,
         matches.nested,
-        bridges,
-        repairs,
+        short,
         extension.first_cycle.noisy_mate(),
         config,
     )?;

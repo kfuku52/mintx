@@ -106,6 +106,20 @@ fn short_overlaps_require_distinct_inward_fragments_and_retain_parents() {
     check(&cfg, &inputs, true, false);
     cfg.revcomp_left = false;
 
+    // The reverse-strand copy of b is a longer witness at the very same
+    // offset. The full prefix must agree, including the far end.
+    let mut short = parent(&seq[190..390]);
+    let tied = [a.clone(), short.clone(), b.clone()];
+    check(&cfg, &tied, true, true);
+    check(&cfg, &tied, false, false);
+    check(&cfg, &[b.clone(), short.clone(), a.clone()], true, true);
+    short.pair_support = 3;
+    check(&cfg, &[a.clone(), short.clone(), b.clone()], true, false);
+    short.pair_support = 4;
+    let last = short.sequence.last_mut().unwrap();
+    *last = if *last == b'A' { b'C' } else { b'A' };
+    check(&cfg, &[a.clone(), short, b.clone()], true, false);
+
     let mut weak = b.clone();
     weak.pair_support = 3;
     check(&cfg, &[a.clone(), weak], true, false);
@@ -122,9 +136,11 @@ fn short_overlaps_require_distinct_inward_fragments_and_retain_parents() {
     ] {
         write_pair_reads(&cfg, &seq, &offsets, true);
         check(&cfg, &inputs, true, false);
+        check(&cfg, &tied, true, false);
     }
     write_pair_reads(&cfg, &seq, &distinct, false);
     check(&cfg, &inputs, true, false);
+    check(&cfg, &tied, true, false);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -182,7 +198,7 @@ fn nested_repairs_keep_exact_joins_and_need_distinct_read_starts() {
         let a = (0, 1, 220);
         let b = (0, 2, 180);
         let accepted = |old, new| {
-            disputed::supported(seqs, old, new, vec![], vec![], None, &cfg)
+            disputed::supported(seqs, old, new, Default::default(), None, &cfg)
                 .unwrap()
                 .disputed
         };
@@ -211,14 +227,41 @@ fn shared_flank_markers_cannot_vote_for_two_bridges() {
     let seq = dna();
     write_pair_reads(&cfg, &seq, &[(65, 330), (61, 334)], true);
     let alt = [&seq[190..210], &seq[400..590]].concat();
-    let seqs = &[&seq[..210], &seq[190..400], &alt[..]];
-    let evaluate = |bridges| {
-        disputed::supported(seqs, vec![], vec![], bridges, vec![], None, &cfg)
-            .unwrap()
-            .bridges
+    let seqs = &[
+        &seq[..210],
+        &seq[190..400],
+        &alt[..],
+        &seq[..209],
+        &seq[189..380],
+    ];
+    let evaluate = |bridges, prefixes| {
+        disputed::supported(
+            seqs,
+            vec![],
+            vec![],
+            overlap::Matches {
+                exact: bridges,
+                prefixes,
+                ..Default::default()
+            },
+            None,
+            &cfg,
+        )
+        .unwrap()
+        .bridges
     };
-    assert_eq!(evaluate(vec![(0, 1, 20)]), vec![(0, 1, 20)]);
-    assert!(evaluate(vec![(0, 1, 20), (0, 2, 20)]).is_empty());
+    let old = (0, 1, 20);
+    let shared = (0, 2, 20);
+    let shifted = (3, 4, 20);
+    assert_eq!(evaluate(vec![old], vec![]), [old]);
+    assert!(evaluate(vec![old, shared], vec![]).is_empty());
+    assert_eq!(evaluate(vec![old], vec![shared]), [old]);
+    // With a one-base shift, the two grids have no markers in common
+    // but the same fragments support both. Give priority to the original
+    // bridge and never let one pair support both candidates.
+    assert_eq!(evaluate(vec![], vec![shifted]), [shifted]);
+    assert_eq!(evaluate(vec![old], vec![shifted]), [old]);
+    assert!(evaluate(vec![], vec![old, shifted]).is_empty());
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -334,8 +377,18 @@ fn noisy_first_cycle_needs_entire_reads_and_independent_flank_pairs() {
     let seqs: &[&[u8]] = &[&left, &left_rc, &seq[190..420]];
     let edge = (0, 2, 29);
     let accepted = |cfg: &Config, noisy_mate| {
-        let result =
-            disputed::supported(seqs, vec![], vec![], vec![], vec![edge], noisy_mate, cfg).unwrap();
+        let result = disputed::supported(
+            seqs,
+            vec![],
+            vec![],
+            overlap::Matches {
+                disputed: vec![edge],
+                ..Default::default()
+            },
+            noisy_mate,
+            cfg,
+        )
+        .unwrap();
         assert_eq!(result.disputed.len(), result.repaired);
         result.disputed == [edge]
     };
@@ -418,8 +471,11 @@ fn existing_markers_keep_priority_over_short_repairs() {
         seqs,
         vec![],
         vec![],
-        vec![(0, 1, 21)],
-        vec![(2, 1, 20)],
+        overlap::Matches {
+            exact: vec![(0, 1, 21)],
+            disputed: vec![(2, 1, 20)],
+            ..Default::default()
+        },
         None,
         &cfg,
     )
