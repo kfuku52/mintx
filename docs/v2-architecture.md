@@ -341,6 +341,11 @@ represent different internal splice choices. Both remain in the primary
 output in this case. The end pair is unordered to cover either strand.
 The tier files, confidence table and graph are unchanged by this selection.
 
+The [December 2026 comparison](terminal_2026-12-16.md) records recovery,
+split alignments, lost junctions and repeated timings. On the 1M input,
+expressed bidirectional-90 recovery rose from 465 to 470. On the 3M input
+it stayed at 1,494 after preserving alternative paths with shared ends.
+
 In the original 1M boundary experiment, 393 unique stitched
 sequences were proposed, 392 were novel relative to the canonical output, and
 659 reverse-complement duplicates were removed. Relative to the boundary-only
