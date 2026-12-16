@@ -530,6 +530,22 @@ vetoes that local exclusion. The check skips repeated unitigs within a
 window, inspects both strands and counts each evidence class's pairs at
 most once per direction and context.
 
+For paths with at least two unsupported ambiguous transitions, the
+[arm check](unsupported_arms_2026-12-17.md) also examines a fork where
+only one side branches. If X has a single exit to B and is at least 2k
+long, the check requires no observed X-B transition and a single other
+entry to B supported by enough pairs to meet both discovery thresholds
+and a minimum of two. That pair count must also exceed the candidate's
+combined read and pair support. A mate link from X to B or any later
+unitig on this path protects the arm, including ambiguous links. The
+reverse direction uses the same test.
+
+For a shorter X between two forks A and B, the junction k-mers overlap.
+Both A-X and X-B must be unobserved, with X having one entry and one
+exit. Both competing connections must meet the pair floor and at least
+one must beat the candidate's combined support. A mate link between A
+and B or from X to either side of the path vetoes this exclusion.
+
 These final checks only change the primary FASTA. All original candidates
 remain available in the all-tier FASTA, and the confidence table, tier
 files and graph are unchanged.
