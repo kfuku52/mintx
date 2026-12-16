@@ -1,5 +1,6 @@
 mod active_regions;
 mod correction;
+mod disputed;
 mod fragment_validation;
 mod local_repair;
 mod overlap;
@@ -1490,7 +1491,7 @@ pub fn run_with_threshold_diagnostics(
             config.overlap_stitch_max_overlap,
             config.overlap_stitch_min_novel,
             &alternatives,
-        )
+        )?
     } else {
         OverlapStitchStats::default()
     };
@@ -2458,7 +2459,7 @@ fn stitch_reciprocal_overlaps(
     max_overlap: usize,
     min_novel: usize,
     alternatives: &[StitchAlternative],
-) -> OverlapStitchStats {
+) -> Result<OverlapStitchStats> {
     // Canonical copies of one sequence must not compete with each other.
     // Reuse the reverse complement for overlap lookup and keep the original
     // path orientation in sync with the sequence chosen for output.
@@ -2514,13 +2515,30 @@ fn stitch_reciprocal_overlaps(
         sequences.push(&alt.reverse);
     }
     let mut stitched = Vec::new();
-    for (i, j, overlap) in overlap::joins(
+    let mut matches = overlap::joins(
         &sequences,
         &alternate_ends,
         min_overlap,
         max_overlap,
         min_novel,
-    ) {
+    );
+    let parent = |i: usize| &inference.transcripts[originals[i / 2]];
+    let strong = |t: &Transcript| {
+        t.unsupported_ambiguous_transitions == 0
+            && t.non_dominant_transitions == 0
+            && t.read_support > 0
+            && t.pair_support >= config.discovery_min_pair_support.max(4)
+    };
+    matches
+        .disputed
+        .retain(|&(i, j, _)| strong(parent(i)) && strong(parent(j)));
+    let supported = disputed::supported(&sequences, matches.disputed, config)?;
+    for (i, j, overlap, clip) in matches
+        .exact
+        .into_iter()
+        .map(|(i, j, n)| (i, j, n, 0))
+        .chain(supported.into_iter().map(|(i, j, n)| (i, j, n, 1)))
+    {
         let left = &inference.transcripts[originals[i / 2]];
         let right = &inference.transcripts[originals[j / 2]];
         // Count competing partners before applying support requirements.
@@ -2529,7 +2547,7 @@ fn stitch_reciprocal_overlaps(
             continue;
         }
         let mut sequence = Vec::with_capacity(sequences[i].len() + sequences[j].len() - overlap);
-        sequence.extend_from_slice(sequences[i]);
+        sequence.extend_from_slice(&sequences[i][..sequences[i].len() - clip]);
         sequence.extend_from_slice(&sequences[j][overlap..]);
         let rc = reverse_complement_sequence(&sequence);
         stitched.push(stitched_transcript(sequence.min(rc), left, right));
@@ -2542,11 +2560,11 @@ fn stitch_reciprocal_overlaps(
     let mut keep = duplicates.into_iter();
     inference.transcripts.retain(|_| !keep.next().unwrap());
     inference.transcripts.extend(stitched);
-    OverlapStitchStats {
+    Ok(OverlapStitchStats {
         candidates,
         accepted,
         canonical_duplicates,
-    }
+    })
 }
 
 struct StitchAlternative {
@@ -3444,10 +3462,28 @@ fn collect_terminal_observations_bounded<T: Send>(
     observe: impl Fn(T) -> Vec<TerminalObservation> + Copy + Send,
     consensus: &mut [EndConsensus],
 ) -> Result<()> {
+    collect_observations_bounded(
+        threads,
+        read,
+        weight,
+        observe,
+        |observation| observation.2.len(),
+        |observation| fold_terminal_observation(observation, consensus),
+    )
+}
+
+fn collect_observations_bounded<T: Send, U: Send>(
+    threads: usize,
+    read: impl FnOnce(&mut dyn FnMut(T) -> Result<()>) -> Result<()> + Send,
+    weight: impl Fn(&T) -> usize + Send,
+    observe: impl Fn(T) -> Vec<U> + Copy + Send,
+    observation_size: impl Fn(&U) -> usize + Copy + Send,
+    mut fold: impl FnMut(U) + Send,
+) -> Result<()> {
     if threads <= 2 {
         return read(&mut |input| {
             for observation in observe(input) {
-                fold_terminal_observation(observation, consensus);
+                fold(observation);
             }
             Ok(())
         });
@@ -3472,7 +3508,8 @@ fn collect_terminal_observations_bounded<T: Send>(
                 for batch in receiver {
                     for input in batch {
                         for observation in observe(input) {
-                            pending_bytes = pending_bytes.saturating_add(observation.2.len());
+                            pending_bytes =
+                                pending_bytes.saturating_add(observation_size(&observation));
                             pending.push(observation);
                             if pending.len() == OBSERVATIONS_PER_BATCH
                                 || pending_bytes >= OUTPUT_BATCH_BYTES
@@ -3525,7 +3562,7 @@ fn collect_terminal_observations_bounded<T: Send>(
         // sums independent of the order in which workers finish their batches.
         for batch in results {
             for observation in batch {
-                fold_terminal_observation(observation, consensus);
+                fold(observation);
             }
         }
         producer
@@ -9222,6 +9259,58 @@ mod tests {
     }
 
     #[test]
+    fn disputed_join_checks_distinct_read_placements_and_keeps_the_originals() {
+        let root = std::env::temp_dir().join(format!("mintx-disputed-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        config.k = 5;
+        config.right = Some(root.join("right.fq"));
+        config.terminal_extension_min_support = 1;
+        config.terminal_extension_dominance = 1.0;
+        config.discovery_min_pair_support = 2;
+        config.fragment_competitive_prune = true;
+        config.paired_terminal_extension_rounds = 1;
+        let mut a = paired_stitch_parent();
+        a.read_support = 1;
+        a.pair_support = 4;
+        let mut b = a.clone();
+        b.sequence = b"GCACTTGGATATTGCACCCATACGTG".to_vec();
+        let canonical = |seq: &[u8]| seq.to_vec().min(reverse_complement_sequence(seq));
+        let expected = canonical(b"AACCGTTAGGCACTTGGATATTGCACCCATACGTG");
+        for threads in [1, 4] {
+            config.threads = threads;
+            for distinct in [false, true] {
+                let mut left = String::new();
+                let mut right = String::new();
+                for j in 0..3 {
+                    let offset = if distinct { j } else { 0 };
+                    let bases = std::str::from_utf8(&b.sequence[5 - offset..15]).unwrap();
+                    left.push_str(&format!(
+                        "@p{j}/1\n{bases}\n+\n{}\n",
+                        "I".repeat(bases.len())
+                    ));
+                    right.push_str(&format!("@p{j}/2\nAACCAACC\n+\nIIIIIIII\n"));
+                }
+                fs::write(&config.left, left).unwrap();
+                fs::write(config.right.as_ref().unwrap(), right).unwrap();
+                let mut result = InferenceResult {
+                    transcripts: vec![a.clone(), b.clone()],
+                    ..Default::default()
+                };
+                let stats =
+                    stitch_reciprocal_overlaps(&mut result, &config, 10, 21, 8, &[]).unwrap();
+                assert_eq!(stats.accepted, usize::from(distinct));
+                assert_eq!(result.transcripts[0].sequence, canonical(&a.sequence));
+                assert_eq!(result.transcripts[1].sequence, canonical(&b.sequence));
+                if distinct {
+                    assert_eq!(result.transcripts[2].sequence, expected);
+                }
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn paired_alternative_requires_consensus_and_keeps_both_parents() {
         let root = std::env::temp_dir().join(format!("mintx-paired-inset-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
@@ -9278,7 +9367,8 @@ mod tests {
                     "flip={flip}, votes={votes}, opposing={opposing}"
                 );
                 inference.transcripts.push(partner.clone());
-                let stats = stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &alts);
+                let stats =
+                    stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &alts).unwrap();
                 assert_eq!(stats.accepted, usize::from(ok));
                 assert_eq!(
                     inference.transcripts[0].sequence,
@@ -9351,7 +9441,8 @@ mod tests {
             let mut partner = paired_stitch_parent();
             partner.sequence = dna[8..].to_vec();
             inference.transcripts.push(partner);
-            let stats = stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &proposals);
+            let stats =
+                stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &proposals).unwrap();
             assert_eq!(stats.accepted, 1);
             assert_eq!(
                 inference.transcripts[0].sequence,
@@ -9736,7 +9827,7 @@ mod tests {
             transcripts: vec![left, duplicate, right],
             ..InferenceResult::default()
         };
-        let stats = stitch_reciprocal_overlaps(&mut inference, &config, 6, 30, 6, &[]);
+        let stats = stitch_reciprocal_overlaps(&mut inference, &config, 6, 30, 6, &[]).unwrap();
         assert_eq!(stats.canonical_duplicates, 1);
         assert_eq!(inference.transcripts.len(), 3);
         assert_eq!(stats.candidates, 1);

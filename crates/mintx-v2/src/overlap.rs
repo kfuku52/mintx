@@ -1,5 +1,5 @@
-//! Reciprocal, exact suffix/prefix joins. Sequences come in consecutive
-//! forward/reverse-complement pairs. An end's opposite orientation is i ^ 1.
+//! Reciprocal suffix/prefix joins and terminal conflicts for read validation.
+//! Consecutive orientations are reverse complements of each other (i ^ 1).
 
 const BASE: u64 = 0x100000001b3;
 const MAX_BUCKET: usize = 32;
@@ -65,6 +65,12 @@ pub(super) struct AlternateEnd {
     pub replaced: usize,
 }
 
+#[derive(Default)]
+pub(super) struct Matches {
+    pub exact: Vec<(usize, usize, usize)>,
+    pub disputed: Vec<(usize, usize, usize)>,
+}
+
 /// Return one representative per reverse-complement pair of joins. All
 /// supplied sequences must have room for the minimum overlap and novel flank.
 /// After the ordinary orientations, alternative pairs expose only the
@@ -75,9 +81,9 @@ pub(super) fn joins(
     min: usize,
     max: usize,
     novel: usize,
-) -> Vec<(usize, usize, usize)> {
+) -> Matches {
     if seqs.is_empty() {
-        return Vec::new();
+        return Matches::default();
     }
     let ordinary = seqs.len() - 2 * alternate_ends.len();
     let original = |i: usize| {
@@ -93,6 +99,8 @@ pub(super) fn joins(
     };
     let index = PrefixIndex::new(seqs, ordinary, min);
     let mut occupied = vec![false; ordinary];
+    let mut disputed = Vec::new();
+    let mut alternatives = vec![0u8; ordinary];
     let mut outgoing = vec![None; seqs.len()];
     let mut seen = vec![usize::MAX; seqs.len()];
     'source: for (i, &left) in seqs.iter().enumerate() {
@@ -127,8 +135,26 @@ pub(super) fn joins(
                 if original(i) / 2 == original(j ^ 1) / 2
                     || (i >= ordinary && j >= ordinary)
                     || seen[j] == i
-                    || !seqs[j].starts_with(suffix)
                 {
+                    continue;
+                }
+                if !seqs[j].starts_with(suffix) {
+                    // A single terminal disagreement can be checked against
+                    // reads later. Count every competing partner first.
+                    let n = suffix.len() - 1;
+                    if i < ordinary
+                        && j < ordinary
+                        && n >= min
+                        && left.len() - suffix.len() >= novel
+                        && seqs[j].len() >= n.saturating_add(novel)
+                        && seqs[j].starts_with(&suffix[..n])
+                    {
+                        alternatives[i] = alternatives[i].saturating_add(1);
+                        alternatives[j ^ 1] = alternatives[j ^ 1].saturating_add(1);
+                        if alternatives[i] == 1 && alternatives[j ^ 1] == 1 {
+                            disputed.push((i, j, n));
+                        }
+                    }
                     continue;
                 }
                 // A shorter periodic match must not manufacture a novel
@@ -163,14 +189,19 @@ pub(super) fn joins(
         }
         outgoing[i] = edge;
     }
-    outgoing
+    // Exact matches, ambiguous ends and existing paired corrections
+    // always take precedence over a disputed base.
+    let free = |end: usize| !occupied[end] && alternatives[end] == 1;
+    disputed.retain(|&(i, j, _)| free(i) && free(j ^ 1));
+    let exact = outgoing
         .iter()
         .enumerate()
         .filter_map(|(i, &edge)| {
             let (j, n) = edge?;
             (i < (j ^ 1) && outgoing[j ^ 1] == Some((i ^ 1, n))).then_some((i, j, n))
         })
-        .collect()
+        .collect();
+    Matches { exact, disputed }
 }
 
 #[cfg(test)]
@@ -241,7 +272,7 @@ mod tests {
             let right = reverse_complement_sequence(&dna[200..]);
             let records = orientations(&[left.clone(), right.clone()]);
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
-            let actual = joins(&seqs, &[], 100, 1000, 100);
+            let actual = joins(&seqs, &[], 100, 1000, 100).exact;
             assert_eq!(actual, exhaustive(&seqs, 100, 1000, 100));
             assert_eq!(actual.len(), usize::from((100..=1000).contains(&overlap)));
         }
@@ -267,7 +298,7 @@ mod tests {
             let records = orientations(&records);
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
             assert!(exhaustive(&seqs, 100, 1000, 100).is_empty());
-            assert!(joins(&seqs, &[], 100, 1000, 100).is_empty());
+            assert!(joins(&seqs, &[], 100, 1000, 100).exact.is_empty());
         }
     }
 
@@ -285,7 +316,7 @@ mod tests {
             }
             let records = orientations(&reads);
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
-            let actual = joins(&seqs, &[], 100, 1000, 100);
+            let actual = joins(&seqs, &[], 100, 1000, 100).exact;
             assert_eq!(actual, exhaustive(&seqs, 100, 1000, 100));
             if mismatch {
                 assert!(actual.is_empty());
@@ -315,7 +346,7 @@ mod tests {
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
             for (min, max, novel) in [(2, 10, 2), (4, usize::MAX, 3), (6, 6, 6)] {
                 assert_eq!(
-                    joins(&seqs, &[], min, max, novel),
+                    joins(&seqs, &[], min, max, novel).exact,
                     exhaustive(&seqs, min, max, novel),
                     "case {i}"
                 );
@@ -344,17 +375,17 @@ mod tests {
             // The corrected terminal base and 27 added bases must be in
             // addition to the 100 already matching bases.
             assert_eq!(
-                joins(&seqs, &alt, 100, 200, 50).len(),
+                joins(&seqs, &alt, 100, 200, 50).exact.len(),
                 usize::from(start == 80)
             );
             // Reject proposals from two copies of the same parent.
-            assert!(joins(&seqs, &same_parent, 100, 200, 50).is_empty());
+            assert!(joins(&seqs, &same_parent, 100, 200, 50).exact.is_empty());
         }
         let mut competitor = parent[80..].to_vec();
         competitor.extend(random_dna(&mut 117, 100));
         let records = orientations(&[parent, dna[80..].to_vec(), competitor, alternative]);
         let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        assert_eq!(joins(&seqs, &alt, 100, 200, 50), [(0, 4, 101)]);
+        assert_eq!(joins(&seqs, &alt, 100, 200, 50).exact, [(0, 4, 101)]);
     }
 
     #[test]
@@ -371,9 +402,32 @@ mod tests {
                 orientations(&[parent.clone(), dna[start..].to_vec(), dna[..224].to_vec()]);
             let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
             assert_eq!(
-                joins(&seqs, &alt, 100, 200, 50).len(),
+                joins(&seqs, &alt, 100, 200, 50).exact.len(),
                 usize::from(start == 80)
             );
+        }
+    }
+
+    #[test]
+    fn disputed_ends_need_one_partner_and_cannot_displace_an_exact_match() {
+        let dna = random_dna(&mut 911, 370);
+        let mut parent = dna[..181].to_vec();
+        parent[180] = if parent[180] == b'A' { b'T' } else { b'A' };
+        let partner = dna[80..].to_vec();
+        let mut exact = parent[80..].to_vec();
+        exact.extend(random_dna(&mut 812, 100));
+        let mut rival = partner.clone();
+        rival[125] = if partner[125] == b'T' { b'A' } else { b'T' };
+        for (extra, count) in [(None, 1), (Some(rival), 0), (Some(exact), 0)] {
+            let mut input = vec![parent.clone(), partner.clone()];
+            input.extend(extra);
+            let records = orientations(&input);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let result = joins(&seqs, &[], 100, 200, 50);
+            assert_eq!(result.disputed.len(), count);
+            if count == 1 {
+                assert_eq!(result.disputed, [(0, 2, 100)]);
+            }
         }
     }
 
@@ -388,6 +442,9 @@ mod tests {
         }
         let records = orientations(&reads);
         let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        assert!(!joins(&seqs, &[], 50, 100, 40).iter().any(|e| e.0 == 0));
+        assert!(!joins(&seqs, &[], 50, 100, 40)
+            .exact
+            .iter()
+            .any(|e| e.0 == 0));
     }
 }

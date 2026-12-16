@@ -304,6 +304,25 @@ the full minimum overlap before the changed position. The whole proposal
 must match the other parent exactly. Only one end of a join may use a
 correction. The original parent sequences and paths are retained.
 
+If only the last base disagrees, the exact suffix before that base can
+also nominate a join. Each end must have just one such partner and no
+competing exact match, paired correction or unresolved repetitive bucket.
+Both parents need read support, at least four pairs, the discovery pair
+minimum, and zero non-dominant or unsupported transitions. This check
+requires paired terminal extension, competitive pruning and a positive
+discovery pair threshold.
+
+For these candidates a separate paired read scan checks the k-mer just
+before the disagreement and the next k bases from the continuous parent.
+Palindromic markers and markers shared by candidate sites are excluded.
+Each input pair can vote once per site. Conflicting observations within
+a pair are discarded. At least three different combinations of mate,
+orientation and offset must span all 2k bases. The configured support
+minimum also applies to spanning pairs. For the disputed base alone, all
+informative votes, including shorter matches, must favor the proposed base
+by at least three to one or the configured dominance if stricter. This
+local check cannot resolve distant combinations of splice choices.
+
 Paired competitive pruning also screens non-high primary records when
 discovery support thresholds are enabled. Paths with an unsupported fork
 and fewer read plus pair observations than non-dominant transitions stay

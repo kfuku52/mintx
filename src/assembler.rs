@@ -359,7 +359,7 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 1e-10)]
     pub v2_fragment_prune_min_abundance: f64,
 
-    /// Join only reciprocal-unique exact suffix/prefix overlaps in v2 output.
+    /// Join reciprocal-unique v2 overlaps, allowing read-supported terminal corrections in paired mode.
     #[arg(long)]
     pub v2_reciprocal_overlap_stitch: bool,
 

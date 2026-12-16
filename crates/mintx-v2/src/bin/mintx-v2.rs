@@ -220,7 +220,7 @@ struct Args {
     fragment_competitive_prune: bool,
     #[arg(long, default_value_t = 1e-10)]
     fragment_prune_min_abundance: f64,
-    /// Join only reciprocal-unique exact suffix/prefix overlaps.
+    /// Join reciprocal-unique overlaps, allowing read-supported terminal corrections in paired mode.
     #[arg(long)]
     reciprocal_overlap_stitch: bool,
     #[arg(long, default_value_t = 100)]
