@@ -331,6 +331,12 @@ paired input, each needs pair, long-read or sufficient read support and at
 least one must meet the pair threshold. These are parent-level checks.
 They cannot prove that one physical fragment spans the overlap.
 
+Both overlap searches first test three bits of a single 64-bit word
+selected by the rolling hash. A missing bit rules out the prefix. A hit
+still requires a search of the sorted full hashes and a sequence check.
+The bit array uses half as many words as the prefix count rounded up to
+a power of two, with a minimum of one word.
+
 With paired short reads, the balanced CLI also checks 20–99 consecutive
 matching bases between ordinary parents. Each must contribute at least 100
 novel bases by default. Both need read support, at least four pairs,
@@ -429,16 +435,29 @@ are excluded during overlap deduplication. The
 the gains and the allocation measurements for ordinary extensions.
 
 If only the last base disagrees, the exact suffix before that base can
-also nominate a join. Each end must have just one such partner and no
-competing exact match, paired correction or unresolved repetitive bucket.
+also nominate a join. Ordinarily, each end needs just one such partner
+and no competing exact match, paired correction or unresolved repetitive bucket.
 Both parents need read support, at least four pairs, the discovery pair
 minimum, and zero non-dominant or unsupported transitions. This check
 requires paired terminal extension, competitive pruning and a positive
 discovery pair threshold.
 
+The main search also checks for a longer repair that contains a shorter
+exact continuation. The end needing correction must still be free. All
+its potential partners (at most 32) must meet the support checks and spell
+the same sequence from the disputed base onward. Each partner must have
+just one disputed partner and an unambiguous exact continuation toward
+a third ordinary parent. The repair must include that entire continuation
+and add at least the minimum novel flank beyond it (100 bases by default).
+The longest overlap represents the group at one vote site. Existing exact
+choices and blocked ends are preserved. See the
+[overlap evaluation](nested_overlaps_2026-12-17.md).
+
 For these candidates a separate paired read scan checks the k-mer just
 before the disagreement and the next k bases from the continuous parent.
-Palindromic markers and markers shared by candidate sites are excluded.
+The longer repairs share this scan and can only use markers left unclaimed
+by earlier checks. Palindromes and markers shared within a group of sites
+at the same priority are excluded.
 Each input pair can vote once per site. Conflicting observations within
 a pair are discarded. At least three different combinations of mate,
 orientation and offset must span all 2k bases. The configured support
