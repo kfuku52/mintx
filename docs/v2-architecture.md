@@ -400,14 +400,31 @@ so that they can still block an ambiguous join.
 When just the last base of the left parent disagrees after this match,
 the search can clip that base and use the right parent's continuation.
 It also checks the clipped suffixes of skipped sources for competing
-partners at either end. In addition to the flank evidence below, reads
-must support the disputed base. At least three distinct combinations
+partners at either end. A shorter source that is an exact suffix of the
+chosen source, including its last base, gives the same continuation if
+it matches the same right parent at the same offset. Every other
+competing placement still blocks the repair.
+
+In addition to the flank evidence below, reads must support the
+disputed base. Normally at least three distinct combinations
 of mate, strand and offset must span the preceding k bases and the first
 k bases of the continuation. Agreement must outnumber opposition by at
 least three to one. Stricter configured thresholds still apply. An
 overlap shorter than k uses the left flank to complete the preceding
 k-mer. The disputed base counts toward fragment span and cannot serve
 as a flank anchor. Existing markers and pair placements take priority.
+
+There is one exception to the base vote thresholds for short repairs.
+It requires terminal support and dominance settings of 1 and a first-cycle
+noise signal on exactly one mate, estimated during the paired terminal
+pass described below. The sole opposing vote must be the first sequenced
+base of that mate in reverse orientation. The entire read (at least 2k
+bases) must match the original left end. A forward read from the other
+mate must match the right parent in full, starting in the overlap with
+at least k bases before the disputed position and at least 2k from it
+onward. Pairs used to link the flanks cannot supply either of these
+votes. Both flank placements remain mandatory. See the
+[short overlap evaluation](first_cycle_bridges_2026-12-17.md).
 
 The same input scan used for disputed bases checks pairs on the two
 novel flanks. Each mate must match at least two non-overlapping k-mers
