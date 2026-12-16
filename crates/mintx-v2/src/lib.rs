@@ -2588,13 +2588,6 @@ fn stitch_reciprocal_overlaps(
         sequences.push(&alt.reverse);
     }
     let mut stitched = Vec::new();
-    let mut matches = overlap::joins(
-        &sequences,
-        &alternate_ends,
-        min_overlap,
-        max_overlap,
-        min_novel,
-    );
     let parent = |i: usize| &inference.transcripts[originals[i / 2]];
     let strong = |t: &Transcript| {
         t.unsupported_ambiguous_transitions == 0
@@ -2602,6 +2595,15 @@ fn stitch_reciprocal_overlaps(
             && t.read_support > 0
             && t.pair_support >= config.discovery_min_pair_support.max(4)
     };
+    let mut matches = overlap::joins_from(
+        &sequences,
+        &alternate_ends,
+        min_overlap,
+        max_overlap,
+        min_novel,
+        |_| true,
+        |i| strong(parent(i)),
+    );
     matches
         .disputed
         .retain(|&(i, j, _)| strong(parent(i)) && strong(parent(j)));
@@ -2630,13 +2632,21 @@ fn stitch_reciprocal_overlaps(
             max_overlap,
             min_novel,
             eligible,
+            |_| false,
         );
         bridges = short.exact;
         bridges.retain(|&(_, _, n)| n < min_overlap);
         repairs = short.disputed;
         paired_bridge::retain_unique_repairs(ordinary, &mut repairs, min_overlap, eligible);
     }
-    let supported = disputed::supported(&sequences, matches.disputed, bridges, repairs, config)?;
+    let supported = disputed::supported(
+        &sequences,
+        matches.disputed,
+        matches.nested,
+        bridges,
+        repairs,
+        config,
+    )?;
     let bridge_count = search_bridges.then_some(supported.bridges.len() + supported.repaired);
     matches.exact.extend(supported.bridges);
     for (i, j, overlap, clip) in matches

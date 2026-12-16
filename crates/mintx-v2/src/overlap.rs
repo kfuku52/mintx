@@ -70,22 +70,24 @@ pub(super) struct Matches {
     pub blocked: Vec<bool>,
     pub exact: Vec<(usize, usize, usize)>,
     pub disputed: Vec<(usize, usize, usize)>,
+    pub nested: Vec<(usize, usize, usize)>,
 }
 
-/// Return one representative per reverse-complement pair of joins. All
-/// supplied sequences must have room for the minimum overlap and novel flank.
-/// After the ordinary orientations, alternative pairs expose only the
-/// corrected suffix and its reverse-complement prefix.
-pub(super) fn joins(
+#[cfg(test)]
+fn joins(
     seqs: &[&[u8]],
     alternate_ends: &[AlternateEnd],
     min: usize,
     max: usize,
     novel: usize,
 ) -> Matches {
-    joins_from(seqs, alternate_ends, min, max, novel, |_| true)
+    joins_from(seqs, alternate_ends, min, max, novel, |_| true, |_| true)
 }
 
+/// Return one representative per reverse-complement pair of joins. All
+/// supplied sequences must have room for the minimum overlap and novel flank.
+/// After the ordinary orientations, alternative pairs expose only the
+/// corrected suffix and its reverse-complement prefix.
 /// A reciprocal exact match needs two eligible sources. All prefixes,
 /// including those of ineligible parents, still compete for each source.
 pub(super) fn joins_from(
@@ -95,6 +97,7 @@ pub(super) fn joins_from(
     max: usize,
     novel: usize,
     eligible: impl Fn(usize) -> bool,
+    allow_nested: impl Fn(usize) -> bool,
 ) -> Matches {
     if seqs.is_empty() {
         return Matches::default();
@@ -114,6 +117,7 @@ pub(super) fn joins_from(
     let index = PrefixIndex::new(seqs, ordinary, min);
     let mut occupied = vec![false; ordinary];
     let mut disputed = Vec::new();
+    let mut pending = Vec::new();
     let mut alternatives = vec![0u8; ordinary];
     let mut outgoing = vec![None; seqs.len()];
     let mut seen = vec![usize::MAX; seqs.len()];
@@ -168,6 +172,15 @@ pub(super) fn joins_from(
                         if alternatives[i] == 1 && alternatives[j ^ 1] == 1 {
                             disputed.push((i, j, n));
                         }
+                        // Count weak and repetitive competitors above, even
+                        // when they cannot participate in a longer repair.
+                        if usize::from(alternatives[i]) <= MAX_BUCKET
+                            && alternatives[j ^ 1] == 1
+                            && allow_nested(i)
+                            && allow_nested(j)
+                        {
+                            pending.push((i, j, n));
+                        }
                     }
                     continue;
                 }
@@ -207,6 +220,34 @@ pub(super) fn joins_from(
     // always take precedence over a disputed base.
     let free = |end: usize| !occupied[end] && alternatives[end] == 1;
     disputed.retain(|&(i, j, _)| free(i) && free(j ^ 1));
+    // A partner can already have a shorter exact continuation in the
+    // opposite direction. Preserve that join. A longer repair must spell
+    // all of it, plus a full novel flank. Collect one vote site per source.
+    let mut nested = Vec::new();
+    for group in pending.chunk_by(|a, b| a.0 == b.0) {
+        let (i, j, n) = group[0];
+        if occupied[i] || group.len() != usize::from(alternatives[i]) {
+            continue;
+        }
+        // The scan visits the longest overlap first. Every other partner
+        // must give the same sequence starting at the disputed base.
+        let compatible = group.iter().all(|&(_, partner, overlap)| {
+            let reverse = partner ^ 1;
+            let Some((other, span)) = outgoing[reverse] else {
+                return false;
+            };
+            alternatives[reverse] == 1
+                && other < ordinary
+                && other / 2 != i / 2
+                && seqs[partner][overlap..] == seqs[j][n..]
+                && seqs[i ^ 1][overlap + 1..]
+                    .strip_prefix(&seqs[other][span..])
+                    .is_some_and(|extra| extra.len() >= novel)
+        });
+        if compatible {
+            nested.push((i, j, n));
+        }
+    }
     let exact = outgoing
         .iter()
         .enumerate()
@@ -221,6 +262,7 @@ pub(super) fn joins_from(
     Matches {
         exact,
         disputed,
+        nested,
         blocked: occupied,
     }
 }
@@ -375,7 +417,7 @@ mod tests {
                 let eligible = |end: usize| end % 3 != i % 3;
                 expected.retain(|&(a, b, _)| eligible(a) && eligible(b ^ 1));
                 assert_eq!(
-                    joins_from(&seqs, &[], min, max, novel, eligible).exact,
+                    joins_from(&seqs, &[], min, max, novel, eligible, |_| false).exact,
                     expected,
                     "selected ends in case {i}"
                 );
@@ -458,6 +500,60 @@ mod tests {
                 assert_eq!(result.disputed, [(0, 2, 100)]);
             }
         }
+    }
+
+    #[test]
+    fn longer_repair_needs_one_continuation_containing_every_exact_choice() {
+        let dna = random_dna(&mut 792, 700);
+        let mut left = dna[..481].to_vec();
+        left[480] = if left[480] == b'A' { b'C' } else { b'A' };
+        let mut input = vec![
+            left,
+            dna[260..].to_vec(),
+            dna[300..].to_vec(),
+            dna[100..430].to_vec(),
+        ];
+        let check = |input: &[Vec<u8>], weak: Option<usize>| {
+            let records = orientations(input);
+            let seqs = records.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let run = |nested: bool| {
+                joins_from(
+                    &seqs,
+                    &[],
+                    100,
+                    1000,
+                    100,
+                    |_| true,
+                    |i| nested && Some(i / 2) != weak,
+                )
+            };
+            let before = run(false);
+            let after = run(true);
+            assert_eq!(after.exact, before.exact);
+            assert_eq!(after.disputed, before.disputed);
+            assert_eq!(after.blocked, before.blocked);
+            after.nested
+        };
+        assert_eq!(check(&input, None), [(0, 2, 220)]);
+        input.swap(1, 2);
+        assert_eq!(check(&input, None), [(0, 4, 220)]);
+        // Ignoring a weak alternative cannot create a unique source.
+        for weak in 0..3 {
+            assert!(check(&input, Some(weak)).is_empty());
+        }
+        // A different continuation past the disputed base vetoes the site.
+        input[1].pop();
+        assert!(check(&input, None).is_empty());
+        input[1].push(dna[699]);
+        // One less novel base, or a disagreement outside the shared
+        // overlap, makes the exact partner incompatible.
+        input[3] = dna[99..430].to_vec();
+        assert!(check(&input, None).is_empty());
+        input[3] = dna[100..430].to_vec();
+        input[3][0] = if dna[100] == b'A' { b'C' } else { b'A' };
+        assert!(check(&input, None).is_empty());
+        input.pop();
+        assert!(check(&input, None).is_empty());
     }
 
     #[test]

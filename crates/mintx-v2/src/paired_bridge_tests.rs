@@ -128,6 +128,73 @@ fn short_overlaps_require_distinct_inward_fragments_and_retain_parents() {
 }
 
 #[test]
+fn nested_repairs_keep_exact_joins_and_need_distinct_read_starts() {
+    let dir = std::env::temp_dir().join(format!("mintx-nested-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut cfg = low_k_thread_test_config(&dir);
+    cfg.k = 27;
+    cfg.right = Some(dir.join("mate.fq"));
+    cfg.revcomp_left = false;
+    cfg.fragment_competitive_prune = true;
+    cfg.discovery_min_pair_support = 2;
+    cfg.paired_terminal_extension_rounds = 1;
+    cfg.terminal_extension_min_support = 1;
+    cfg.terminal_extension_dominance = 1.0;
+    let seq = dna();
+    let mut left = seq[..481].to_vec();
+    left[480] = if left[480] == b'A' { b'C' } else { b'A' };
+    let parents: Vec<_> = [
+        left,
+        reverse_complement_sequence(&seq[260..]),
+        seq[300..].to_vec(),
+        seq[100..430].to_vec(),
+    ]
+    .into_iter()
+    .map(|sequence| {
+        let mut parent = paired_stitch_parent();
+        parent.sequence = sequence;
+        parent.read_support = 3;
+        parent.pair_support = 4;
+        parent
+    })
+    .collect();
+    let canonical = |s: &[u8]| s.to_vec().min(reverse_complement_sequence(s));
+    for (threads, distinct) in [(1, false), (1, true), (4, true)] {
+        cfg.threads = threads;
+        let last = if distinct { 442 } else { 440 };
+        write_pair_reads(&cfg, &seq, &[(440, 630), (441, 630), (last, 630)], true);
+        let mut inf = InferenceResult {
+            transcripts: parents.clone(),
+            ..Default::default()
+        };
+        stitch_reciprocal_overlaps(&mut inf, &cfg, &[], &[], false).unwrap();
+        let has = |s: &[u8]| inf.transcripts.iter().any(|t| t.sequence == canonical(s));
+        assert!(has(&seq[100..]));
+        assert_eq!(has(&seq), distinct);
+        assert_eq!(
+            inf.transcripts.len(),
+            parents.len() + 1 + usize::from(distinct)
+        );
+        // A shared marker can never evict the original disputed site or
+        // be counted twice when two new sites claim it.
+        let seqs = &[seq.as_slice(), &seq[260..], &seq[300..]];
+        let a = (0, 1, 220);
+        let b = (0, 2, 180);
+        let accepted = |old, new| {
+            disputed::supported(seqs, old, new, vec![], vec![], &cfg)
+                .unwrap()
+                .disputed
+        };
+        assert!(accepted(vec![], vec![a, b]).is_empty());
+        assert_eq!(accepted(vec![a], vec![b]).len(), usize::from(distinct));
+        if distinct {
+            assert_eq!(accepted(vec![a], vec![b]), [a]);
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn shared_flank_markers_cannot_vote_for_two_bridges() {
     let dir = std::env::temp_dir().join(format!("mintx-shared-bridge-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -145,7 +212,7 @@ fn shared_flank_markers_cannot_vote_for_two_bridges() {
     let alt = [&seq[190..210], &seq[400..590]].concat();
     let seqs = &[&seq[..210], &seq[190..400], &alt[..]];
     let evaluate = |bridges| {
-        disputed::supported(seqs, vec![], bridges, vec![], &cfg)
+        disputed::supported(seqs, vec![], vec![], bridges, vec![], &cfg)
             .unwrap()
             .bridges
     };
@@ -250,8 +317,15 @@ fn existing_markers_keep_priority_over_short_repairs() {
     let mut damaged = seq[..210].to_vec();
     damaged[209] = if damaged[209] == b'T' { b'C' } else { b'T' };
     let seqs: &[&[u8]] = &[&seq[..210], &seq[189..400], &damaged];
-    let supported =
-        disputed::supported(seqs, vec![], vec![(0, 1, 21)], vec![(2, 1, 20)], &cfg).unwrap();
+    let supported = disputed::supported(
+        seqs,
+        vec![],
+        vec![],
+        vec![(0, 1, 21)],
+        vec![(2, 1, 20)],
+        &cfg,
+    )
+    .unwrap();
     assert_eq!(supported.bridges, [(0, 1, 21)]);
     assert_eq!(supported.repaired, 0);
     fs::remove_dir_all(dir).unwrap();

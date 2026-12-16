@@ -251,6 +251,7 @@ pub(super) struct Supported {
 pub(super) fn supported(
     seqs: &[&[u8]],
     mut joins: Vec<(usize, usize, usize)>,
+    mut nested: Vec<(usize, usize, usize)>,
     mut bridges: Vec<(usize, usize, usize)>,
     repairs: Vec<(usize, usize, usize)>,
     config: &Config,
@@ -264,8 +265,11 @@ pub(super) fn supported(
     {
         return Ok(Supported::default());
     }
-    joins.retain(|&(_, j, n)| n >= config.k && seqs[j].len() - n >= config.k);
-    if joins.is_empty() && bridges.is_empty() && repairs.is_empty() {
+    let spans_site =
+        |&(_, j, n): &(usize, usize, usize)| n >= config.k && seqs[j].len() - n >= config.k;
+    joins.retain(spans_site);
+    nested.retain(spans_site);
+    if joins.is_empty() && nested.is_empty() && bridges.is_empty() && repairs.is_empty() {
         return Ok(Supported::default());
     }
     let mut index = Index::new(config.k);
@@ -273,7 +277,19 @@ pub(super) fn supported(
         index.add(id, seqs[j], n);
     }
     index.add_bridges(seqs, &bridges, config);
-    index.add_repairs(seqs, &repairs, joins.len(), config);
+    index.add_repairs(seqs, &repairs, joins.len() + nested.len(), config);
+    if !nested.is_empty() {
+        // Resolve repeated markers within the new sites first. They cannot
+        // displace an existing vote, flank placement or ambiguous marker.
+        let mut extra = Index::new(config.k);
+        for (id, &(_, j, n)) in nested.iter().enumerate() {
+            extra.add(joins.len() + id, seqs[j], n);
+        }
+        for (key, marker) in extra.sites {
+            index.sites.entry(key).or_insert(marker);
+        }
+        joins.append(&mut nested);
+    }
     index.prepare_filter();
     let mut support: Vec<_> = (0..bridges.len())
         .map(|_| paired_bridge::Support::default())
@@ -389,15 +405,15 @@ mod tests {
         config.right = Some(Default::default());
         let seqs: &[&[u8]] = &[b"ACGTACGT", b"TTNGATGC", b"ATCCAAGA"];
         let invalid = vec![(0, 0, 4), (0, 1, 4)];
-        assert!(supported(seqs, invalid, vec![], vec![], &config)
+        assert!(supported(seqs, invalid, vec![], vec![], vec![], &config)
             .unwrap()
             .disputed
             .is_empty());
         let repeated = vec![(0, 2, 4), (1, 2, 4)];
-        assert!(supported(seqs, repeated, vec![], vec![], &config)
+        assert!(supported(seqs, repeated, vec![], vec![], vec![], &config)
             .unwrap()
             .disputed
             .is_empty());
-        assert!(supported(seqs, vec![(0, 2, 4)], vec![], vec![], &config).is_err());
+        assert!(supported(seqs, vec![(0, 2, 4)], vec![], vec![], vec![], &config).is_err());
     }
 }
