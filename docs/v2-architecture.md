@@ -319,6 +319,8 @@ balanced search. Existing library entrypoints keep their overlap limits.
 Use `run_with_options` with `RunOptions::paired_bridges` to opt in.
 When enabled, the report adds `paired_bridge_min_overlap` and
 `paired_bridge_supported` (before final sequence deduplication).
+The [paired bridge evaluation](paired_bridges_2026-12-17.md) reports
+recovery, split alignments, redundancy and the cost of the second search.
 
 During the first paired terminal pass, stitchable paths with dominant
 transitions and at least two supporting pairs can also query the sequence
