@@ -344,27 +344,12 @@ fn correct_and_visit(
         return 0;
     }
     let window_count = seq.len() - k + 1;
-    let mask = bit_mask(k);
     // A zero edit mask skips both invalid windows and windows with no
     // candidate substitutions. All base encodings, including zero, are valid.
     let mut windows = vec![(0_u128, 0_u128, 0_u64); window_count];
-    let mut forward = 0_u128;
-    let mut reverse = 0_u128;
-    let mut valid = 0_usize;
-    for (index, &raw) in seq.iter().enumerate() {
-        let Some(base) = encode_base(raw) else {
-            forward = 0;
-            reverse = 0;
-            valid = 0;
-            continue;
-        };
-        forward = ((forward << 2) | base as u128) & mask;
-        reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
-        valid += 1;
-        if valid >= k {
-            windows[index + 1 - k] = (forward, reverse, u64::MAX);
-        }
-    }
+    for_each_strand_pair(seq, k, |start, forward, reverse| {
+        windows[start] = (forward, reverse, u64::MAX);
+    });
     let mut coverage_delta = vec![0_i32; seq.len() + 1];
     for (start, (forward, reverse, edits)) in windows.iter_mut().enumerate() {
         if *edits == 0 {
@@ -1631,14 +1616,26 @@ pub fn validate_k(k: usize) -> Result<()> {
     Ok(())
 }
 
+// A table avoids a branch on the identity of each base in the read scans.
+#[inline]
 pub fn encode_base(base: u8) -> Option<u8> {
-    match base {
-        b'A' | b'a' => Some(0),
-        b'C' | b'c' => Some(1),
-        b'G' | b'g' => Some(2),
-        b'T' | b't' | b'U' | b'u' => Some(3),
-        _ => None,
-    }
+    const ENCODING: [u8; 256] = {
+        let mut codes = [u8::MAX; 256];
+        let mut i = 0;
+        while i < 256 {
+            codes[i] = match i as u8 {
+                b'A' | b'a' => 0,
+                b'C' | b'c' => 1,
+                b'G' | b'g' => 2,
+                b'T' | b't' | b'U' | b'u' => 3,
+                _ => u8::MAX,
+            };
+            i += 1;
+        }
+        codes
+    };
+    let code = ENCODING[base as usize];
+    (code != u8::MAX).then_some(code)
 }
 
 pub fn decode_base(base: u8) -> u8 {
@@ -1719,44 +1716,55 @@ pub fn reverse_complement_sequence(seq: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+// One pass supplies both the correction windows and the canonical scanner.
+// Use a single machine word per strand whenever the entire k-mer fits.
+fn for_each_strand_pair(seq: &[u8], k: usize, mut visit: impl FnMut(usize, u128, u128)) {
+    if k == 0 || seq.len() < k || k > MAX_K {
+        return;
+    }
+    let shift = 2 * (k - 1);
+    macro_rules! scan {
+        ($word:ty) => {{
+            let mask = bit_mask(k) as $word;
+            let mut forward: $word = 0;
+            let mut reverse: $word = 0;
+            let mut valid = 0;
+            for (index, &raw) in seq.iter().enumerate() {
+                let Some(base) = encode_base(raw) else {
+                    forward = 0;
+                    reverse = 0;
+                    valid = 0;
+                    continue;
+                };
+                forward = ((forward << 2) | base as $word) & mask;
+                reverse = (reverse >> 2) | (((base ^ 3) as $word) << shift);
+                valid += 1;
+                if valid >= k {
+                    visit(index + 1 - k, forward as u128, reverse as u128);
+                }
+            }
+        }};
+    }
+    if k <= 32 {
+        scan!(u64);
+    } else {
+        scan!(u128);
+    }
+}
+
 pub fn for_each_canonical_kmer<F>(seq: &[u8], k: usize, mut visit: F)
 where
     F: FnMut(usize, Canonical),
 {
-    if seq.len() < k || k > MAX_K {
-        return;
-    }
-    let mask = bit_mask(k);
-    let mut forward = 0_u128;
-    let mut reverse = 0_u128;
-    let mut valid = 0_usize;
-    for (index, &base) in seq.iter().enumerate() {
-        let Some(base) = encode_base(base) else {
-            forward = 0;
-            reverse = 0;
-            valid = 0;
-            continue;
-        };
-        forward = ((forward << 2) | base as u128) & mask;
-        reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
-        valid += 1;
-        if valid >= k {
-            visit(
-                index + 1 - k,
-                if forward <= reverse {
-                    Canonical {
-                        bits: forward,
-                        forward: true,
-                    }
-                } else {
-                    Canonical {
-                        bits: reverse,
-                        forward: false,
-                    }
-                },
-            );
-        }
-    }
+    for_each_strand_pair(seq, k, |start, forward, reverse| {
+        visit(
+            start,
+            Canonical {
+                bits: forward.min(reverse),
+                forward: forward <= reverse,
+            },
+        );
+    });
 }
 
 #[inline]
@@ -2228,6 +2236,17 @@ mod tests {
     }
 
     #[test]
+    fn encoding_accepts_only_dna_and_rna_bases_in_either_case() {
+        for raw in 0..=u8::MAX {
+            let expected = match raw.to_ascii_uppercase() {
+                b'U' => Some(3),
+                base => b"ACGT".iter().position(|&b| b == base).map(|i| i as u8),
+            };
+            assert_eq!(encode_base(raw), expected, "byte {raw}");
+        }
+    }
+
+    #[test]
     fn rolling_scan_resets_on_invalid_bases() {
         let mut found = Vec::new();
         for_each_canonical_kmer(b"AAANCCC", 3, |pos, kmer| found.push((pos, kmer.bits)));
@@ -2238,17 +2257,35 @@ mod tests {
 
     #[test]
     fn rolling_canonical_matches_direct_encoding() {
-        let seq = b"ACGTTGCAACCTGATCGTAGGCTAACGTTGCAACCTGATCGTAGGCTAACGTTGCAACCTGATCGTAGGCTA";
-        for k in [3, 5, 31, 63] {
+        let mut seq = b"acgUuTN".to_vec();
+        // A 32-base palindrome exercises the full-width mask and tie rule.
+        seq.extend_from_slice(b"TTTTTTTTTTTTTTTTAAAAAAAAAAAAAAAA");
+        seq.extend_from_slice(b"ACGTTGCAACCTGATCGTAGGCTAACGTTGCAACCTGATCGTAGGCTA");
+        seq.extend_from_slice(b"\xffn");
+        seq.extend_from_slice(&reverse_complement_sequence(&seq));
+        for k in 1..=MAX_K {
+            let mut expected = Vec::new();
+            for (start, window) in seq.windows(k).enumerate() {
+                if let Some(bits) = encode_kmer(window) {
+                    let reverse = encode_kmer(&reverse_complement_sequence(window)).unwrap();
+                    expected.push((start, bits, reverse));
+                }
+            }
+            let mut strands = Vec::new();
+            for_each_strand_pair(&seq, k, |p, f, r| strands.push((p, f, r)));
+            assert_eq!(strands, expected, "strand pair at k={k}");
             let mut found = Vec::new();
-            for_each_canonical_kmer(seq, k, |position, canonical| {
+            for_each_canonical_kmer(&seq, k, |position, canonical| {
                 found.push((position, canonical));
             });
-            assert_eq!(found.len(), seq.len() - k + 1);
-            for (position, canonical) in found {
-                let direct = canonical_bits(encode_kmer(&seq[position..position + k]).unwrap(), k);
-                assert_eq!(canonical, direct);
+            assert_eq!(found.len(), expected.len());
+            for ((position, canonical), (start, bits, _)) in found.into_iter().zip(expected) {
+                assert_eq!(position, start);
+                assert_eq!(canonical, canonical_bits(bits, k));
             }
+        }
+        for k in [0, MAX_K + 1, usize::MAX] {
+            for_each_canonical_kmer(&seq, k, |_, _| panic!("invalid k={k}"));
         }
     }
 

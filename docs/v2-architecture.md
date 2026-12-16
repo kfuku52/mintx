@@ -75,12 +75,19 @@ tracked research inventory and clean-room transfer notes are in
 5. Graph-path joins must exist in the unitig graph. Branch extension requires
    unique topology or phased read/fragment evidence with a dominance margin.
    Paired bridges additionally require inward-facing offset geometry and a
-   bounded estimated outer fragment span. Final sequence-level stitching adds
-   no novel junction: it requires an exact reciprocal-unique overlap.
+   bounded estimated outer fragment span. Final sequence-level stitching
+   requires an unambiguous overlap at both ends. Any terminal disagreement
+   must also pass the spanning-read checks below.
 6. Candidate sequences are canonicalized and exactly deduplicated before EM.
 7. The primary FASTA and every diagnostic output are deterministic for fixed
    inputs and settings.
 8. v2 cannot be promoted or described as superior on simulation alone.
+
+The canonical scanner and substitution correction share a rolling scan
+of both strands. A byte lookup encodes bases. An invalid byte resets
+both words and the consecutive-base count. The scan selects `u64` for
+k ≤ 32 and `u128` for larger valid k, once per sequence. It still emits
+`u128` keys and keeps the forward strand on ties.
 
 The balanced command-line profile uses 256 exact hash buckets for regular
 inputs totaling at least 64 MiB when the Unix soft open-file limit is at least
