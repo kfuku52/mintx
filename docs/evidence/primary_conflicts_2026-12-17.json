@@ -1,0 +1,1053 @@
+{
+  "environment": {
+    "hardware": "Apple M2 Max 12-core, 64 GiB",
+    "os": "macOS 27.0.1 arm64",
+    "rust": "1.94.0",
+    "build": "cargo build --release --locked",
+    "evaluation_schema": 4,
+    "threads": 8,
+    "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 8 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --work-dir tmp --v2-tier-prefix tier --component-confidence confidence.tsv --gfa graph.gfa",
+    "dates_jst": [
+      "2026-12-17"
+    ],
+    "evaluation_command_profile": "TAIR10, Ensembl Plants 63, minimap2 2.30, Bowtie 2, Salmon TPM >= 1",
+    "comparison": "Quality comparison only. Assembly and evaluation overlapped. Earlier baseline scores were reused after checking input and assembly hashes. All updated assemblies were remapped."
+  },
+  "commits": {
+    "baseline": "acddfe097a7df99cb023d1224c79da10b5f5060f",
+    "updated": "e1de90bdb8bacb3bf8eb7d8fdc4bbdbc39767b42"
+  },
+  "comparators_source": "paired_bridges_2026-12-17.json",
+  "panels": {
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "evaluation_signature": "c5b49a03500cb4f79fd3c8f2156d9ba12801041f756b4dd28a349eabb4dcd091",
+      "salmon_quant_sha256": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764",
+      "baseline": {
+        "total_sequences": 66116,
+        "total_bases": 32658479,
+        "exact_contained_sequences": 4728,
+        "expressed_tpm1_transcripts": 19691,
+        "expressed_bidirectional_90_recovered": 474,
+        "reference_bidirectional_90_recovered": 597,
+        "chimera_candidate_sequences": 65,
+        "chimera_candidate_rate": 0.00098312,
+        "annotated_junctions_recovered": 34216,
+        "expressed_junctions_recovered": 34164,
+        "splice_junction_precision": 0.97595482,
+        "expressed_splice_junction_recall": 0.36805533,
+        "remap_pairs": 1000000,
+        "remap_proper_pair_rate": 0.820447,
+        "assembly_sha256": "0daefbc9c7894cf7db8030ca1a7d4c585b41820f640f1427ba1f1b19050875bc",
+        "binary_sha256": "1c9d975a081f9a8ffbae8895b768c2c4b549d2f099441de3b0aceaf6c1a9f943",
+        "cdna_paf_sha256": "c3a403569300f59970b18d3c2a26dc706b5230bf6d03e50fdf575df065256aea",
+        "genome_paf_sha256": "46cb0d0bc051de9bed6a270ecf531a56b69acf50cf635c2a808e88e8d6fd3550",
+        "chimera_tsv_sha256": "28d18ed1c337ace30ee8eb6d59406d4979d8b9293385993bc72313a91b5ad167",
+        "overlap_stitch_accepted": 516
+      },
+      "updated": {
+        "total_sequences": 66058,
+        "total_bases": 32595878,
+        "exact_contained_sequences": 4725,
+        "expressed_tpm1_transcripts": 19691,
+        "expressed_bidirectional_90_recovered": 474,
+        "reference_bidirectional_90_recovered": 597,
+        "chimera_candidate_sequences": 59,
+        "chimera_candidate_rate": 0.00089315,
+        "annotated_junctions_recovered": 34216,
+        "expressed_junctions_recovered": 34164,
+        "splice_junction_precision": 0.97595482,
+        "expressed_splice_junction_recall": 0.36805533,
+        "remap_pairs": 1000000,
+        "remap_proper_pair_rate": 0.820425,
+        "assembly_sha256": "81c8ffcd29dd941b6d3ccb4b422fd26c7c0b1607894f1ce88932923ae28764a1",
+        "binary_sha256": "b6a4c642f98e6ac4f08d35519ba386aa4e3c093e442695ea1a74fe3ba899150d",
+        "cdna_paf_sha256": "27e2e20abdaecabe0a8b7c2f296676488a28ea9ee978db4f1aa2a82e517e8a2d",
+        "genome_paf_sha256": "87e38f6120a246cb56ffa982fd80cef17ac1ffef57ff139072f986f0ae12333b",
+        "chimera_tsv_sha256": "9b7cb6274a49af657e56a7fb39bbec74676b02990f839f5ddbb0174cbc8691a7",
+        "overlap_stitch_accepted": 516
+      },
+      "identical_auxiliary_sha256": {
+        "tier.path-validated.fa": "0b2ab4ba9fc387ae596d8d01ec0c010e74065708e5ddf1511060ad152d9745cc",
+        "tier.high.fa": "9838727e4f9b3db9c5073eb1945df488224702d48755a5faf6ba8eca6636c2b3",
+        "tier.fragment.fa": "9092a79fcf255697d51715ce9018308defd665a80754b229fc30e246cdc05e6b",
+        "confidence.tsv": "704f661bd0e6cebfe68aa6a563687a1377d36dd021975e911a4be3d640d9ce51",
+        "tier.all.fa": "bc7983ee1e6d8d20198706c87c8d62af6168370a020ced0ba7b4c9ecd9850795",
+        "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+        "tier.discovery.fa": "bf771cb8c58cc08d54d066043a911b6806223e28324eac9a5b3da914a158c391"
+      },
+      "identical_non_timing_report_fields": 177,
+      "removed": {
+        "ends": {
+          "records": 20,
+          "split_candidates": 4,
+          "bi90_matching_records": 0
+        },
+        "crossovers": {
+          "records": 40,
+          "split_candidates": 2,
+          "bi90_matching_records": 0
+        },
+        "both": {
+          "records": 2,
+          "split_candidates": 0,
+          "bi90_matching_records": 0
+        },
+        "union": {
+          "records": 58,
+          "split_candidates": 6,
+          "bi90_matching_records": 0
+        }
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": [
+            "17c11d09a0c583aa36a83d8bf0d3b35c37548e8fbcc4098af0b455dab22b5674",
+            "8d5df47864472bd5f0aae0c7cf099f9cc03e6ed8d2038b2c10cd92f51f184daf",
+            "9b1571af17ba42d7353fc63b414fe2856d196f98afe3ccd1fea858cf04869f3a",
+            "cebf369824fea2b33130ab696ec29f1d142ee935a58e6ea18fd3bc72114797ba",
+            "d96fedabe4c6bfa0a3bbaa267d272d0b5ccbdcf894608fe2041192f863f69fd1",
+            "ea4be238732c0ff37e2c10669cd05b8697f0d456cf05d4c47486b3f2c69a75de"
+          ]
+        },
+        "expressed_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "comparators": {
+        "rnaspades": {
+          "expressed_bi90": 610,
+          "shared": 397,
+          "missed_by_mintx": 213,
+          "missing_from_competitor": 77,
+          "split_candidates": 4
+        },
+        "trinity": {
+          "expressed_bi90": 593,
+          "shared": 410,
+          "missed_by_mintx": 183,
+          "missing_from_competitor": 64,
+          "split_candidates": 26
+        },
+        "rnabloom": {
+          "expressed_bi90": 465,
+          "shared": 368,
+          "missed_by_mintx": 97,
+          "missing_from_competitor": 106,
+          "split_candidates": 2
+        }
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 1740,
+          "reference_after": 1740,
+          "expressed_before": 1399,
+          "expressed_after": 1399,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 597,
+          "reference_after": 597,
+          "expressed_before": 474,
+          "expressed_after": 474,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 208,
+          "reference_after": 208,
+          "expressed_before": 160,
+          "expressed_after": 160,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 13,
+          "reference_after": 13,
+          "expressed_before": 8,
+          "expressed_after": 8,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "lost_reference": [],
+          "lost_expressed": []
+        }
+      },
+      "without_shared_block_check": {
+        "binary_sha256": "499672204a327b6c0c37e6cbfcd3afb526e73a518c4392668dae491becb70bc8",
+        "assembly_sha256": "9eaebd59f231232f45a82d6f5424b48cfda23e036a454073be60a9e94c02f374",
+        "removed_primary": 74,
+        "split_candidates": 59,
+        "restored_primary": 16,
+        "lost_bi80": [],
+        "lost_bi95": []
+      }
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "evaluation_signature": "bb895c27df142b27cec8afdacbc37ac055e0930577bf5e68e7a6e1382cd082b6",
+      "salmon_quant_sha256": "934b7b06cc06597b6be6cb2e8e0e72d22be806721c562cc6d086454150c6ee7b",
+      "baseline": {
+        "total_sequences": 148268,
+        "total_bases": 86622212,
+        "exact_contained_sequences": 11025,
+        "expressed_tpm1_transcripts": 20772,
+        "expressed_bidirectional_90_recovered": 1499,
+        "reference_bidirectional_90_recovered": 1782,
+        "chimera_candidate_sequences": 102,
+        "chimera_candidate_rate": 0.00068794,
+        "annotated_junctions_recovered": 53267,
+        "expressed_junctions_recovered": 53004,
+        "splice_junction_precision": 0.95592484,
+        "expressed_splice_junction_recall": 0.56890778,
+        "remap_pairs": 3000000,
+        "remap_proper_pair_rate": 0.79847833,
+        "assembly_sha256": "0938b5832d96b3c81343e72c16798e89ebb2016e2d00efdaadcec03774e311a7",
+        "binary_sha256": "1c9d975a081f9a8ffbae8895b768c2c4b549d2f099441de3b0aceaf6c1a9f943",
+        "cdna_paf_sha256": "321dd61d86b53539e015c265e8e0a6e42984c2d5e7672e06e4ba59380777222d",
+        "genome_paf_sha256": "ed2b43c7501d3bc44efcc5661cf1edb6f7ab72daba75a6fa0cbcd2887515a27e",
+        "chimera_tsv_sha256": "9dbba0beaa9d2c1bd25ecfafa048f4b151e8130118f4a690f408f9ad145e87c5",
+        "overlap_stitch_accepted": 601
+      },
+      "updated": {
+        "total_sequences": 148173,
+        "total_bases": 86505465,
+        "exact_contained_sequences": 11021,
+        "expressed_tpm1_transcripts": 20772,
+        "expressed_bidirectional_90_recovered": 1499,
+        "reference_bidirectional_90_recovered": 1782,
+        "chimera_candidate_sequences": 89,
+        "chimera_candidate_rate": 0.00060065,
+        "annotated_junctions_recovered": 53267,
+        "expressed_junctions_recovered": 53004,
+        "splice_junction_precision": 0.95604494,
+        "expressed_splice_junction_recall": 0.56890778,
+        "remap_pairs": 3000000,
+        "remap_proper_pair_rate": 0.79847533,
+        "assembly_sha256": "2c7139c38332724ff19cd9711d02f41e1e76380a08d0e1c12878e312053dc4cc",
+        "binary_sha256": "b6a4c642f98e6ac4f08d35519ba386aa4e3c093e442695ea1a74fe3ba899150d",
+        "cdna_paf_sha256": "0a39a4e96ce806aaea25ceb53185c009e361635723323adb92e163d60fa7c468",
+        "genome_paf_sha256": "ef952159ec1b85a869215a8a69a7300ae9114c5b0d70bebb8e13b33c3fe1be36",
+        "chimera_tsv_sha256": "36ba136b2b2b41712e3d1c4c19df40c07688712d8d0bebf6fa00a56089460360",
+        "overlap_stitch_accepted": 601
+      },
+      "identical_auxiliary_sha256": {
+        "tier.path-validated.fa": "83527c4db90bbe7fab6063baf089d972ff818870f0bbea71b5b074681fa03ddf",
+        "tier.high.fa": "741d58be1a810a47eab768ee1a31a94bd70437bf2d841ce670cd1491f2d84b23",
+        "tier.fragment.fa": "4ec46637a7d33cf50b823a1ec82a528a23a84fb1e97ba3433a5a73e44169b881",
+        "confidence.tsv": "33a678e77d0809dbc5156672ae605c12aa8b61a8d3f1abb87b9a85af408d824f",
+        "tier.all.fa": "89cd57a1882b0b3ea41abe2643d3cee6bddcf2dfd03922453b41df581aa02869",
+        "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+        "tier.discovery.fa": "af95af0eb5c4008c6fecf9c0112de42e095270e5dda300473ae612baa37dde6e"
+      },
+      "identical_non_timing_report_fields": 177,
+      "removed": {
+        "ends": {
+          "records": 22,
+          "split_candidates": 2,
+          "bi90_matching_records": 0
+        },
+        "crossovers": {
+          "records": 74,
+          "split_candidates": 12,
+          "bi90_matching_records": 2
+        },
+        "both": {
+          "records": 1,
+          "split_candidates": 1,
+          "bi90_matching_records": 0
+        },
+        "union": {
+          "records": 95,
+          "split_candidates": 13,
+          "bi90_matching_records": 2
+        }
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": [
+            "18fe0e30e8736360f4a1fd01b002333ae91ec83a631201ddf9f45816ff9ce25b",
+            "3971b33fc47e9cea98e9a799731fdb603eac125b47d9d1fffb036e1af7d5f718",
+            "4d8caee051b985ef61548b004d8af553d2735d8ee5d7e8ae5ede43d1e66e73e4",
+            "73176f07feec252402683ac6f819b8cbe95aeea33b80a4553c0aed9fd7e5e947",
+            "82bf6a7ed9ca51c214ed332538e1a40e1d85097029d4431e377275756dad53c3",
+            "9e55270831dbb217ece01accdfb98ce1afd27e010779b82c5c59ad6a5591e375",
+            "a40a834cb7b5cab37029d76699c848387a4bcda2f31f3bff91f3da9ed177144e",
+            "aa91c65614d4a4775c9be68b7819d4f9df20648a60b3793a6a9463ab6f824911",
+            "bc5c6354bc47f752ee31407b6e3cc285c2c1f1d3df914287fcc84839aee9fca5",
+            "d9686c61cedd6e423fb1601b12c28052c08f7a9bef6d59efa95d9586ac08b3f1",
+            "ea433ca265db88d2effa4a290a89e4ad8181dc7a26f1d21865823ab50126b8e4",
+            "f76e9a5f2a8871da805d1fd585744702e34448a44bc98897f6b1724c3cf50e2c",
+            "fe1b233500c3624a5dad5fe43877863cc78e1cf52025866a656964b6a062ffe0"
+          ]
+        },
+        "expressed_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": [
+            [
+              "1",
+              5221883,
+              5225765
+            ],
+            [
+              "2",
+              13382329,
+              13382674
+            ],
+            [
+              "2",
+              13945419,
+              13949618
+            ],
+            [
+              "2",
+              15049345,
+              15049585
+            ],
+            [
+              "2",
+              15049638,
+              15051549
+            ],
+            [
+              "2",
+              17919392,
+              17921138
+            ],
+            [
+              "5",
+              15635112,
+              15642182
+            ]
+          ]
+        }
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 4288,
+          "reference_after": 4288,
+          "expressed_before": 3587,
+          "expressed_after": 3587,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 1782,
+          "reference_after": 1782,
+          "expressed_before": 1499,
+          "expressed_after": 1499,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 647,
+          "reference_after": 647,
+          "expressed_before": 515,
+          "expressed_after": 515,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 35,
+          "reference_after": 35,
+          "expressed_before": 24,
+          "expressed_after": 24,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "lost_reference": [],
+          "lost_expressed": []
+        }
+      },
+      "without_shared_block_check": {
+        "binary_sha256": "499672204a327b6c0c37e6cbfcd3afb526e73a518c4392668dae491becb70bc8",
+        "assembly_sha256": "9c88a440819eb3f8b246e0b75019e3a5ac238985a88ed74af614b25f0b369d63",
+        "removed_primary": 141,
+        "split_candidates": 89,
+        "restored_primary": 46,
+        "lost_bi80": [],
+        "lost_bi95": [
+          "AT5G24930.1"
+        ]
+      }
+    },
+    "holdout": {
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "evaluation_signature": "ef84cd541efe99b8b014401e6a9222818b8754511cef4c8166f71682606e5957",
+      "salmon_quant_sha256": "4448beb2b93531d9fb54c850fb1a737c0b248ba5812fcf9053ddcb2400aa5875",
+      "baseline": {
+        "total_sequences": 56922,
+        "total_bases": 32267352,
+        "exact_contained_sequences": 10372,
+        "expressed_tpm1_transcripts": 19593,
+        "expressed_bidirectional_90_recovered": 485,
+        "reference_bidirectional_90_recovered": 727,
+        "chimera_candidate_sequences": 2025,
+        "chimera_candidate_rate": 0.035575,
+        "annotated_junctions_recovered": 48285,
+        "expressed_junctions_recovered": 48214,
+        "splice_junction_precision": 0.98086416,
+        "expressed_splice_junction_recall": 0.49843895,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.846264,
+        "assembly_sha256": "d6f607572a1df2df32f50523ca148d9a833b824ae65cac4169c648ae3897ae04",
+        "binary_sha256": "1c9d975a081f9a8ffbae8895b768c2c4b549d2f099441de3b0aceaf6c1a9f943",
+        "cdna_paf_sha256": "07ac83f4e0659eaedd7c3c0c207e325ef1b212245e6eb2d3d63f6ef8e945e445",
+        "genome_paf_sha256": "3f82ea3d1ef261638431ad4b81075dc17783bc4173ed893a22fcd6252f971986",
+        "chimera_tsv_sha256": "780217f5a2636b427a446589b16266de5a989a662d4662cc0b0e4f4beb3322d2",
+        "overlap_stitch_accepted": 792
+      },
+      "updated": {
+        "total_sequences": 56736,
+        "total_bases": 31911222,
+        "exact_contained_sequences": 10349,
+        "expressed_tpm1_transcripts": 19593,
+        "expressed_bidirectional_90_recovered": 485,
+        "reference_bidirectional_90_recovered": 727,
+        "chimera_candidate_sequences": 1894,
+        "chimera_candidate_rate": 0.03338268,
+        "annotated_junctions_recovered": 48285,
+        "expressed_junctions_recovered": 48214,
+        "splice_junction_precision": 0.98088409,
+        "expressed_splice_junction_recall": 0.49843895,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.845718,
+        "assembly_sha256": "cf7395ba88d63c83ffaf892b09a7601085ada17b76eff12e5585ad48562242a1",
+        "binary_sha256": "b6a4c642f98e6ac4f08d35519ba386aa4e3c093e442695ea1a74fe3ba899150d",
+        "cdna_paf_sha256": "956e043446b05b78752102d59ccecefd60736d7314a0352aa9991f412847f55c",
+        "genome_paf_sha256": "cca7b75b0cbd07c9cc1798d4c927ada0c631b81cae7cc858eaf7d1ecbf9fa9df",
+        "chimera_tsv_sha256": "aeec75755fd5b9ddf8784f999081bbf999cb4a699580c89bd40358d4b8ca8a9e",
+        "overlap_stitch_accepted": 792
+      },
+      "identical_auxiliary_sha256": {
+        "tier.path-validated.fa": "a5cf26a0edc8731d97b713d68132d4368674a0d22b5f9caa3d8aee4422e88155",
+        "tier.high.fa": "5fd2a32e9fe367f942fb7b79f0bfcd1a01c26060babda5ab8b585b386a198c2c",
+        "tier.fragment.fa": "f9a746f6951fbdf862ea5ff5974ab48b2e43b6077b0adbab0ca27b44187a7045",
+        "confidence.tsv": "94e7a11f6f3260ff87ae76cbf98f3fb628a4ee1c64b8719130f2d2f61947c7ae",
+        "tier.all.fa": "7384c56f8e6ac9f2caeadf1e6a194cfe9fbd806883d0b5e893dbe6f771931af7",
+        "graph.gfa": "f0cc9ffd8162edfcfdee897a0e6a61cf015caa155997acb0f7e0ac67a2ee07a1",
+        "tier.discovery.fa": "5746c44563f346a830b68bf70cda24a8066c35772cb25f5ec8acad23089f1d32"
+      },
+      "identical_non_timing_report_fields": 177,
+      "removed": {
+        "ends": {
+          "records": 153,
+          "split_candidates": 130,
+          "bi90_matching_records": 0
+        },
+        "crossovers": {
+          "records": 35,
+          "split_candidates": 2,
+          "bi90_matching_records": 0
+        },
+        "both": {
+          "records": 2,
+          "split_candidates": 1,
+          "bi90_matching_records": 0
+        },
+        "union": {
+          "records": 186,
+          "split_candidates": 131,
+          "bi90_matching_records": 0
+        }
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": [
+            "0682a1e586e1823c94340900d28e07ae4fdce7141053f9bee81d139d6fac5716",
+            "07d6f35593fc17cb6d598b0ec6c930b0a9399408c426ae0d6cf919955b3d6c38",
+            "0b7bff88d56af2e2345294c97245b4e1c483bbb9399cb8835983168b6c4deec6",
+            "0e217861b4a40f542a19f3e043ad9ad41d0983289181d24197e99373b2bba88d",
+            "0e666e4325d845351165392546e85a996ad4acfb7216236103cb0cbaced8d5c4",
+            "0e94a2086760fb325e90869be0ca40791ff7edba1e6e45b76f1bd0fc2e99fef6",
+            "0efc233089bab3100af3f2aafcac25e22fd5ce9c480d16e0b0b2a0aa5719fd75",
+            "0f1bcc7403d72e0600fdc91317489571bb40410dc74d30d1acc0b5157057672f",
+            "12ca422b32a68da99ea567307a9d903079382cc465c4ed4da99ef41aa1d6a490",
+            "144f5337c5bb1df595265478f5eb3a03236bcc55ceafee7856c94cca27fd3069",
+            "18236befdd508f44c59fe5fd98ba1a94b812f22a38d405d2cd0cabf1ed15ba8d",
+            "1d6f2a357eb50866e192c66647e50b518adf263119f5ce6970a3162dc9e9bba7",
+            "1df440cedefab4faf1eb7f8f432cef9cc6544ad83bd99f317fd8612245a3de54",
+            "1f732d7be88991c183ea50aade26bffc56e1e54526ab0c24f67c5acf1a5ef56f",
+            "20178d25e8f0e6c48a121a480d2bd4624c7f7a49ab4836d2386913d3e7a3ac47",
+            "2578b1fb02d3d87392cddc386e7ab031c38c4a0ccf9468314867d90874346078",
+            "2de2368db18d0ee3e2a951b0a40e77ac8f15f1a1ff1415a5ed9c70f9e3240eb1",
+            "306e5e7078dda99269a0429cf24b19ffb93b9485e5437cf4ac2018c5c6437b09",
+            "317a3a8e7af7780e8023bfd2e56212fcdc7227eaacf4432b0434f33e3110b77c",
+            "319eba0c4503112fdf97d363aad4f7bc48b806087fdd3d877ad605b4a1d56598",
+            "320be5be00a242cf70e69ab2f1af855d2ca14aa1de59d2cb85c11ec6b1e5196e",
+            "33b30a09c96ca4bc8b028cb3df3a1494c2b6d7159468bb99d58401cfc57e207a",
+            "382a3613dd7af0511163fbe7d6cf31f2410ff80127f3f566490cbc64ad3ca3f7",
+            "3847d3de69dd6c1e3315d248e15795892c92c4bfa800722cd04af68b57f7298b",
+            "385b43c65735f3dd51b62c5c2828c763b58167a9e725ea499a18124353891ce7",
+            "3af7ee834c823d1a6d930f583c53ace04a5d52a47f1055d37dc3ca0b4d54b0a9",
+            "3bb68273adf84c60be146d9a4ef2c5a066bd2f41436ff24317254da9a62c7532",
+            "3e282d3bf96510695c005b21639ca748bd8635e79c9302951bdced649c4547ca",
+            "3f3dac2d8afee95d74e9c0f3126a41abf64583cce98f564c4d85912f1edcd36a",
+            "3f4c9669df03b52a459f0335257fad21e4170c795f8444b0edfb3d2e0be01ff4",
+            "4079c91bb34573e2aae48d45ca3907fd6b1f7cfa3a71ab576082c030d0a39185",
+            "446b9e45df8ed597346b009df8b3adeed212e4c919824fa5e20654c72b2f5456",
+            "44eff967c7356d68f6d245ece2b13b4aef74c1a88f19ba2720307bc977b6f582",
+            "47508ba1c45f1403487300770f1a5e538229ede31275a140ee62cd8fa6b7875d",
+            "49573358ef0593e8582cc69042e5c3d86e32f87e1cb97413e46bf75d7ca6733c",
+            "4bd56281142ca37267a66de5a9cd1f224f7931cb46e4ac01c78e7f87711087e1",
+            "4bed57db519e189d620c446efebe353a55e70d7110934e3b3a69e3fa63323420",
+            "4d8f76f1c5d927bbf633d6198d5e540b3d253d13c507f3e2dc4ba453a466b1f1",
+            "4f0a387744de94108e019a73b9b1e24c6988732905d9452a62098fbde175dead",
+            "516d4eed535b734a1a1aade7fdaa8f6854f9d76660403055e33f9bc70768c042",
+            "53f4c3c860a19780842de83ec21c6511c19b153c337446ff5705c361b61b6387",
+            "55f032e789a35b9ccdf4a8d13a118e14e81aadf02c497e6f28094baf797a2f5a",
+            "563d23b7ae3fde5aa2a63e0c3acaf55dcfecdd41bf4712a3178e46632975f9f9",
+            "5874c3cf701b44f9f1c731402dad43b5307ff9b87a0b5115d2907c4781043b66",
+            "58eb35d7047ea08ec2f63241a31f361d81a0227e7d69bc7149ba88a0d3149475",
+            "5b0c1ca6629def4b8749d6642fff1aaefa90ae0d1d46ec121437191b5e7c16e4",
+            "5b0d8130ff27444d34c2f00b1248186f4b4ad328dff2e8e8afb2d8abe95490ba",
+            "5e35f8bebf56ebab457687f27c8832e2b7a5c29e6cfd3da7c2806980e09767ab",
+            "620c704cd01df1f723f7a1517c52708f98b855279e427ac98891d5dc5ecf1090",
+            "650c8b6c1ef2a90c46d4c6e37a1d33b49d65a7dca0601b0f4e9d3f6655c89f87",
+            "67cbb0191d2e32b8281471ee6347d0f44f1a8c36c9820f5e7611536d6072ca9f",
+            "685ca93da6498a8bc6bcc64a1f25fd42757b9d4a3f462ef790503ec9e27a7f80",
+            "6bb63bacab608b7f6ecc0b41e2d065e424b8b537fa1b4ee447b01311c0ba2f91",
+            "6dcf581d96ade753e91b77f390a9ed64357698ddd8158458280bebc178053165",
+            "713910dc78e9a635d6568316a462ba5e4d7b19a0a78cdbfb275e1ba06e966c8b",
+            "72c12facf4c0949558b558557997314bfb79a86b3c21d0a733390ec1497ba0e9",
+            "777a93fc73a1473d8daaf55d928d8d151b58329b716d91abaef062dafc2e2e0c",
+            "7ba36ed36df3143b328a9dcf39c5a6c64f706ac06546247aef245d891f1531e4",
+            "7dc0ed26e6ae74e4ed67cf182eee8d4f16bc38d0d768dba8415ae67c88631901",
+            "7f5cbfed844cb11de97c63d9a9718ad97cae2d1deaf5221a9c784707e50a6b4d",
+            "801473162b9becd0050bc6a42747ecb489172d3b27ac68339f44e627b0b0d150",
+            "81a8bed4413b8a1ab462c315b20a690580a8b0f7af735df5aff4243cb328e67a",
+            "8208c771d1b448f6b9620d4156e12601c7890b1374caab591cf2677e7bf32ee0",
+            "836a465609c0d939a53ff904c364b82bdcb5d6e04f127eb5b9fe961a17c1406e",
+            "89cab31e195a2390e12bc288c0fa96f0bb7cbdfaf0d18c0cbefb35c2c5600063",
+            "89dca33a370e3aebb7c3ae8b14b391595d1d828d11e26ced63113a19f0d36d00",
+            "8a633bf5b05febd6843b1246ac2ba2218d76a6c571b27e3807dde4b58e7621fe",
+            "9034ad8d997ba5ea83f445eefabb0323708e1ac6e45a38d50335c77b63f6cb33",
+            "9220daac124061d01cb9b340964dc0fdfb0f246e4466aaede1c8fcad61d2cffe",
+            "92494f646e1b2858d426a72528f6cbe7ed18e4a52073024e8115a2fbadad0f65",
+            "92aa2908be0738c6a73d1d88fb1dbfb86af4dc50dd7aec092361bf155ed5e8ed",
+            "93669d10074391f00d78181e552907edd036f2790c8ec4bba630ba10b35b121d",
+            "94c4b7c868e7b19eddd8177cc90407fa03c84013c33b3fe8ebe2434b3a211425",
+            "958aa62172c885522b237f51ab03aa2b50d3a63e21af16c3c484e27ca01241fc",
+            "9599b729bb6401e887a1f88bfa9ff01eee7d0dc88597743dcc087b4eae0aa430",
+            "95b4129b0fd7514ba93dd1a72572a7415289f2f7ce74cec17cae48ef8da21f5d",
+            "95b604de603b29d9726ed274ae37525d2434e56dce4ce494f8a306e918732608",
+            "9843add531f7b7c5e8d47d8e1254e53150bbc5e0b4a20af6547850d6fe10bc06",
+            "9959982809b17dfe465ea649f7aa96280f10e36a729b33f1f4020bb8df1f87c6",
+            "9b8e4eb8bb03deb4a3fff4286ffe673d09f4483e38013f7e66680ed43f9835a8",
+            "9c504efd15db4a0875d7b9750d093e538a6f9eefdbfbe7b530db71efb2d0c176",
+            "9dad76cb0e3e071b0495bbd04ced07e36130c8c5a3ddc6203ea9e8d9342868ac",
+            "9dcf095f06ac43b80d88aa386dd3f01a069ba85f1108b8680870944380d47761",
+            "a0b875a3ea124d331d3716e54ebc2c9d302a61e012141b8cf54ab9dc331ca6c9",
+            "a13ac7230c8c35ef4abc1a20354ee906baefcc9b575bebe2373412295b77dade",
+            "a1e80f25b42ece7414c46685026c178207af2d542611fed2ff0b0f7333f0b4fa",
+            "a3a484a3cd76aa079be4cedf3837c96e44087a346df441d8bcae99c601bf2cb0",
+            "a40ff5b165cbef9c26801082215885edd62f2e8302a5d19b60acb6fed102d620",
+            "a59738a53ec7da8396eac75cb2bd361702785c864ee2de1813f6165aa074bb71",
+            "a7f818937eec7a738a0c3b5c5ad5dccc443b32d5ae0e617c7949f5e4e04b4d14",
+            "a8410978cc26fac3a597dd5b3145a6f4c6d0b342a6544445ba9e051873278721",
+            "a9102ad0f295593cfa3d80f249ea14e1a4420340ee8519a5f4de073b18ae349b",
+            "a976ff6e0860771ee7be8df51534b4e7873cfa889c06482d0f1b730b170ad3d2",
+            "ae991590ec68ba069915a98feccb1c54962794dac9545e9dc017171f31482874",
+            "aeaa53e309684e4dce80370c7947946769a6643146f1283af0e4cce0140ac15a",
+            "b18362fcf822dd05f20121946421124b67260bfbb8a45d654fa3810d94d76c73",
+            "b50a176edd0ee6b2977a5b7831b0ed3439c521a7e5f234c7b87d5a74a2f04101",
+            "b8a04273bbd125c5eb7c454a72e04d12a34b3db260f86334c81a7ec9fe02177c",
+            "b9004f6bbc90faafa866841215fda55e72ad44412e6e9052ecdfc9e5d23a0d7a",
+            "b9838c444968a10eade95898e3f956b4f42b94119f3c9b33d48ce8141e8157f9",
+            "ba99667abced6ec532ae7766e07c46d29b19c95bf83e17f2e87cb44f48378ce1",
+            "be47a8d3302ab7975bfc97b6db268e37681cbf2b3be1c526e50595e0c7742f3d",
+            "bf96edb07e63cb42558dda32c9d2f8e987177ecd6610758465094e49672e57f6",
+            "c2da3883191ae027a70b6e2f655844e170a2f8ea8578a2db6c9bc7795b42ed44",
+            "c51a28a2e6cc9b1bfbe0db164ade66b67a376d209ab4e9de4f70e8303c4e46d7",
+            "c6dd024a29243abb4bb81a1687f1678d6e10912ba02fffd759df2119de7bbe78",
+            "c75aaf43a3489082be9ca83e2aad8c4237157066b92e7c15f67a840a8659a269",
+            "c7e87703af0ec23ab071a8c7b718fcd0f4828add02b431e71d0e44e935bb8551",
+            "cb43ec9b6e3c2cd43d368aa8a4aa9c0099c48f49392856f37f0ecae6c64842a0",
+            "cba17170d7241c80b61002c2525fa0e26ed7a899cc57c47c8312371e93067d5d",
+            "cf9c29138f277e03576635c8aad2fb7ce66e3af6f663f0bd665d7325acc42d32",
+            "cfcb19d4b70d746f4c987021fb8ed91fa34b6cdd1a5e214a521c09a7da78d754",
+            "d094f62930090aa999ac4decc599a10a29c3f27b87189ced3553b8603c03c5fd",
+            "dbcc2db14b3faf86f930546aede29344714d56ea76314c549195ebfc72e2acfb",
+            "dc1f5214cfbc6552481ba5db8c8cafe2b9b4afd8498b3e5a7d8aeb385d94b1a1",
+            "e22252ea22fec4920f0e27a833f4d5fafdcc76aa2119292f738e05767ea1ef7c",
+            "e4c18db18b5b49fc576656c535bcf3ede9a6e74f31f86f794cc11da1de60e855",
+            "e8843ffa0fc488d3d754bcd994c8510b4d0d876ccf46800f28a4deb83afe0a74",
+            "e8ea067140950cf42afd700319bd4a724897e99f10873f451164fa7a763c4136",
+            "e9da065dd0e0594899c068383b3faa36e6ffcc526b27a2dcec3ed08c7c5b8fe0",
+            "ed917378f54c7da01ce1ccf143a5bbeabb8a1b73b2744130e6c29a6a555d9e4a",
+            "ee0936567b9229b93617cd8dc84bd7112239bebc3c5ddb2195e461b0180977cf",
+            "eef8979a34f83cf53c5abfe62a80d161be3f2df0a029266e811859fa982638ed",
+            "efa2123c47b43296d95993f24b9e183d3823f06c0ab65b7b4d0b3303fff2b4c8",
+            "f1b73be6c21a884e285e60983488825ae25d0450b1a96494606603ebf178fe6e",
+            "f64799102045e1a17d6ae35ee60d37dc11a98e6d20a9abcffc082b9d84f39408",
+            "fa548673e1f37cb652265e9a8760013a4f2a9f6f60a6bb171d19ac28d6df0aef",
+            "fc6e05fbd20e1293909187670cc4235f03723126bca7b53f446e99c217fa60ef",
+            "fc844f7b8efcadcb4fc2ea46affe3ae2e5c0242e170dc72df9fbb84d4430adca",
+            "fcc4cd33a4aa7a0fa7b752a6c322de0a5245df334c62e5a4993b2cc167c2899e",
+            "fe85fb7c15bddf33385165acb5e984890278125cf110728a0fc5c58de871286f"
+          ]
+        },
+        "expressed_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": [
+            [
+              "1",
+              7149187,
+              7149277
+            ]
+          ]
+        }
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 2227,
+          "reference_after": 2227,
+          "expressed_before": 1646,
+          "expressed_after": 1646,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 727,
+          "reference_after": 727,
+          "expressed_before": 485,
+          "expressed_after": 485,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 203,
+          "reference_after": 203,
+          "expressed_before": 121,
+          "expressed_after": 121,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 3,
+          "reference_after": 3,
+          "expressed_before": 2,
+          "expressed_after": 2,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "lost_reference": [],
+          "lost_expressed": []
+        }
+      },
+      "without_shared_block_check": {
+        "binary_sha256": "499672204a327b6c0c37e6cbfcd3afb526e73a518c4392668dae491becb70bc8",
+        "assembly_sha256": "3ee0fb1197e1cf302c252877818afdfd2fb12abd38eae94ba86bf820eb06a78a",
+        "removed_primary": 198,
+        "split_candidates": 1893,
+        "restored_primary": 12,
+        "lost_bi80": [
+          "AT4G12800.1",
+          "AT4G12800.2"
+        ],
+        "lost_bi95": []
+      }
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "evaluation_signature": "fdc096ff4c015c743af08daeb5d116c241fe171e40624d323b9b7eea2eb62e8b",
+      "salmon_quant_sha256": "b0bf8959ace8fbc8b07a4ec02b79190923de12878b8db1d91518a9ef8b9bb9ab",
+      "baseline": {
+        "total_sequences": 47069,
+        "total_bases": 28108199,
+        "exact_contained_sequences": 8516,
+        "expressed_tpm1_transcripts": 17766,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 429,
+        "chimera_candidate_rate": 0.00911428,
+        "annotated_junctions_recovered": 41485,
+        "expressed_junctions_recovered": 41429,
+        "splice_junction_precision": 0.98036204,
+        "expressed_splice_junction_recall": 0.47358795,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.841928,
+        "assembly_sha256": "ed61ecf40ddeda4edfdbdef60b2b99ca9727ef76ace8cf5513f6a3569157386f",
+        "binary_sha256": "1c9d975a081f9a8ffbae8895b768c2c4b549d2f099441de3b0aceaf6c1a9f943",
+        "cdna_paf_sha256": "1e915a08b328b42dc4d11d9af2caa7e034000f7f5f2ca235e1c2b9efab43039f",
+        "genome_paf_sha256": "e1ddefc12d4eee2059aff4b92f5b6414c60542b29f8856c9b2f0b256c0e76efb",
+        "chimera_tsv_sha256": "6d495080236d90cd5760b0108cec7c0ec6eb00e930a893142685ade1bcc82d3e",
+        "overlap_stitch_accepted": 667
+      },
+      "updated": {
+        "total_sequences": 47011,
+        "total_bases": 28018487,
+        "exact_contained_sequences": 8503,
+        "expressed_tpm1_transcripts": 17766,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 413,
+        "chimera_candidate_rate": 0.00878518,
+        "annotated_junctions_recovered": 41485,
+        "expressed_junctions_recovered": 41429,
+        "splice_junction_precision": 0.98050106,
+        "expressed_splice_junction_recall": 0.47358795,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.841798,
+        "assembly_sha256": "a0e2a11b8a8a388b9f3dbffd3b6a0b0664f85b02a9ec83ebd433f5982c2efe72",
+        "binary_sha256": "b6a4c642f98e6ac4f08d35519ba386aa4e3c093e442695ea1a74fe3ba899150d",
+        "cdna_paf_sha256": "6452ff93fe48354a723c18c748cd513c6295cb25f58feb39a931b639e03644ae",
+        "genome_paf_sha256": "ac1e194cd9387de1cfff5cd4652ba364b35bf84586a35924a927d1f4fa17cd50",
+        "chimera_tsv_sha256": "113ba7138860f4bfb94d98fd38beccc42334084f7d6d3ae802c98a3839249916",
+        "overlap_stitch_accepted": 667
+      },
+      "identical_auxiliary_sha256": {
+        "tier.path-validated.fa": "c68c3b2fc78d07b51e944e69af8788805b51e13d6c385a0859ab2566abd8ae3d",
+        "tier.high.fa": "79a40fc75d0eca370cd8559735a03c661eba480fe404a25a5278a5a278f6de80",
+        "tier.fragment.fa": "036935801b0a78fc21556ad37aa415f8823594a5837aea2f3f22ddb40d78a8f0",
+        "confidence.tsv": "18b1dcf325b95d46c2ee2a74c15cd267f7dec699010d3f9a4fccb924e9bbb13b",
+        "tier.all.fa": "9cf25e62d3da786cb77d094f3bf55e182beb33aa58de61d2d76f975d22a47d67",
+        "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+        "tier.discovery.fa": "309f9d0a13362eabf7c10cb4b5d7b3ad4e9439dd4a9454f1420b2393c910c99f"
+      },
+      "identical_non_timing_report_fields": 177,
+      "removed": {
+        "ends": {
+          "records": 28,
+          "split_candidates": 15,
+          "bi90_matching_records": 0
+        },
+        "crossovers": {
+          "records": 32,
+          "split_candidates": 1,
+          "bi90_matching_records": 1
+        },
+        "both": {
+          "records": 2,
+          "split_candidates": 0,
+          "bi90_matching_records": 0
+        },
+        "union": {
+          "records": 58,
+          "split_candidates": 16,
+          "bi90_matching_records": 1
+        }
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": [
+            "03e407610d158fdb35a0ddf709311fb4e373392183f0004b1ffc70df8398e7fd",
+            "0409e4021f398c10b23a1d91c94da80b89410b038b4754d7824b462be305a857",
+            "10d3cc152e09be0229e506d5585f4d114a172b5171bda2f710abc52ae65d81ab",
+            "39e879c4b4483f11484fa238c577e556ef91d5555f5aef83f93a8be132b47340",
+            "58fe600be0587af1d2685f5258d7fe2b310e5b496e01a6db7bbf6659bb255a42",
+            "7136be6a57a01af04c4bfdd5a2f8841c72f3e1e1437b2daca1adc5dbcc915465",
+            "73e03d20e48897da557d0ff7361c05326ee3162a212ae3c535333c540d73510b",
+            "7dc73426efd45c50054c0dcf4fafe308340fe8fe64e0b4a89dfc233a2af6040a",
+            "86d7850d6414f246c7372c628d182019abf835402735c973d39fb1f69109349f",
+            "8b7318d93edc313bc21295a1a0f3bbafa3cd811ff6cd82ee1c407219adaf1eda",
+            "a4f9c84f7ce6ac18e4014bd4bfb12423d38eafd0fd0f91af53884a8a97bc08a2",
+            "b09fdceb5dd23998364d234878453504ca527a793ca77e1d9421fff2e414685a",
+            "b233d9cf216c38e6b42d9295040aafe653162eb118ac01f1de96fbd27d968521",
+            "b666108010f00538611b74aa7cd16ee4ea7c37b1c80d5fce3a004f5a59ecc685",
+            "c04abaeb515011450c9ab5cf88cf3dbffcc67d7bb75ffa30d1d13b2883a9f021",
+            "e97f7d9ab883f2730001b3f6d168c3c50e5857c249a54f20bdf8cc943acfc288"
+          ]
+        },
+        "expressed_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": [
+            [
+              "1",
+              7144736,
+              7148238
+            ],
+            [
+              "4",
+              2719117,
+              2719345
+            ],
+            [
+              "4",
+              12146177,
+              12165246
+            ],
+            [
+              "4",
+              12165514,
+              12168559
+            ],
+            [
+              "5",
+              22229905,
+              22230541
+            ],
+            [
+              "5",
+              22230556,
+              22232521
+            ]
+          ]
+        }
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 3011,
+          "reference_after": 3011,
+          "expressed_before": 2302,
+          "expressed_after": 2302,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 1195,
+          "reference_after": 1195,
+          "expressed_before": 852,
+          "expressed_after": 852,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 425,
+          "reference_after": 425,
+          "expressed_before": 272,
+          "expressed_after": 272,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 23,
+          "reference_after": 23,
+          "expressed_before": 12,
+          "expressed_after": 12,
+          "lost_reference": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "lost_reference": [],
+          "lost_expressed": []
+        }
+      },
+      "without_shared_block_check": {
+        "binary_sha256": "499672204a327b6c0c37e6cbfcd3afb526e73a518c4392668dae491becb70bc8",
+        "assembly_sha256": "14f83a4f680041e6eb2c5bfaa94971bd11aa153dc8eb7a829679c589f7e3b180",
+        "removed_primary": 66,
+        "split_candidates": 413,
+        "restored_primary": 8,
+        "lost_bi80": [],
+        "lost_bi95": []
+      }
+    }
+  },
+  "simulation": {
+    "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+    "templates_sha256": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+    "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261217",
+    "input_sha256": [
+      "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+      "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+    ],
+    "truth_sha256": "0ba6a6614d1093487de2efe74b55ab11e2e934e16f401d0f29f7d4a12722a2f5",
+    "genes": 2000,
+    "templates": 5844,
+    "sampled": 5842,
+    "selection": "Uppercase sequences 500 to 4000 bp inclusive with ACGT only. Group by gene: tag. Keep genes with at least two eligible transcripts, first 2000 in ascending SHA256(gene ID) order. Emit all eligible records in gene rank then transcript ID order, ID only header and single sequence line.",
+    "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+    "baseline": {
+      "primary": 12887,
+      "primary_sha256": "0f0d108bf742a06bc454cfcdf0180474857ddc6a68c6971156834a6ef81e38f4",
+      "paf_sha256": "606e1753ab1ecfb3e91c32ab61a32cfe9793b92160a12a7631c030177bd8bf9f",
+      "bi90": 3370,
+      "bi95": 2626,
+      "full_exact": 47,
+      "queries_90pct_covered": 11042,
+      "bi90_queries": 4403
+    },
+    "updated": {
+      "primary": 12860,
+      "primary_sha256": "b4d5f1873032f1d9202444aa5c7c651db4d738de9144c5ff181d9e7630de76e8",
+      "paf_sha256": "84217bd5345f9eb81033cbed42e13aa0a7191ed9b3fdfcf3bd2b7caca21d8c61",
+      "bi90": 3370,
+      "bi95": 2625,
+      "full_exact": 47,
+      "queries_90pct_covered": 11037,
+      "bi90_queries": 4401
+    },
+    "bi90_lost": [],
+    "bi95_lost": [
+      "AT4G23320.2"
+    ],
+    "full_exact_lost": [],
+    "removed": 27,
+    "bi90_matching_records_removed": 2,
+    "well_covered_records_removed": 5,
+    "sequence_audit": {
+      "method": "Among sequences at least twice the terminal length, locate each exact terminal sequence on either strand anywhere in sampled templates. Count records with disjoint source genes at the two ends. Unique means each end maps to one gene, potentially several isoforms.",
+      "by_terminal_length": [
+        {
+          "terminal_bases": 54,
+          "baseline": {
+            "both_matched": 8353,
+            "disjoint_genes": 123,
+            "unique_disjoint_genes": 123
+          },
+          "updated": {
+            "both_matched": 8337,
+            "disjoint_genes": 110,
+            "unique_disjoint_genes": 110
+          },
+          "removed": {
+            "both_matched": 16,
+            "disjoint_genes": 13,
+            "unique_disjoint_genes": 13
+          }
+        },
+        {
+          "terminal_bases": 75,
+          "baseline": {
+            "both_matched": 8112,
+            "disjoint_genes": 117,
+            "unique_disjoint_genes": 117
+          },
+          "updated": {
+            "both_matched": 8096,
+            "disjoint_genes": 104,
+            "unique_disjoint_genes": 104
+          },
+          "removed": {
+            "both_matched": 16,
+            "disjoint_genes": 13,
+            "unique_disjoint_genes": 13
+          }
+        },
+        {
+          "terminal_bases": 100,
+          "baseline": {
+            "both_matched": 7663,
+            "disjoint_genes": 113,
+            "unique_disjoint_genes": 113
+          },
+          "updated": {
+            "both_matched": 7648,
+            "disjoint_genes": 101,
+            "unique_disjoint_genes": 101
+          },
+          "removed": {
+            "both_matched": 15,
+            "disjoint_genes": 12,
+            "unique_disjoint_genes": 12
+          }
+        }
+      ],
+      "removed_exact_substrings": [],
+      "lost_bi95_record": {
+        "query": "MinTx_v2_tx11494",
+        "length": 2046,
+        "first_1973_match": [
+          "AT4G23320.2"
+        ],
+        "last_73_match": [
+          "AT4G23290.1",
+          "AT4G23290.2"
+        ],
+        "full_match": []
+      }
+    }
+  }
+}
