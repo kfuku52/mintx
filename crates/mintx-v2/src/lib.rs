@@ -8,6 +8,7 @@ mod paired_bridge;
 #[cfg(test)]
 mod paired_bridge_tests;
 mod phase_conflict;
+mod terminal_witness;
 mod threshold_diagnostics;
 mod weak_tip_support;
 
@@ -3386,6 +3387,7 @@ fn repair_singleton_end(
     ends: ReadExtensions,
     direct: &EndConsensus,
     inset: &EndConsensus,
+    witnesses: &mut [terminal_witness::Evidence; 2],
     config: &Config,
 ) -> Option<Vec<u8>> {
     // Inset nomination already requires a primary path without unsupported
@@ -3400,21 +3402,38 @@ fn repair_singleton_end(
         return None;
     }
     let seq = &transcript.sequence;
-    let prefix = ends
-        .prefix_singleton
-        .then(|| confirmed_overhang(seq[0], &inset.prefix, inset.prefix_stops, config))
-        .flatten();
-    let suffix = ends
-        .suffix_singleton
-        .then(|| {
-            confirmed_overhang(
-                seq[seq.len() - 1],
-                &inset.suffix,
-                inset.suffix_stops,
-                config,
-            )
-        })
-        .flatten();
+    let resolve = |single: bool,
+                   base: u8,
+                   counts: &[[u32; 4]],
+                   stops,
+                   evidence: &mut terminal_witness::Evidence| {
+        if !single {
+            return None;
+        }
+        let confirmed = confirmed_overhang(base, counts, stops, config);
+        let extended = evidence.resolve(base, seq.len(), config);
+        match (confirmed, extended) {
+            // A longer read may continue an existing repair only if it
+            // reproduces the entire independently confirmed prefix.
+            (Some(short), Some(long)) if long.starts_with(&short) => Some(long),
+            (short, long) => short.or(long),
+        }
+    };
+    let [left, right] = witnesses;
+    let prefix = resolve(
+        ends.prefix_singleton,
+        seq[0],
+        &inset.prefix,
+        inset.prefix_stops,
+        left,
+    );
+    let suffix = resolve(
+        ends.suffix_singleton,
+        seq[seq.len() - 1],
+        &inset.suffix,
+        inset.suffix_stops,
+        right,
+    );
     match (prefix, suffix) {
         (Some(mut tail), None) => {
             tail.reverse();
@@ -3422,7 +3441,7 @@ fn repair_singleton_end(
             Some(tail)
         }
         (None, Some(tail)) => {
-            let mut sequence = Vec::with_capacity(seq.len() + config.k);
+            let mut sequence = Vec::with_capacity(seq.len() + tail.len() - 1);
             sequence.extend_from_slice(&seq[..seq.len() - 1]);
             sequence.extend_from_slice(&tail);
             Some(sequence)
@@ -3460,7 +3479,7 @@ fn extend_transcript_terminals_paired(
         };
         let mut consensus = vec![EndConsensus::default(); original_count + inset.len()];
         let end_index = TerminalEndIndex::build_paired(inference, config.k, inset);
-        collect_paired_terminal_round(
+        let mut witnesses = collect_paired_terminal_round(
             inference,
             config,
             right_path,
@@ -3475,7 +3494,12 @@ fn extend_transcript_terminals_paired(
                 && config.fragment_competitive_prune
                 && config.discovery_min_pair_support > 0
             {
-                for (inset, votes) in end_index.inset.iter().zip(&consensus[original_count..]) {
+                for ((inset, votes), evidence) in end_index
+                    .inset
+                    .iter()
+                    .zip(&consensus[original_count..])
+                    .zip(&mut witnesses)
+                {
                     if inset.bases != 1 {
                         continue;
                     }
@@ -3485,6 +3509,7 @@ fn extend_transcript_terminals_paired(
                         read_ends[id],
                         &consensus[id],
                         votes,
+                        evidence,
                         config,
                     ) {
                         repairs.push((id, sequence));
@@ -3539,13 +3564,15 @@ fn extend_transcript_terminals_paired(
     // A repair has no direct paired extension on either side. The
     // sequence therefore stays fixed through the ordinary rounds. Inset
     // nomination requires at least 4k original bases and a budget > k.
+    // Longer repairs also check the relative bound before acceptance.
     for (id, sequence) in repairs {
         let parent = &mut inference.transcripts[id];
+        let added = sequence.len() - parent.sequence.len();
         let old = std::mem::replace(&mut parent.sequence, sequence);
         let reverse = reverse_complement_sequence(&old);
         stats.displaced.push(old.min(reverse));
         stats.records += 1;
-        stats.bases += config.k;
+        stats.bases += added;
     }
     Ok((stats, alternatives))
 }
@@ -3579,6 +3606,7 @@ fn retain_bounded_paired_extensions(
 }
 
 type TerminalObservation = (usize, EndSide, Vec<u8>);
+type PairedObservation = (usize, EndSide, Vec<u8>, Option<terminal_witness::Placement>);
 
 fn read_paired_terminal_records(
     left_path: &Path,
@@ -3614,7 +3642,7 @@ fn paired_terminal_pair_observations(
     index: &TerminalEndIndex,
     max_extension: usize,
     min_mate_kmers: usize,
-) -> Vec<TerminalObservation> {
+) -> Vec<PairedObservation> {
     if config.revcomp_left {
         left.reverse_complement_in_place();
     }
@@ -3625,10 +3653,14 @@ fn paired_terminal_pair_observations(
         (right.seq.as_slice(), right_reverse.as_slice()),
     ];
     let mut observations = Vec::new();
-    for (read, mate) in [(reads[0], reads[1]), (reads[1], reads[0])] {
+    for (read, mate, quality) in [
+        (reads[0], reads[1], left.qual.as_deref()),
+        (reads[1], reads[0], right.qual.as_deref()),
+    ] {
         collect_paired_terminal_observations(
             read,
             mate,
+            if config.revcomp_left { None } else { quality },
             index,
             inference,
             config.k,
@@ -3644,7 +3676,7 @@ fn paired_terminal_pair_observations(
 fn fold_terminal_observation(
     (transcript, side, overhang): TerminalObservation,
     consensus: &mut [EndConsensus],
-) {
+) -> Vec<u8> {
     if let [base] = overhang.as_slice() {
         if let Some(code) = mintx_kmer::encode_base(*base) {
             let vote = &mut consensus[transcript];
@@ -3657,12 +3689,13 @@ fn fold_terminal_observation(
     match side {
         EndSide::Prefix => add_consensus_bases(
             &mut consensus[transcript].prefix,
-            overhang.into_iter().rev(),
+            overhang.iter().copied().rev(),
         ),
         EndSide::Suffix => {
-            add_consensus_bases(&mut consensus[transcript].suffix, overhang.into_iter())
+            add_consensus_bases(&mut consensus[transcript].suffix, overhang.iter().copied())
         }
     }
+    overhang
 }
 
 fn collect_paired_terminal_round(
@@ -3673,8 +3706,10 @@ fn collect_paired_terminal_round(
     max_extension: usize,
     min_mate_kmers: usize,
     consensus: &mut [EndConsensus],
-) -> Result<()> {
-    collect_terminal_observations_bounded(
+) -> Result<Vec<[terminal_witness::Evidence; 2]>> {
+    let mut witnesses: Vec<[terminal_witness::Evidence; 2]> =
+        vec![Default::default(); index.inset.len()];
+    collect_observations_bounded(
         config.threads,
         |sink| {
             read_paired_terminal_records(&config.left, right_path, |left, right| {
@@ -3700,8 +3735,18 @@ fn collect_paired_terminal_round(
                 min_mate_kmers,
             )
         },
-        consensus,
-    )
+        |obs| obs.2.len(),
+        |(id, side, tail, proof)| {
+            let tail = fold_terminal_observation((id, side, tail), consensus);
+            if let Some(inset) = id.checked_sub(inference.transcripts.len()) {
+                if index.inset[inset].bases == 1 {
+                    witnesses[inset][usize::from(side == EndSide::Suffix)]
+                        .observe(proof, tail, side);
+                }
+            }
+        },
+    )?;
+    Ok(witnesses)
 }
 
 fn collect_unpaired_terminal_round(
@@ -3744,7 +3789,9 @@ fn collect_terminal_observations_bounded<T: Send>(
         weight,
         observe,
         |observation| observation.2.len(),
-        |observation| fold_terminal_observation(observation, consensus),
+        |observation| {
+            fold_terminal_observation(observation, consensus);
+        },
     )
 }
 
@@ -3857,13 +3904,14 @@ fn collect_observations_bounded<T: Send, U: Send>(
 fn collect_paired_terminal_observations(
     (read, reverse_read): (&[u8], &[u8]),
     (mate, reverse_mate): (&[u8], &[u8]),
+    quality: Option<&[u8]>,
     end_index: &TerminalEndIndex,
     inference: &InferenceResult,
     k: usize,
     max_extension: usize,
     max_fragment_bases: usize,
     min_mate_kmers: usize,
-    observations: &mut Vec<(usize, EndSide, Vec<u8>)>,
+    observations: &mut Vec<PairedObservation>,
 ) {
     if read.len() < k || mate.len() < k {
         return;
@@ -3933,10 +3981,11 @@ fn collect_paired_terminal_observations(
             // A pair has one vote per inset end. Conflicting placements
             // within that pair supply no evidence for a changed base.
             if hit.transcript >= inference.transcripts.len() {
-                if let Some((_, _, previous)) = observations
+                if let Some((_, _, previous, proof)) = observations
                     .iter_mut()
-                    .find(|(id, s, _)| *id == hit.transcript && *s == side)
+                    .find(|(id, s, _, _)| *id == hit.transcript && *s == side)
                 {
+                    *proof = None;
                     if previous.as_slice() != overhang {
                         previous.clear();
                     }
@@ -3945,13 +3994,28 @@ fn collect_paired_terminal_observations(
             }
             if !observations
                 .iter()
-                .any(|(transcript, observed_side, sequence)| {
+                .any(|(transcript, observed_side, sequence, _)| {
                     *transcript == hit.transcript
                         && *observed_side == side
                         && sequence.as_slice() == overhang
                 })
             {
-                observations.push((hit.transcript, side, overhang.to_vec()));
+                let proof = hit
+                    .transcript
+                    .checked_sub(inference.transcripts.len())
+                    .filter(|&id| end_index.inset[id].bases == 1 && k >= paired_bridge::MIN_OVERLAP)
+                    .and_then(|_| {
+                        terminal_witness::placement(
+                            mate,
+                            transcript,
+                            side,
+                            overhang,
+                            quality?.get(..end_position + 1 - k)?,
+                            k,
+                            max_fragment_bases,
+                        )
+                    });
+                observations.push((hit.transcript, side, overhang.to_vec(), proof));
             }
         }
     }
@@ -10317,6 +10381,7 @@ mod tests {
                 collect_paired_terminal_observations(
                     (&read, &dna[12..26]),
                     (mate, &reverse_complement_sequence(mate)),
+                    None,
                     &index,
                     &inference,
                     config.k,
@@ -10327,7 +10392,8 @@ mod tests {
                 );
                 assert_eq!(observations.len(), 1);
                 assert_eq!(observations[0].0, 2);
-                fold_terminal_observation(observations.pop().unwrap(), &mut votes);
+                let (id, side, tail, _) = observations.pop().unwrap();
+                fold_terminal_observation((id, side, tail), &mut votes);
             }
             let proposals =
                 paired_stitch_alternatives(&inference, index.inset, votes.split_off(1), &config);
@@ -10433,6 +10499,7 @@ mod tests {
         collect_paired_terminal_observations(
             (&read, reverse_read),
             (b"GCACTTGGAT", b"ATCCAAGTGC"),
+            None,
             &index,
             &inference,
             k,
@@ -10441,12 +10508,13 @@ mod tests {
             2,
             &mut accepted,
         );
-        assert_eq!(accepted, vec![(0, EndSide::Suffix, b"TTAA".to_vec())]);
+        assert_eq!(accepted, vec![(0, EndSide::Suffix, b"TTAA".to_vec(), None)]);
 
         let mut rejected = Vec::new();
         collect_paired_terminal_observations(
             (&read, reverse_read),
             (b"TTTTTAAAAA", b"TTTTTAAAAA"),
+            None,
             &index,
             &inference,
             k,
@@ -10463,6 +10531,7 @@ mod tests {
         collect_paired_terminal_observations(
             (read, &reverse_complement_sequence(read)),
             (&reverse_complement_sequence(reverse_mate), reverse_mate),
+            None,
             &index,
             &inference,
             k,
@@ -10471,7 +10540,7 @@ mod tests {
             2,
             &mut accepted,
         );
-        assert_eq!(accepted, vec![(0, EndSide::Prefix, b"TT".to_vec())]);
+        assert_eq!(accepted, vec![(0, EndSide::Prefix, b"TT".to_vec(), None)]);
     }
 
     #[test]

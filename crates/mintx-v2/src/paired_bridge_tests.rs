@@ -256,3 +256,89 @@ fn existing_markers_keep_priority_over_short_repairs() {
     assert_eq!(supported.repaired, 0);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn inset_witnesses_follow_raw_quality_coordinates_on_both_strands() {
+    let dir = std::env::temp_dir().join(format!("mintx-end-witness-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut cfg = low_k_thread_test_config(&dir);
+    cfg.k = 21;
+    cfg.right = Some(dir.join("mate.fq"));
+    cfg.revcomp_left = false;
+    cfg.fragment_competitive_prune = true;
+    cfg.reciprocal_overlap_stitch = true;
+    cfg.discovery_min_pair_support = 2;
+    cfg.paired_terminal_extension_rounds = 1;
+    cfg.paired_terminal_extension_min_mate_kmers = 2;
+    cfg.terminal_extension_min_support = 1;
+    cfg.terminal_extension_dominance = 1.0;
+    cfg.max_pair_fragment_bases = 300;
+    let seq = dna();
+    let mut old = seq[..240].to_vec();
+    old[239] = if old[239] == b'A' { b'C' } else { b'A' };
+    for (quality, third, accepted) in [(30, false, false), (35, false, true), (30, true, true)] {
+        let mut reads = [Vec::new(), Vec::new()];
+        for (i, (start, end)) in [(60, 240), (75, 279), (82, 270)]
+            .into_iter()
+            .take(if third { 3 } else { 2 })
+            .enumerate()
+        {
+            let template = if i == 0 { &old } else { &seq };
+            let mut right = reverse_complement_sequence(&template[end - 80..end]);
+            if i == 1 {
+                // An error just inside the far end must not break a later overlap.
+                right[1] = if right[1] == b'A' { b'C' } else { b'A' };
+            }
+            for (mate, bases) in [&seq[start..start + 80], right.as_slice()]
+                .into_iter()
+                .enumerate()
+            {
+                let mut qual = vec![b'I'; 80];
+                if mate == 1 {
+                    qual[end - 240] = 33 + if i == 0 { 30 } else { quality };
+                }
+                let side = mate ^ (i % 2);
+                let f = &mut reads[side];
+                writeln!(f, "@w{i}/{}", side + 1).unwrap();
+                f.extend_from_slice(bases);
+                f.extend_from_slice(b"\n+\n");
+                f.extend_from_slice(&qual);
+                f.push(b'\n');
+            }
+        }
+        fs::write(&cfg.left, &reads[0]).unwrap();
+        fs::write(cfg.right.as_ref().unwrap(), &reads[1]).unwrap();
+        for (flip, threads) in [(false, 1), (true, 4)] {
+            cfg.threads = threads;
+            let orient = |s: &[u8]| {
+                if flip {
+                    reverse_complement_sequence(s)
+                } else {
+                    s.to_vec()
+                }
+            };
+            let mut parent = paired_stitch_parent();
+            parent.sequence = orient(&old);
+            parent.read_support = 2;
+            parent.pair_support = 4;
+            let mut inference = InferenceResult {
+                transcripts: vec![parent],
+                ..Default::default()
+            };
+            let ends = ReadExtensions {
+                prefix_singleton: flip,
+                suffix_singleton: !flip,
+                extended: true,
+            };
+            let (stats, _) =
+                extend_transcript_terminals_paired(&mut inference, &cfg, &[ends]).unwrap();
+            assert_eq!(stats.bases, if accepted { 37 } else { 0 });
+            assert_eq!(stats.displaced.len(), usize::from(accepted));
+            assert_eq!(
+                inference.transcripts[0].sequence,
+                orient(if accepted { &seq[..277] } else { &old })
+            );
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
