@@ -304,6 +304,20 @@ the full minimum overlap before the changed position. The whole proposal
 must match the other parent exactly. Only one end of a join may use a
 correction. The original parent sequences and paths are retained.
 
+The one-base inset can also repair an end added by read extension, even
+without a second transcript to join. This requires short paired reads
+only, competitive pruning, a positive discovery pair threshold, read
+support and at least four supporting pairs on the path. The original
+terminal base must have just one read vote at the natural end of the
+extension, and just one inset vote ending there. At least two other pairs
+must agree on a different base and the next k bases. Their usable spans
+must differ, with no conflicting votes through those k bases. Stricter
+configured support and dominance thresholds apply. Direct paired evidence
+for extension on either end or repairs qualifying on both ends vetoes
+replacement. The repair adds k bases to the paired extension count.
+Identical copies of the displaced sequence, including reverse complements,
+are excluded during overlap deduplication.
+
 If only the last base disagrees, the exact suffix before that base can
 also nominate a join. Each end must have just one such partner and no
 competing exact match, paired correction or unresolved repetitive bucket.

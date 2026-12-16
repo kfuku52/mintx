@@ -417,7 +417,12 @@ fn no_eligible_targets_still_preserve_first_scan_errors_and_zero_iterations_skip
 
 #[test]
 fn downstream_paired_overextension_preserves_same_parent_fields_and_counters() -> Result<()> {
-    with_config(|config, source| {
+    with_config(|mut config, source| {
+        config.paired_terminal_extension_rounds = 1;
+        config.terminal_extension_min_support = 1;
+        config.terminal_extension_dominance = 1.0;
+        config.terminal_extension_max_bases = 100;
+        config.paired_terminal_extension_min_mate_kmers = 1;
         let mut good = transcript(&source[80..140], 0);
         good.pair_support = 20;
         let mut dead = good.clone();
@@ -433,8 +438,8 @@ fn downstream_paired_overextension_preserves_same_parent_fields_and_counters() -
         merge_low_k_transcripts(&mut a, oracle.transcripts, &config);
         merge_low_k_transcripts(&mut b, shadow.transcripts, &config);
         let expected_parent = metadata(&a.transcripts[0]);
-        let (sa, alt_a) = extend_transcript_terminals_paired(&mut a, &config, 1, 1, 1.0, 100, 1)?;
-        let (sb, alt_b) = extend_transcript_terminals_paired(&mut b, &config, 1, 1, 1.0, 100, 1)?;
+        let (sa, alt_a) = extend_transcript_terminals_paired(&mut a, &config, &[])?;
+        let (sb, alt_b) = extend_transcript_terminals_paired(&mut b, &config, &[])?;
         assert!(alt_a.is_empty() && alt_b.is_empty());
         assert_eq!(sa.preserved_parents, 1);
         assert_eq!(format!("{sa:?}"), format!("{sb:?}"));
@@ -531,7 +536,7 @@ fn extend_selected_transcript_terminals(
     min_support: u32,
     min_dominance: f64,
     max_extension: usize,
-) -> Result<TerminalExtensionStats> {
+) -> Result<TerminalExtensionResult> {
     extend_transcript_terminals_selected(
         inference,
         config,

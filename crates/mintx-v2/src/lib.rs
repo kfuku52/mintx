@@ -1467,18 +1467,11 @@ pub fn run_with_threshold_diagnostics(
     let terminal_extension_ms = terminal_extension_started.elapsed().as_millis();
     let paired_terminal_started = Instant::now();
     let (paired_extension_stats, alternatives) = if config.paired_terminal_extension_rounds > 0 {
-        extend_transcript_terminals_paired(
-            &mut inference,
-            &config,
-            config.paired_terminal_extension_rounds,
-            config.terminal_extension_min_support,
-            config.terminal_extension_dominance,
-            config.terminal_extension_max_bases,
-            config.paired_terminal_extension_min_mate_kmers,
-        )?
+        extend_transcript_terminals_paired(&mut inference, &config, &extension_stats.read_ends)?
     } else {
-        (TerminalExtensionStats::default(), Vec::new())
+        (TerminalExtensionResult::default(), Vec::new())
     };
+    drop(extension_stats.read_ends);
     let paired_terminal_extension_ms = paired_terminal_started.elapsed().as_millis();
     let deferred_merge_stats = merge_low_k_transcripts(&mut inference, deferred_rescue, &config);
     let multi_k_merge_stats = boundary_merge_stats.combined(deferred_merge_stats);
@@ -1491,10 +1484,12 @@ pub fn run_with_threshold_diagnostics(
             config.overlap_stitch_max_overlap,
             config.overlap_stitch_min_novel,
             &alternatives,
+            &paired_extension_stats.displaced,
         )?
     } else {
         OverlapStitchStats::default()
     };
+    drop(paired_extension_stats.displaced);
     let overlap_stitch_ms = overlap_stitch_started.elapsed().as_millis();
     let adaptive_high_kmers = adaptive_high_build
         .as_ref()
@@ -1745,8 +1740,17 @@ pub fn run_with_threshold_diagnostics(
     Ok(stats)
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct TerminalExtensionStats {
+#[derive(Default, Debug, Clone, Copy)]
+struct ReadExtensions {
+    extended: bool,
+    prefix_singleton: bool,
+    suffix_singleton: bool,
+}
+
+#[derive(Debug, Default)]
+struct TerminalExtensionResult {
+    read_ends: Vec<ReadExtensions>,
+    displaced: Vec<Vec<u8>>,
     records: usize,
     bases: usize,
     preserved_parents: usize,
@@ -2470,6 +2474,7 @@ fn stitch_reciprocal_overlaps(
     max_overlap: usize,
     min_novel: usize,
     alternatives: &[StitchAlternative],
+    displaced: &[Vec<u8>],
 ) -> Result<OverlapStitchStats> {
     // Canonical copies of one sequence must not compete with each other.
     // Reuse the reverse complement for overlap lookup and keep the original
@@ -2483,6 +2488,11 @@ fn stitch_reciprocal_overlaps(
         }
     }
     let mut seen = HashSet::with_capacity(parents.len());
+    // A rescue path can contain a second copy of the old boundary.
+    // Reserve those sequences so a repair does not turn one transcript
+    // into two or manufacture an extra overlap competitor.
+    seen.extend(displaced.iter().map(Vec::as_slice));
+    let blocked = seen.len();
     let mut duplicates = vec![false; inference.transcripts.len()];
     let mut originals = Vec::with_capacity(parents.len());
     let mut sequences = Vec::with_capacity(2 * parents.len());
@@ -2498,7 +2508,7 @@ fn stitch_reciprocal_overlaps(
             sequences.push(rc.as_slice());
         }
     }
-    let canonical_duplicates = parents.len() - seen.len();
+    let canonical_duplicates = parents.len() - (seen.len() - blocked);
     let ordinary_parents = originals.len();
     let mut alternate_ends = Vec::with_capacity(alternatives.len());
     for alt in alternatives {
@@ -3128,6 +3138,8 @@ fn hash_terminal_bits(bits: u128) -> usize {
 
 #[derive(Debug, Default, Clone)]
 struct EndConsensus {
+    prefix_stops: u8,
+    suffix_stops: u8,
     prefix: Vec<[u32; 4]>,
     suffix: Vec<[u32; 4]>,
 }
@@ -3139,7 +3151,7 @@ fn extend_transcript_terminals(
     min_support: u32,
     min_dominance: f64,
     max_extension: usize,
-) -> Result<TerminalExtensionStats> {
+) -> Result<TerminalExtensionResult> {
     extend_transcript_terminals_selected(
         inference,
         config,
@@ -3159,9 +3171,14 @@ fn extend_transcript_terminals_selected(
     min_dominance: f64,
     max_extension: usize,
     selected: Option<&[bool]>,
-) -> Result<TerminalExtensionStats> {
-    let mut stats = TerminalExtensionStats::default();
-    let mut extended = HashSet::new();
+) -> Result<TerminalExtensionResult> {
+    let mut stats = TerminalExtensionResult::default();
+    if iterations == 0 {
+        return Ok(stats);
+    }
+    stats
+        .read_ends
+        .resize(inference.transcripts.len(), ReadExtensions::default());
     for _ in 0..iterations {
         let end_index = TerminalEndIndex::build_selected(inference, config.k, selected);
         let mut consensus = vec![EndConsensus::default(); inference.transcripts.len()];
@@ -3195,27 +3212,136 @@ fn extend_transcript_terminals_selected(
             transcript.sequence = sequence;
             transcript.confidence = (transcript.confidence + 0.02).min(1.0);
             stats.bases += added;
-            extended.insert(index);
+            let ends = &mut stats.read_ends[index];
+            if !ends.extended {
+                stats.records += 1;
+                ends.extended = true;
+            }
+            let single = |counts: &[[u32; 4]], added: usize| {
+                // A truncated extension or a stopped consensus is not a
+                // singleton at the outermost observed position.
+                counts.len() == added
+                    && added < max_extension
+                    && counts[added - 1]
+                        .iter()
+                        .copied()
+                        .map(u64::from)
+                        .sum::<u64>()
+                        == 1
+            };
+            if !prefix.is_empty() {
+                ends.prefix_singleton = single(&evidence.prefix, prefix.len());
+            }
+            if !suffix.is_empty() {
+                ends.suffix_singleton = single(&evidence.suffix, suffix.len());
+            }
             changed = true;
         }
         if !changed {
             break;
         }
     }
-    stats.records = extended.len();
     Ok(stats)
 }
 
-#[allow(clippy::too_many_arguments)]
+// The original allele must occur only as the very last base of one read.
+// At least two other pairs have to agree from the proposed correction
+// through a full k-mer beyond it. Only the one-base inset is used here.
+fn confirmed_overhang(
+    original: u8,
+    counts: &[[u32; 4]],
+    stops: u8,
+    config: &Config,
+) -> Option<Vec<u8>> {
+    let k = config.k;
+    let old = mintx_kmer::encode_base(original)? as usize;
+    if counts.len() <= k || counts[0][old] != 1 || stops & (1 << old) == 0 {
+        return None;
+    }
+    // Reject identical overhang lengths. The number of contributing pairs
+    // never increases with distance from the anchor.
+    let depth = |row: &[u32; 4]| row.iter().copied().map(u64::from).sum::<u64>();
+    if depth(counts.last()?) >= depth(&counts[k]) {
+        return None;
+    }
+    let mut tail = Vec::with_capacity(k + 1);
+    for (offset, mut row) in counts[..=k].iter().copied().enumerate() {
+        if offset == 0 {
+            row[old] = 0;
+        }
+        let mut alleles = row.iter().enumerate().filter(|(_, n)| **n > 0);
+        let (base, &votes) = alleles.next()?;
+        if alleles.next().is_some()
+            || votes < config.terminal_extension_min_support.max(2)
+            || (offset == 0 && (votes as f64) < config.terminal_extension_dominance)
+        {
+            return None;
+        }
+        tail.push(mintx_kmer::decode_base(base as u8));
+    }
+    Some(tail)
+}
+
+fn repair_singleton_end(
+    transcript: &Transcript,
+    ends: ReadExtensions,
+    direct: &EndConsensus,
+    inset: &EndConsensus,
+    config: &Config,
+) -> Option<Vec<u8>> {
+    // Inset nomination already requires a primary path without unsupported
+    // or non-dominant transitions. Never rewrite graph sequence or override
+    // an ordinary paired extension.
+    if !direct.prefix.is_empty()
+        || !direct.suffix.is_empty()
+        || transcript.read_support == 0
+        || transcript.pair_support < 4
+        || transcript.long_support != 0
+    {
+        return None;
+    }
+    let seq = &transcript.sequence;
+    let prefix = ends
+        .prefix_singleton
+        .then(|| confirmed_overhang(seq[0], &inset.prefix, inset.prefix_stops, config))
+        .flatten();
+    let suffix = ends
+        .suffix_singleton
+        .then(|| {
+            confirmed_overhang(
+                seq[seq.len() - 1],
+                &inset.suffix,
+                inset.suffix_stops,
+                config,
+            )
+        })
+        .flatten();
+    match (prefix, suffix) {
+        (Some(mut tail), None) => {
+            tail.reverse();
+            tail.extend_from_slice(&seq[1..]);
+            Some(tail)
+        }
+        (None, Some(tail)) => {
+            let mut sequence = Vec::with_capacity(seq.len() + config.k);
+            sequence.extend_from_slice(&seq[..seq.len() - 1]);
+            sequence.extend_from_slice(&tail);
+            Some(sequence)
+        }
+        _ => None,
+    }
+}
+
 fn extend_transcript_terminals_paired(
     inference: &mut InferenceResult,
     config: &Config,
-    rounds: usize,
-    min_support: u32,
-    min_dominance: f64,
-    max_extension: usize,
-    min_mate_kmers: usize,
-) -> Result<(TerminalExtensionStats, Vec<StitchAlternative>)> {
+    read_ends: &[ReadExtensions],
+) -> Result<(TerminalExtensionResult, Vec<StitchAlternative>)> {
+    let rounds = config.paired_terminal_extension_rounds;
+    let min_support = config.terminal_extension_min_support;
+    let min_dominance = config.terminal_extension_dominance;
+    let max_extension = config.terminal_extension_max_bases;
+    let min_mate_kmers = config.paired_terminal_extension_min_mate_kmers;
     let right_path = config
         .right
         .as_ref()
@@ -3223,6 +3349,7 @@ fn extend_transcript_terminals_paired(
     // Retain each original sequence until all rounds finish so an excessive
     // read-through can be reverted without emitting a redundant parent/child
     // ladder.
+    let mut repairs = Vec::new();
     let mut parent_hypotheses = vec![None; inference.transcripts.len()];
     let mut alternatives = Vec::new();
     for round in 0..rounds {
@@ -3244,6 +3371,27 @@ fn extend_transcript_terminals_paired(
             &mut consensus,
         )?;
         if !end_index.inset.is_empty() {
+            if !read_ends.is_empty()
+                && config.long_reads.is_empty()
+                && config.fragment_competitive_prune
+                && config.discovery_min_pair_support > 0
+            {
+                for (inset, votes) in end_index.inset.iter().zip(&consensus[original_count..]) {
+                    if inset.bases != 1 {
+                        continue;
+                    }
+                    let id = inset.parent;
+                    if let Some(sequence) = repair_singleton_end(
+                        &inference.transcripts[id],
+                        read_ends[id],
+                        &consensus[id],
+                        votes,
+                        config,
+                    ) {
+                        repairs.push((id, sequence));
+                    }
+                }
+            }
             alternatives = paired_stitch_alternatives(
                 inference,
                 end_index.inset,
@@ -3283,15 +3431,24 @@ fn extend_transcript_terminals_paired(
             break;
         }
     }
-    Ok((
-        retain_bounded_paired_extensions(
-            inference,
-            parent_hypotheses,
-            max_extension,
-            PAIRED_TERMINAL_MAX_RELATIVE_EXTENSION,
-        ),
-        alternatives,
-    ))
+    let mut stats = retain_bounded_paired_extensions(
+        inference,
+        parent_hypotheses,
+        max_extension,
+        PAIRED_TERMINAL_MAX_RELATIVE_EXTENSION,
+    );
+    // A repair has no direct paired extension on either side. The
+    // sequence therefore stays fixed through the ordinary rounds. Inset
+    // nomination requires at least 4k original bases and a budget > k.
+    for (id, sequence) in repairs {
+        let parent = &mut inference.transcripts[id];
+        let old = std::mem::replace(&mut parent.sequence, sequence);
+        let reverse = reverse_complement_sequence(&old);
+        stats.displaced.push(old.min(reverse));
+        stats.records += 1;
+        stats.bases += config.k;
+    }
+    Ok((stats, alternatives))
 }
 
 fn retain_bounded_paired_extensions(
@@ -3299,8 +3456,8 @@ fn retain_bounded_paired_extensions(
     parents: Vec<Option<mintx_infer::Transcript>>,
     max_added_bases: usize,
     max_added_fraction: f64,
-) -> TerminalExtensionStats {
-    let mut stats = TerminalExtensionStats::default();
+) -> TerminalExtensionResult {
+    let mut stats = TerminalExtensionResult::default();
     for (transcript, parent) in inference.transcripts.iter_mut().zip(parents) {
         let Some(parent) = parent else {
             continue;
@@ -3389,6 +3546,15 @@ fn fold_terminal_observation(
     (transcript, side, overhang): TerminalObservation,
     consensus: &mut [EndConsensus],
 ) {
+    if let [base] = overhang.as_slice() {
+        if let Some(code) = mintx_kmer::encode_base(*base) {
+            let vote = &mut consensus[transcript];
+            match side {
+                EndSide::Prefix => vote.prefix_stops |= 1 << code,
+                EndSide::Suffix => vote.suffix_stops |= 1 << code,
+            }
+        }
+    }
     match side {
         EndSide::Prefix => add_consensus_bases(
             &mut consensus[transcript].prefix,
@@ -9341,7 +9507,7 @@ mod tests {
                     ..Default::default()
                 };
                 let stats =
-                    stitch_reciprocal_overlaps(&mut result, &config, 10, 21, 8, &[]).unwrap();
+                    stitch_reciprocal_overlaps(&mut result, &config, 10, 21, 8, &[], &[]).unwrap();
                 assert_eq!(stats.accepted, usize::from(distinct));
                 assert_eq!(result.transcripts[0].sequence, canonical(&a.sequence));
                 assert_eq!(result.transcripts[1].sequence, canonical(&b.sequence));
@@ -9353,11 +9519,8 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
-    fn paired_alternative_requires_consensus_and_keeps_both_parents() {
-        let root = std::env::temp_dir().join(format!("mintx-paired-inset-{}", std::process::id()));
-        fs::create_dir_all(&root).unwrap();
-        let mut config = low_k_thread_test_config(&root);
+    fn paired_inset_config(root: &Path) -> Config {
+        let mut config = low_k_thread_test_config(root);
         config.right = Some(root.join("mate.fq"));
         config.k = 5;
         config.revcomp_left = false;
@@ -9370,6 +9533,123 @@ mod tests {
         config.terminal_extension_dominance = 1.0;
         config.discovery_min_pair_support = 2;
         config.max_pair_fragment_bases = 30;
+        config.paired_terminal_extension_rounds = 1;
+        config.paired_terminal_extension_min_mate_kmers = 2;
+        config
+    }
+
+    #[test]
+    fn singleton_repair_requires_a_stop_and_concordant_spanning_pairs() {
+        let mut config = paired_inset_config(&std::env::temp_dir());
+        let check = |tails: &[&[u8]], config: &Config| {
+            let mut votes = [EndConsensus::default()];
+            for tail in tails {
+                fold_terminal_observation((0, EndSide::Suffix, tail.to_vec()), &mut votes);
+            }
+            confirmed_overhang(b'C', &votes[0].suffix, votes[0].suffix_stops, config)
+        };
+        let valid: &[&[u8]] = &[b"C", b"ATTGCA", b"ATTGCAT"];
+        assert_eq!(check(valid, &config).unwrap(), b"ATTGCA");
+        for invalid in [
+            &[b"ATTGCA".as_slice(), b"ATTGCAT"][..],
+            &[b"C", b"ATTGCA"],
+            &[b"CT", b"ATTGCA", b"ATTGCAT"],
+            &[b"C", b"C", b"ATTGCA", b"ATTGCAT"],
+            &[b"C", b"ATTGCA", b"ATTGCA"],
+            &[b"C", b"ATTGC", b"ATTGCAT"],
+            &[b"C", b"ATTGCA", b"ATTGCAT", b"G"],
+            &[b"C", b"ATTGCA", b"ATTGCAT", b"ATTGCT"],
+        ] {
+            assert!(check(invalid, &config).is_none(), "{invalid:?}");
+        }
+        config.terminal_extension_dominance = 2.1;
+        assert!(check(valid, &config).is_none());
+        config.terminal_extension_dominance = 1.0;
+        config.terminal_extension_min_support = 3;
+        assert!(check(valid, &config).is_none());
+    }
+
+    #[test]
+    fn singleton_repair_tracks_read_ends_and_suppresses_old_rescue_copies() {
+        let root = std::env::temp_dir().join(format!("mintx-repair-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut config = paired_inset_config(&root);
+        config.fragment_competitive_prune = true;
+        config.paired_terminal_extension_rounds = 2;
+        let mut left = String::new();
+        let mut right = String::new();
+        for (i, strand) in [b"GCACTTGGATC".as_slice(), b"TGGATATTGCA", b"TGGATATTGCAT"]
+            .into_iter()
+            .enumerate()
+        {
+            let read = String::from_utf8(reverse_complement_sequence(strand)).unwrap();
+            left.push_str(&format!("@r{i}/1\n{read}\n+\n{}\n", "I".repeat(read.len())));
+            right.push_str(&format!("@r{i}/2\nGCACTTGGAT\n+\nIIIIIIIIII\n"));
+        }
+        fs::write(&config.left, left).unwrap();
+        fs::write(config.right.as_ref().unwrap(), right).unwrap();
+        for (threads, flip) in [(1, false), (4, true)] {
+            config.threads = threads;
+            let orient = |seq: &[u8]| {
+                if flip {
+                    reverse_complement_sequence(seq)
+                } else {
+                    seq.to_vec()
+                }
+            };
+            let mut parent = paired_stitch_parent();
+            parent.pair_support = 4;
+            parent.read_support = 1;
+            let old = parent.sequence.clone();
+            let expected = b"AACCGTTAGGCACTTGGATATTGCA";
+            parent.sequence = orient(b"AACCGTTAGGCACT");
+            let mut result = InferenceResult {
+                transcripts: vec![parent],
+                ..Default::default()
+            };
+            let reads = extend_transcript_terminals(&mut result, &config, 1, 1, 1.0, 20).unwrap();
+            assert_eq!(result.transcripts[0].sequence, orient(&old));
+            assert_eq!(reads.read_ends[0].prefix_singleton, flip);
+            assert_eq!(reads.read_ends[0].suffix_singleton, !flip);
+            // The identical boundary in graph sequence must survive untouched.
+            let (unchanged, _) = extend_transcript_terminals_paired(
+                &mut result,
+                &config,
+                &[ReadExtensions::default()],
+            )
+            .unwrap();
+            assert_eq!(unchanged.records, 0);
+            assert_eq!(result.transcripts[0].sequence, orient(&old));
+            let mut duplicate = result.transcripts[0].clone();
+            duplicate.sequence = reverse_complement_sequence(&old);
+            let (paired, alternatives) =
+                extend_transcript_terminals_paired(&mut result, &config, &reads.read_ends).unwrap();
+            assert_eq!((paired.records, paired.bases), (1, 5));
+            assert_eq!(paired.displaced, vec![old]);
+            assert_eq!(result.transcripts[0].sequence, orient(expected));
+            result.transcripts.push(duplicate);
+            let stitch = stitch_reciprocal_overlaps(
+                &mut result,
+                &config,
+                10,
+                21,
+                8,
+                &alternatives,
+                &paired.displaced,
+            )
+            .unwrap();
+            assert_eq!(stitch.canonical_duplicates, 1);
+            assert_eq!(result.transcripts.len(), 1);
+            assert_eq!(result.transcripts[0].sequence, expected);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn paired_alternative_requires_consensus_and_keeps_both_parents() {
+        let root = std::env::temp_dir().join(format!("mintx-paired-inset-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let config = paired_inset_config(&root);
         let parent = paired_stitch_parent();
         let mut partner = parent.clone();
         partner.sequence = b"GCACTTGGATATTGCACCCATACGTG".to_vec();
@@ -9401,8 +9681,7 @@ mod tests {
                     ..Default::default()
                 };
                 let (_, alts) =
-                    extend_transcript_terminals_paired(&mut inference, &config, 1, 1, 1.0, 20, 2)
-                        .unwrap();
+                    extend_transcript_terminals_paired(&mut inference, &config, &[]).unwrap();
                 assert_eq!(inference.transcripts[0].sequence, tx.sequence);
                 assert_eq!(
                     alts.len(),
@@ -9411,7 +9690,8 @@ mod tests {
                 );
                 inference.transcripts.push(partner.clone());
                 let stats =
-                    stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &alts).unwrap();
+                    stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &alts, &[])
+                        .unwrap();
                 assert_eq!(stats.accepted, usize::from(ok));
                 assert_eq!(
                     inference.transcripts[0].sequence,
@@ -9485,7 +9765,8 @@ mod tests {
             partner.sequence = dna[8..].to_vec();
             inference.transcripts.push(partner);
             let stats =
-                stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &proposals).unwrap();
+                stitch_reciprocal_overlaps(&mut inference, &config, 10, 21, 8, &proposals, &[])
+                    .unwrap();
             assert_eq!(stats.accepted, 1);
             assert_eq!(
                 inference.transcripts[0].sequence,
@@ -9870,7 +10151,8 @@ mod tests {
             transcripts: vec![left, duplicate, right],
             ..InferenceResult::default()
         };
-        let stats = stitch_reciprocal_overlaps(&mut inference, &config, 6, 30, 6, &[]).unwrap();
+        let stats =
+            stitch_reciprocal_overlaps(&mut inference, &config, 6, 30, 6, &[], &[]).unwrap();
         assert_eq!(stats.canonical_duplicates, 1);
         assert_eq!(inference.transcripts.len(), 3);
         assert_eq!(stats.candidates, 1);
