@@ -108,6 +108,15 @@ paths are still explored. The original cycle, length and ambiguity checks
 remain in force. See the
 [read placement and pair bridge measurements](read_placement_2026-12-17.md).
 
+Inference canonicalizes and merges candidate paths in place. Sequences
+below the minimum length contribute to the exact distinct-sequence count
+without retaining their transcript metadata. The EM fit stores compatible
+transcript indices in a single vector, with one end offset and weight per
+nonempty evidence class. It traverses the same classes and members in the
+same order on every iteration, reusing two abundance buffers. The
+[inference memory measurements](inference_memory_2026-12-17.md) distinguish
+live heap allocations from the peak resident size of the whole process.
+
 The balanced command-line profile uses 256 exact hash buckets for regular
 inputs totaling at least 64 MiB when the Unix soft open-file limit is at least
 576. Smaller inputs, unknown sizes and lower limits use 64. The report records
