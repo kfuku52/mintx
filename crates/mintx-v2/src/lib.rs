@@ -2153,32 +2153,43 @@ fn merge_low_k_transcripts(
     config: &Config,
 ) -> LowKRescueMergeStats {
     let mut stats = LowKRescueMergeStats::default();
+    if transcripts.is_empty() {
+        return stats;
+    }
+    // The primary and rescue arrays own every sequence until selection
+    // finishes. Borrow their bytes and remember only which records to move.
+    let mut keep = Vec::with_capacity(transcripts.len());
     let mut seen = primary
         .transcripts
         .iter()
-        .map(|transcript| transcript.sequence.clone())
+        .map(|transcript| transcript.sequence.as_slice())
         .collect::<HashSet<_>>();
-    for mut transcript in transcripts {
-        if !primary_candidate_passes(&transcript, config)
+    for transcript in &transcripts {
+        if !primary_candidate_passes(transcript, config)
             || transcript.unsupported_ambiguous_transitions != 0
             || !((config.multi_k_rescue_min_read_support > 0
                 && transcript.read_support >= config.multi_k_rescue_min_read_support)
                 || (config.multi_k_rescue_min_pair_support > 0
                     && transcript.pair_support >= config.multi_k_rescue_min_pair_support))
         {
+            keep.push(false);
             continue;
         }
         stats.candidates += 1;
-        if !seen.insert(transcript.sequence.clone()) {
-            stats.exact_duplicates += 1;
+        keep.push(seen.insert(transcript.sequence.as_slice()));
+    }
+    drop(seen);
+    for (mut transcript, accept) in transcripts.into_iter().zip(keep) {
+        if !accept {
             continue;
         }
         // Unitig identifiers belong to the already-released low-k graph and
         // must never be interpreted against the primary graph/GFA.
-        transcript.path.clear();
+        transcript.path = Vec::new();
         primary.transcripts.push(transcript);
         stats.accepted += 1;
     }
+    stats.exact_duplicates = stats.candidates - stats.accepted;
     stats
 }
 
@@ -3714,7 +3725,16 @@ fn mate_maps_near_terminal(
         }
         let offset = index * (window_count - 1) / (samples - 1).max(1);
         let marker = &mate[offset..offset + k];
-        let near_terminal = terminal.windows(k).any(|window| window == marker);
+        // A fixed-width prefix lets the compiler reject most windows with
+        // one word comparison. Matching prefixes still need an exact tail.
+        let near_terminal = if k >= 8 {
+            let (prefix, tail) = marker.split_at(8);
+            terminal
+                .windows(k)
+                .any(|window| &window[..8] == prefix && &window[8..] == tail)
+        } else {
+            terminal.windows(k).any(|window| window == marker)
+        };
         if near_terminal {
             matched += 1;
             if matched >= min_matches {
@@ -10001,6 +10021,35 @@ mod tests {
         assert_eq!(stats.exact_duplicates, 1);
         assert_eq!(primary.transcripts.len(), 2);
         assert!(primary.transcripts[1].path.is_empty());
+
+        // An ineligible first copy cannot block a later eligible one.
+        // Within the batch, keep the first passing record and its support.
+        let second = vec![
+            transcript(b'T', 10, 0, 1),
+            transcript(b'T', 11, 0, 0),
+            transcript(b'C', 12, 0, 0),
+            transcript(b'G', 13, 0, 0),
+            transcript(b'T', 14, 0, 0),
+        ];
+        let stats = merge_low_k_transcripts(&mut primary, second, &config);
+        assert_eq!(stats.candidates, 4);
+        assert_eq!(stats.exact_duplicates, 2);
+        assert_eq!(stats.accepted, 2);
+        let empty = merge_low_k_transcripts(&mut primary, Vec::new(), &config);
+        assert_eq!(
+            (empty.candidates, empty.exact_duplicates, empty.accepted),
+            (0, 0, 0)
+        );
+        assert_eq!(
+            primary
+                .transcripts
+                .iter()
+                .map(|t| (t.sequence[0], t.read_support))
+                .collect::<Vec<_>>(),
+            [(b'A', 20), (b'C', 8), (b'T', 11), (b'G', 13)]
+        );
+        assert!(!primary.transcripts[0].path.is_empty());
+        assert!(primary.transcripts[1..].iter().all(|t| t.path.is_empty()));
     }
 
     #[test]
@@ -10132,8 +10181,13 @@ mod tests {
                 if repetitive {
                     transcript.fill(b'A');
                 }
-                for k in [1, 3, 7, 27, 63] {
+                for k in [1, 3, 7, 8, 9, 27, 63] {
                     let mut mates = vec![Vec::new(), vec![b'N'; 101], vec![b'A'; 101]];
+                    if k > 8 {
+                        let mut same_prefix = vec![b'A'; k];
+                        same_prefix[8] = b'C';
+                        mates.push(same_prefix);
+                    }
                     if len >= k {
                         for pos in [0, 1.min(len - k), (len - k) / 2, len - k] {
                             mates.push(transcript[pos..(pos + 101).min(len)].to_vec());
