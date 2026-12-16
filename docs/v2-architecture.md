@@ -359,6 +359,12 @@ The [December 2026 comparison](terminal_2026-12-16.md) records recovery,
 split alignments, lost junctions and repeated timings. On the 1M input,
 expressed bidirectional-90 recovery rose from 465 to 470. On the 3M input
 it stayed at 1,494 after preserving alternative paths with shared ends.
+The [read-end repair evaluation](terminal_repair_2026-12-17.md) raised
+these counts to 472 and 1,498 with unchanged split candidate sets.
+The same comparison covers the end index. A byte at each initial hash
+slot marks the high three hash bits seen there before linear probing.
+An absent bit rules out the key. A present bit still requires an exact
+lookup. Adjacent offsets delimit the hits for each key.
 
 In the original 1M boundary experiment, 393 unique stitched
 sequences were proposed, 392 were novel relative to the canonical output, and
