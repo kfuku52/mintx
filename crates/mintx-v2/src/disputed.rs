@@ -17,10 +17,34 @@ struct Site<'a> {
     reverse: Vec<u8>,
 }
 
+// Only short repairs may use a first-cycle control. Keep the parent
+// slices out of the marker table, which mostly contains flank anchors.
+struct RepairChecks<'a> {
+    seqs: &'a [&'a [u8]],
+    candidates: &'a [(usize, usize, usize)],
+    first_site: usize,
+    noisy_mate: usize,
+}
+
+impl RepairChecks<'_> {
+    fn full_read(&self, site: usize, seq: &[u8], p: usize, k: usize) -> bool {
+        let (_, j, n) = self.candidates[site - self.first_site];
+        // The read begins in the overlap and extends at least 2k bases
+        // into the continuation, including the proposed replacement.
+        p + k <= n && seq.len() - p >= 3 * k && self.seqs[j][n - (p + k)..].starts_with(seq)
+    }
+
+    fn matches_stop(&self, site: usize, seq: &[u8]) -> bool {
+        let (i, _, _) = self.candidates[site - self.first_site];
+        // The reverse complement of the source starts at the old base.
+        self.seqs[i ^ 1].starts_with(seq)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Vote {
-    Spans(usize, bool, usize),
-    Opposes,
+    Spans(usize, bool, usize, bool),
+    Opposes(bool),
     Partial,
     Ambiguous,
 }
@@ -30,13 +54,16 @@ struct Evidence {
     agreeing: u64,
     spanning: u64,
     opposing: u64,
+    noisy_stop: bool,
+    full_read: bool,
     starts: Vec<(usize, bool, usize)>,
 }
 
 impl Evidence {
     fn add(&mut self, vote: Vote) {
         match vote {
-            Vote::Spans(mate, reverse, pos) => {
+            Vote::Spans(mate, reverse, pos, full) => {
+                self.full_read |= full;
                 self.agreeing += 1;
                 self.spanning += 1;
                 let start = (mate, reverse, pos);
@@ -45,9 +72,23 @@ impl Evidence {
                 }
             }
             Vote::Partial => self.agreeing += 1,
-            Vote::Opposes => self.opposing += 1,
+            Vote::Opposes(noisy) => {
+                self.opposing += 1;
+                self.noisy_stop |= noisy;
+            }
             Vote::Ambiguous => {}
         }
+    }
+
+    // Only short repairs with independent links on both novel flanks
+    // may use this exception. Keep stricter caller settings intact.
+    fn accepts_repair(&self, config: &Config) -> bool {
+        self.accepts(config)
+            || (config.terminal_extension_min_support == 1
+                && config.terminal_extension_dominance <= 1.0
+                && self.opposing == 1
+                && self.noisy_stop
+                && self.full_read)
     }
 
     fn accepts(&self, config: &Config) -> bool {
@@ -174,7 +215,12 @@ impl<'a> Index<'a> {
         }
     }
 
-    fn observe(&self, pair: [&[u8]; 2], min_hits: usize) -> Vec<Observation> {
+    fn observe(
+        &self,
+        pair: [&[u8]; 2],
+        min_hits: usize,
+        checks: Option<&RepairChecks>,
+    ) -> Vec<Observation> {
         let mut placement = paired_bridge::Pair::default();
         let mut repair = paired_bridge::Pair::default();
         let mut votes = Vec::new();
@@ -209,12 +255,25 @@ impl<'a> Index<'a> {
                     let Some(&b) = rest.first() else { return };
                     (b, site.tail[0], rest.starts_with(site.tail))
                 };
+                let check = checks.filter(|r| site.index >= r.first_site);
                 let vote = if span {
-                    Vote::Spans(mate, reverse, p)
+                    let full = !reverse
+                        && check.is_some_and(|r| {
+                            mate != r.noisy_mate && r.full_read(site.index, seq, p, self.k)
+                        });
+                    Vote::Spans(mate, reverse, p, full)
                 } else if base == expected {
                     Vote::Partial
                 } else if mintx_kmer::encode_base(base).is_some() {
-                    Vote::Opposes
+                    // p == 1 places the disagreement at cycle one.
+                    Vote::Opposes(
+                        reverse
+                            && p == 1
+                            && seq.len() >= 2 * self.k
+                            && check.is_some_and(|r| {
+                                mate == r.noisy_mate && r.matches_stop(site.index, seq)
+                            }),
+                    )
                 } else {
                     return;
                 };
@@ -223,7 +282,11 @@ impl<'a> Index<'a> {
                     _ => None,
                 }) {
                     if *existing != vote {
-                        *existing = Vote::Ambiguous;
+                        *existing = match (*existing, vote) {
+                            // Conflicting placements are never a unique stop.
+                            (Vote::Opposes(_), Vote::Opposes(_)) => Vote::Opposes(false),
+                            _ => Vote::Ambiguous,
+                        };
                     }
                 } else {
                     votes.push(Observation::Base(site.index, vote));
@@ -232,6 +295,15 @@ impl<'a> Index<'a> {
         }
         if placement.is_empty() {
             if let Some((id, reach)) = repair.placement(min_hits) {
+                // A repeat could make a full read appear on a flank as
+                // well. Never reuse a supporting pair for the exception.
+                for v in &mut votes {
+                    if let Observation::Base(_, Vote::Spans(_, _, _, full) | Vote::Opposes(full)) =
+                        v
+                    {
+                        *full = false;
+                    }
+                }
                 votes.push(Observation::Repair(id, reach));
             }
         } else if let Some((id, reach)) = placement.placement(min_hits) {
@@ -254,6 +326,7 @@ pub(super) fn supported(
     mut nested: Vec<(usize, usize, usize)>,
     mut bridges: Vec<(usize, usize, usize)>,
     repairs: Vec<(usize, usize, usize)>,
+    noisy_mate: Option<usize>,
     config: &Config,
 ) -> Result<Supported> {
     let Some(right) = &config.right else {
@@ -277,7 +350,14 @@ pub(super) fn supported(
         index.add(id, seqs[j], n);
     }
     index.add_bridges(seqs, &bridges, config);
-    index.add_repairs(seqs, &repairs, joins.len() + nested.len(), config);
+    let first_site = joins.len() + nested.len();
+    index.add_repairs(seqs, &repairs, first_site, config);
+    let checks = noisy_mate.map(|noisy_mate| RepairChecks {
+        seqs,
+        candidates: &repairs,
+        first_site,
+        noisy_mate,
+    });
     if !nested.is_empty() {
         // Resolve repeated markers within the new sites first. They cannot
         // displace an existing vote, flank placement or ambiguous marker.
@@ -307,7 +387,13 @@ pub(super) fn supported(
         config.threads,
         |sink| read_paired_terminal_records(&config.left, right, |a, b| sink((a.seq, b.seq))),
         |(a, b): &(Vec<u8>, Vec<u8>)| a.len().saturating_add(b.len()),
-        |(a, b)| index.observe([&a, &b], config.paired_terminal_extension_min_mate_kmers),
+        |(a, b)| {
+            index.observe(
+                [&a, &b],
+                config.paired_terminal_extension_min_mate_kmers,
+                checks.as_ref(),
+            )
+        },
         std::mem::size_of_val,
         |observation| match observation {
             Observation::Base(id, vote) => evidence[id].add(vote),
@@ -328,7 +414,7 @@ pub(super) fn supported(
     bridges.retain(|_| support.next().unwrap().accepts(min));
     let ordinary = joins.len();
     for ((candidate, placement), votes) in repairs.into_iter().zip(repair_support).zip(evidence) {
-        if placement.accepts(min) && votes.accepts(config) {
+        if placement.accepts(min) && votes.accepts_repair(config) {
             joins.push(candidate);
         }
     }
@@ -352,20 +438,20 @@ mod tests {
         index.prepare_filter();
         let reverse = reverse_complement_sequence(target);
         for (reads, expected) in [
-            ([&target[..], &[][..]], Vote::Spans(0, false, 0)),
-            ([&[][..], &reverse[..]], Vote::Spans(1, true, 5)),
+            ([&target[..], &[][..]], Vote::Spans(0, false, 0, false)),
+            ([&[][..], &reverse[..]], Vote::Spans(1, true, 5, false)),
             ([&target[..6], &[][..]], Vote::Partial),
-            ([b"CTAGCA", &[][..]], Vote::Opposes),
+            ([b"CTAGCA", &[][..]], Vote::Opposes(false)),
             ([&target[..], b"CTAGCA"], Vote::Ambiguous),
             ([&target[..], &target[..]], Vote::Ambiguous),
         ] {
-            let hits = index.observe(reads, 2);
+            let hits = index.observe(reads, 2, None);
             assert_eq!(hits.len(), 1);
             assert!(matches!(hits[0],Observation::Base(0,v) if v==expected));
         }
-        assert!(index.observe([b"CTAGCN", b"CTAGC"], 2).is_empty());
+        assert!(index.observe([b"CTAGCN", b"CTAGC"], 2, None).is_empty());
         index.add(1, target, 5);
-        assert!(index.observe([target, b""], 2).is_empty());
+        assert!(index.observe([target, b""], 2, None).is_empty());
     }
 
     #[test]
@@ -375,20 +461,20 @@ mod tests {
         config.terminal_extension_dominance = 1.0;
         let mut evidence = Evidence::default();
         for _ in 0..3 {
-            evidence.add(Vote::Spans(0, false, 0));
+            evidence.add(Vote::Spans(0, false, 0, false));
         }
-        evidence.add(Vote::Spans(0, false, 1));
+        evidence.add(Vote::Spans(0, false, 1, false));
         assert!(!evidence.accepts(&config));
-        evidence.add(Vote::Spans(1, true, 2));
-        evidence.add(Vote::Opposes);
+        evidence.add(Vote::Spans(1, true, 2, false));
+        evidence.add(Vote::Opposes(false));
         assert!(evidence.accepts(&config));
-        evidence.add(Vote::Opposes);
+        evidence.add(Vote::Opposes(false));
         assert!(!evidence.accepts(&config));
         evidence.add(Vote::Partial);
         assert!(evidence.accepts(&config));
         config.terminal_extension_min_support = 6;
         assert!(!evidence.accepts(&config));
-        evidence.add(Vote::Spans(0, false, 0));
+        evidence.add(Vote::Spans(0, false, 0, false));
         assert!(evidence.accepts(&config));
         config.terminal_extension_dominance = 4.0;
         assert!(!evidence.accepts(&config));
@@ -405,15 +491,19 @@ mod tests {
         config.right = Some(Default::default());
         let seqs: &[&[u8]] = &[b"ACGTACGT", b"TTNGATGC", b"ATCCAAGA"];
         let invalid = vec![(0, 0, 4), (0, 1, 4)];
-        assert!(supported(seqs, invalid, vec![], vec![], vec![], &config)
-            .unwrap()
-            .disputed
-            .is_empty());
+        assert!(
+            supported(seqs, invalid, vec![], vec![], vec![], None, &config)
+                .unwrap()
+                .disputed
+                .is_empty()
+        );
         let repeated = vec![(0, 2, 4), (1, 2, 4)];
-        assert!(supported(seqs, repeated, vec![], vec![], vec![], &config)
-            .unwrap()
-            .disputed
-            .is_empty());
-        assert!(supported(seqs, vec![(0, 2, 4)], vec![], vec![], vec![], &config).is_err());
+        assert!(
+            supported(seqs, repeated, vec![], vec![], vec![], None, &config)
+                .unwrap()
+                .disputed
+                .is_empty()
+        );
+        assert!(supported(seqs, vec![(0, 2, 4)], vec![], vec![], vec![], None, &config).is_err());
     }
 }

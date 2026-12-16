@@ -19,7 +19,7 @@ pub(super) fn retain_unique_repairs(
     }
     // Ordinary parents have at least ordinary_min + min_novel bases. Every
     // overlap below ordinary_min still leaves the required novel flanks.
-    let mut markers = HashMap::<&[u8], Vec<(usize, &[u8])>>::new();
+    let mut markers = HashMap::<&[u8], Vec<(usize, usize, &[u8])>>::new();
     for (id, &(i, j, _)) in repairs.iter().enumerate() {
         for target in [i ^ 1, j] {
             let prefix = &seqs[target][..ordinary_min - 1];
@@ -27,7 +27,7 @@ pub(super) fn retain_unique_repairs(
                 markers
                     .entry(&prefix[n - MIN_OVERLAP..n])
                     .or_default()
-                    .push((id, &prefix[..n]));
+                    .push((id, target, &prefix[..n]));
             }
         }
     }
@@ -38,8 +38,18 @@ pub(super) fn retain_unique_repairs(
         }
         let clipped = &seq[..seq.len() - 1];
         if let Some(matches) = markers.get(&clipped[clipped.len() - MIN_OVERLAP..]) {
-            for &(id, prefix) in matches {
-                unique[id] &= !clipped.ends_with(prefix);
+            for &(id, target, prefix) in matches {
+                if !unique[id] || !clipped.ends_with(prefix) {
+                    continue;
+                }
+                // A shorter copy ending at exactly the same base of the
+                // source spells a suffix of the proposed join. Keep checking
+                // the reverse end, other offsets and every distinct flank.
+                let (source, right, n) = repairs[id];
+                unique[id] = target == right
+                    && prefix.len() == n
+                    && seq.len() < seqs[source].len()
+                    && seqs[source].ends_with(seq);
             }
         }
     }

@@ -71,7 +71,8 @@ fn short_overlaps_require_distinct_inward_fragments_and_retain_parents() {
             transcripts: parents.to_vec(),
             ..Default::default()
         };
-        let stats = stitch_reciprocal_overlaps(&mut inf, cfg, &[], &[], enabled).unwrap();
+        let stats =
+            stitch_reciprocal_overlaps(&mut inf, cfg, &[], &Default::default(), enabled).unwrap();
         assert_eq!(stats.accepted, usize::from(expected));
         assert_eq!(inf.transcripts.len(), parents.len() + usize::from(expected));
         for (tx, p) in inf.transcripts.iter().zip(parents) {
@@ -167,7 +168,7 @@ fn nested_repairs_keep_exact_joins_and_need_distinct_read_starts() {
             transcripts: parents.clone(),
             ..Default::default()
         };
-        stitch_reciprocal_overlaps(&mut inf, &cfg, &[], &[], false).unwrap();
+        stitch_reciprocal_overlaps(&mut inf, &cfg, &[], &Default::default(), false).unwrap();
         let has = |s: &[u8]| inf.transcripts.iter().any(|t| t.sequence == canonical(s));
         assert!(has(&seq[100..]));
         assert_eq!(has(&seq), distinct);
@@ -181,7 +182,7 @@ fn nested_repairs_keep_exact_joins_and_need_distinct_read_starts() {
         let a = (0, 1, 220);
         let b = (0, 2, 180);
         let accepted = |old, new| {
-            disputed::supported(seqs, old, new, vec![], vec![], &cfg)
+            disputed::supported(seqs, old, new, vec![], vec![], None, &cfg)
                 .unwrap()
                 .disputed
         };
@@ -212,7 +213,7 @@ fn shared_flank_markers_cannot_vote_for_two_bridges() {
     let alt = [&seq[190..210], &seq[400..590]].concat();
     let seqs = &[&seq[..210], &seq[190..400], &alt[..]];
     let evaluate = |bridges| {
-        disputed::supported(seqs, vec![], vec![], bridges, vec![], &cfg)
+        disputed::supported(seqs, vec![], vec![], bridges, vec![], None, &cfg)
             .unwrap()
             .bridges
     };
@@ -257,7 +258,8 @@ fn disputed_short_bridge_needs_both_base_and_flank_evidence() {
             transcripts: parents.to_vec(),
             ..Default::default()
         };
-        let stats = stitch_reciprocal_overlaps(&mut inf, cfg, &[], &[], enabled).unwrap();
+        let stats =
+            stitch_reciprocal_overlaps(&mut inf, cfg, &[], &Default::default(), enabled).unwrap();
         assert_eq!(
             stats.paired_bridges,
             enabled.then_some(usize::from(expected))
@@ -290,12 +292,107 @@ fn disputed_short_bridge_needs_both_base_and_flank_evidence() {
     cfg.max_pair_fragment_bases = 267;
     check(&cfg, &parents, true, false);
     cfg.max_pair_fragment_bases = 268;
+    // A weaker copy in the same register spells exactly the same
+    // extension. Its complete suffix, including the old base, must match.
+    let mut copy = parent(&left.sequence[10..]);
+    copy.pair_support = 1;
+    parents.push(copy.clone());
+    check(&cfg, &parents, true, true);
+    parents.pop();
+    *copy.sequence.last_mut().unwrap() = b'N';
+    parents.push(copy);
+    check(&cfg, &parents, true, false);
+    parents.pop();
     // A source skipped for low pair support could still claim the
     // same right partner if its own last base were clipped.
     let mut rival = parent(&[&seq[450..639], &left.sequence[190..]].concat());
     rival.pair_support = 1;
     parents.push(rival);
     check(&cfg, &parents, true, false);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn noisy_first_cycle_needs_entire_reads_and_independent_flank_pairs() {
+    let dir = std::env::temp_dir().join(format!("mintx-noisy-repair-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut cfg = low_k_thread_test_config(&dir);
+    cfg.k = 21;
+    cfg.right = Some(dir.join("mate.fq"));
+    cfg.discovery_min_pair_support = 2;
+    cfg.paired_terminal_extension_rounds = 1;
+    cfg.paired_terminal_extension_min_mate_kmers = 2;
+    cfg.terminal_extension_min_support = 1;
+    cfg.terminal_extension_dominance = 1.0;
+    cfg.fragment_competitive_prune = true;
+    cfg.max_pair_fragment_bases = 300;
+
+    let seq = dna();
+    let mut left = seq[..220].to_vec();
+    left[219] = if seq[219] == b'A' { b'C' } else { b'A' };
+    let left_rc = reverse_complement_sequence(&left);
+    let seqs: &[&[u8]] = &[&left, &left_rc, &seq[190..420]];
+    let edge = (0, 2, 29);
+    let accepted = |cfg: &Config, noisy_mate| {
+        let result =
+            disputed::supported(seqs, vec![], vec![], vec![], vec![edge], noisy_mate, cfg).unwrap();
+        assert_eq!(result.disputed.len(), result.repaired);
+        result.disputed == [edge]
+    };
+    let cross = [(65, 330), (61, 334)];
+    let write = |pairs: usize, stops: &[&[u8]], through: &[u8], swap: bool| {
+        write_pair_reads(&cfg, &seq, &cross[..pairs], true);
+        let right = cfg.right.as_ref().unwrap();
+        let mut files = [fs::read(&cfg.left).unwrap(), fs::read(right).unwrap()];
+        let mate = reverse_complement_sequence(&seq[275..355]);
+        for (i, reads) in stops
+            .iter()
+            .map(|stop| [&seq[50..130], *stop])
+            .chain([[through, mate.as_slice()]])
+            .enumerate()
+        {
+            for (side, read) in reads.into_iter().enumerate() {
+                let out = &mut files[side ^ usize::from(swap)];
+                writeln!(out, "@extra{i}").unwrap();
+                out.extend_from_slice(read);
+                writeln!(out, "\n+\n{}", "I".repeat(read.len())).unwrap();
+            }
+        }
+        fs::write(&cfg.left, &files[0]).unwrap();
+        fs::write(right, &files[1]).unwrap();
+    };
+    let stop = &left_rc[..80];
+    let through = &seq[190..270];
+    for swap in [false, true] {
+        write(2, &[stop], through, swap);
+        assert!(accepted(&cfg, Some(usize::from(!swap))));
+        assert!(!accepted(&cfg, Some(usize::from(swap))));
+        assert!(!accepted(&cfg, None));
+        let mut strict = cfg.clone();
+        strict.terminal_extension_min_support = 2;
+        assert!(!accepted(&strict, Some(usize::from(!swap))));
+        strict.terminal_extension_min_support = 1;
+        strict.terminal_extension_dominance = 3.0;
+        assert!(!accepted(&strict, Some(usize::from(!swap))));
+    }
+    let mut shifted = vec![b'A'];
+    shifted.extend_from_slice(stop);
+    let mut wrong = through.to_vec();
+    wrong[79] = b'N';
+    let mut wrong_stop = stop.to_vec();
+    wrong_stop[79] = b'N';
+    for (pairs, stops, spanning) in [
+        (1, vec![stop], through),
+        (2, vec![], through),
+        (2, vec![stop, stop], through),
+        (2, vec![shifted.as_slice()], through),
+        (2, vec![wrong_stop.as_slice()], through),
+        (2, vec![stop], wrong.as_slice()),
+        (2, vec![stop], &through[..70]),
+    ] {
+        write(pairs, &stops, spanning, false);
+        assert!(!accepted(&cfg, Some(1)));
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -323,6 +420,7 @@ fn existing_markers_keep_priority_over_short_repairs() {
         vec![],
         vec![(0, 1, 21)],
         vec![(2, 1, 20)],
+        None,
         &cfg,
     )
     .unwrap();

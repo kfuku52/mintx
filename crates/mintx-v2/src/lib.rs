@@ -1571,7 +1571,7 @@ pub fn run_with_options(
             &mut inference,
             &config,
             &alternatives,
-            &paired_extension_stats.displaced,
+            &paired_extension_stats,
             options.paired_bridges,
         )?
     } else {
@@ -1840,6 +1840,7 @@ struct ReadExtensions {
 struct TerminalExtensionResult {
     read_ends: Vec<ReadExtensions>,
     displaced: Vec<Vec<u8>>,
+    first_cycle: terminal_witness::FirstCycleNoise,
     records: usize,
     bases: usize,
     preserved_parents: usize,
@@ -2537,7 +2538,7 @@ fn stitch_reciprocal_overlaps(
     inference: &mut InferenceResult,
     config: &Config,
     alternatives: &[StitchAlternative],
-    displaced: &[Vec<u8>],
+    extension: &TerminalExtensionResult,
     paired_bridges: bool,
 ) -> Result<OverlapStitchStats> {
     let min_overlap = config.overlap_stitch_min_overlap;
@@ -2558,7 +2559,7 @@ fn stitch_reciprocal_overlaps(
     // A rescue path can contain a second copy of the old boundary.
     // Reserve those sequences so a repair does not turn one transcript
     // into two or manufacture an extra overlap competitor.
-    seen.extend(displaced.iter().map(Vec::as_slice));
+    seen.extend(extension.displaced.iter().map(Vec::as_slice));
     let blocked = seen.len();
     let mut duplicates = vec![false; inference.transcripts.len()];
     let mut originals = Vec::with_capacity(parents.len());
@@ -2660,6 +2661,7 @@ fn stitch_reciprocal_overlaps(
         matches.nested,
         bridges,
         repairs,
+        extension.first_cycle.noisy_mate(),
         config,
     )?;
     let bridge_count = search_bridges.then_some(supported.bridges.len() + supported.repaired);
@@ -3520,6 +3522,7 @@ fn extend_transcript_terminals_paired(
                     &witnesses,
                     config.k,
                 );
+                stats.first_cycle = noise;
                 for ((inset, votes), evidence) in end_index
                     .inset
                     .iter()
@@ -10374,8 +10377,14 @@ mod tests {
                     transcripts: vec![a.clone(), b.clone()],
                     ..Default::default()
                 };
-                let stats =
-                    stitch_reciprocal_overlaps(&mut result, &config, &[], &[], false).unwrap();
+                let stats = stitch_reciprocal_overlaps(
+                    &mut result,
+                    &config,
+                    &[],
+                    &Default::default(),
+                    false,
+                )
+                .unwrap();
                 assert_eq!(stats.accepted, usize::from(distinct));
                 assert_eq!(result.transcripts[0].sequence, canonical(&a.sequence));
                 assert_eq!(result.transcripts[1].sequence, canonical(&b.sequence));
@@ -10496,14 +10505,9 @@ mod tests {
             assert_eq!(paired.displaced, vec![old]);
             assert_eq!(result.transcripts[0].sequence, orient(expected));
             result.transcripts.push(duplicate);
-            let stitch = stitch_reciprocal_overlaps(
-                &mut result,
-                &config,
-                &alternatives,
-                &paired.displaced,
-                false,
-            )
-            .unwrap();
+            let stitch =
+                stitch_reciprocal_overlaps(&mut result, &config, &alternatives, &paired, false)
+                    .unwrap();
             assert_eq!(stitch.canonical_duplicates, 1);
             assert_eq!(result.transcripts.len(), 1);
             assert_eq!(result.transcripts[0].sequence, expected);
@@ -10555,8 +10559,14 @@ mod tests {
                     "flip={flip}, votes={votes}, opposing={opposing}"
                 );
                 inference.transcripts.push(partner.clone());
-                let stats =
-                    stitch_reciprocal_overlaps(&mut inference, &config, &alts, &[], false).unwrap();
+                let stats = stitch_reciprocal_overlaps(
+                    &mut inference,
+                    &config,
+                    &alts,
+                    &Default::default(),
+                    false,
+                )
+                .unwrap();
                 assert_eq!(stats.accepted, usize::from(ok));
                 assert_eq!(
                     inference.transcripts[0].sequence,
@@ -10632,8 +10642,14 @@ mod tests {
             let mut partner = paired_stitch_parent();
             partner.sequence = dna[8..].to_vec();
             inference.transcripts.push(partner);
-            let stats = stitch_reciprocal_overlaps(&mut inference, &config, &proposals, &[], false)
-                .unwrap();
+            let stats = stitch_reciprocal_overlaps(
+                &mut inference,
+                &config,
+                &proposals,
+                &Default::default(),
+                false,
+            )
+            .unwrap();
             assert_eq!(stats.accepted, 1);
             assert_eq!(
                 inference.transcripts[0].sequence,
@@ -11029,7 +11045,9 @@ mod tests {
             transcripts: vec![left, duplicate, right],
             ..InferenceResult::default()
         };
-        let stats = stitch_reciprocal_overlaps(&mut inference, &config, &[], &[], false).unwrap();
+        let stats =
+            stitch_reciprocal_overlaps(&mut inference, &config, &[], &Default::default(), false)
+                .unwrap();
         assert_eq!(stats.canonical_duplicates, 1);
         assert_eq!(inference.transcripts.len(), 3);
         assert_eq!(stats.candidates, 1);

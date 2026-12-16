@@ -82,10 +82,18 @@ pub(super) struct Evidence {
 // cycle. Measure how often that cycle disagrees with two independent reads
 // that put the same base well inside the read. The two mates can behave
 // very differently even when the input assigns all bases the same quality.
-#[derive(Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy)]
 pub(super) struct FirstCycleNoise([bool; 2]);
 
 impl FirstCycleNoise {
+    pub(super) fn noisy_mate(self) -> Option<usize> {
+        match self.0 {
+            [true, false] => Some(0),
+            [false, true] => Some(1),
+            _ => None,
+        }
+    }
+
     pub(super) fn estimate(
         inference: &InferenceResult,
         insets: &[TerminalInset],
@@ -365,7 +373,11 @@ mod tests {
 
     #[test]
     fn noisy_first_cycle_can_break_only_a_supported_quality_tie() {
+        assert_eq!(FirstCycleNoise([false, false]).noisy_mate(), None);
+        assert_eq!(FirstCycleNoise([true, true]).noisy_mate(), None);
+        assert_eq!(FirstCycleNoise([true, false]).noisy_mate(), Some(0));
         let noise = FirstCycleNoise([false, true]);
+        assert_eq!(noise.noisy_mate(), Some(1));
         let tail = b"ATCTGACACTACGGCAACTTCCAT";
         let resolve = |mate, q, stop, extra: Option<(Mate, &[u8])>| {
             let mut e = Evidence::default();
