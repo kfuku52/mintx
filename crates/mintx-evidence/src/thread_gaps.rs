@@ -377,8 +377,9 @@ impl PlacementIndex {
         let mut stats = ThreadGapStats::default();
         let mut legacy_hits = Vec::<PlacementHit>::new();
         let mut hits = Vec::<PlacementHit>::new();
+        let mut hint = usize::MAX;
         for_each_canonical_kmer(sequence, self.k, |read_offset, canonical| {
-            let Some(metadata) = self.lookup(canonical.bits) else {
+            let Some(metadata) = self.lookup(canonical, &mut hint) else {
                 return;
             };
             let placement = decode_placement(metadata);

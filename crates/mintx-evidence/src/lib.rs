@@ -391,7 +391,6 @@ pub struct PlacementIndex {
     k: usize,
     placements: PlacementTable,
     narrow_slots: Vec<u32>,
-    narrow_mask: usize,
 }
 
 impl PlacementIndex {
@@ -415,7 +414,7 @@ impl PlacementIndex {
                 })
                 .expect("placement occurrence count is too large")
         };
-        let (placements, narrow_slots, narrow_mask) = if k <= 32 {
+        let (placements, narrow_slots) = if k <= 32 {
             let mut entries = Vec::with_capacity(occurrence_capacity);
             for unitig in 0..graph.store.len() {
                 let sequence = graph.store.sequence(unitig, true);
@@ -426,10 +425,8 @@ impl PlacementIndex {
                     ));
                 });
             }
-            entries.sort_unstable_by_key(|entry| entry.0);
-            collapse_narrow_placements(&mut entries);
-            let (slots, mask) = build_narrow_slots(&entries);
-            (PlacementTable::Narrow(entries), slots, mask)
+            let slots = build_narrow_slots(&mut entries);
+            (PlacementTable::Narrow(entries), slots)
         } else {
             let mut entries = Vec::with_capacity(occurrence_capacity);
             for unitig in 0..graph.store.len() {
@@ -443,13 +440,12 @@ impl PlacementIndex {
             }
             entries.sort_unstable_by_key(|entry| entry.0);
             collapse_wide_placements(&mut entries);
-            (PlacementTable::Wide(entries), Vec::new(), 0)
+            (PlacementTable::Wide(entries), Vec::new())
         };
         Self {
             k,
             placements,
             narrow_slots,
-            narrow_mask,
         }
     }
 
@@ -459,8 +455,9 @@ impl PlacementIndex {
 
     pub fn thread_with_offsets(&self, seq: &[u8], graph: &UnitigGraph) -> ThreadedRead {
         let mut hits = Vec::<PlacementHit>::new();
+        let mut hint = usize::MAX;
         for_each_canonical_kmer(seq, self.k, |read_offset, canonical| {
-            let Some(metadata) = self.lookup(canonical.bits) else {
+            let Some(metadata) = self.lookup(canonical, &mut hint) else {
                 return;
             };
             let placement = decode_placement(metadata);
@@ -537,60 +534,108 @@ impl PlacementIndex {
     /// membership check is useful for rejecting local patches that merely
     /// copy sequence already represented elsewhere.
     pub fn contains_canonical_kmer(&self, bits: u128) -> bool {
-        self.lookup_metadata(bits).is_some()
+        self.placement_entry(bits, usize::MAX).is_some()
     }
 
-    fn lookup(&self, bits: u128) -> Option<u64> {
-        let metadata = self.lookup_metadata(bits)?;
-        (metadata != AMBIGUOUS_PLACEMENT).then_some(metadata)
+    fn lookup(&self, key: mintx_kmer::Canonical, hint: &mut usize) -> Option<u64> {
+        let (index, metadata) = self.placement_entry(key.bits, *hint)?;
+        if metadata == AMBIGUOUS_PLACEMENT {
+            return None;
+        }
+        // Consecutive windows on a unitig usually follow the original insertion
+        // order (or its reverse). The hint never bypasses full-key comparison.
+        *hint = if key.forward == (metadata & ORIENTATION_BIT != 0) {
+            index + 1
+        } else {
+            index.wrapping_sub(1)
+        };
+        Some(metadata)
     }
 
-    fn lookup_metadata(&self, bits: u128) -> Option<u64> {
+    #[inline]
+    fn placement_entry(&self, bits: u128, hint: usize) -> Option<(usize, u64)> {
         match &self.placements {
             PlacementTable::Narrow(entries) => {
                 let bits = u64::try_from(bits).ok()?;
-                let mut slot = hash_narrow_bits(bits) & self.narrow_mask;
-                loop {
-                    let encoded = self.narrow_slots[slot];
-                    if encoded == 0 {
-                        break None;
+                if let Some(&(key, metadata)) = entries.get(hint) {
+                    if key == bits {
+                        return Some((hint, metadata));
                     }
-                    let index = encoded as usize - 1;
-                    if entries[index].0 == bits {
-                        break Some(entries[index].1);
-                    }
-                    slot = (slot + 1) & self.narrow_mask;
                 }
+                let index = probe_narrow(entries, &self.narrow_slots, bits).ok()?;
+                Some((index, entries[index].1))
             }
             PlacementTable::Wide(entries) => entries
                 .binary_search_by_key(&bits, |entry| entry.0)
                 .ok()
-                .map(|index| entries[index].1),
+                .map(|index| (index, entries[index].1)),
         }
     }
 }
 
-fn build_narrow_slots(entries: &[(u64, u64)]) -> (Vec<u32>, usize) {
-    assert!(
-        entries.len() < u32::MAX as usize,
-        "placement index supports fewer than 2^32 distinct k-mers"
-    );
+/// Return the entry index or the vacant slot and its tag. One-based
+/// indices fit in the slot mask because the table is never full.
+#[inline]
+fn probe_narrow(entries: &[(u64, u64)], slots: &[u32], bits: u64) -> Result<usize, (usize, u32)> {
+    let mask = slots.len() - 1;
+    let hash = hash_narrow_bits(bits);
+    let tag_mask = !(mask as u32);
+    let tag = hash as u32 & tag_mask;
+    let mut slot = hash & mask;
+    loop {
+        let encoded = slots[slot];
+        if encoded == 0 {
+            return Err((slot, tag));
+        }
+        if encoded & tag_mask == tag {
+            let index = (encoded as usize & mask) - 1;
+            if entries[index].0 == bits {
+                return Ok(index);
+            }
+        }
+        slot = (slot + 1) & mask;
+    }
+}
+
+fn narrow_slot_count(keys: usize) -> usize {
     let mut capacity = 8_usize;
-    while capacity.saturating_mul(7) / 10 < entries.len() {
+    while capacity.saturating_mul(7) / 10 < keys {
         capacity = capacity
             .checked_mul(2)
             .expect("placement lookup table is too large");
     }
+    capacity
+}
+
+fn build_narrow_slots(entries: &mut Vec<(u64, u64)>) -> Vec<u32> {
+    // Compact in first occurrence order while building the table. A key
+    // seen twice remains present for membership but can never place a read.
+    let capacity = narrow_slot_count(entries.len().min(u32::MAX as usize));
     let mut slots = vec![0_u32; capacity];
-    let mask = capacity - 1;
-    for (index, &(bits, _)) in entries.iter().enumerate() {
-        let mut slot = hash_narrow_bits(bits) & mask;
-        while slots[slot] != 0 {
-            slot = (slot + 1) & mask;
+    let mut write = 0;
+    for read in 0..entries.len() {
+        let entry = entries[read];
+        match probe_narrow(&entries[..write], &slots, entry.0) {
+            Ok(index) => entries[index].1 = AMBIGUOUS_PLACEMENT,
+            Err((slot, tag)) => {
+                assert!(
+                    write < u32::MAX as usize - 1,
+                    "placement index supports fewer than 2^32 distinct k-mers"
+                );
+                entries[write] = entry;
+                write += 1;
+                slots[slot] = tag | write as u32;
+            }
         }
-        slots[slot] = u32::try_from(index + 1).unwrap();
     }
-    (slots, mask)
+    entries.truncate(write);
+    entries.shrink_to_fit();
+    if narrow_slot_count(write) < capacity {
+        // At most one rebuild, since each remaining entry is distinct.
+        drop(slots);
+        return build_narrow_slots(entries);
+    }
+    slots
 }
 
 fn hash_narrow_bits(bits: u64) -> usize {
@@ -617,26 +662,6 @@ fn decode_placement(metadata: u64) -> Placement {
         offset: (metadata >> 32) as usize,
         canonical_forward: metadata & ORIENTATION_BIT != 0,
     }
-}
-
-fn collapse_narrow_placements(entries: &mut Vec<(u64, u64)>) {
-    let mut read = 0;
-    let mut write = 0;
-    while read < entries.len() {
-        let key = entries[read].0;
-        let start = read;
-        while read < entries.len() && entries[read].0 == key {
-            read += 1;
-        }
-        entries[write] = if read - start == 1 {
-            entries[start]
-        } else {
-            (key, AMBIGUOUS_PLACEMENT)
-        };
-        write += 1;
-    }
-    entries.truncate(write);
-    entries.shrink_to_fit();
 }
 
 fn collapse_wide_placements(entries: &mut Vec<(u128, u64)>) {
@@ -1593,7 +1618,9 @@ mod tests {
             assert_eq!(actual_len, expected.len());
             for (&key, &metadata) in &expected {
                 assert_eq!(
-                    actual.lookup_metadata(key),
+                    actual
+                        .placement_entry(key, usize::MAX)
+                        .map(|(_, meta)| meta),
                     Some(metadata),
                     "k={k}, key={key}"
                 );
@@ -1712,22 +1739,67 @@ mod tests {
     }
 
     #[test]
+    fn placement_tags_and_adjacent_hints_never_replace_key_comparison() {
+        // Same tag and same final slot in an eight-slot table. The second
+        // probe wraps around. Repeated keys also force a smaller final table.
+        let (a, b) = (375_590, 122_825);
+        assert_eq!(hash_narrow_bits(a) as u32, hash_narrow_bits(b) as u32);
+        assert_eq!(hash_narrow_bits(a) & 7, 7);
+        let mut entries = vec![(a, 0), (b, 1), (17, 2), (23, 3)];
+        entries.extend([(17, 4); 100]);
+        let narrow_slots = build_narrow_slots(&mut entries);
+        assert_eq!(narrow_slots.len(), 8);
+        assert_eq!(
+            entries,
+            [(a, 0), (b, 1), (17, AMBIGUOUS_PLACEMENT), (23, 3)]
+        );
+        let index = PlacementIndex {
+            k: 10,
+            placements: PlacementTable::Narrow(entries),
+            narrow_slots,
+        };
+        let key = |bits: u64, forward| mintx_kmer::Canonical {
+            bits: bits.into(),
+            forward,
+        };
+        let mut hint = 1;
+        assert_eq!(index.lookup(key(a, false), &mut hint), Some(0));
+        assert_eq!(hint, 1);
+        assert_eq!(index.lookup(key(b, true), &mut hint), Some(1));
+        assert_eq!(hint, 0);
+        assert_eq!(index.lookup(key(a, true), &mut hint), Some(0));
+        assert_eq!(hint, usize::MAX);
+        assert_eq!(index.lookup(key(23, false), &mut hint), Some(3));
+        assert_eq!(index.lookup(key(42, false), &mut hint), None);
+        assert!(!index.contains_canonical_kmer((1_u128 << 64) | a as u128));
+    }
+
+    #[test]
     fn repeated_kmer_positions_are_ambiguous() {
         let mut entries = vec![
             (17, encode_placement(2, 3, true)),
             (17, encode_placement(2, 9, true)),
             (23, encode_placement(4, 1, false)),
         ];
-        collapse_narrow_placements(&mut entries);
-        let (narrow_slots, narrow_mask) = build_narrow_slots(&entries);
+        let narrow_slots = build_narrow_slots(&mut entries);
         let index = PlacementIndex {
             k: 5,
             placements: PlacementTable::Narrow(entries),
             narrow_slots,
-            narrow_mask,
         };
-        assert_eq!(index.lookup(17), None);
-        assert_eq!(decode_placement(index.lookup(23).unwrap()).unitig, 4);
+        let key = |bits| mintx_kmer::Canonical {
+            bits,
+            forward: true,
+        };
+        let mut hint = usize::MAX;
+        assert!(index.contains_canonical_kmer(17));
+        assert_eq!(index.lookup(key(17), &mut hint), None);
+        assert_eq!(
+            decode_placement(index.lookup(key(23), &mut hint).unwrap()).unitig,
+            4
+        );
+        assert_eq!(hint, 0);
+        assert_eq!(index.lookup(key(17), &mut hint), None);
     }
 
     #[test]
