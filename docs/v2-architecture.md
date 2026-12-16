@@ -63,9 +63,9 @@ tracked research inventory and clean-room transfer notes are in
 ## Current invariants
 
 1. FASTQ qualities are never discarded before graph construction.
-2. Count memory is bounded by `buckets * writer_buffer` plus
-   `max_bucket_records`; a bucket larger than the limit becomes sorted chunks
-   and is merge-counted exactly.
+2. Each counter buffers writes to a fixed number of buckets. It releases
+   the writers before merging. A bucket larger than `max_bucket_records`
+   becomes sorted chunks and is merge-counted exactly.
 3. A k-mer and its reverse complement have one graph node. Both oriented graph
    states remain traversable.
 4. Traversing an edge marks its reverse-complement edge. Workers look up
@@ -88,6 +88,16 @@ inputs totaling at least 64 MiB when the Unix soft open-file limit is at least
 the bucket count used. Both choices partition by the same full canonical k-mer
 hash and retain the same counts.
 
+Each writer buffers 32 KiB through 256 buckets. For larger bucket counts the
+buffer size is 8 MiB divided by the bucket count, with a floor of 8 KiB.
+When counting two k values without the read store, a second thread handles
+the low-k writer. With at least three threads a reader can decompress and
+parse the next batch while both writers run. Each queue holds one batch.
+The reader hands off a batch at 256 records or after reaching 1 MiB of
+IDs, sequences and qualities. The same records pass through both writers
+in input order. Single-thread and read-store runs keep their serial input
+paths.
+
 The default `--v2-spectral-correction` pass first corrects only uniquely
 supported isolated substitutions. It then recounts low-frequency k-mers only
 where the weak window is bounded on both sides by first-pass solid windows.
@@ -97,6 +107,12 @@ cannot masquerade as graph-context evidence. When the corrected-read fraction
 is at least 0.20, the first-pass solid set is rebuilt at count 5 and correction
 is rerun; otherwise count 3 is retained. The correction, mercy, adaptive-filter,
 anchor, exact-set byte, and timing counters are written to the run report.
+
+Correction saves the original window minima before editing a read. When
+the read is unchanged, the anchor pass reuses its exact membership hits.
+Edited reads and runs with correction thresholds set to zero obtain fresh
+hits on the final sequence. The anchor pass converts these hits into a mask
+of rescued weak windows, preserving the stronger quality at each position.
 
 For k = 21–32 and tables with at least 65,536 slots, v2 also indexes
 three masked projections of each solid key in a bitmap of up to 16 MiB.

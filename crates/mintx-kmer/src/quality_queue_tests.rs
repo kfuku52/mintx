@@ -58,6 +58,86 @@ fn assert_legacy(seq: &[u8], qual: Option<&[u8]>, k: usize) {
 }
 
 #[test]
+fn block_minima_match_complete_valid_windows_after_resets() {
+    let mut state = 997;
+    for k in 1..=MAX_K {
+        for style in 0..4 {
+            let mut minima = BlockQualityMinimum::new();
+            for n in [k, 2 * k + 1, 257, 7 * k + 3] {
+                minima.reset();
+                let scores = (0..n)
+                    .map(|i| match style {
+                        0 => 73,
+                        1 => 33 + (i % 61) as u8,
+                        2 => 93 - (i % 61) as u8,
+                        _ => random(&mut state) as u8,
+                    })
+                    .collect::<Vec<_>>();
+                for window in scores.windows(k) {
+                    let expected = window.iter().min().unwrap().saturating_sub(33).min(60);
+                    assert_eq!(
+                        minima.advance(window),
+                        expected,
+                        "k={k} n={n} style={style}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bucket_assignment_and_observations_match_explicit_qualities() {
+    let root = tempfile::tempdir().unwrap();
+    let mut state = 2917;
+    let mut seq = b"ACGTacgtUu".repeat(64);
+    seq[172] = b'N';
+    seq[298] = b'-';
+    let scores: Vec<_> = seq
+        .iter()
+        .map(|_| 33 + (random(&mut state) % 64) as u8)
+        .collect();
+    for (k, buckets) in [
+        (3, 1),
+        (23, 4),
+        (27, 3),
+        (29, 8),
+        (32, 5),
+        (33, 4),
+        (MAX_K, 7),
+    ] {
+        for_each_canonical_kmer(&seq, k, |_, key| {
+            assert_eq!(
+                bucket_index(key.bits, buckets),
+                hash_bits(key.bits) % buckets
+            );
+        });
+        let new = || {
+            ExactBucketCounter::new(CountOptions {
+                k,
+                buckets,
+                work_dir: root.path().to_path_buf(),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let mut raw = new();
+        let mut explicit = new();
+        for qual in [Some(scores.as_slice()), None] {
+            raw.ingest(&seq, qual).unwrap();
+            let windows = legacy_minimum_window_qualities(&seq, qual, k).unwrap();
+            explicit.ingest_window_qualities(&seq, &windows).unwrap();
+        }
+        let a = raw.finish().unwrap();
+        let b = explicit.finish().unwrap();
+        assert_eq!(a.entries, b.entries);
+        assert_eq!(a.invalid_windows, b.invalid_windows);
+        assert_eq!(a.observations, b.observations);
+        assert_eq!(a.temporary_bytes, b.temporary_bytes);
+    }
+}
+
+#[test]
 fn minimum_quality_queue_preserves_legacy_boundaries() {
     let mut state = 72859;
     let alphabet = b"ACGTacgtUuNnX-";

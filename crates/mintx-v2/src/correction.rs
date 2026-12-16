@@ -6,16 +6,12 @@ use std::thread;
 
 use anyhow::Result;
 use mintx_io::{Reader, Record};
-use mintx_kmer::{
-    correct_isolated_substitutions, minimum_window_qualities, two_anchor_window_evidence,
-    ExactBucketCounter, ExactKmerSet,
-};
+use mintx_kmer::{correct_with_window_evidence, ExactBucketCounter, ExactKmerSet};
 
 const BATCH_READS: usize = 512;
 
 #[derive(Clone, Copy)]
 pub(crate) struct CorrectionOptions {
-    pub k: usize,
     pub min_gain: usize,
     pub min_solid_windows: usize,
     pub anchor_quality: u8,
@@ -44,22 +40,16 @@ fn prepare(
     options: CorrectionOptions,
     keep_original_quality: bool,
 ) -> Result<CorrectedRead> {
-    let (sequence, edits) = correct_isolated_substitutions(
-        &record.seq,
+    let mut sequence = record.seq;
+    let evidence = correct_with_window_evidence(
+        &mut sequence,
+        record.qual.as_deref(),
         solid,
         options.min_gain,
         options.min_solid_windows,
-    );
-    let original = minimum_window_qualities(&record.seq, record.qual.as_deref(), options.k)?;
-    let (mut window_quality, anchored_windows, rescued_windows) = two_anchor_window_evidence(
-        &sequence,
-        solid,
         options.anchor_quality,
         options.max_weak_run,
-    );
-    for (quality, original) in window_quality.iter_mut().zip(original) {
-        *quality = (*quality).max(original);
-    }
+    )?;
     Ok(CorrectedRead {
         sequence,
         original_quality: if keep_original_quality {
@@ -67,10 +57,10 @@ fn prepare(
         } else {
             None
         },
-        window_quality,
-        anchored_windows,
-        edits,
-        rescued_windows,
+        window_quality: evidence.qualities,
+        anchored_windows: evidence.anchored,
+        edits: evidence.edits,
+        rescued_windows: evidence.rescued_windows,
     })
 }
 
@@ -236,7 +226,6 @@ mod tests {
 
     fn options() -> CorrectionOptions {
         CorrectionOptions {
-            k: 5,
             min_gain: 2,
             min_solid_windows: 2,
             anchor_quality: 60,

@@ -327,13 +327,27 @@ pub fn correct_isolated_substitutions(
     min_gain: usize,
     min_solid_windows: usize,
 ) -> (Vec<u8>, usize) {
+    let mut corrected = seq.to_vec();
+    let edits = correct_and_visit(&mut corrected, solid, min_gain, min_solid_windows, |_| {});
+    (corrected, edits)
+}
+
+fn correct_and_visit(
+    seq: &mut [u8],
+    solid: &ExactKmerSet,
+    min_gain: usize,
+    min_solid_windows: usize,
+    mut on_solid: impl FnMut(usize),
+) -> usize {
     let k = solid.k();
     if seq.len() < k || min_gain == 0 || min_solid_windows == 0 {
-        return (seq.to_vec(), 0);
+        return 0;
     }
     let window_count = seq.len() - k + 1;
     let mask = bit_mask(k);
-    let mut windows = vec![None; window_count];
+    // A zero edit mask skips both invalid windows and windows with no
+    // candidate substitutions. All base encodings, including zero, are valid.
+    let mut windows = vec![(0_u128, 0_u128, 0_u64); window_count];
     let mut forward = 0_u128;
     let mut reverse = 0_u128;
     let mut valid = 0_usize;
@@ -348,22 +362,20 @@ pub fn correct_isolated_substitutions(
         reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
         valid += 1;
         if valid >= k {
-            windows[index + 1 - k] = Some((forward, reverse, u64::MAX));
+            windows[index + 1 - k] = (forward, reverse, u64::MAX);
         }
     }
     let mut coverage_delta = vec![0_i32; seq.len() + 1];
-    for (start, value) in windows.iter_mut().enumerate() {
-        let Some((forward, reverse, edits)) = value else {
+    for (start, (forward, reverse, edits)) in windows.iter_mut().enumerate() {
+        if *edits == 0 {
             continue;
-        };
+        }
         if solid.contains((*forward).min(*reverse)) {
+            on_solid(start);
             coverage_delta[start] += 1;
             coverage_delta[start + k] -= 1;
         } else if let Some(filter) = &solid.substitutions {
             *edits = filter.possible_edits(*forward as u64, *reverse as u64);
-            if *edits == 0 {
-                *value = None;
-            }
         }
     }
     let mut active = 0_i32;
@@ -393,9 +405,10 @@ pub fn correct_isolated_substitutions(
         debug_assert_eq!(ranked_len, ranked.len());
         for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
             let start = first_start + relative_start;
-            let Some((window, reverse_window, edits)) = *value else {
+            let (window, reverse_window, edits) = *value;
+            if edits == 0 {
                 continue;
-            };
+            }
             let offset = position - start;
             let shift = 2 * (k - 1 - offset);
             // A shift >= 64 occurs only for unfiltered wide keys, where
@@ -423,11 +436,49 @@ pub fn correct_isolated_substitutions(
             corrections.push((position, decode_base(best_base)));
         }
     }
-    let mut corrected = seq.to_vec();
     for &(position, base) in &corrections {
-        corrected[position] = base;
+        seq[position] = base;
     }
-    (corrected, corrections.len())
+    corrections.len()
+}
+
+/// Per-window evidence for a read after substitution correction.
+pub struct CorrectedWindowEvidence {
+    pub qualities: Vec<u8>,
+    pub anchored: Vec<bool>,
+    pub rescued_windows: usize,
+    pub edits: usize,
+}
+
+/// Correct a read in place and overlay the final two-anchor evidence on
+/// its original minimum window qualities. Unchanged reads can reuse the
+/// membership queries made during correction.
+pub fn correct_with_window_evidence(
+    seq: &mut [u8],
+    qual: Option<&[u8]>,
+    solid: &ExactKmerSet,
+    min_gain: usize,
+    min_solid_windows: usize,
+    rescue_quality: u8,
+    max_weak_run: usize,
+) -> Result<CorrectedWindowEvidence> {
+    let mut qualities = minimum_window_qualities(seq, qual, solid.k())?;
+    let mut flags = vec![false; qualities.len()];
+    let edits = correct_and_visit(seq, solid, min_gain, min_solid_windows, |i| flags[i] = true);
+    // Edits invalidate the original hits. Disabled correction supplies
+    // no hits at all, but the evidence pass still has to run.
+    if edits != 0 || min_gain == 0 || min_solid_windows == 0 {
+        flags.fill(false);
+        for_each_canonical_kmer(seq, solid.k(), |i, key| flags[i] = solid.contains(key.bits));
+    }
+    let rescued_windows =
+        overlay_anchor_evidence(&mut qualities, &mut flags, rescue_quality, max_weak_run);
+    Ok(CorrectedWindowEvidence {
+        qualities,
+        anchored: flags,
+        rescued_windows,
+        edits,
+    })
 }
 
 pub fn two_anchor_window_qualities(
@@ -458,30 +509,43 @@ pub fn two_anchor_window_evidence(
     for_each_canonical_kmer(seq, k, |start, kmer| {
         is_solid[start] = solid.contains(kmer.bits);
     });
-    let mut qualities = vec![0_u8; is_solid.len()];
-    let mut anchored = vec![false; is_solid.len()];
+    let mut qualities = vec![0; is_solid.len()];
+    let rescued =
+        overlay_anchor_evidence(&mut qualities, &mut is_solid, rescue_quality, max_weak_run);
+    (qualities, is_solid, rescued)
+}
+
+// Convert solid hits into the weak-window mask in place. Only positions
+// strictly behind the current solid hit can become anchored.
+fn overlay_anchor_evidence(
+    qualities: &mut [u8],
+    flags: &mut [bool],
+    rescue_quality: u8,
+    max_weak_run: usize,
+) -> usize {
     let mut rescued = 0;
     let rescue_quality = rescue_quality.min(60);
     let mut previous_solid = None;
-    for (index, &value) in is_solid.iter().enumerate() {
-        if !value {
+    for index in 0..flags.len() {
+        if !flags[index] {
             continue;
         }
-        qualities[index] = rescue_quality;
+        flags[index] = false;
+        qualities[index] = qualities[index].max(rescue_quality);
         if let Some(left) = previous_solid {
             let weak_start = left + 1;
             let weak_run = index.saturating_sub(weak_start);
             if weak_run <= max_weak_run {
                 for weak_index in weak_start..index {
-                    qualities[weak_index] = rescue_quality;
-                    anchored[weak_index] = true;
+                    qualities[weak_index] = qualities[weak_index].max(rescue_quality);
+                    flags[weak_index] = true;
                 }
                 rescued += weak_run;
             }
         }
         previous_solid = Some(index);
     }
-    (qualities, anchored, rescued)
+    rescued
 }
 
 /// Fixed monotone queue for quality windows with k <= 63.
@@ -630,6 +694,44 @@ pub struct ExactBucketCounter {
     invalid_windows: u64,
 }
 
+// Divide consecutive valid windows into groups of k. Each window is
+// a suffix of the first window plus a growing prefix of the next block.
+struct BlockQualityMinimum {
+    suffix: [u8; MAX_K],
+    next: usize,
+    prefix: u8,
+}
+
+impl BlockQualityMinimum {
+    fn new() -> Self {
+        Self {
+            suffix: [0; MAX_K],
+            next: MAX_K,
+            prefix: u8::MAX,
+        }
+    }
+    fn reset(&mut self) {
+        self.next = MAX_K;
+    }
+    fn advance(&mut self, window: &[u8]) -> u8 {
+        let k = window.len();
+        if self.next >= k {
+            let mut low = u8::MAX;
+            for (dst, &score) in self.suffix[..k].iter_mut().zip(window).rev() {
+                low = low.min(score);
+                *dst = low;
+            }
+            self.next = 0;
+            self.prefix = u8::MAX;
+        } else {
+            self.prefix = self.prefix.min(window[k - 1]);
+        }
+        let score = self.suffix[self.next].min(self.prefix);
+        self.next += 1;
+        score.saturating_sub(33).min(60)
+    }
+}
+
 impl ExactBucketCounter {
     pub fn new(options: CountOptions) -> Result<Self> {
         validate_k(options.k)?;
@@ -653,10 +755,14 @@ impl ExactBucketCounter {
             .disable_cleanup(options.keep_temps)
             .tempdir_in(&options.work_dir)?;
         let mut writers = Vec::with_capacity(options.buckets);
+        // Amortize small observation writes. For large bucket counts scale
+        // back toward the original 8 KiB per writer to bound the extra RAM.
+        let buffer_bytes = (8 * 1024 * 1024 / options.buckets).clamp(8 * 1024, 32 * 1024);
         for index in 0..options.buckets {
-            writers.push(BufWriter::new(File::create(
-                run_dir.path().join(format!("bucket-{index:05}.obs")),
-            )?));
+            writers.push(BufWriter::with_capacity(
+                buffer_bytes,
+                File::create(run_dir.path().join(format!("bucket-{index:05}.obs")))?,
+            ));
         }
         Ok(Self {
             options,
@@ -685,39 +791,26 @@ impl ExactBucketCounter {
         let mut forward = 0_u128;
         let mut reverse = 0_u128;
         let mut valid = 0_usize;
-        let mut minima: VecDeque<(usize, u8)> = VecDeque::with_capacity(k);
+        let mut minima = BlockQualityMinimum::new();
         for (index, &raw_base) in seq.iter().enumerate() {
             let Some(base) = encode_base(raw_base) else {
                 forward = 0;
                 reverse = 0;
                 valid = 0;
-                minima.clear();
+                minima.reset();
                 self.invalid_windows += 1;
                 continue;
             };
             forward = ((forward << 2) | base as u128) & mask;
             reverse = (reverse >> 2) | (((base ^ 3) as u128) << (2 * (k - 1)));
             valid += 1;
-            let quality = qual
-                .map(|values| values[index].saturating_sub(33).min(60))
-                .unwrap_or(40);
-            while minima.back().is_some_and(|&(_, value)| value >= quality) {
-                minima.pop_back();
-            }
-            minima.push_back((index, quality));
-            let window_start = index.saturating_add(1).saturating_sub(k);
-            while minima
-                .front()
-                .is_some_and(|&(position, _)| position < window_start)
-            {
-                minima.pop_front();
-            }
             if valid < k {
                 continue;
             }
+            let quality = qual.map_or(40, |q| minima.advance(&q[index + 1 - k..=index]));
             let canonical = forward.min(reverse);
             let bucket = bucket_index(canonical, self.options.buckets);
-            self.write_observation(bucket, canonical, minima.front().map(|x| x.1).unwrap_or(0))?;
+            self.write_observation(bucket, canonical, quality)?;
             self.observations += 1;
         }
         Ok(())
@@ -810,6 +903,7 @@ impl ExactBucketCounter {
         self.ingest_window_evidence_excluding(seq, &qualities, None, Some(exclude))
     }
 
+    #[inline(always)]
     fn write_observation(&mut self, bucket: usize, bits: u128, quality: u8) -> Result<()> {
         if self.options.k <= 28 {
             let packed = (((bits as u64) << 8) | quality as u64).to_le_bytes();
@@ -1641,14 +1735,14 @@ where
     }
 }
 
+#[inline]
 fn bucket_index(bits: u128, buckets: usize) -> usize {
-    let mut value = bits as u64 ^ (bits >> 64) as u64;
-    value ^= value >> 30;
-    value = value.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    value ^= value >> 27;
-    value = value.wrapping_mul(0x94d0_49bb_1331_11eb);
-    value ^= value >> 31;
-    (value as usize) % buckets
+    let hash = hash_bits(bits);
+    if buckets.is_power_of_two() {
+        hash & (buckets - 1)
+    } else {
+        hash % buckets
+    }
 }
 
 #[cfg(test)]
@@ -2309,6 +2403,63 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn corrected_evidence_matches_independent_correction_and_anchor_passes() {
+        let truth = b"ACACAGCTTTGTTCGTGGCAAATTGAAGCTAAGGCATACAGACTTAGGGACATGGTATGAGCATTTGGCGATCGTA";
+        let mut mutated = truth.to_vec();
+        mutated[5] = b'A';
+        mutated[69] = b'C';
+        let mut ambiguous = truth.to_vec();
+        ambiguous[29] = b'N';
+        let mut saw_multiple_edits = false;
+        for k in [3, 5, 23, 27, 32, 33, MAX_K] {
+            let keys = truth
+                .windows(k)
+                .map(|s| canonical_bits(encode_kmer(s).unwrap(), k).bits)
+                .collect::<Vec<_>>();
+            let model = ExactKmerSet::from_keys((0..24000).map(|i| keys[i % keys.len()]), k)
+                .unwrap()
+                .with_substitution_filter();
+            for input in [truth.as_slice(), &truth[..k - 1], &mutated, &ambiguous] {
+                let scores: Vec<_> = (0..input.len())
+                    .map(|i| if i % 37 == 0 { b'!' } else { b'~' })
+                    .collect();
+                for (gain, threshold, rescue, run) in
+                    [(1, 1, 50, 64), (2, 2, 75, 4), (0, 2, 20, 0), (2, 0, 60, 64)]
+                {
+                    let (expected, edits) =
+                        correct_isolated_substitutions_reference(input, &model, gain, threshold);
+                    saw_multiple_edits |= edits > 1;
+                    let (context, anchored, count) =
+                        two_anchor_window_evidence_reference(&expected, &model, rescue, run);
+                    for qual in [None, Some(scores.as_slice())] {
+                        let original = minimum_window_qualities(input, qual, k).unwrap();
+                        let qualities: Vec<_> = original
+                            .into_iter()
+                            .zip(&context)
+                            .map(|(a, &b)| a.max(b))
+                            .collect();
+                        let mut read = input.to_vec();
+                        let actual = correct_with_window_evidence(
+                            &mut read, qual, &model, gain, threshold, rescue, run,
+                        )
+                        .unwrap();
+                        assert_eq!(read, expected);
+                        assert_eq!(actual.edits, edits);
+                        assert_eq!(actual.qualities, qualities);
+                        assert_eq!(actual.anchored, anchored);
+                        assert_eq!(actual.rescued_windows, count);
+                    }
+                }
+            }
+        }
+        assert!(saw_multiple_edits);
+        let model = exact_set_from_sequences(5, &[truth]);
+        let mut read = mutated.clone();
+        assert!(correct_with_window_evidence(&mut read, Some(b"!"), &model, 1, 1, 50, 8).is_err());
+        assert_eq!(read, mutated);
     }
 
     #[test]

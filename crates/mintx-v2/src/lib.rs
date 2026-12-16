@@ -4231,7 +4231,6 @@ fn run_correction_pass(
         &paths,
         config.threads,
         correction::CorrectionOptions {
-            k: config.k,
             min_gain: config.correction_min_gain,
             min_solid_windows: config.correction_min_solid_windows,
             anchor_quality: config.correction_anchor_quality,
@@ -4276,17 +4275,16 @@ fn run_correction_pass(
     })
 }
 
-/// Pipeline the low-k writer behind the reader and primary counter.
-/// Both counters receive exactly the same read order as in the serial path.
+/// Pass each batch to the two writers in the same order. With at least
+/// three threads the reader can also decompress the next batch concurrently.
 fn ingest_initial_dual_counters(
     config: &Config,
     primary: &mut ExactBucketCounter,
     low: &mut ExactBucketCounter,
 ) -> Result<(u64, u64, u64)> {
-    const BATCH_READS: usize = 256;
-    const BATCH_BYTES: usize = 1024 * 1024;
+    use std::sync::mpsc;
     std::thread::scope(|scope| {
-        let (sender, receiver) = std::sync::mpsc::sync_channel::<Vec<Record>>(1);
+        let (sender, receiver) = mpsc::sync_channel::<Vec<Record>>(1);
         let worker = scope.spawn(move || -> Result<()> {
             for batch in receiver {
                 for record in batch {
@@ -4295,61 +4293,89 @@ fn ingest_initial_dual_counters(
             }
             Ok(())
         });
-        let read = (|| -> Result<_> {
-            let send = |batch| {
-                sender
-                    .send(batch)
-                    .map_err(|_| anyhow::anyhow!("v2 low-k count worker stopped"))
-            };
-            let (mut records, mut bases, mut quality_bases) = (0_u64, 0_u64, 0_u64);
-            let mut batch = Vec::with_capacity(BATCH_READS);
-            let mut bytes = 0_usize;
-            let paths = std::iter::once((&config.left, config.revcomp_left)).chain(
-                config
-                    .right
-                    .as_ref()
-                    .map(|path| (path, config.revcomp_right)),
-            );
-            for (path, reverse) in paths {
-                let mut reader = Reader::from_path(path)?;
-                while let Some(mut record) = reader.next_record()? {
-                    if reverse {
-                        record.reverse_complement_in_place();
-                    }
-                    let length = record.seq.len();
-                    records += 1;
-                    bases += length as u64;
-                    let quality_len = record.qual.as_ref().map_or(0, Vec::len);
-                    if record.qual.is_some() {
-                        quality_bases += length as u64;
-                    }
-                    primary.ingest(&record.seq, record.qual.as_deref())?;
-                    bytes = bytes
-                        .saturating_add(length)
-                        .saturating_add(quality_len)
-                        .saturating_add(record.id.len());
-                    batch.push(record);
-                    if batch.len() == BATCH_READS || bytes >= BATCH_BYTES {
-                        send(std::mem::replace(
-                            &mut batch,
-                            Vec::with_capacity(BATCH_READS),
-                        ))?;
-                        bytes = 0;
-                    }
-                }
+        let dispatch = |batch: Vec<Record>| {
+            for record in &batch {
+                primary.ingest(&record.seq, record.qual.as_deref())?;
             }
-            if !batch.is_empty() {
-                send(batch)?;
-            }
-            Ok((records, bases, quality_bases))
-        })();
+            sender
+                .send(batch)
+                .map_err(|_| anyhow::anyhow!("v2 low-k count worker stopped"))
+        };
+        let read = if config.threads >= 3 {
+            let (input, batches) = mpsc::sync_channel(1);
+            let reader = scope.spawn(move || {
+                read_initial_batches(config, |batch| {
+                    input
+                        .send(batch)
+                        .map_err(|_| anyhow::anyhow!("v2 primary count worker stopped"))
+                })
+            });
+            // An error drops the receiver before joining, releasing a
+            // producer blocked on the bounded input queue.
+            let consumed = batches.into_iter().try_for_each(dispatch);
+            let totals = reader
+                .join()
+                .map_err(|_| anyhow::anyhow!("v2 count reader panicked"))?;
+            consumed.and(totals)
+        } else {
+            read_initial_batches(config, dispatch)
+        };
         drop(sender);
-        // A worker I/O error is more useful than its resulting send error.
+        // Prefer the original writer error to a downstream channel failure.
         worker
             .join()
             .map_err(|_| anyhow::anyhow!("v2 low-k count worker panicked"))??;
         read
     })
+}
+
+fn read_initial_batches(
+    config: &Config,
+    mut send: impl FnMut(Vec<Record>) -> Result<()>,
+) -> Result<(u64, u64, u64)> {
+    const BATCH_READS: usize = 256;
+    const BATCH_BYTES: usize = 1024 * 1024;
+    let (mut records, mut bases, mut quality_bases) = (0_u64, 0_u64, 0_u64);
+    let mut batch = Vec::with_capacity(BATCH_READS);
+    let mut bytes = 0_usize;
+    let paths = std::iter::once((&config.left, config.revcomp_left)).chain(
+        config
+            .right
+            .as_ref()
+            .map(|path| (path, config.revcomp_right)),
+    );
+    for (path, reverse) in paths {
+        let mut reader = Reader::from_path(path)?;
+        while let Some(mut record) = reader.next_record()? {
+            if reverse {
+                record.reverse_complement_in_place();
+            }
+            let length = record.seq.len();
+            records += 1;
+            bases += length as u64;
+            let quality_len = record.qual.as_ref().map_or(0, Vec::len);
+            if record.qual.is_some() {
+                quality_bases += length as u64;
+            }
+
+            bytes = bytes
+                .saturating_add(length)
+                .saturating_add(quality_len)
+                .saturating_add(record.id.len());
+            batch.push(record);
+            if batch.len() == BATCH_READS || bytes >= BATCH_BYTES {
+                send(std::mem::replace(
+                    &mut batch,
+                    Vec::with_capacity(BATCH_READS),
+                ))?;
+                bytes = 0;
+            }
+        }
+    }
+    if !batch.is_empty() {
+        send(batch)?;
+    }
+    Ok((records, bases, quality_bases))
 }
 
 fn ingest_path(
@@ -7153,6 +7179,96 @@ mod tests {
             paired_terminal_extension_rounds: 0,
             paired_terminal_extension_min_mate_kmers: 2,
         }
+    }
+
+    #[test]
+    fn dual_counter_pipeline_preserves_order_and_propagates_reader_errors() {
+        let root = std::env::temp_dir().join(format!("mintx-dual-count-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut config = low_k_thread_test_config(&root);
+        let right = root.join("right.fa");
+        config.right = Some(right.clone());
+        let mut fastq = String::new();
+        for i in 0..1301 {
+            let seq = if i % 3 == 0 {
+                "ACNTACGGTCA"
+            } else {
+                "GTATACCAT"
+            };
+            let qual = char::from(33 + (i % 60) as u8)
+                .to_string()
+                .repeat(seq.len());
+            fastq.push_str(&format!("@{i}\n{seq}\n+\n{qual}\n"));
+        }
+        fs::write(&config.left, &fastq).unwrap();
+        fs::write(&right, ">r\nGGTCAACAGGAT\n".repeat(293)).unwrap();
+        let counter = |work_dir: PathBuf, k| {
+            ExactBucketCounter::new(CountOptions {
+                k,
+                work_dir,
+                buckets: 1,
+                keep_temps: true,
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let mut reference = None;
+        for threads in [1, 2, 3, 8] {
+            config.threads = threads;
+            let primary_dir = root.join(format!("primary-{threads}"));
+            let low_dir = root.join(format!("low-{threads}"));
+            let mut primary = counter(primary_dir.clone(), 7);
+            let mut low = counter(low_dir.clone(), 5);
+            let totals = if threads == 1 {
+                let (mut records, mut bases, mut qualities) = (0, 0, 0);
+                for (path, reverse) in [(&config.left, false), (&right, true)] {
+                    ingest_path(
+                        path,
+                        reverse,
+                        &mut primary,
+                        Some(&mut low),
+                        &mut records,
+                        &mut bases,
+                        &mut qualities,
+                    )
+                    .unwrap();
+                }
+                (records, bases, qualities)
+            } else {
+                ingest_initial_dual_counters(&config, &mut primary, &mut low).unwrap()
+            };
+            // A single retained bucket records the complete observation order.
+            let finish = |counter: ExactBucketCounter, dir: PathBuf| {
+                let spectrum = counter.finish().unwrap();
+                let run = fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+                let bytes = fs::read(run.join("bucket-00000.obs")).unwrap();
+                (
+                    spectrum.entries,
+                    spectrum.invalid_windows,
+                    spectrum.observations,
+                    bytes,
+                )
+            };
+            let actual = (totals, finish(primary, primary_dir), finish(low, low_dir));
+            if let Some(expected) = &reference {
+                assert_eq!(&actual, expected, "threads={threads}");
+            } else {
+                reference = Some(actual);
+            }
+        }
+        fastq.push_str("@broken\nAACCG\n+\nI\n");
+        fs::write(&config.left, fastq).unwrap();
+        for threads in [2, 3] {
+            config.threads = threads;
+            let error = ingest_initial_dual_counters(
+                &config,
+                &mut counter(root.clone(), 7),
+                &mut counter(root.clone(), 5),
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("quality"), "{error}");
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
