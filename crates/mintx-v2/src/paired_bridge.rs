@@ -1,7 +1,51 @@
-//! Validate short exact overlaps with pairs anchored on the two novel flanks.
+//! Validate short overlaps with pairs anchored on the two novel flanks.
 use mintx_kmer::{canonical_bits, encode_kmer, reverse_complement_bits, Canonical};
+use std::collections::HashMap;
 
 pub(super) const MIN_OVERLAP: usize = 20;
+
+// A terminal mismatch is directional. An ineligible source still competes
+// as a prefix in the ordinary search, but its clipped suffix was never
+// queried. Check those suffixes against both ends of the proposed repairs.
+pub(super) fn retain_unique_repairs(
+    seqs: &[&[u8]],
+    repairs: &mut Vec<(usize, usize, usize)>,
+    ordinary_min: usize,
+    eligible: impl Fn(usize) -> bool,
+) {
+    repairs.retain(|&(i, j, n)| n < ordinary_min && eligible(i) && eligible(j ^ 1));
+    if repairs.is_empty() {
+        return;
+    }
+    // Ordinary parents have at least ordinary_min + min_novel bases. Every
+    // overlap below ordinary_min still leaves the required novel flanks.
+    let mut markers = HashMap::<&[u8], Vec<(usize, &[u8])>>::new();
+    for (id, &(i, j, _)) in repairs.iter().enumerate() {
+        for target in [i ^ 1, j] {
+            let prefix = &seqs[target][..ordinary_min - 1];
+            for n in MIN_OVERLAP..=prefix.len() {
+                markers
+                    .entry(&prefix[n - MIN_OVERLAP..n])
+                    .or_default()
+                    .push((id, &prefix[..n]));
+            }
+        }
+    }
+    let mut unique = vec![true; repairs.len()];
+    for (i, seq) in seqs.iter().enumerate() {
+        if eligible(i) {
+            continue;
+        }
+        let clipped = &seq[..seq.len() - 1];
+        if let Some(matches) = markers.get(&clipped[clipped.len() - MIN_OVERLAP..]) {
+            for &(id, prefix) in matches {
+                unique[id] &= !clipped.ends_with(prefix);
+            }
+        }
+    }
+    let mut unique = unique.into_iter();
+    repairs.retain(|_| unique.next().unwrap());
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Anchor {
@@ -71,6 +115,10 @@ pub(super) struct Pair {
 }
 
 impl Pair {
+    pub(super) fn is_empty(&self) -> bool {
+        self.hits == [None, None]
+    }
+
     pub(super) fn observe(&mut self, mate: usize, pos: usize, key: Canonical, marker: Anchor) {
         // Both reads are indexed in their sequenced orientation. Inward
         // hits therefore run forward on the left and backward on the right.

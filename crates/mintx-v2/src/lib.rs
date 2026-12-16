@@ -710,7 +710,8 @@ pub fn run_with_threshold_diagnostics(
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunOptions<'a> {
     pub threshold_audit: Option<&'a Path>,
-    /// Allow short exact overlaps only with independent flanking pair evidence.
+    /// Allow short overlaps supported by independent flanking pairs. A terminal
+    /// mismatch also needs reads spanning and supporting the replacement.
     pub paired_bridges: bool,
 }
 
@@ -2604,6 +2605,7 @@ fn stitch_reciprocal_overlaps(
         .disputed
         .retain(|&(i, j, _)| strong(parent(i)) && strong(parent(j)));
     let mut bridges = Vec::new();
+    let mut repairs = Vec::new();
     let search_bridges = paired_bridges
         && config.right.is_some()
         && config.long_reads.is_empty()
@@ -2618,19 +2620,23 @@ fn stitch_reciprocal_overlaps(
         // Count every competing ordinary partner before checking parental
         // support. Do not extend edited alternatives or displace a longer
         // match, an ambiguous end or an unresolved terminal disagreement.
+        let ordinary = &sequences[..2 * ordinary_parents];
+        let eligible = |i: usize| !matches.blocked[i] && strong(parent(i));
         let short = overlap::joins_from(
-            &sequences[..2 * ordinary_parents],
+            ordinary,
             &[],
             paired_bridge::MIN_OVERLAP,
             max_overlap,
             min_novel,
-            |i| !matches.blocked[i] && strong(parent(i)),
+            eligible,
         );
         bridges = short.exact;
         bridges.retain(|&(_, _, n)| n < min_overlap);
+        repairs = short.disputed;
+        paired_bridge::retain_unique_repairs(ordinary, &mut repairs, min_overlap, eligible);
     }
-    let supported = disputed::supported(&sequences, matches.disputed, bridges, config)?;
-    let bridge_count = search_bridges.then_some(supported.bridges.len());
+    let supported = disputed::supported(&sequences, matches.disputed, bridges, repairs, config)?;
+    let bridge_count = search_bridges.then_some(supported.bridges.len() + supported.repaired);
     matches.exact.extend(supported.bridges);
     for (i, j, overlap, clip) in matches
         .exact

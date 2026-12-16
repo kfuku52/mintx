@@ -1,4 +1,4 @@
-//! Validate terminal disagreements and short exact overlaps in a single pair scan.
+//! Validate terminal disagreements and short overlaps in a single pair scan.
 //! Only candidate sites that survived reciprocal competition reach this pass.
 use super::{
     collect_observations_bounded, hash_terminal_bits, read_paired_terminal_records, Config,
@@ -61,11 +61,13 @@ impl Evidence {
 enum Marker<'a> {
     Disputed(Site<'a>),
     Flank(paired_bridge::Anchor),
+    RepairFlank(paired_bridge::Anchor),
 }
 
 enum Observation {
     Base(usize, Vote),
     Bridge(usize, [usize; 2]),
+    Repair(usize, [usize; 2]),
 }
 
 struct Index<'a> {
@@ -84,7 +86,11 @@ impl<'a> Index<'a> {
     }
 
     fn add(&mut self, index: usize, right: &'a [u8], n: usize) {
-        let Some(marker) = encode_kmer(&right[n - self.k..n]) else {
+        self.add_site(index, &right[n - self.k..n], &right[n..n + self.k]);
+    }
+
+    fn add_site(&mut self, index: usize, prefix: &[u8], tail: &'a [u8]) {
+        let Some(marker) = encode_kmer(prefix) else {
             return;
         };
         let key = canonical_bits(marker, self.k);
@@ -92,7 +98,6 @@ impl<'a> Index<'a> {
             return;
         }
 
-        let tail = &right[n..n + self.k];
         let site = Site {
             index,
             forward: key.forward,
@@ -104,6 +109,39 @@ impl<'a> Index<'a> {
             .entry(key.bits)
             .and_modify(|s| *s = None)
             .or_insert(Some(Marker::Disputed(site)));
+    }
+
+    fn add_repairs(
+        &mut self,
+        seqs: &[&'a [u8]],
+        repairs: &[(usize, usize, usize)],
+        first_site: usize,
+        config: &Config,
+    ) {
+        // First resolve collisions among repairs. They can never take an
+        // existing marker or disturb a previously valid pair placement.
+        let mut extra = Index::new(self.k);
+        let mut spans = Vec::with_capacity(repairs.len());
+        for (id, &(i, j, n)) in repairs.iter().enumerate() {
+            // The intact prefix on the left supplies a full k-mer even
+            // when the exact overlap is shorter than k.
+            let end = seqs[i].len() - 1;
+            extra.add_site(
+                first_site + id,
+                &seqs[i][end - self.k..end],
+                &seqs[j][n..n + self.k],
+            );
+            // The disputed base belongs to the shared span. Neither
+            // flanking anchor may use it.
+            spans.push((i, j, n + 1));
+        }
+        extra.add_bridges(seqs, &spans, config);
+        for (key, marker) in extra.sites {
+            self.sites.entry(key).or_insert_with(|| match marker {
+                Some(Marker::Flank(anchor)) => Some(Marker::RepairFlank(anchor)),
+                other => other,
+            });
+        }
     }
 
     fn add_bridges(&mut self, seqs: &[&[u8]], bridges: &[(usize, usize, usize)], config: &Config) {
@@ -138,6 +176,7 @@ impl<'a> Index<'a> {
 
     fn observe(&self, pair: [&[u8]; 2], min_hits: usize) -> Vec<Observation> {
         let mut placement = paired_bridge::Pair::default();
+        let mut repair = paired_bridge::Pair::default();
         let mut votes = Vec::new();
         for (mate, seq) in pair.into_iter().enumerate() {
             for_each_canonical_kmer(seq, self.k, |p, key| {
@@ -149,6 +188,10 @@ impl<'a> Index<'a> {
                     Some(Some(Marker::Disputed(site))) => site,
                     Some(Some(Marker::Flank(marker))) => {
                         placement.observe(mate, p, key, *marker);
+                        return;
+                    }
+                    Some(Some(Marker::RepairFlank(marker))) => {
+                        repair.observe(mate, p, key, *marker);
                         return;
                     }
                     _ => return,
@@ -187,7 +230,11 @@ impl<'a> Index<'a> {
                 }
             });
         }
-        if let Some((id, reach)) = placement.placement(min_hits) {
+        if placement.is_empty() {
+            if let Some((id, reach)) = repair.placement(min_hits) {
+                votes.push(Observation::Repair(id, reach));
+            }
+        } else if let Some((id, reach)) = placement.placement(min_hits) {
             votes.push(Observation::Bridge(id, reach));
         }
         votes
@@ -198,12 +245,14 @@ impl<'a> Index<'a> {
 pub(super) struct Supported {
     pub disputed: Vec<(usize, usize, usize)>,
     pub bridges: Vec<(usize, usize, usize)>,
+    pub repaired: usize,
 }
 
 pub(super) fn supported(
     seqs: &[&[u8]],
     mut joins: Vec<(usize, usize, usize)>,
     mut bridges: Vec<(usize, usize, usize)>,
+    repairs: Vec<(usize, usize, usize)>,
     config: &Config,
 ) -> Result<Supported> {
     let Some(right) = &config.right else {
@@ -216,7 +265,7 @@ pub(super) fn supported(
         return Ok(Supported::default());
     }
     joins.retain(|&(_, j, n)| n >= config.k && seqs[j].len() - n >= config.k);
-    if joins.is_empty() && bridges.is_empty() {
+    if joins.is_empty() && bridges.is_empty() && repairs.is_empty() {
         return Ok(Supported::default());
     }
     let mut index = Index::new(config.k);
@@ -224,14 +273,20 @@ pub(super) fn supported(
         index.add(id, seqs[j], n);
     }
     index.add_bridges(seqs, &bridges, config);
+    index.add_repairs(seqs, &repairs, joins.len(), config);
     index.prepare_filter();
     let mut support: Vec<_> = (0..bridges.len())
+        .map(|_| paired_bridge::Support::default())
+        .collect();
+    let mut repair_support: Vec<_> = (0..repairs.len())
         .map(|_| paired_bridge::Support::default())
         .collect();
     if index.sites.values().all(Option::is_none) {
         return Ok(Supported::default());
     }
-    let mut evidence: Vec<_> = (0..joins.len()).map(|_| Evidence::default()).collect();
+    let mut evidence: Vec<_> = (0..joins.len() + repairs.len())
+        .map(|_| Evidence::default())
+        .collect();
     collect_observations_bounded(
         config.threads,
         |sink| read_paired_terminal_records(&config.left, right, |a, b| sink((a.seq, b.seq))),
@@ -243,6 +298,9 @@ pub(super) fn supported(
             Observation::Bridge(id, reach) => {
                 support[id].add(reach, bridges[id].2, config.max_pair_fragment_bases)
             }
+            Observation::Repair(id, reach) => {
+                repair_support[id].add(reach, repairs[id].2 + 1, config.max_pair_fragment_bases)
+            }
         },
     )?;
     let mut evidence = evidence.into_iter();
@@ -252,7 +310,14 @@ pub(super) fn supported(
         .discovery_min_pair_support
         .max(config.terminal_extension_min_support);
     bridges.retain(|_| support.next().unwrap().accepts(min));
+    let ordinary = joins.len();
+    for ((candidate, placement), votes) in repairs.into_iter().zip(repair_support).zip(evidence) {
+        if placement.accepts(min) && votes.accepts(config) {
+            joins.push(candidate);
+        }
+    }
     Ok(Supported {
+        repaired: joins.len() - ordinary,
         disputed: joins,
         bridges,
     })
@@ -324,15 +389,15 @@ mod tests {
         config.right = Some(Default::default());
         let seqs: &[&[u8]] = &[b"ACGTACGT", b"TTNGATGC", b"ATCCAAGA"];
         let invalid = vec![(0, 0, 4), (0, 1, 4)];
-        assert!(supported(seqs, invalid, vec![], &config)
+        assert!(supported(seqs, invalid, vec![], vec![], &config)
             .unwrap()
             .disputed
             .is_empty());
         let repeated = vec![(0, 2, 4), (1, 2, 4)];
-        assert!(supported(seqs, repeated, vec![], &config)
+        assert!(supported(seqs, repeated, vec![], vec![], &config)
             .unwrap()
             .disputed
             .is_empty());
-        assert!(supported(seqs, vec![(0, 2, 4)], vec![], &config).is_err());
+        assert!(supported(seqs, vec![(0, 2, 4)], vec![], vec![], &config).is_err());
     }
 }

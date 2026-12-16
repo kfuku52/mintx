@@ -319,14 +319,26 @@ paired input, each needs pair, long-read or sufficient read support and at
 least one must meet the pair threshold. These are parent-level checks.
 They cannot prove that one physical fragment spans the overlap.
 
-With paired short reads, the balanced CLI also checks 20–99 base exact
-overlaps between ordinary parents. Each must contribute at least 100
+With paired short reads, the balanced CLI also checks 20–99 consecutive
+matching bases between ordinary parents. Each must contribute at least 100
 novel bases by default. Both need read support, at least four pairs,
 the discovery pair minimum and no unsupported or non-dominant transitions.
 Existing matches, unresolved choices and terminal conflicts in the main
 search veto the affected ends. The second search checks reciprocity
 only for eligible sources, keeping weak partners in the prefix index
 so that they can still block an ambiguous join.
+
+When just the last base of the left parent disagrees after this match,
+the search can clip that base and use the right parent's continuation.
+It also checks the clipped suffixes of skipped sources for competing
+partners at either end. In addition to the flank evidence below, reads
+must support the disputed base. At least three distinct combinations
+of mate, strand and offset must span the preceding k bases and the first
+k bases of the continuation. Agreement must outnumber opposition by at
+least three to one. Stricter configured thresholds still apply. An
+overlap shorter than k uses the left flank to complete the preceding
+k-mer. The disputed base counts toward fragment span and cannot serve
+as a flank anchor. Existing markers and pair placements take priority.
 
 The same input scan used for disputed bases checks pairs on the two
 novel flanks. Each mate must match at least two non-overlapping k-mers
@@ -347,7 +359,8 @@ minimum to all joins. In particular, setting it to 100 restores the prior
 balanced search. Existing library entrypoints keep their overlap limits.
 Use `run_with_options` with `RunOptions::paired_bridges` to opt in.
 When enabled, the report adds `paired_bridge_min_overlap` and
-`paired_bridge_supported` (before final sequence deduplication).
+`paired_bridge_supported` (exact and repaired short joins combined,
+before final sequence deduplication).
 The [paired bridge evaluation](paired_bridges_2026-12-17.md) reports
 recovery, split alignments, redundancy and the cost of the second search.
 
