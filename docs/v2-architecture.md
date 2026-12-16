@@ -44,7 +44,7 @@ path solver and makes every emitted transition auditable.
 - `mintx-cdbg`: compact bidirected node state, local quality/count edge model,
   reverse-complement edge accounting, cDBG compaction, packed sequence storage,
   and GFA output.
-- `mintx-evidence`: compact sorted unique-placement index, oriented read paths,
+- `mintx-evidence`: compact unique-placement index, oriented read paths,
   retained unitig/read offsets, repeated-placement ambiguity detection,
   hop/base/outer-fragment-bounded unique pair bridges, complete fragment paths,
   long-read paths, and evidence classes.
@@ -90,6 +90,23 @@ k ≤ 32 and `u128` for larger valid k, once per sequence. It still emits
 `u128` keys and keeps the forward strand on ties. The
 [rolling scan evaluation](rolling_scan_2026-12-17.md) compares runtime
 and output hashes with the previous implementation.
+
+For k ≤ 32, the placement index retains the first occurrence of each key
+in unitig order. A repeated key stays in the table for membership queries
+but can never place a read. The next window first checks the adjacent
+entry in the direction of the read. A miss uses linear probing with a
+short hash tag in the spare bits of the 32-bit slot. Every hit must match
+the entire key. Larger k values still use sorted keys and binary search.
+
+To find a unique path between two mates, the search first walks backward
+from the target in breadth-first order. It queues at most 32 oriented
+unitigs and stores the shortest hop count in each of 128 bins. Collisions
+can only lower the bound. The forward search can rule out an extension
+only when the reverse walk finished every level up to the remaining hop
+budget and the bound exceeds that budget. If the queue fills, longer
+paths are still explored. The original cycle, length and ambiguity checks
+remain in force. See the
+[read placement and pair bridge measurements](read_placement_2026-12-17.md).
 
 The balanced command-line profile uses 256 exact hash buckets for regular
 inputs totaling at least 64 MiB when the Unix soft open-file limit is at least
