@@ -4836,9 +4836,11 @@ fn select_primary(transcripts: &[Transcript], config: &Config) -> Vec<bool> {
     let ends = |seq: &[u8]| {
         let first = mintx_kmer::encode_kmer(&seq[..k]).unwrap();
         let last = mintx_kmer::encode_kmer(&seq[seq.len() - k..]).unwrap();
-        [first, mintx_kmer::reverse_complement_bits(last, k)]
+        let reverse = mintx_kmer::reverse_complement_bits(last, k);
+        [first.min(reverse), first.max(reverse)]
     };
     let mut support = HashMap::<u128, u32>::new();
+    let mut joint_support = HashMap::<[u128; 2], u32>::new();
     let mut marginal = Vec::new();
     for (i, t) in transcripts.iter().enumerate() {
         if !selected[i]
@@ -4862,6 +4864,7 @@ fn select_primary(transcripts: &[Transcript], config: &Config) -> Vec<bool> {
             continue;
         }
         marginal.push((i, keys));
+        joint_support.insert(keys, 0);
         for key in keys {
             support.insert(key, 0);
         }
@@ -4877,7 +4880,11 @@ fn select_primary(transcripts: &[Transcript], config: &Config) -> Vec<bool> {
             && t.pair_support >= config.discovery_min_pair_support.max(2)
             && t.sequence.len() >= 2 * k
         {
-            for key in ends(&t.sequence) {
+            let keys = ends(&t.sequence);
+            if let Some(best) = joint_support.get_mut(&keys) {
+                *best = (*best).max(t.pair_support);
+            }
+            for key in keys {
                 if let Some(best) = support.get_mut(&key) {
                     *best = (*best).max(t.pair_support);
                 }
@@ -4885,10 +4892,11 @@ fn select_primary(transcripts: &[Transcript], config: &Config) -> Vec<bool> {
         }
     }
     for (i, keys) in marginal {
-        if keys
-            .iter()
-            .all(|key| support[key] > transcripts[i].pair_support)
-        {
+        // A single stronger transcript carrying both ends is also
+        // consistent with alternative internal splicing. The split-path
+        // screen cannot distinguish that case, so keep both candidates.
+        let pairs = transcripts[i].pair_support;
+        if joint_support[&keys] <= pairs && keys.iter().all(|key| support[key] > pairs) {
             selected[i] = false;
         }
     }
@@ -9236,6 +9244,21 @@ mod tests {
         let mut inputs = [weak, left, right];
         assert_eq!(select_primary(&inputs, &config), [false, true, true]);
         assert_eq!(select_primary(&inputs[..2], &config), [true, true]);
+        let mut shared = paired_stitch_parent();
+        shared.sequence = b"AACCGTTCCTGATGGATC".to_vec();
+        for reverse in [false, true] {
+            if reverse {
+                shared.sequence = reverse_complement_sequence(&shared.sequence);
+            }
+            let mut candidates = inputs.to_vec();
+            shared.pair_support = 2;
+            candidates.push(shared.clone());
+            assert!(!select_primary(&candidates, &config)[0]);
+            candidates[3].pair_support = 3;
+            assert!(select_primary(&candidates, &config)[0]);
+            candidates[3].unsupported_ambiguous_transitions = 1;
+            assert!(!select_primary(&candidates, &config)[0]);
+        }
         inputs[2].pair_support = 2;
         assert!(select_primary(&inputs, &config)[0]);
         inputs[2].pair_support = 3;

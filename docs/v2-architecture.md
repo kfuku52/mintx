@@ -335,7 +335,10 @@ twice. If the sum exceeds read plus pair support, both terminal k-mers
 must have stronger alternatives to exclude the path. Each alternative
 must have the same inward-facing end, more paired support, at least two
 pairs, the configured pair minimum and no unsupported transitions. The
-test skips shorter paths than 2k and paths with indistinguishable ends.
+test skips paths shorter than 2k and paths with indistinguishable ends.
+If any one stronger alternative has both ends, the records may instead
+represent different internal splice choices. Both remain in the primary
+output in this case. The end pair is unordered to cover either strand.
 The tier files, confidence table and graph are unchanged by this selection.
 
 In the original 1M boundary experiment, 393 unique stitched
