@@ -675,6 +675,22 @@ Only exclude a path if graph traversal proves D cannot reach E. If
 the forward search exceeds 64 states, try the reverse strand from E.
 If neither search resolves connectivity, keep the path.
 
+The [foldback check](foldbacks_2026-12-17.md) uses the same paired
+mode with ambiguous links recorded. It examines candidates with a
+non-dominant transition when the path revisits a unitig in the opposite
+orientation. Starting at the innermost opposite pair, the two arms must
+mirror each other for at least 4k bases and a quarter of the final
+sequence per arm. Each unitig contributes its length less k. The turn
+must fit the bridge hop and internal base limits, and its internal base
+count plus k must fit the fragment length limit.
+
+Keep the candidate if a mate link connects the two arms or their outer
+flanks, including ambiguous links. A read, paired path or long read that
+visits the innermost unitig in both orientations also protects it.
+The entire original graph sequence must still occur in the final
+sequence for exclusion. High-tier and long-read-supported candidates
+remain exempt.
+
 These final checks only change the primary FASTA. All original candidates
 remain available in the all-tier FASTA, and the confidence table, tier
 files and graph are unchanged.
