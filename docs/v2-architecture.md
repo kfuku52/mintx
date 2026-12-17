@@ -536,6 +536,24 @@ are excluded during overlap deduplication. The
 [terminal repair evaluation](terminal_witnesses_2026-12-17.md) details
 the gains and the allocation measurements for ordinary extensions.
 
+If the only inward observation is a stop from the uniquely flagged
+mate, the same scan can use [overlapping pairs](overlapping_ends_2026-12-17.md)
+that point out of the assembled sequence. Their marker is the k-mer
+immediately inside the singleton, in the opposite orientation. A
+marker shared by indexed ends or repeated within a fragment is
+ineligible. Another read-supported path with the original terminal
+k-mer also blocks this correction. These observations do not enter
+the inward consensus or the first-cycle estimate.
+
+Each pair must overlap exactly by at least 2k bases in one placement
+within the fragment limit, with both mates contributing unique sequence.
+The overhang must have Phred scores of at least 20 throughout. The
+replacement base must reach 30 and match or exceed the original quality.
+Require distinct read starts and fragment spans, agreement throughout
+the shared sequence, and at least one mate overlap covering the edit.
+Use only the shortest confirmed overhang, subject to the same quarter-length
+bound and two-base trim as above.
+
 If only the last base disagrees, the exact suffix before that base can
 also nominate a join. Ordinarily, each end needs just one such partner
 and no competing exact match, paired correction or unresolved repetitive bucket.

@@ -1,0 +1,2337 @@
+{
+  "commits": {
+    "baseline": "46f8f9fa48d737a3e677c3f77b8f8d4400eaad52",
+    "updated": "3b0978dcab839a2c169ba6a40c71a7395aa43884"
+  },
+  "binary_sha256": {
+    "baseline": "38ab683475364a3427b19d2cd677965c1cf8d823a6164ee64524781b3c90c412",
+    "updated": "d93704c0bcaf97b84d00d4a0025969672b64dffa03fe615f64037568fa8e6f2e"
+  },
+  "environment": {
+    "hardware": "Apple M2 Max 12-core, 64 GiB",
+    "os": "macOS 27.0.1 arm64",
+    "rust": "1.94.0",
+    "build": "cargo build --release --locked",
+    "evaluation_schema": 4,
+    "threads": 8,
+    "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 8 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --work-dir tmp --v2-tier-prefix tier --component-confidence confidence.tsv --gfa graph.gfa",
+    "dates_jst": [
+      "2026-12-17"
+    ],
+    "evaluation_command_profile": "TAIR10, Ensembl Plants 63, minimap2 2.30, Bowtie 2, Salmon TPM >= 1",
+    "comparison": "Quality only for assembly. Independent evaluation processes, one assembly per version on the same inputs. Reused scores only for identical assemblies with matching evaluation signatures. No assembly speed or peak memory comparison."
+  },
+  "prior_evidence": [
+    "parallel_low_k_2026-12-17.json",
+    "paired_prefixes_2026-12-17.json"
+  ],
+  "method": {
+    "selection": "Only one inward observation, stopping at a singleton added by the read extension. Its first cycle must be flagged for one mate only. Require concordant outward fragments, distinct starts and spans, a unique marker and exact mate overlap of at least twice k. Reject a shared original end with read support on another path. No reference or expression data enter assembly.",
+    "comparison": "Verified binary, input and eight output hashes and compared all 179 non-timing fields per condition. The baseline release matches the previous low-k evidence. For changed assemblies, reran the same evaluation and verified cached comparator alignments. Unchanged panels use verified previous scores. First-cycle controls come from the earlier inward-only measurement on the same inputs.",
+    "metrics": "bi90 counts distinct targets with a single alignment spanning >=90% of query and target at identity >=95%, block >=100. Expressed means TPM >=1. A MAPQ threshold of 0 applies no filter, positive thresholds exclude 255. Genome split counts are a proxy. For synthetic data only sampled templates count. Distinct gene ends require unique but different genes at the two ends.",
+    "repairs": "Compare primary FASTA sequences independent of record ID. Orient the changed end to the right. Match baseline and final sequence digests to raw-read checks performed during candidate evaluation. Pair numbers start at one, offsets at zero. Check the original R2 first cycle and its mate, then independent outward placements at a 27-base marker in paired FASTQ. Check overhangs, overlap lengths, quality and agreement through the shorter tail before trimming two bases. Search cDNA in both orientations for each last 54 bases, the marker plus full replacement tail, and the complete new sequence. Sequence digests use the lexicographically smaller strand, file digests use raw bytes.",
+    "alignments": "Longest query span among hits with identity >=95% and block >=100, breaking ties by matches and then MAPQ. Coordinates are zero-based, end exclusive. No cDNA hit passing the cutoffs is recorded as null.",
+    "name_control": "Retain the original evaluation. Separately give each unchanged sequence its previous ID and each changed sequence its parent ID, retain the baseline order and verify the full updated sequence multiset before realignment. Also align two identical copies of the affected sequence under the original and new names together.",
+    "tests": {
+      "workspace_passed": 893,
+      "python_bench_passed": 1195
+    }
+  },
+  "shared_end_control": {
+    "preliminary_binary_sha256": "f204627767034ed9ee38c94645e5619663cc7a497e1830c83c4acfd33011206d",
+    "preliminary_primary_sha256": "1a3a3276d31373c828adad1612bfc8bb3a48ebb66e8020016c9403c22202c897",
+    "protected_id": "MinTx_v2_tx184013",
+    "length": 1532,
+    "sha256": "52068580101f0de5bed968f727f108f9fe02e52709491af92657b8317989a9c1",
+    "alignments": [
+      {
+        "target": "AT3G54540.1",
+        "matches": 1531,
+        "block": 1531,
+        "mapq": 0,
+        "tlen": 2659
+      },
+      {
+        "target": "AT3G54540.2",
+        "matches": 1531,
+        "block": 1531,
+        "mapq": 0,
+        "tlen": 2494
+      }
+    ],
+    "baseline_parent": "MinTx_v2_tx61149",
+    "original_parent_length": 1272,
+    "matching_suffix_id": "MinTx_v2_tx16756",
+    "matching_suffix_length": 1046,
+    "other_parent": "MinTx_v2_tx2575",
+    "overlap_before_edit": 49,
+    "edited_parent_length": 1320,
+    "overlap_after_edit": 98,
+    "present_in_preliminary": false,
+    "present_in_final": true,
+    "preliminary_gain_not_retained": [
+      {
+        "query": "MinTx_v2_tx184201",
+        "reference": "AT3G49590.2",
+        "query_length": 2146,
+        "reference_length": 2240,
+        "query_span": 2111,
+        "reference_span": 2111,
+        "matches": 2111,
+        "block": 2111,
+        "mapq": 0,
+        "expressed": true
+      }
+    ]
+  },
+  "panels": {
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "6276376d75c9c450a4c9f69cbe91b361fd2497bc3fa61847d7c23dc4f663a922",
+        "tier.high.fa": "a8d59af1b001c89367dab75df62d1aa49c2830c22157dcc5e6c5a9e0d2b68933",
+        "tier.fragment.fa": "2e5b3cceb427a57e445fd66847bd6b0bd97f2fd37e89c943e9c1cd348b9630ad",
+        "confidence.tsv": "15507e99be92a0ee3736800f6f93d191db0d9eabe2799e620bc81ccc8bc703da",
+        "tier.all.fa": "dae05aa4887cf436ff0f7908096e8421c820fd4f910b66fd552adf17150a7d0f",
+        "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+        "tier.discovery.fa": "bfb9043eb9f169d4d945ffd74ab4696f0c5b635689f82fa059b55f4ce7be4184",
+        "transcripts.fa": "0da398f9ac2f9365eed5e082ec37c8cb86f0e2731f500ce9826f80705c7598c0"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "4fbbceeb6bfaffe84cb3e8ba47ae5a60262f527a554668461d35908ef0dee2ae",
+        "tier.high.fa": "e6f8cef05cf2a1b1b255381c0c65c4448330f44f4adebb141eb01d5023cbe11d",
+        "tier.fragment.fa": "2e5b3cceb427a57e445fd66847bd6b0bd97f2fd37e89c943e9c1cd348b9630ad",
+        "confidence.tsv": "ff465ef350dc41f32cc207b1dcfe46839b9065a14b48822de74f2d92792b3ee0",
+        "tier.all.fa": "5928317822c8f5aa556bb6d973c47941015e7716593a9f4501a3191f50744077",
+        "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+        "tier.discovery.fa": "bfb9043eb9f169d4d945ffd74ab4696f0c5b635689f82fa059b55f4ce7be4184",
+        "transcripts.fa": "db6501d7351cb99a7ac736cac154371371d0bd4c1df6d0dde48f86f387bd243c"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {
+        "multi_k_rescue_accepted": [
+          "11077",
+          "11082"
+        ],
+        "multi_k_rescue_exact_duplicates": [
+          "7429",
+          "7424"
+        ],
+        "overlap_stitch_canonical_duplicates": [
+          "4840",
+          "4845"
+        ],
+        "output_bases": [
+          "32694790",
+          "32695084"
+        ],
+        "path_validated_bases": [
+          "29300602",
+          "29300896"
+        ],
+        "paired_terminal_extended_records": [
+          "13483",
+          "13489"
+        ],
+        "paired_terminal_extended_bases": [
+          "772955",
+          "773249"
+        ]
+      },
+      "identical": false,
+      "first_cycle": {
+        "R1": {
+          "anchors": 126,
+          "mismatches": 11,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 173,
+          "mismatches": 130,
+          "enabled": true
+        }
+      },
+      "baseline": {
+        "total_sequences": 66128,
+        "total_bases": 32694790,
+        "exact_contained_sequences": 4848,
+        "expressed_tpm1_transcripts": 19691,
+        "expressed_bidirectional_90_recovered": 483,
+        "reference_bidirectional_90_recovered": 609,
+        "chimera_candidate_sequences": 50,
+        "chimera_candidate_rate": 0.00075611,
+        "annotated_junctions_recovered": 34257,
+        "expressed_junctions_recovered": 34205,
+        "splice_junction_precision": 0.97601071,
+        "expressed_splice_junction_recall": 0.36849703,
+        "remap_pairs": 1000000,
+        "remap_proper_pair_rate": 0.821057,
+        "assembly_sha256": "0da398f9ac2f9365eed5e082ec37c8cb86f0e2731f500ce9826f80705c7598c0",
+        "binary_sha256": "38ab683475364a3427b19d2cd677965c1cf8d823a6164ee64524781b3c90c412",
+        "cdna_paf_sha256": "83a5f9304f7df307f13c1611aca5463051cff018112aced5a74ce34b4585e403",
+        "genome_paf_sha256": "d89a4904c23b3abce2ead31e409c06e2112f09849e54cbab96611d1e04cfac51",
+        "chimera_tsv_sha256": "cfaccf3d8649f7dd3226306c8869761144be1bf241c190b49cbd9f7d09ae6157",
+        "overlap_stitch_accepted": 622
+      },
+      "salmon_quant_sha256": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764",
+      "evaluation_signature": "c5b49a03500cb4f79fd3c8f2156d9ba12801041f756b4dd28a349eabb4dcd091",
+      "comparators": {
+        "rnaspades": {
+          "assembly_sha256": "a0684c2654b388d4c4399dac3f7f90e0a56a94bfad6405bc7f994ed6f6bb6f60",
+          "cdna_paf_sha256": "5a758a34aac94ace6c9e773dc9a3ca8ca7c140854b561ac203704ab9dc85add1",
+          "genome_paf_sha256": "ccef648dea8fb19bcdd3478d75d17c66de984d5ae3e43a59026d4cde2c8fb009",
+          "chimera_tsv_sha256": "1963221c6f468d44883dfe573d00888414eb6ee7300bb3dc9ba0c892a9befb9d",
+          "expressed_bi90": 610,
+          "split_candidates": 4,
+          "at_least_20": 379,
+          "shared": 406,
+          "missing_from_mintx": 204,
+          "missing_from_competitor": 78
+        },
+        "trinity": {
+          "assembly_sha256": "898a1b322fe4a822c98e504c17453f812ff6e5c2fe8f8a032f6b274a7ce56a51",
+          "cdna_paf_sha256": "012c6b3a9d928e480f34e16aed5debef778ba495c2ff873dcd57b58a5ee913fe",
+          "genome_paf_sha256": "784db7899efb802a9c7c44e1bb4a7efae775612303edc433de1512090ca80544",
+          "chimera_tsv_sha256": "81102f0639fc22c3bcc6d51b0db0dc3e93a36a9ba4fa29e0a980ae5648be66f4",
+          "expressed_bi90": 593,
+          "split_candidates": 26,
+          "at_least_20": 376,
+          "shared": 420,
+          "missing_from_mintx": 173,
+          "missing_from_competitor": 64
+        },
+        "rnabloom": {
+          "assembly_sha256": "ab00c33b9be41ad0a88a33ba35db10e019af12b71e0f97806b856376a9dbb079",
+          "cdna_paf_sha256": "63ef45a8826dd7515c9d5838cdd82bb3160c3d89cd38039d0ec204829fbc6e7b",
+          "genome_paf_sha256": "309070dcd5b184c6a710b6b8d5827fad187e9ea2015a444755caad7a5c3b22c8",
+          "chimera_tsv_sha256": "b9a4867de4cd541c21b5e042090e889b99df8ecac66f731db1ccb769bdc31cdb",
+          "expressed_bi90": 465,
+          "split_candidates": 2,
+          "at_least_20": 277,
+          "shared": 376,
+          "missing_from_mintx": 89,
+          "missing_from_competitor": 108
+        }
+      },
+      "shared_comparator_misses": {
+        "before": 117,
+        "after": 116,
+        "recovered": [
+          "AT1G07900.1"
+        ]
+      },
+      "updated": {
+        "total_sequences": 66128,
+        "total_bases": 32695084,
+        "exact_contained_sequences": 4848,
+        "expressed_tpm1_transcripts": 19691,
+        "expressed_bidirectional_90_recovered": 484,
+        "reference_bidirectional_90_recovered": 610,
+        "chimera_candidate_sequences": 50,
+        "chimera_candidate_rate": 0.00075611,
+        "annotated_junctions_recovered": 34257,
+        "expressed_junctions_recovered": 34205,
+        "splice_junction_precision": 0.97601071,
+        "expressed_splice_junction_recall": 0.36849703,
+        "remap_pairs": 1000000,
+        "remap_proper_pair_rate": 0.821057,
+        "assembly_sha256": "db6501d7351cb99a7ac736cac154371371d0bd4c1df6d0dde48f86f387bd243c",
+        "binary_sha256": "d93704c0bcaf97b84d00d4a0025969672b64dffa03fe615f64037568fa8e6f2e",
+        "cdna_paf_sha256": "c8cc01af1dac8c663c7b37f9135041dd65fdb7279ca71d4e26374f0394056980",
+        "genome_paf_sha256": "e1c974d17981ae682002bae7f62cd79b775d8b0867da7dfea3b501cb35a83989",
+        "chimera_tsv_sha256": "cfaccf3d8649f7dd3226306c8869761144be1bf241c190b49cbd9f7d09ae6157",
+        "overlap_stitch_accepted": 622
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_bi90": {
+          "gained": [
+            "AT1G07900.1"
+          ],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [
+            "AT1G07900.1"
+          ],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "primary_sequences": {
+        "added": 6,
+        "removed": 6
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 1755,
+          "reference_after": 1755,
+          "expressed_before": 1411,
+          "expressed_after": 1411,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 609,
+          "reference_after": 610,
+          "expressed_before": 483,
+          "expressed_after": 484,
+          "gained_reference": [
+            "AT1G07900.1"
+          ],
+          "lost_reference": [],
+          "gained_expressed": [
+            "AT1G07900.1"
+          ],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 214,
+          "reference_after": 214,
+          "expressed_before": 164,
+          "expressed_after": 164,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 13,
+          "reference_after": 13,
+          "expressed_before": 8,
+          "expressed_after": 8,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        }
+      },
+      "expressed_bi90_mapq": {
+        "0": {
+          "before": 483,
+          "after": 484,
+          "gained": [
+            "AT1G07900.1"
+          ],
+          "lost": []
+        },
+        "1": {
+          "before": 339,
+          "after": 340,
+          "gained": [
+            "AT1G07900.1"
+          ],
+          "lost": []
+        },
+        "20": {
+          "before": 305,
+          "after": 306,
+          "gained": [
+            "AT1G07900.1"
+          ],
+          "lost": []
+        }
+      },
+      "removed_alignment": {
+        "query_coverage_90": 5,
+        "exact_contained": 0,
+        "bi90_alignments": []
+      },
+      "added_alignment": {
+        "query_coverage_90": 5,
+        "exact_contained": 4,
+        "bi90_alignments": [
+          {
+            "query": "MinTx_v2_tx3134",
+            "reference": "AT1G07900.1",
+            "query_length": 693,
+            "reference_length": 742,
+            "query_span": 693,
+            "reference_span": 693,
+            "matches": 693,
+            "block": 693,
+            "mapq": 60,
+            "expressed": true
+          }
+        ]
+      },
+      "evaluation_tag": "shield19",
+      "repairs": {
+        "MinTx_v2_tx9994": {
+          "updated_query": "MinTx_v2_tx9994",
+          "old_len": 288,
+          "new_len": 318,
+          "old_sha256": "b8f12f80e16e9b40dc37bff603ad8d925c234755e28ebbe4707532a2fd2fa4c7",
+          "new_sha256": "a90fcc7e2494f223e9c4edbf9f6087c3b2c977a1e14921ff9760b88db604944c",
+          "stopping_read": {
+            "pair": 243776,
+            "mate": 2,
+            "quality": 30,
+            "span": 192
+          },
+          "outward_reads": [
+            {
+              "pair": 165118,
+              "mate": 1,
+              "offset": 40,
+              "overhang": 33,
+              "span": 144,
+              "overlap": 58,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 741004,
+              "mate": 1,
+              "offset": 30,
+              "overhang": 43,
+              "span": 143,
+              "overlap": 59,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT1G67320.1",
+            "AT1G67320.2",
+            "AT1G67320.3"
+          ],
+          "anchor_and_tail": [
+            "AT1G67320.1",
+            "AT1G67320.2",
+            "AT1G67320.3"
+          ],
+          "full_query": [
+            "AT1G67320.1",
+            "AT1G67320.2",
+            "AT1G67320.3"
+          ],
+          "old_base": "T",
+          "new_base": "C",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT1G67320.2",
+                "qlen": 288,
+                "tlen": 1741,
+                "qstart": 0,
+                "qend": 287,
+                "tstart": 1240,
+                "tend": 1527,
+                "matches": 287,
+                "block": 287,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "1",
+                "qlen": 288,
+                "tlen": 30427671,
+                "qstart": 0,
+                "qend": 287,
+                "tstart": 25205492,
+                "tend": 25206268,
+                "matches": 287,
+                "block": 287,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT1G67320.1",
+                "qlen": 318,
+                "tlen": 1484,
+                "qstart": 0,
+                "qend": 318,
+                "tstart": 1065,
+                "tend": 1383,
+                "matches": 318,
+                "block": 318,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "1",
+                "qlen": 318,
+                "tlen": 30427671,
+                "qstart": 0,
+                "qend": 318,
+                "tstart": 25205492,
+                "tend": 25206299,
+                "matches": 318,
+                "block": 318,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx5978": {
+          "updated_query": "MinTx_v2_tx5978",
+          "old_len": 366,
+          "new_len": 398,
+          "old_sha256": "fd1a1c9903056ce736572d9c515ba86d297aa535233106c550bc89cce071e757",
+          "new_sha256": "4f3bbbf4e1887858dbf4c50557749b83e740da7fe37214a4c5b9ba4e81186dc2",
+          "stopping_read": {
+            "pair": 924481,
+            "mate": 2,
+            "quality": 30,
+            "span": 120
+          },
+          "outward_reads": [
+            {
+              "pair": 190973,
+              "mate": 2,
+              "offset": 13,
+              "overhang": 62,
+              "span": 125,
+              "overlap": 77,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 204781,
+              "mate": 1,
+              "offset": 1,
+              "overhang": 72,
+              "span": 122,
+              "overlap": 80,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 448706,
+              "mate": 1,
+              "offset": 38,
+              "overhang": 35,
+              "span": 132,
+              "overlap": 70,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 831013,
+              "mate": 1,
+              "offset": 22,
+              "overhang": 51,
+              "span": 137,
+              "overlap": 65,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT1G72060.1",
+            "AT1G72070.1"
+          ],
+          "anchor_and_tail": [
+            "AT1G72060.1",
+            "AT1G72070.1"
+          ],
+          "full_query": [],
+          "old_base": "T",
+          "new_base": "C",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT1G72070.2",
+                "qlen": 366,
+                "tlen": 457,
+                "qstart": 113,
+                "qend": 365,
+                "tstart": 50,
+                "tend": 302,
+                "matches": 251,
+                "block": 252,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "1",
+                "qlen": 366,
+                "tlen": 30427671,
+                "qstart": 1,
+                "qend": 365,
+                "tstart": 27118756,
+                "tend": 27119665,
+                "matches": 363,
+                "block": 364,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT1G72070.1",
+                "qlen": 398,
+                "tlen": 921,
+                "qstart": 1,
+                "qend": 253,
+                "tstart": 253,
+                "tend": 505,
+                "matches": 251,
+                "block": 252,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "1",
+                "qlen": 398,
+                "tlen": 30427671,
+                "qstart": 1,
+                "qend": 398,
+                "tstart": 27118723,
+                "tend": 27119665,
+                "matches": 396,
+                "block": 397,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx1729": {
+          "updated_query": "MinTx_v2_tx1729",
+          "old_len": 408,
+          "new_len": 468,
+          "old_sha256": "18d4789085889abb439faa3bef7d851df27ec09f792818864a2b26403bf7bb2f",
+          "new_sha256": "476fd3bb38995167a506758adbf185dd5189a7fa8bea804392770ad39a789ddf",
+          "stopping_read": {
+            "pair": 664658,
+            "mate": 2,
+            "quality": 30,
+            "span": 203
+          },
+          "outward_reads": [
+            {
+              "pair": 326411,
+              "mate": 1,
+              "offset": 10,
+              "overhang": 63,
+              "span": 125,
+              "overlap": 77,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 891372,
+              "mate": 1,
+              "offset": 9,
+              "overhang": 64,
+              "span": 122,
+              "overlap": 80,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT4G24000.1",
+            "AT4G24000.2"
+          ],
+          "anchor_and_tail": [
+            "AT4G24000.1",
+            "AT4G24000.2"
+          ],
+          "full_query": [
+            "AT4G24000.1",
+            "AT4G24000.2"
+          ],
+          "old_base": "G",
+          "new_base": "A",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT4G24000.2",
+                "qlen": 408,
+                "tlen": 1903,
+                "qstart": 1,
+                "qend": 408,
+                "tstart": 637,
+                "tend": 1044,
+                "matches": 407,
+                "block": 407,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "4",
+                "qlen": 408,
+                "tlen": 18585056,
+                "qstart": 1,
+                "qend": 408,
+                "tstart": 12464122,
+                "tend": 12464811,
+                "matches": 407,
+                "block": 407,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT4G24000.2",
+                "qlen": 468,
+                "tlen": 1903,
+                "qstart": 0,
+                "qend": 468,
+                "tstart": 576,
+                "tend": 1044,
+                "matches": 468,
+                "block": 468,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "4",
+                "qlen": 468,
+                "tlen": 18585056,
+                "qstart": 0,
+                "qend": 468,
+                "tstart": 12464061,
+                "tend": 12464811,
+                "matches": 468,
+                "block": 468,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx3530": {
+          "updated_query": "MinTx_v2_tx3530",
+          "old_len": 506,
+          "new_len": 566,
+          "old_sha256": "1ddd7a4d521c513e22b8bc1196a5fd2bf217f4b752415195c60bf520d313f245",
+          "new_sha256": "d658f6fe09fddcf9706a74e51039d7e8374947311cead0a26734eb389417c469",
+          "stopping_read": {
+            "pair": 15915,
+            "mate": 2,
+            "quality": 30,
+            "span": 172
+          },
+          "outward_reads": [
+            {
+              "pair": 545187,
+              "mate": 1,
+              "offset": 3,
+              "overhang": 70,
+              "span": 138,
+              "overlap": 64,
+              "covers_edit": false,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 760630,
+              "mate": 1,
+              "offset": 10,
+              "overhang": 63,
+              "span": 136,
+              "overlap": 66,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT5G53540.1"
+          ],
+          "anchor_and_tail": [
+            "AT5G53540.1"
+          ],
+          "full_query": [],
+          "old_base": "T",
+          "new_base": "C",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT5G53540.1",
+                "qlen": 506,
+                "tlen": 1733,
+                "qstart": 1,
+                "qend": 505,
+                "tstart": 1023,
+                "tend": 1527,
+                "matches": 504,
+                "block": 504,
+                "mapq": 60
+              },
+              "genome": {
+                "target": "5",
+                "qlen": 506,
+                "tlen": 26975502,
+                "qstart": 1,
+                "qend": 505,
+                "tstart": 21749484,
+                "tend": 21750082,
+                "matches": 504,
+                "block": 504,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT5G53540.1",
+                "qlen": 566,
+                "tlen": 1733,
+                "qstart": 0,
+                "qend": 565,
+                "tstart": 962,
+                "tend": 1527,
+                "matches": 565,
+                "block": 565,
+                "mapq": 60
+              },
+              "genome": {
+                "target": "5",
+                "qlen": 566,
+                "tlen": 26975502,
+                "qstart": 0,
+                "qend": 565,
+                "tstart": 21749484,
+                "tend": 21750143,
+                "matches": 565,
+                "block": 565,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx2889": {
+          "updated_query": "MinTx_v2_tx2889",
+          "old_len": 565,
+          "new_len": 617,
+          "old_sha256": "6fe195513169e5150decd8ce7eeca7ff101392568012860e30f8adbb2de2da86",
+          "new_sha256": "f472231d9878a3cf384314b6f49024189699a586da647edb41918416f56df83a",
+          "stopping_read": {
+            "pair": 812300,
+            "mate": 2,
+            "quality": 30,
+            "span": 178
+          },
+          "outward_reads": [
+            {
+              "pair": 140000,
+              "mate": 1,
+              "offset": 18,
+              "overhang": 55,
+              "span": 131,
+              "overlap": 71,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 386015,
+              "mate": 1,
+              "offset": 17,
+              "overhang": 56,
+              "span": 134,
+              "overlap": 68,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT4G02740.1",
+            "AT4G02740.2"
+          ],
+          "anchor_and_tail": [
+            "AT4G02740.1",
+            "AT4G02740.2"
+          ],
+          "full_query": [
+            "AT4G02740.1",
+            "AT4G02740.2"
+          ],
+          "old_base": "T",
+          "new_base": "G",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT4G02740.1",
+                "qlen": 565,
+                "tlen": 1707,
+                "qstart": 0,
+                "qend": 564,
+                "tstart": 1005,
+                "tend": 1569,
+                "matches": 564,
+                "block": 564,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "4",
+                "qlen": 565,
+                "tlen": 18585056,
+                "qstart": 0,
+                "qend": 564,
+                "tstart": 1217726,
+                "tend": 1218853,
+                "matches": 564,
+                "block": 564,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT4G02740.1",
+                "qlen": 617,
+                "tlen": 1707,
+                "qstart": 0,
+                "qend": 617,
+                "tstart": 952,
+                "tend": 1569,
+                "matches": 617,
+                "block": 617,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "4",
+                "qlen": 617,
+                "tlen": 18585056,
+                "qstart": 0,
+                "qend": 617,
+                "tstart": 1217726,
+                "tend": 1218906,
+                "matches": 617,
+                "block": 617,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx3134": {
+          "updated_query": "MinTx_v2_tx3134",
+          "old_len": 633,
+          "new_len": 693,
+          "old_sha256": "ed34ef079fa2f94dc7e6fbe7ccdb20a5492872acd7db4db42e2af7c6a3fc8851",
+          "new_sha256": "ee1ad07ad10a6c92b0eadbec57b96ecb60d2c162e3bd361cbeda4db346b0693e",
+          "stopping_read": {
+            "pair": 509337,
+            "mate": 2,
+            "quality": 30,
+            "span": 222
+          },
+          "outward_reads": [
+            {
+              "pair": 816279,
+              "mate": 1,
+              "offset": 10,
+              "overhang": 63,
+              "span": 128,
+              "overlap": 74,
+              "covers_edit": true,
+              "quality": 30,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 968758,
+              "mate": 1,
+              "offset": 7,
+              "overhang": 66,
+              "span": 138,
+              "overlap": 64,
+              "covers_edit": false,
+              "quality": 30,
+              "min_tail_quality": 30
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT1G07900.1"
+          ],
+          "anchor_and_tail": [
+            "AT1G07900.1"
+          ],
+          "full_query": [
+            "AT1G07900.1"
+          ],
+          "old_base": "C",
+          "new_base": "A",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT1G07900.1",
+                "qlen": 633,
+                "tlen": 742,
+                "qstart": 0,
+                "qend": 632,
+                "tstart": 103,
+                "tend": 735,
+                "matches": 632,
+                "block": 632,
+                "mapq": 60
+              },
+              "genome": {
+                "target": "1",
+                "qlen": 633,
+                "tlen": 30427671,
+                "qstart": 0,
+                "qend": 632,
+                "tstart": 2442672,
+                "tend": 2443739,
+                "matches": 632,
+                "block": 632,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT1G07900.1",
+                "qlen": 693,
+                "tlen": 742,
+                "qstart": 0,
+                "qend": 693,
+                "tstart": 42,
+                "tend": 735,
+                "matches": 693,
+                "block": 693,
+                "mapq": 60
+              },
+              "genome": {
+                "target": "1",
+                "qlen": 693,
+                "tlen": 30427671,
+                "qstart": 0,
+                "qend": 693,
+                "tstart": 2442611,
+                "tend": 2443739,
+                "matches": 693,
+                "block": 693,
+                "mapq": 60
+              }
+            }
+          }
+        }
+      },
+      "serial_check": {
+        "all_eight_files_identical": true,
+        "non_timing_changes": {
+          "threads": [
+            "8",
+            "1"
+          ]
+        }
+      }
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "9c094dfbf34d9cba52dba88fe7bf404aee1f66ea9841d99cbf0e608f6298a8be",
+        "tier.high.fa": "46ab85e1e0ccd9364be3ac4e512b1806768b60f4e2a28c7d8f5e218d5b11c767",
+        "tier.fragment.fa": "0dba67df923b2266a9dbc855173f61f51635900b3a953c7dbc6c7aabbee29e7b",
+        "confidence.tsv": "0b69bfc19cd118a88480b4213bca2b429b87769eef1151cd51bc205f2fcb6bfe",
+        "tier.all.fa": "7b37905c7a0277eb3caffa6f7051e91b8f8824935f500e05ebb3d4ff3f46e280",
+        "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+        "tier.discovery.fa": "63a4c27c32fecb9a93e4cfe0a166f830a63a8bc4f82dfd6b02c307c262261511",
+        "transcripts.fa": "4151e135a2c6c16181a8fedf64e7f6ebc2ff3d33cf76aa68537b059d6e07c1fe"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "406ebcc18fd2a59d812f0a8830dd73af6c6de30eabef53fe8436a1d316a07bb1",
+        "tier.high.fa": "9d0cc0bab117629c5745bb4b00a4759507df5c84857d2fd18fea77028d12a158",
+        "tier.fragment.fa": "0d91419dd7a448b2ca66a4f1cce4ffdc2a23dcaf03605fca895b783e4e733d93",
+        "confidence.tsv": "9274be9cf53a4574842b5e87987237635fc4e359daecb34014d670e7ec82be44",
+        "tier.all.fa": "b01ae30a409e15f3311d81b966c12eba06bd42a961dfd66f61f9ed152cc0447a",
+        "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+        "tier.discovery.fa": "55ade4914bb524b62ba583d50917c280d9efec5240e08e5a9b54e15a9e21b883",
+        "transcripts.fa": "3c3743980cd35e4ddd4286aea3a7f446aaf04127c3710998651242277063f3c8"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {
+        "output_bases": [
+          "86646911",
+          "86647057"
+        ],
+        "path_validated_bases": [
+          "74005611",
+          "74005757"
+        ],
+        "paired_terminal_extended_records": [
+          "32320",
+          "32323"
+        ],
+        "paired_terminal_extended_bases": [
+          "1896443",
+          "1896589"
+        ]
+      },
+      "identical": false,
+      "first_cycle": {
+        "R1": {
+          "anchors": 102,
+          "mismatches": 9,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 188,
+          "mismatches": 140,
+          "enabled": true
+        }
+      },
+      "baseline": {
+        "total_sequences": 148272,
+        "total_bases": 86646911,
+        "exact_contained_sequences": 11132,
+        "expressed_tpm1_transcripts": 20772,
+        "expressed_bidirectional_90_recovered": 1513,
+        "reference_bidirectional_90_recovered": 1800,
+        "chimera_candidate_sequences": 87,
+        "chimera_candidate_rate": 0.00058676,
+        "annotated_junctions_recovered": 53316,
+        "expressed_junctions_recovered": 53052,
+        "splice_junction_precision": 0.9561693,
+        "expressed_splice_junction_recall": 0.56942298,
+        "remap_pairs": 3000000,
+        "remap_proper_pair_rate": 0.79874667,
+        "assembly_sha256": "4151e135a2c6c16181a8fedf64e7f6ebc2ff3d33cf76aa68537b059d6e07c1fe",
+        "binary_sha256": "38ab683475364a3427b19d2cd677965c1cf8d823a6164ee64524781b3c90c412",
+        "cdna_paf_sha256": "2af369684be828a1417373276defb2b11eaed291cc15787d4de89a6365a78a02",
+        "genome_paf_sha256": "6d14c475a7321e9ee5879d703c700577819027ea253a8d97a490abd12e5ab642",
+        "chimera_tsv_sha256": "3a208b1e5e22384894dde773f2b1b165014ed7e2411338be07bf9d0e75547e31",
+        "overlap_stitch_accepted": 729
+      },
+      "salmon_quant_sha256": "934b7b06cc06597b6be6cb2e8e0e72d22be806721c562cc6d086454150c6ee7b",
+      "evaluation_signature": "bb895c27df142b27cec8afdacbc37ac055e0930577bf5e68e7a6e1382cd082b6",
+      "comparators": {
+        "rnaspades": {
+          "assembly_sha256": "04c1460a65bb72b18348df28e3e122cb4d49771b156c0161f84374af91d45834",
+          "cdna_paf_sha256": "6ef790b0a851fe7c32897424b7e31c5aec8e7b5f420f5ab3a5a022fa4624efd0",
+          "genome_paf_sha256": "e31f5633caa06e4e24a6a15aa6e8932ee37488b81ff8869c4e575371aa3ae4ff",
+          "chimera_tsv_sha256": "32712ab4e75acb24b0e119fce010edc86669b451c3283e6467b68b8f3ea2b35a",
+          "expressed_bi90": 1832,
+          "split_candidates": 5,
+          "at_least_20": 1185,
+          "shared": 1196,
+          "missing_from_mintx": 636,
+          "missing_from_competitor": 317
+        }
+      },
+      "updated": {
+        "total_sequences": 148272,
+        "total_bases": 86647057,
+        "exact_contained_sequences": 11133,
+        "expressed_tpm1_transcripts": 20772,
+        "expressed_bidirectional_90_recovered": 1513,
+        "reference_bidirectional_90_recovered": 1800,
+        "chimera_candidate_sequences": 87,
+        "chimera_candidate_rate": 0.00058676,
+        "annotated_junctions_recovered": 53316,
+        "expressed_junctions_recovered": 53052,
+        "splice_junction_precision": 0.9561693,
+        "expressed_splice_junction_recall": 0.56942298,
+        "remap_pairs": 3000000,
+        "remap_proper_pair_rate": 0.79874667,
+        "assembly_sha256": "3c3743980cd35e4ddd4286aea3a7f446aaf04127c3710998651242277063f3c8",
+        "binary_sha256": "d93704c0bcaf97b84d00d4a0025969672b64dffa03fe615f64037568fa8e6f2e",
+        "cdna_paf_sha256": "28891d6e1fba47107d0b6c34356183293b5e93de238e3e62c27949636edbcb8e",
+        "genome_paf_sha256": "9de04a0a3e70cd5fa02da8ccffff6cde797799d023393d592a41d965f9c51934",
+        "chimera_tsv_sha256": "7dc20a6d773a860259abca8a01a2a5dd86b7e382c521fe030466f1fd5cba5795",
+        "overlap_stitch_accepted": 729
+      },
+      "changes": {
+        "annotated_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "chimera_sequence_hashes": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "expressed_junctions": {
+          "gained": [],
+          "lost": []
+        },
+        "reference_bi90": {
+          "gained": [],
+          "lost": []
+        },
+        "unannotated_junctions": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "primary_sequences": {
+        "added": 3,
+        "removed": 3
+      },
+      "bidirectional_coverage": {
+        "80": {
+          "reference_before": 4318,
+          "reference_after": 4318,
+          "expressed_before": 3610,
+          "expressed_after": 3610,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "90": {
+          "reference_before": 1800,
+          "reference_after": 1800,
+          "expressed_before": 1513,
+          "expressed_after": 1513,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "95": {
+          "reference_before": 652,
+          "reference_after": 652,
+          "expressed_before": 520,
+          "expressed_after": 520,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "99": {
+          "reference_before": 36,
+          "reference_after": 36,
+          "expressed_before": 25,
+          "expressed_after": 25,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        },
+        "100": {
+          "reference_before": 0,
+          "reference_after": 0,
+          "expressed_before": 0,
+          "expressed_after": 0,
+          "gained_reference": [],
+          "lost_reference": [],
+          "gained_expressed": [],
+          "lost_expressed": []
+        }
+      },
+      "expressed_bi90_mapq": {
+        "0": {
+          "before": 1513,
+          "after": 1513,
+          "gained": [],
+          "lost": []
+        },
+        "1": {
+          "before": 1110,
+          "after": 1109,
+          "gained": [],
+          "lost": [
+            "AT4G27820.3"
+          ]
+        },
+        "20": {
+          "before": 994,
+          "after": 993,
+          "gained": [],
+          "lost": [
+            "AT4G27820.3"
+          ]
+        }
+      },
+      "removed_alignment": {
+        "query_coverage_90": 2,
+        "exact_contained": 0,
+        "bi90_alignments": []
+      },
+      "added_alignment": {
+        "query_coverage_90": 2,
+        "exact_contained": 1,
+        "bi90_alignments": []
+      },
+      "evaluation_tag": "shield19",
+      "repairs": {
+        "MinTx_v2_tx7184": {
+          "updated_query": "MinTx_v2_tx7184",
+          "old_len": 252,
+          "new_len": 282,
+          "old_sha256": "4a3fd7a5422f6402a221b6a07302b354229475f6a4d5652ff412cd7f6a51f03d",
+          "new_sha256": "c81b493b0ebc309d19cde4ba43e623cb476d4d37e2371950b9b5ccfc0c6fa77e",
+          "stopping_read": {
+            "pair": 1668930,
+            "mate": 2,
+            "quality": 32,
+            "span": 113
+          },
+          "outward_reads": [
+            {
+              "pair": 36863,
+              "mate": 1,
+              "offset": 40,
+              "overhang": 33,
+              "span": 132,
+              "overlap": 70,
+              "covers_edit": true,
+              "quality": 37,
+              "min_tail_quality": 35
+            },
+            {
+              "pair": 1400604,
+              "mate": 1,
+              "offset": 35,
+              "overhang": 38,
+              "span": 115,
+              "overlap": 87,
+              "covers_edit": true,
+              "quality": 41,
+              "min_tail_quality": 34
+            },
+            {
+              "pair": 1401694,
+              "mate": 1,
+              "offset": 37,
+              "overhang": 36,
+              "span": 120,
+              "overlap": 82,
+              "covers_edit": true,
+              "quality": 39,
+              "min_tail_quality": 35
+            },
+            {
+              "pair": 2081394,
+              "mate": 1,
+              "offset": 38,
+              "overhang": 35,
+              "span": 140,
+              "overlap": 62,
+              "covers_edit": true,
+              "quality": 37,
+              "min_tail_quality": 34
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT1G07590.1"
+          ],
+          "anchor_and_tail": [
+            "AT1G07590.1"
+          ],
+          "full_query": [],
+          "old_base": "G",
+          "new_base": "C",
+          "alignments": {
+            "before": {
+              "cdna": null,
+              "genome": {
+                "target": "1",
+                "qlen": 252,
+                "tlen": 30427671,
+                "qstart": 1,
+                "qend": 252,
+                "tstart": 2339047,
+                "tend": 2339298,
+                "matches": 251,
+                "block": 251,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": null,
+              "genome": {
+                "target": "1",
+                "qlen": 282,
+                "tlen": 30427671,
+                "qstart": 0,
+                "qend": 282,
+                "tstart": 2339047,
+                "tend": 2339329,
+                "matches": 282,
+                "block": 282,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx61750": {
+          "updated_query": "MinTx_v2_tx169843",
+          "old_len": 939,
+          "new_len": 1006,
+          "old_sha256": "c896ca6a44c8aef9b20b967974d11155e3c8d329a647b23adc4815b2fa164d3f",
+          "new_sha256": "316c7ea147f1c16c096a2b91a1b16f7b164c042bfe99dc82e2efe13a78194bba",
+          "stopping_read": {
+            "pair": 1361509,
+            "mate": 2,
+            "quality": 34,
+            "span": 112
+          },
+          "outward_reads": [
+            {
+              "pair": 184112,
+              "mate": 1,
+              "offset": 2,
+              "overhang": 71,
+              "span": 109,
+              "overlap": 93,
+              "covers_edit": true,
+              "quality": 41,
+              "min_tail_quality": 33
+            },
+            {
+              "pair": 557990,
+              "mate": 1,
+              "offset": 3,
+              "overhang": 70,
+              "span": 116,
+              "overlap": 86,
+              "covers_edit": true,
+              "quality": 40,
+              "min_tail_quality": 33
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT3G27320.1",
+            "AT3G27320.2"
+          ],
+          "anchor_and_tail": [
+            "AT3G27320.1",
+            "AT3G27320.2"
+          ],
+          "full_query": [
+            "AT3G27320.1",
+            "AT3G27320.2"
+          ],
+          "old_base": "A",
+          "new_base": "G",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT3G27320.2",
+                "qlen": 939,
+                "tlen": 1938,
+                "qstart": 0,
+                "qend": 938,
+                "tstart": 824,
+                "tend": 1762,
+                "matches": 938,
+                "block": 938,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "3",
+                "qlen": 939,
+                "tlen": 23459830,
+                "qstart": 0,
+                "qend": 938,
+                "tstart": 10090975,
+                "tend": 10092615,
+                "matches": 938,
+                "block": 938,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT3G27320.1",
+                "qlen": 1006,
+                "tlen": 2034,
+                "qstart": 0,
+                "qend": 1006,
+                "tstart": 852,
+                "tend": 1858,
+                "matches": 1006,
+                "block": 1006,
+                "mapq": 0
+              },
+              "genome": {
+                "target": "3",
+                "qlen": 1006,
+                "tlen": 23459830,
+                "qstart": 0,
+                "qend": 1006,
+                "tstart": 10090907,
+                "tend": 10092615,
+                "matches": 1006,
+                "block": 1006,
+                "mapq": 60
+              }
+            }
+          }
+        },
+        "MinTx_v2_tx227": {
+          "updated_query": "MinTx_v2_tx227",
+          "old_len": 968,
+          "new_len": 1017,
+          "old_sha256": "2cd1d1a97268b0577df0b382b7525dfc7a1680055e1426f3efb665b211e37de1",
+          "new_sha256": "e03acc5ac2a7e9931d5175cb9dd0379b7956d0ea01c4fe7e31524dba2f4640ff",
+          "stopping_read": {
+            "pair": 2579614,
+            "mate": 2,
+            "quality": 35,
+            "span": 239
+          },
+          "outward_reads": [
+            {
+              "pair": 547142,
+              "mate": 1,
+              "offset": 6,
+              "overhang": 67,
+              "span": 124,
+              "overlap": 78,
+              "covers_edit": true,
+              "quality": 41,
+              "min_tail_quality": 30
+            },
+            {
+              "pair": 2675182,
+              "mate": 1,
+              "offset": 21,
+              "overhang": 52,
+              "span": 138,
+              "overlap": 64,
+              "covers_edit": true,
+              "quality": 35,
+              "min_tail_quality": 23
+            }
+          ],
+          "original_end_54": [],
+          "updated_end_54": [
+            "AT5G55930.1"
+          ],
+          "anchor_and_tail": [
+            "AT5G55930.1"
+          ],
+          "full_query": [],
+          "old_base": "T",
+          "new_base": "G",
+          "alignments": {
+            "before": {
+              "cdna": {
+                "target": "AT5G55930.1",
+                "qlen": 968,
+                "tlen": 2820,
+                "qstart": 1,
+                "qend": 965,
+                "tstart": 1719,
+                "tend": 2683,
+                "matches": 964,
+                "block": 964,
+                "mapq": 60
+              },
+              "genome": {
+                "target": "5",
+                "qlen": 968,
+                "tlen": 26975502,
+                "qstart": 1,
+                "qend": 965,
+                "tstart": 22655005,
+                "tend": 22655969,
+                "matches": 964,
+                "block": 964,
+                "mapq": 60
+              }
+            },
+            "after": {
+              "cdna": {
+                "target": "AT5G55930.1",
+                "qlen": 1017,
+                "tlen": 2820,
+                "qstart": 0,
+                "qend": 1014,
+                "tstart": 1669,
+                "tend": 2683,
+                "matches": 1014,
+                "block": 1014,
+                "mapq": 60
+              },
+              "genome": {
+                "target": "5",
+                "qlen": 1017,
+                "tlen": 26975502,
+                "qstart": 0,
+                "qend": 1014,
+                "tstart": 22654955,
+                "tend": 22655969,
+                "matches": 1014,
+                "block": 1014,
+                "mapq": 60
+              }
+            }
+          }
+        }
+      },
+      "name_control": {
+        "identical_sequence_sha256": "5a3ce3287e5b16b7ef5ddd247e8069cfe36015417a2ea6a780f1440dacb757b4",
+        "length": 1621,
+        "name_only_test": [
+          {
+            "query": "MinTx_v2_tx149958",
+            "target": "AT4G27820.3",
+            "block": 1468,
+            "matches": 1426,
+            "mapq": 60
+          },
+          {
+            "query": "MinTx_v2_tx149957",
+            "target": "AT4G27820.3",
+            "block": 1468,
+            "matches": 1426,
+            "mapq": 0
+          }
+        ],
+        "matched_names_paf_sha256": "85df883515e71cbc37b6a94ae0d1d8c8f40443a3431544092b859409a42c2b45",
+        "expressed_coverage": {
+          "0": {
+            "before": 1513,
+            "after": 1513,
+            "lost": [],
+            "gained": []
+          },
+          "1": {
+            "before": 1110,
+            "after": 1110,
+            "lost": [],
+            "gained": []
+          },
+          "20": {
+            "before": 994,
+            "after": 994,
+            "lost": [],
+            "gained": []
+          }
+        },
+        "all_coverage": {
+          "80": {
+            "before": 4318,
+            "after": 4318,
+            "lost": [],
+            "gained": []
+          },
+          "90": {
+            "before": 1800,
+            "after": 1800,
+            "lost": [],
+            "gained": []
+          },
+          "95": {
+            "before": 652,
+            "after": 652,
+            "lost": [],
+            "gained": []
+          },
+          "99": {
+            "before": 36,
+            "after": 36,
+            "lost": [],
+            "gained": []
+          },
+          "100": {
+            "before": 0,
+            "after": 0,
+            "lost": [],
+            "gained": []
+          }
+        }
+      }
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "f53fbae17b849647921b8a91d84640c98d5b3cd8eb8abe39133f6e261bad717e",
+        "tier.high.fa": "143af729648ee2ae32d9b720af1ab933e1fed22ac827217cecf6e683ad6baf32",
+        "tier.fragment.fa": "036935801b0a78fc21556ad37aa415f8823594a5837aea2f3f22ddb40d78a8f0",
+        "confidence.tsv": "16b9be351bbd99df7710dfe21d06e9f3117a39083705ab7fcdfc6bdb361d58c5",
+        "tier.all.fa": "defa131c0a7c4d685dd818184d2a891e0af65686890eb72bf9276f6b405f8d42",
+        "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+        "tier.discovery.fa": "8669f94ecbfd00c3fb7b12b1229760b26b7eaca2e7da7d3f1ba30f930d91e79f",
+        "transcripts.fa": "b5f485072be9d54a4786340e117abe92122280ff25eb221e28949835c3d1dbef"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "f53fbae17b849647921b8a91d84640c98d5b3cd8eb8abe39133f6e261bad717e",
+        "tier.high.fa": "143af729648ee2ae32d9b720af1ab933e1fed22ac827217cecf6e683ad6baf32",
+        "tier.fragment.fa": "036935801b0a78fc21556ad37aa415f8823594a5837aea2f3f22ddb40d78a8f0",
+        "confidence.tsv": "16b9be351bbd99df7710dfe21d06e9f3117a39083705ab7fcdfc6bdb361d58c5",
+        "tier.all.fa": "defa131c0a7c4d685dd818184d2a891e0af65686890eb72bf9276f6b405f8d42",
+        "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+        "tier.discovery.fa": "8669f94ecbfd00c3fb7b12b1229760b26b7eaca2e7da7d3f1ba30f930d91e79f",
+        "transcripts.fa": "b5f485072be9d54a4786340e117abe92122280ff25eb221e28949835c3d1dbef"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "first_cycle": {
+        "R1": {
+          "anchors": 29,
+          "mismatches": 0,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 25,
+          "mismatches": 0,
+          "enabled": false
+        }
+      },
+      "baseline": {
+        "total_sequences": 46975,
+        "total_bases": 27942872,
+        "exact_contained_sequences": 8508,
+        "expressed_tpm1_transcripts": 17766,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 385,
+        "chimera_candidate_rate": 0.00819585,
+        "annotated_junctions_recovered": 41485,
+        "expressed_junctions_recovered": 41429,
+        "splice_junction_precision": 0.98052424,
+        "expressed_splice_junction_recall": 0.47358795,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.841794,
+        "assembly_sha256": "b5f485072be9d54a4786340e117abe92122280ff25eb221e28949835c3d1dbef",
+        "binary_sha256": "38ab683475364a3427b19d2cd677965c1cf8d823a6164ee64524781b3c90c412",
+        "cdna_paf_sha256": "10410abc2abfa30e141d9bdb92cd7297af81ee5d71096fc9b9267873492ac1f6",
+        "genome_paf_sha256": "ab1b24fba45ec3f7bdbafea2381bb0083cc2b5222b7ee29a3e94987873cdc5f3",
+        "chimera_tsv_sha256": "d97b5b566fae81fce39470c0daf38821ef62d834f77ede6f02ff5604df753322",
+        "overlap_stitch_accepted": 674
+      },
+      "salmon_quant_sha256": "b0bf8959ace8fbc8b07a4ec02b79190923de12878b8db1d91518a9ef8b9bb9ab",
+      "evaluation_signature": "fdc096ff4c015c743af08daeb5d116c241fe171e40624d323b9b7eea2eb62e8b",
+      "updated": {
+        "total_sequences": 46975,
+        "total_bases": 27942872,
+        "exact_contained_sequences": 8508,
+        "expressed_tpm1_transcripts": 17766,
+        "expressed_bidirectional_90_recovered": 852,
+        "reference_bidirectional_90_recovered": 1195,
+        "chimera_candidate_sequences": 385,
+        "chimera_candidate_rate": 0.00819585,
+        "annotated_junctions_recovered": 41485,
+        "expressed_junctions_recovered": 41429,
+        "splice_junction_precision": 0.98052424,
+        "expressed_splice_junction_recall": 0.47358795,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.841794,
+        "assembly_sha256": "b5f485072be9d54a4786340e117abe92122280ff25eb221e28949835c3d1dbef",
+        "binary_sha256": "d93704c0bcaf97b84d00d4a0025969672b64dffa03fe615f64037568fa8e6f2e",
+        "cdna_paf_sha256": "10410abc2abfa30e141d9bdb92cd7297af81ee5d71096fc9b9267873492ac1f6",
+        "genome_paf_sha256": "ab1b24fba45ec3f7bdbafea2381bb0083cc2b5222b7ee29a3e94987873cdc5f3",
+        "chimera_tsv_sha256": "d97b5b566fae81fce39470c0daf38821ef62d834f77ede6f02ff5604df753322",
+        "overlap_stitch_accepted": 674
+      },
+      "comparators": {}
+    },
+    "holdout": {
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "11d9e22ed0ae8e684a46a14e306845a32b984b87f0c20e7d10598bd1b47a0238",
+        "tier.high.fa": "70968192e56de696ee3325ce21c9f175fa014e48d1325f7f87cd33336d664dbc",
+        "tier.fragment.fa": "f9a746f6951fbdf862ea5ff5974ab48b2e43b6077b0adbab0ca27b44187a7045",
+        "confidence.tsv": "fbebcd342b93f43dbbc63dfcd1f021450f5d01718af48438857cddc9c977e0fd",
+        "tier.all.fa": "01275791a6f6041309e0782ce5254235bee90163857ce78853b0582c7c1a2c25",
+        "graph.gfa": "f0cc9ffd8162edfcfdee897a0e6a61cf015caa155997acb0f7e0ac67a2ee07a1",
+        "tier.discovery.fa": "4fc3245ab8c31a07c6f30b17373b7a757b35d02bcf60d8b56461109f2535f9c4",
+        "transcripts.fa": "ef854f68b117838e5e4a3b14b1c242b80e8ebb54a6bfc9d8fc49ecd35b71afef"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "11d9e22ed0ae8e684a46a14e306845a32b984b87f0c20e7d10598bd1b47a0238",
+        "tier.high.fa": "70968192e56de696ee3325ce21c9f175fa014e48d1325f7f87cd33336d664dbc",
+        "tier.fragment.fa": "f9a746f6951fbdf862ea5ff5974ab48b2e43b6077b0adbab0ca27b44187a7045",
+        "confidence.tsv": "fbebcd342b93f43dbbc63dfcd1f021450f5d01718af48438857cddc9c977e0fd",
+        "tier.all.fa": "01275791a6f6041309e0782ce5254235bee90163857ce78853b0582c7c1a2c25",
+        "graph.gfa": "f0cc9ffd8162edfcfdee897a0e6a61cf015caa155997acb0f7e0ac67a2ee07a1",
+        "tier.discovery.fa": "4fc3245ab8c31a07c6f30b17373b7a757b35d02bcf60d8b56461109f2535f9c4",
+        "transcripts.fa": "ef854f68b117838e5e4a3b14b1c242b80e8ebb54a6bfc9d8fc49ecd35b71afef"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "first_cycle": {
+        "R1": {
+          "anchors": 14,
+          "mismatches": 0,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 4,
+          "mismatches": 0,
+          "enabled": false
+        }
+      },
+      "baseline": {
+        "total_sequences": 56504,
+        "total_bases": 31495586,
+        "exact_contained_sequences": 10323,
+        "expressed_tpm1_transcripts": 19593,
+        "expressed_bidirectional_90_recovered": 486,
+        "reference_bidirectional_90_recovered": 729,
+        "chimera_candidate_sequences": 1707,
+        "chimera_candidate_rate": 0.03021025,
+        "annotated_junctions_recovered": 48285,
+        "expressed_junctions_recovered": 48214,
+        "splice_junction_precision": 0.98098373,
+        "expressed_splice_junction_recall": 0.49843895,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.845426,
+        "assembly_sha256": "ef854f68b117838e5e4a3b14b1c242b80e8ebb54a6bfc9d8fc49ecd35b71afef",
+        "binary_sha256": "38ab683475364a3427b19d2cd677965c1cf8d823a6164ee64524781b3c90c412",
+        "cdna_paf_sha256": "659993ffcedc759cbd2b1a1796086e1dc7cb21db94d54a4caea69fe400ce48f8",
+        "genome_paf_sha256": "c02f4144a867884da4ef67247748dbaf14c265dc8423e51ea1c2b6f62c71d8b2",
+        "chimera_tsv_sha256": "2f2c6f9efb247c80d79cff00b81823762eab11bb4f821dc68ece95d967aa2c54",
+        "overlap_stitch_accepted": 795
+      },
+      "salmon_quant_sha256": "4448beb2b93531d9fb54c850fb1a737c0b248ba5812fcf9053ddcb2400aa5875",
+      "evaluation_signature": "ef84cd541efe99b8b014401e6a9222818b8754511cef4c8166f71682606e5957",
+      "updated": {
+        "total_sequences": 56504,
+        "total_bases": 31495586,
+        "exact_contained_sequences": 10323,
+        "expressed_tpm1_transcripts": 19593,
+        "expressed_bidirectional_90_recovered": 486,
+        "reference_bidirectional_90_recovered": 729,
+        "chimera_candidate_sequences": 1707,
+        "chimera_candidate_rate": 0.03021025,
+        "annotated_junctions_recovered": 48285,
+        "expressed_junctions_recovered": 48214,
+        "splice_junction_precision": 0.98098373,
+        "expressed_splice_junction_recall": 0.49843895,
+        "remap_pairs": 500000,
+        "remap_proper_pair_rate": 0.845426,
+        "assembly_sha256": "ef854f68b117838e5e4a3b14b1c242b80e8ebb54a6bfc9d8fc49ecd35b71afef",
+        "binary_sha256": "d93704c0bcaf97b84d00d4a0025969672b64dffa03fe615f64037568fa8e6f2e",
+        "cdna_paf_sha256": "659993ffcedc759cbd2b1a1796086e1dc7cb21db94d54a4caea69fe400ce48f8",
+        "genome_paf_sha256": "c02f4144a867884da4ef67247748dbaf14c265dc8423e51ea1c2b6f62c71d8b2",
+        "chimera_tsv_sha256": "2f2c6f9efb247c80d79cff00b81823762eab11bb4f821dc68ece95d967aa2c54",
+        "overlap_stitch_accepted": 795
+      },
+      "comparators": {
+        "rnaspades": {
+          "assembly_sha256": "8b98c5091ab9afffce49fad77fb6c567129ef8068ad33c64d97636daa827771c",
+          "cdna_paf_sha256": "ebf07287ddb917a1b45bc11ccfe0131dbebdcd992d36f86ffaf3487e3f8bd7ac",
+          "genome_paf_sha256": "6ea57a04a377822b5106f6ba9297fd2f5e5bddf2b16ea79b0de4b41ab4c86819",
+          "chimera_tsv_sha256": "37c198259dc684f644f9496ec3bbd90d92e4f80ebf3cd223c200e383876dfb8b",
+          "expressed_bi90": 547,
+          "split_candidates": 264,
+          "at_least_20": 360,
+          "shared": 398,
+          "missing_from_mintx": 149,
+          "missing_from_competitor": 88
+        }
+      }
+    }
+  },
+  "synthetic": {
+    "group_1": {
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "5d94c55118166c1e66eb328968042095e2a81e7d84ebd33a5c70a43a3a00f7a9",
+        "tier.high.fa": "558daf9e0cbcea4933335fa09b6e2edf5b80a9ddc07e406796da47ac740455f1",
+        "tier.fragment.fa": "67eef22e8d42d144e5fff3abe97e9d3f86006562ff6817e45ef91d29120e4d55",
+        "confidence.tsv": "9d35c9f896ef65df3a72fcc258a9e71ab3e95cca877c31302b71e90cd77badd4",
+        "tier.all.fa": "9f126ece6e2b1c4cd40f36d29da43d20c9a9c2651397a7c52927fcab4cbd5151",
+        "graph.gfa": "6ee828ad6e0a6f7261b972a65f694dd2176081b2ba03b3c36ea8463b1735d27f",
+        "tier.discovery.fa": "21085d6271de4b584f73665771e828960bd3c311f6c1ffddb7bfbed6f03f9e13",
+        "transcripts.fa": "3070aba5738ebb8c4045e5ac7bb439d24b88969d1a581a64f98fbf267aeb700d"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "5d94c55118166c1e66eb328968042095e2a81e7d84ebd33a5c70a43a3a00f7a9",
+        "tier.high.fa": "558daf9e0cbcea4933335fa09b6e2edf5b80a9ddc07e406796da47ac740455f1",
+        "tier.fragment.fa": "67eef22e8d42d144e5fff3abe97e9d3f86006562ff6817e45ef91d29120e4d55",
+        "confidence.tsv": "9d35c9f896ef65df3a72fcc258a9e71ab3e95cca877c31302b71e90cd77badd4",
+        "tier.all.fa": "9f126ece6e2b1c4cd40f36d29da43d20c9a9c2651397a7c52927fcab4cbd5151",
+        "graph.gfa": "6ee828ad6e0a6f7261b972a65f694dd2176081b2ba03b3c36ea8463b1735d27f",
+        "tier.discovery.fa": "21085d6271de4b584f73665771e828960bd3c311f6c1ffddb7bfbed6f03f9e13",
+        "transcripts.fa": "3070aba5738ebb8c4045e5ac7bb439d24b88969d1a581a64f98fbf267aeb700d"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "first_cycle": {
+        "R1": {
+          "anchors": 15,
+          "mismatches": 0,
+          "enabled": false
+        },
+        "R2": {
+          "anchors": 16,
+          "mismatches": 0,
+          "enabled": false
+        }
+      },
+      "simulation": {
+        "templates_sha256": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261217",
+        "truth_sha256": "0ba6a6614d1093487de2efe74b55ab11e2e934e16f401d0f29f7d4a12722a2f5",
+        "genes": 2000,
+        "templates": 5844,
+        "sampled": 5842,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "first_gene_rank": 1,
+        "last_gene_rank": 2000,
+        "input_sha256": [
+          "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+          "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+        ]
+      },
+      "baseline_quality": {
+        "primary": 12851,
+        "primary_sha256": "3070aba5738ebb8c4045e5ac7bb439d24b88969d1a581a64f98fbf267aeb700d",
+        "paf_sha256": "f945f888484efe7bfaf4a1075f27fa91c7954131072b7a214a4c20c341b3e2d0",
+        "bi90": 3374,
+        "bi95": 2627,
+        "full_exact": 47,
+        "queries_90pct_covered": 11039,
+        "bi90_queries": 4402
+      },
+      "baseline_ends": {
+        "54": {
+          "both_ends_match": 8337,
+          "distinct_gene_ends": 102
+        },
+        "75": {
+          "both_ends_match": 8176,
+          "distinct_gene_ends": 96
+        },
+        "100": {
+          "both_ends_match": 8127,
+          "distinct_gene_ends": 94
+        }
+      },
+      "quality": {
+        "primary": 12851,
+        "primary_sha256": "3070aba5738ebb8c4045e5ac7bb439d24b88969d1a581a64f98fbf267aeb700d",
+        "paf_sha256": "f945f888484efe7bfaf4a1075f27fa91c7954131072b7a214a4c20c341b3e2d0",
+        "bi90": 3374,
+        "bi95": 2627,
+        "full_exact": 47,
+        "queries_90pct_covered": 11039,
+        "bi90_queries": 4402
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8337,
+          "distinct_gene_ends": 102
+        },
+        "75": {
+          "both_ends_match": 8176,
+          "distinct_gene_ends": 96
+        },
+        "100": {
+          "both_ends_match": 8127,
+          "distinct_gene_ends": 94
+        }
+      }
+    },
+    "group_2": {
+      "input_sha256": [
+        "b49db76f9aad7bff294b9f37d05b9a2ba365a3b8da8b637a7f856b8afdfab820",
+        "5521f513d6a55bfc51f319002f998a549175fa7639aeb8fdd405740116b2a55d"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "d4e4f1b5c6778fa184100ac05a896af57bdf6420a2be3e3f045f60ec29f550ce",
+        "tier.high.fa": "0464bb597b6ab27231a1d0e029d501948904797655b5fd6b0b296bf587cac0f0",
+        "tier.fragment.fa": "2ef5002d146369c14ae91d60bc4d7e2f6fd7294456a101489296b94c1292100f",
+        "confidence.tsv": "8a70e23af3bb1dc9d7821b72b49f80e1afc5e6bfeb97485df9273353e1dfcb8b",
+        "tier.all.fa": "b3fdf6618e8bf70a351f7ca3de50cac252d39bc67828a951d52ea56d4a6118c7",
+        "graph.gfa": "c1fa30d9c5bed675ca61c7fde0585ee1efd2a04326fa5d6e5a40c123727c5b2d",
+        "tier.discovery.fa": "d13feeb23e37c2bc34d212cfaf516e5648cb402c1774937fc8774efad297dab8",
+        "transcripts.fa": "dc326f8b757152eedfadeef99ff522b85f777e827e6233d08da17abd6c264667"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "d4e4f1b5c6778fa184100ac05a896af57bdf6420a2be3e3f045f60ec29f550ce",
+        "tier.high.fa": "0464bb597b6ab27231a1d0e029d501948904797655b5fd6b0b296bf587cac0f0",
+        "tier.fragment.fa": "2ef5002d146369c14ae91d60bc4d7e2f6fd7294456a101489296b94c1292100f",
+        "confidence.tsv": "8a70e23af3bb1dc9d7821b72b49f80e1afc5e6bfeb97485df9273353e1dfcb8b",
+        "tier.all.fa": "b3fdf6618e8bf70a351f7ca3de50cac252d39bc67828a951d52ea56d4a6118c7",
+        "graph.gfa": "c1fa30d9c5bed675ca61c7fde0585ee1efd2a04326fa5d6e5a40c123727c5b2d",
+        "tier.discovery.fa": "d13feeb23e37c2bc34d212cfaf516e5648cb402c1774937fc8774efad297dab8",
+        "transcripts.fa": "dc326f8b757152eedfadeef99ff522b85f777e827e6233d08da17abd6c264667"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "77741985525bdb57cf24758bebf2c076da0622c3062bf886d9e9b88377224581",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261218",
+        "truth_sha256": "7119828de641121f4ae4669b1cc584ed376c0b9389437dc03fa2a723d35a699c",
+        "genes": 2000,
+        "templates": 5830,
+        "sampled": 5822,
+        "first_gene_rank": 2001,
+        "last_gene_rank": 4000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "b49db76f9aad7bff294b9f37d05b9a2ba365a3b8da8b637a7f856b8afdfab820",
+          "5521f513d6a55bfc51f319002f998a549175fa7639aeb8fdd405740116b2a55d"
+        ]
+      },
+      "baseline_quality": {
+        "primary": 12968,
+        "primary_sha256": "dc326f8b757152eedfadeef99ff522b85f777e827e6233d08da17abd6c264667",
+        "paf_sha256": "dd4e4229d89a74321aa493c3c827fe0e7ab6a472052edca3b6f10a4aa140b793",
+        "bi90": 3386,
+        "bi95": 2656,
+        "full_exact": 57,
+        "queries_90pct_covered": 11053,
+        "bi90_queries": 4526
+      },
+      "baseline_ends": {
+        "54": {
+          "both_ends_match": 8495,
+          "distinct_gene_ends": 177
+        },
+        "75": {
+          "both_ends_match": 8303,
+          "distinct_gene_ends": 165
+        },
+        "100": {
+          "both_ends_match": 8236,
+          "distinct_gene_ends": 159
+        }
+      },
+      "quality": {
+        "primary": 12968,
+        "primary_sha256": "dc326f8b757152eedfadeef99ff522b85f777e827e6233d08da17abd6c264667",
+        "paf_sha256": "dd4e4229d89a74321aa493c3c827fe0e7ab6a472052edca3b6f10a4aa140b793",
+        "bi90": 3386,
+        "bi95": 2656,
+        "full_exact": 57,
+        "queries_90pct_covered": 11053,
+        "bi90_queries": 4526
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8495,
+          "distinct_gene_ends": 177
+        },
+        "75": {
+          "both_ends_match": 8303,
+          "distinct_gene_ends": 165
+        },
+        "100": {
+          "both_ends_match": 8236,
+          "distinct_gene_ends": 159
+        }
+      }
+    },
+    "group_3": {
+      "input_sha256": [
+        "3ec904e3b558c8f143f366d4f1b626352a04e0c40d65740cca0a92b5295a2dc5",
+        "116fd3f0bc55c87c1446f8fb70bea92bb916724b438c5c29f7cf2a86e6f12b09"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "8aeab46697ada869988347690a3469a5b8e2326009112c3189d4cfeae5ad9a5c",
+        "tier.high.fa": "8c644ce7576f8b67064ef2d10bcaed0bab6bd4a95190fa839beb76035160f9dd",
+        "tier.fragment.fa": "e808c77aca713b09e931b26235a110ad9e4c1438bfa5e6df5fd40f6eb67f852c",
+        "confidence.tsv": "8b3ec5fb3c98cb3f1f98e635275bf19ffb5c2521298294c6d1509a4be9428ce0",
+        "tier.all.fa": "86569870cecfd22db48faac45db7ec30cfb9cf138e98096fca8f3679c5de4642",
+        "graph.gfa": "b2dd205dbf96dc000e3f9979035da549b15b3a3899cc093331e2da7a20bcb7cf",
+        "tier.discovery.fa": "2bae61e4200c0e768d61aa902237dfd8c9a927e55f49648a2676de95aa00c47e",
+        "transcripts.fa": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "8aeab46697ada869988347690a3469a5b8e2326009112c3189d4cfeae5ad9a5c",
+        "tier.high.fa": "8c644ce7576f8b67064ef2d10bcaed0bab6bd4a95190fa839beb76035160f9dd",
+        "tier.fragment.fa": "e808c77aca713b09e931b26235a110ad9e4c1438bfa5e6df5fd40f6eb67f852c",
+        "confidence.tsv": "8b3ec5fb3c98cb3f1f98e635275bf19ffb5c2521298294c6d1509a4be9428ce0",
+        "tier.all.fa": "86569870cecfd22db48faac45db7ec30cfb9cf138e98096fca8f3679c5de4642",
+        "graph.gfa": "b2dd205dbf96dc000e3f9979035da549b15b3a3899cc093331e2da7a20bcb7cf",
+        "tier.discovery.fa": "2bae61e4200c0e768d61aa902237dfd8c9a927e55f49648a2676de95aa00c47e",
+        "transcripts.fa": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "77ea715dea8db7047ec0b9385cba1a0f8a8368c1a91021158c6c8e83eca4f3fe",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261219",
+        "truth_sha256": "4f5fb45070de644b77f961d527f5a6e748202f5b6e35c022f68b414a85e78643",
+        "genes": 2000,
+        "templates": 5796,
+        "sampled": 5792,
+        "first_gene_rank": 4001,
+        "last_gene_rank": 6000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "3ec904e3b558c8f143f366d4f1b626352a04e0c40d65740cca0a92b5295a2dc5",
+          "116fd3f0bc55c87c1446f8fb70bea92bb916724b438c5c29f7cf2a86e6f12b09"
+        ]
+      },
+      "baseline_quality": {
+        "primary": 12732,
+        "primary_sha256": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9",
+        "paf_sha256": "e5b322632942d29deeaced2f64e554b570fad7209b5c15ae4388299393741bf3",
+        "bi90": 3301,
+        "bi95": 2605,
+        "full_exact": 36,
+        "queries_90pct_covered": 10957,
+        "bi90_queries": 4355
+      },
+      "baseline_ends": {
+        "54": {
+          "both_ends_match": 8426,
+          "distinct_gene_ends": 104
+        },
+        "75": {
+          "both_ends_match": 8256,
+          "distinct_gene_ends": 98
+        },
+        "100": {
+          "both_ends_match": 8208,
+          "distinct_gene_ends": 99
+        }
+      },
+      "quality": {
+        "primary": 12732,
+        "primary_sha256": "52ba4002484e3856dd70dfaea532823dda861201a9544b9a7be65c05c0adead9",
+        "paf_sha256": "e5b322632942d29deeaced2f64e554b570fad7209b5c15ae4388299393741bf3",
+        "bi90": 3301,
+        "bi95": 2605,
+        "full_exact": 36,
+        "queries_90pct_covered": 10957,
+        "bi90_queries": 4355
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8426,
+          "distinct_gene_ends": 104
+        },
+        "75": {
+          "both_ends_match": 8256,
+          "distinct_gene_ends": 98
+        },
+        "100": {
+          "both_ends_match": 8208,
+          "distinct_gene_ends": 99
+        }
+      }
+    },
+    "group_4": {
+      "input_sha256": [
+        "b823fc4e43dfafabd5dea2548ae83d59ccb16089cccbe65ed8db5382a5698af1",
+        "69ce5f75e8587b8c8680940374e143811ecf22be33d8a6d57dd17c0922f820b4"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "85d86b09b6083df54c9f2ab021b31bfc5051ae8112fc4baf0dcf73ef2f99b70b",
+        "tier.high.fa": "1c55931554c0dff2567aed72ddab63c6ff277706b516ad3718008bee3bed4f6c",
+        "tier.fragment.fa": "b004eb4e46f1bd600377ff8a34611923ccf9354afcf9bb87d6c212a04a59e78d",
+        "confidence.tsv": "b5ef7525dd4ab3ec25afd0fcd82481650e68dff3b19a486bc30f05c0810d94f2",
+        "tier.all.fa": "b791b6c2670fb19367fac1534f66c372ed8cb099798e55a5acf2e0e0bdb09424",
+        "graph.gfa": "0a34c7c5cc155fcc4dcd6d803e4f0d06e9d9a037332927f963ceb7fe6c2ad97c",
+        "tier.discovery.fa": "18917b64bf2ea33012fe69db5a911a8d5c83ef1c9df19fb601d5f98f6faa4e2d",
+        "transcripts.fa": "f132d8c1946dd2f2113e76830aa21b09e7c98eb040764451aa22b4c558d1b1a6"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "85d86b09b6083df54c9f2ab021b31bfc5051ae8112fc4baf0dcf73ef2f99b70b",
+        "tier.high.fa": "1c55931554c0dff2567aed72ddab63c6ff277706b516ad3718008bee3bed4f6c",
+        "tier.fragment.fa": "b004eb4e46f1bd600377ff8a34611923ccf9354afcf9bb87d6c212a04a59e78d",
+        "confidence.tsv": "b5ef7525dd4ab3ec25afd0fcd82481650e68dff3b19a486bc30f05c0810d94f2",
+        "tier.all.fa": "b791b6c2670fb19367fac1534f66c372ed8cb099798e55a5acf2e0e0bdb09424",
+        "graph.gfa": "0a34c7c5cc155fcc4dcd6d803e4f0d06e9d9a037332927f963ceb7fe6c2ad97c",
+        "tier.discovery.fa": "18917b64bf2ea33012fe69db5a911a8d5c83ef1c9df19fb601d5f98f6faa4e2d",
+        "transcripts.fa": "f132d8c1946dd2f2113e76830aa21b09e7c98eb040764451aa22b4c558d1b1a6"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "9b12486891ee8d597e721af04e92eff9f35c71a039048bc9e4b982a634597d63",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261220",
+        "truth_sha256": "b7316e6ce4802f9756b1a12caa4c5939ec1fbf24fdaa861ee160691616c05b59",
+        "genes": 2000,
+        "templates": 5845,
+        "sampled": 5837,
+        "first_gene_rank": 6001,
+        "last_gene_rank": 8000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "b823fc4e43dfafabd5dea2548ae83d59ccb16089cccbe65ed8db5382a5698af1",
+          "69ce5f75e8587b8c8680940374e143811ecf22be33d8a6d57dd17c0922f820b4"
+        ]
+      },
+      "baseline_quality": {
+        "primary": 12648,
+        "primary_sha256": "f132d8c1946dd2f2113e76830aa21b09e7c98eb040764451aa22b4c558d1b1a6",
+        "paf_sha256": "aaa9465fd9d597c019f180f9755f72764f7fa496a5379c110811de1accb96d85",
+        "bi90": 3384,
+        "bi95": 2682,
+        "full_exact": 55,
+        "queries_90pct_covered": 10850,
+        "bi90_queries": 4342
+      },
+      "baseline_ends": {
+        "54": {
+          "both_ends_match": 8284,
+          "distinct_gene_ends": 125
+        },
+        "75": {
+          "both_ends_match": 8142,
+          "distinct_gene_ends": 124
+        },
+        "100": {
+          "both_ends_match": 8099,
+          "distinct_gene_ends": 120
+        }
+      },
+      "quality": {
+        "primary": 12648,
+        "primary_sha256": "f132d8c1946dd2f2113e76830aa21b09e7c98eb040764451aa22b4c558d1b1a6",
+        "paf_sha256": "aaa9465fd9d597c019f180f9755f72764f7fa496a5379c110811de1accb96d85",
+        "bi90": 3384,
+        "bi95": 2682,
+        "full_exact": 55,
+        "queries_90pct_covered": 10850,
+        "bi90_queries": 4342
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8284,
+          "distinct_gene_ends": 125
+        },
+        "75": {
+          "both_ends_match": 8142,
+          "distinct_gene_ends": 124
+        },
+        "100": {
+          "both_ends_match": 8099,
+          "distinct_gene_ends": 120
+        }
+      }
+    },
+    "group_5": {
+      "input_sha256": [
+        "debeb145821ff11a3244b731cb104285ca04b8cf1e0a6f8ffeb58b02098364dd",
+        "253a6b43c405709c8c13feb704f9d378dec1ea393d8fa9ac237f47eac73cde70"
+      ],
+      "baseline_sha256": {
+        "tier.path-validated.fa": "1c69cedc546d815a843c7d1586b220726d345482d15373f2ce7d1ed04d569f2b",
+        "tier.high.fa": "4a54ccb732e0bcd97980a3a699bf4c1eb70785529235101108a06c1cfa149837",
+        "tier.fragment.fa": "b9e2b0d98b3aa7bb0cfd47e1e78a028458630ff3cd2daa75248f511a6ceaf18a",
+        "confidence.tsv": "647c948e51b7b5365c0d67f7aa5cdf1c2230e0bd9842f49a243cec148afd6fda",
+        "tier.all.fa": "fc60d031ee67609a7a57a61160a040f07a86f1db070619d5bfbdc104b412d4a6",
+        "graph.gfa": "d98cf08a167aa433898bc5d11184c79da31c61f886fa33ae7ab25d10b9723075",
+        "tier.discovery.fa": "a44cbc53414170710da69c4b805b6cf9c59f5a25b33397dbf218c03d24f74ec6",
+        "transcripts.fa": "8149c21b1259080bce657115986a444d46f2c0b6c579965def8f242769d3f03a"
+      },
+      "updated_sha256": {
+        "tier.path-validated.fa": "1c69cedc546d815a843c7d1586b220726d345482d15373f2ce7d1ed04d569f2b",
+        "tier.high.fa": "4a54ccb732e0bcd97980a3a699bf4c1eb70785529235101108a06c1cfa149837",
+        "tier.fragment.fa": "b9e2b0d98b3aa7bb0cfd47e1e78a028458630ff3cd2daa75248f511a6ceaf18a",
+        "confidence.tsv": "647c948e51b7b5365c0d67f7aa5cdf1c2230e0bd9842f49a243cec148afd6fda",
+        "tier.all.fa": "fc60d031ee67609a7a57a61160a040f07a86f1db070619d5bfbdc104b412d4a6",
+        "graph.gfa": "d98cf08a167aa433898bc5d11184c79da31c61f886fa33ae7ab25d10b9723075",
+        "tier.discovery.fa": "a44cbc53414170710da69c4b805b6cf9c59f5a25b33397dbf218c03d24f74ec6",
+        "transcripts.fa": "8149c21b1259080bce657115986a444d46f2c0b6c579965def8f242769d3f03a"
+      },
+      "non_timing_report_fields": 179,
+      "non_timing_changes": {},
+      "identical": true,
+      "simulation": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "f440f1152373f7368c96028c2f68dc85b376ec4b091ce056ab5b9d1f9062ba63",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261221",
+        "truth_sha256": "8218e0cb785188119007272cfca20bca60a806e0d89f7111df7516f37c917737",
+        "genes": 2000,
+        "templates": 5832,
+        "sampled": 5830,
+        "first_gene_rank": 8001,
+        "last_gene_rank": 10000,
+        "mapping": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 templates.fa transcripts.fa",
+        "input_sha256": [
+          "debeb145821ff11a3244b731cb104285ca04b8cf1e0a6f8ffeb58b02098364dd",
+          "253a6b43c405709c8c13feb704f9d378dec1ea393d8fa9ac237f47eac73cde70"
+        ]
+      },
+      "baseline_quality": {
+        "primary": 12812,
+        "primary_sha256": "8149c21b1259080bce657115986a444d46f2c0b6c579965def8f242769d3f03a",
+        "paf_sha256": "b1b1cb960ef693178eed6dac5e061cb58dbf2c879134910b713aab1c90f1773c",
+        "bi90": 3337,
+        "bi95": 2674,
+        "full_exact": 38,
+        "queries_90pct_covered": 11028,
+        "bi90_queries": 4378
+      },
+      "baseline_ends": {
+        "54": {
+          "both_ends_match": 8205,
+          "distinct_gene_ends": 121
+        },
+        "75": {
+          "both_ends_match": 8043,
+          "distinct_gene_ends": 115
+        },
+        "100": {
+          "both_ends_match": 8005,
+          "distinct_gene_ends": 113
+        }
+      },
+      "quality": {
+        "primary": 12812,
+        "primary_sha256": "8149c21b1259080bce657115986a444d46f2c0b6c579965def8f242769d3f03a",
+        "paf_sha256": "b1b1cb960ef693178eed6dac5e061cb58dbf2c879134910b713aab1c90f1773c",
+        "bi90": 3337,
+        "bi95": 2674,
+        "full_exact": 38,
+        "queries_90pct_covered": 11028,
+        "bi90_queries": 4378
+      },
+      "distinct_gene_ends": {
+        "54": {
+          "both_ends_match": 8205,
+          "distinct_gene_ends": 121
+        },
+        "75": {
+          "both_ends_match": 8043,
+          "distinct_gene_ends": 115
+        },
+        "100": {
+          "both_ends_match": 8005,
+          "distinct_gene_ends": 113
+        }
+      }
+    }
+  }
+}
