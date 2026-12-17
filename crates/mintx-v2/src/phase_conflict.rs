@@ -1,7 +1,7 @@
 //! Detect weak crossovers at one junction or across a short shared unitig.
 //! A path through A-B-C is suspect if fragments through A-B consistently go
 //! elsewhere AND those through B-C consistently arrive from somewhere else.
-//! Also check for unobserved arms at multiple unsupported forks.
+//! Also check for unobserved arms and paths that double back on themselves.
 
 use super::local_repair::graph_reaches_limited;
 use super::{ConfidenceTier, Config, EvidenceHypergraph, Transcript, UnitigGraph};
@@ -65,6 +65,7 @@ impl Extension {
 struct Context {
     incoming: Extension,
     outgoing: Extension,
+    unobserved_fold: bool,
 }
 
 type Contexts<'a> = HashMap<&'a [OrientedUnitig], Context>;
@@ -97,6 +98,12 @@ fn collect(
             for len in 1..=2 {
                 for (i, key) in path.windows(len).enumerate() {
                     if let Some(context) = contexts.get_mut(key) {
+                        // A single fragment traversing the anchor in both
+                        // orientations protects the turn, even via a different
+                        // internal route. This flag is only set on singletons.
+                        if context.unobserved_fold && path.contains(&key[0].reverse()) {
+                            context.unobserved_fold = false;
+                        }
                         if i > 0 {
                             context
                                 .incoming
@@ -116,6 +123,63 @@ fn unlinked(a: OrientedUnitig, b: OrientedUnitig, evidence: &EvidenceHypergraph)
     [(a, b), (b.reverse(), a.reverse())].iter().all(|key| {
         !evidence.pair_links.contains_key(key) && !evidence.ambiguous_pair_links.contains_key(key)
     })
+}
+
+// Look for a long run traversed twice on opposite strands. Strong support
+// for either arm alone cannot establish the turn that joins the two copies.
+fn fold_anchor<'a>(
+    tx: &'a Transcript,
+    config: &Config,
+    graph: &UnitigGraph,
+    evidence: &EvidenceHypergraph,
+) -> Option<&'a [OrientedUnitig]> {
+    let k = config.k;
+    let path = &tx.path;
+    if tx.non_dominant_transitions == 0 || tx.sequence.len() < 8 * k || path.len() < 2 {
+        return None;
+    }
+    let width = |u: OrientedUnitig| graph.store.unitigs[u.id].len - k;
+    let minimum = (4 * k).max(tx.sequence.len().div_ceil(4));
+    for (i, &a) in path.iter().enumerate() {
+        for (offset, &b) in path[i + 1..]
+            .iter()
+            .take(config.max_pair_bridge_hops)
+            .enumerate()
+        {
+            if b != a.reverse() {
+                continue;
+            }
+            let j = i + 1 + offset;
+            // Only the innermost opposite pair bounds the turn. Do not
+            // infer missing support beyond the configured bridge limits.
+            if i + 1 < j && path[i + 1] == path[j - 1].reverse() {
+                continue;
+            }
+            let inner = path[i + 1..j].iter().copied().map(width).sum::<usize>();
+            if inner > config.max_pair_bridge_bases || inner + k > config.max_pair_fragment_bases {
+                continue;
+            }
+            // Exclude the shared junction k-mer from each arm's length.
+            let arm = path[..=i]
+                .iter()
+                .rev()
+                .zip(&path[j..])
+                .take_while(|(left, right)| left.reverse() == **right)
+                .map(|(&left, _)| width(left))
+                .sum::<usize>();
+            if arm < minimum
+                || path[..=i].iter().any(|&left| {
+                    path[j..]
+                        .iter()
+                        .any(|&right| !unlinked(left, right, evidence))
+                })
+            {
+                continue;
+            }
+            return Some(&path[i..=i]);
+        }
+    }
+    None
 }
 
 // A long arm has at least k bases outside the junction. For a shorter
@@ -367,6 +431,7 @@ pub(super) fn prune(
     let mut contexts = Contexts::new();
     let mut checks = Vec::new();
     let mut arms = Vec::new();
+    let mut folds = Vec::new();
     let mut crossings = Vec::new();
     let mut edges = HashMap::new();
     for (index, tx) in transcripts.iter().enumerate() {
@@ -375,6 +440,10 @@ pub(super) fn prune(
         }
         if evidence.capture_ambiguous_pair_links {
             passages(index, tx, graph, config.k, &mut crossings, &mut edges);
+            if let Some(anchor) = fold_anchor(tx, config, graph, evidence) {
+                contexts.entry(anchor).or_default().unobserved_fold = true;
+                folds.push((index, anchor));
+            }
         }
         if tx.unsupported_ambiguous_transitions == 0 {
             continue;
@@ -409,6 +478,19 @@ pub(super) fn prune(
         return;
     }
     collect(&mut contexts, &mut edges, evidence);
+    for (index, anchor) in folds {
+        if contexts[anchor].unobserved_fold {
+            // Inference already spelled this path against the primary
+            // graph. Require the core to remain intact after end repairs.
+            let tx = &transcripts[index];
+            let core = graph
+                .materialize_path(&tx.path, config.k)
+                .expect("retained primary path must still spell its original sequence");
+            if tx.sequence.windows(core.len()).any(|w| w == core) {
+                selected[index] = false;
+            }
+        }
+    }
     for crossing in crossings {
         let index = crossing.transcript;
         if selected[index] && crossing.conflict(&transcripts[index], &edges, evidence, config) {

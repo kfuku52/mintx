@@ -10253,6 +10253,142 @@ mod tests {
     }
 
     #[test]
+    fn long_fold_requires_a_reachable_unobserved_turn_and_an_intact_core() {
+        use mintx_cdbg::OrientedUnitig;
+        let k = 23;
+        let config = paired_selection_config(k);
+        let arm = low_k_thread_dna(160, 12457);
+        let sequence = [
+            arm.clone(),
+            low_k_thread_dna(80, 945),
+            reverse_complement_sequence(&arm),
+        ]
+        .concat();
+        let graph = low_k_thread_native_graph(std::slice::from_ref(&sequence));
+        let (a, x) = (0..graph.store.len())
+            .flat_map(|id| [true, false].map(|forward| OrientedUnitig { id, forward }))
+            .find_map(|a| {
+                graph
+                    .successors(a)
+                    .iter()
+                    .find(|&&x| {
+                        graph.successors(x).contains(&a.reverse())
+                            && graph.materialize_path(&[a, x, a.reverse()], k).unwrap() == sequence
+                    })
+                    .map(|&x| (a, x))
+            })
+            .expect("a long arm, a loop and the reverse arm");
+        let mut tx = paired_stitch_parent();
+        tx.tier = ConfidenceTier::Discovery;
+        tx.non_dominant_transitions = 1;
+        tx.ambiguous_transitions = 2;
+        tx.pair_support = 50;
+        let keep = |tx: &Transcript, cfg: &Config, ev: &EvidenceHypergraph| {
+            select_primary(std::slice::from_ref(tx), cfg, &graph, ev)[0]
+        };
+        for loop_unitig in [x, x.reverse()] {
+            tx.path = vec![a, loop_unitig, a.reverse()];
+            tx.sequence = graph.materialize_path(&tx.path, k).unwrap();
+            let mut ev = EvidenceHypergraph::default();
+            ev.add_read(vec![a, loop_unitig]);
+            ev.add_read(vec![loop_unitig, a.reverse()]);
+            assert!(keep(&tx, &config, &ev));
+            ev.capture_ambiguous_pair_links = true;
+            assert!(!keep(&tx, &config, &ev));
+            let mut cfg = config.clone();
+            cfg.max_pair_bridge_hops = 1;
+            assert!(keep(&tx, &cfg, &ev));
+            cfg.max_pair_bridge_hops = 2;
+            let inner = graph.store.unitigs[loop_unitig.id].len - k;
+            cfg.max_pair_bridge_bases = inner;
+            cfg.max_pair_fragment_bases = inner + k;
+            assert!(!keep(&tx, &cfg, &ev));
+            cfg.max_pair_bridge_bases -= 1;
+            assert!(keep(&tx, &cfg, &ev));
+            cfg.max_pair_bridge_bases += 1;
+            cfg.max_pair_fragment_bases -= 1;
+            assert!(keep(&tx, &cfg, &ev));
+            cfg = config.clone();
+            cfg.fragment_competitive_prune = false;
+            assert!(keep(&tx, &cfg, &ev));
+            tx.tier = ConfidenceTier::High;
+            assert!(keep(&tx, &config, &ev));
+            tx.tier = ConfidenceTier::Discovery;
+            tx.long_support = 1;
+            assert!(keep(&tx, &config, &ev));
+            tx.long_support = 0;
+            tx.non_dominant_transitions = 0;
+            assert!(keep(&tx, &config, &ev));
+            tx.non_dominant_transitions = 1;
+            tx.sequence.extend_from_slice(b"ACG");
+            assert!(!keep(&tx, &config, &ev));
+            let original = tx.sequence[10];
+            tx.sequence[10] = if original == b'C' { b'A' } else { b'C' };
+            assert!(keep(&tx, &config, &ev));
+            tx.sequence[10] = original;
+            ev.pair_links.insert((a, a.reverse()), 1);
+            assert!(keep(&tx, &config, &ev));
+            ev.pair_links.clear();
+            ev.ambiguous_pair_links.insert((a, a.reverse()), 1);
+            assert!(keep(&tx, &config, &ev));
+            ev.ambiguous_pair_links.clear();
+            ev.add_read(tx.path.clone());
+            assert!(keep(&tx, &config, &ev));
+        }
+    }
+
+    #[test]
+    fn fold_support_includes_outer_unitigs_but_counts_each_junction_once() {
+        use mintx_cdbg::OrientedUnitig;
+        let config = paired_selection_config(23);
+        let arm = low_k_thread_dna(160, 12457);
+        let sequence = [
+            arm.clone(),
+            low_k_thread_dna(80, 945),
+            reverse_complement_sequence(&arm),
+        ]
+        .concat();
+        // Split the arm at a fork. Neither unitig contributes 4k on its own.
+        let mut branch = arm[..95].to_vec();
+        branch.push(if arm[95] == b'C' { b'A' } else { b'C' });
+        branch.extend(low_k_thread_dna(60, 639));
+        let graph = low_k_thread_native_graph(&[sequence.clone(), branch]);
+        let mut tx = paired_stitch_parent();
+        tx.path = (0..graph.store.len())
+            .flat_map(|id| [true, false].map(|forward| OrientedUnitig { id, forward }))
+            .find_map(|a| {
+                graph.successors(a).iter().find_map(|&b| {
+                    graph.successors(b).iter().find_map(|&x| {
+                        let path = vec![a, b, x, b.reverse(), a.reverse()];
+                        graph
+                            .materialize_path(&path, config.k)
+                            .is_ok_and(|s| s == sequence)
+                            .then_some(path)
+                    })
+                })
+            })
+            .unwrap();
+        tx.sequence = sequence;
+        tx.tier = ConfidenceTier::Discovery;
+        tx.non_dominant_transitions = 1;
+        let (a, b) = (tx.path[0], tx.path[1]);
+        let mut ev = EvidenceHypergraph::default();
+        ev.capture_ambiguous_pair_links = true;
+        let keep = |t: &Transcript, e: &EvidenceHypergraph| {
+            select_primary(std::slice::from_ref(t), &config, &graph, e)[0]
+        };
+        assert!(!keep(&tx, &ev));
+        ev.ambiguous_pair_links.insert((b, a.reverse()), 1);
+        assert!(keep(&tx, &ev));
+        ev.ambiguous_pair_links.clear();
+        let span = graph.store.unitigs[a.id].len + graph.store.unitigs[b.id].len - 2 * config.k;
+        tx.sequence.resize(4 * span, b'A');
+        assert!(!keep(&tx, &ev));
+        tx.sequence.push(b'A');
+        assert!(keep(&tx, &ev));
+    }
+
+    #[test]
     fn weak_paired_crossovers_require_disconnected_arms_and_one_unlinked_class() {
         use mintx_cdbg::OrientedUnitig;
         use mintx_evidence::EvidenceClass;
