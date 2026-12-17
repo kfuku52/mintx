@@ -191,6 +191,7 @@ struct EdgeSupport {
     pairs: u32,
     last: Option<usize>,
     repeated: bool,
+    multiple_paired_classes: bool,
 }
 
 impl EdgeSupport {
@@ -199,10 +200,37 @@ impl EdgeSupport {
         // They also cannot localize the weak passage through the connector.
         self.repeated |= self.last.is_some();
         if self.last != Some(id) {
+            self.multiple_paired_classes |= self.pairs > 0 && pairs > 0;
             self.pairs = self.pairs.saturating_add(pairs);
             self.last = Some(id);
         }
     }
+}
+
+// Two high counts suffice for the original one- or two-pair passage.
+// Otherwise require evidence from different paired paths on at least
+// one competing arm. Extra copies of the same path cannot qualify.
+fn competing_arms([left, right]: [&EdgeSupport; 2], passage_pairs: u32, config: &Config) -> bool {
+    if !(1..=3).contains(&passage_pairs) {
+        return false;
+    }
+    let strong = config
+        .discovery_min_read_support
+        .max(config.discovery_min_pair_support)
+        .max(8);
+    let weaker = left.pairs.min(right.pairs);
+    if passage_pairs <= 2 && weaker >= strong {
+        return true;
+    }
+    // Keep the full threshold on one arm. On the other count both
+    // reads of a pair, while respecting the configured pair floor.
+    let paired = config
+        .discovery_min_pair_support
+        .max(strong.div_ceil(2))
+        .max(2 * passage_pairs);
+    left.pairs.max(right.pairs) >= strong
+        && weaker >= paired
+        && (left.multiple_paired_classes || right.multiple_paired_classes)
 }
 
 struct Passage {
@@ -295,18 +323,18 @@ impl Passage {
         tx: &Transcript,
         edges: &HashMap<Edge, EdgeSupport>,
         evidence: &EvidenceHypergraph,
-        minimum: u32,
+        config: &Config,
     ) -> bool {
         let [first, second] = self.weak.map(|key| &edges[&key]);
         let Some(id) = first.last else { return false };
         if first.repeated
             || second.repeated
             || second.last != Some(id)
-            || !(1..=2).contains(&first.pairs)
-            || self
-                .alternatives
-                .iter()
-                .any(|key| edges[key].pairs < minimum)
+            || !competing_arms(
+                self.alternatives.map(|key| &edges[&key]),
+                first.pairs,
+                config,
+            )
         {
             return false;
         }
@@ -381,20 +409,17 @@ pub(super) fn prune(
         return;
     }
     collect(&mut contexts, &mut edges, evidence);
-    // Each competing arm must meet both discovery floors with independent
-    // fragments alone. Seed counts elsewhere on the path cannot phase a fork.
+    for crossing in crossings {
+        let index = crossing.transcript;
+        if selected[index] && crossing.conflict(&transcripts[index], &edges, evidence, config) {
+            selected[index] = false;
+        }
+    }
+    // Unsupported arms require both discovery floors in pairs alone.
     let minimum = config
         .discovery_min_read_support
         .max(config.discovery_min_pair_support)
         .max(2);
-    for crossing in crossings {
-        let index = crossing.transcript;
-        if selected[index]
-            && crossing.conflict(&transcripts[index], &edges, evidence, minimum.max(8))
-        {
-            selected[index] = false;
-        }
-    }
     for (index, start, w) in arms {
         if !selected[index] {
             continue;
@@ -417,6 +442,56 @@ pub(super) fn prune(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_edges_and_unpaired_classes_do_not_establish_path_diversity() {
+        let mut support = EdgeSupport::default();
+        support.observe(0, 0);
+        support.observe(1, 4);
+        support.observe(1, 4);
+        support.observe(2, 0);
+        assert!(support.repeated);
+        assert!(!support.multiple_paired_classes);
+        assert_eq!(support.pairs, 4);
+        support.observe(3, 1);
+        assert!(support.multiple_paired_classes);
+        assert_eq!(support.pairs, 5);
+    }
+
+    #[test]
+    fn distinct_paired_paths_can_confirm_asymmetric_competition() {
+        let mut config = crate::tests::low_k_thread_test_config(&std::env::temp_dir());
+        config.discovery_min_read_support = 8;
+        config.discovery_min_pair_support = 2;
+        let arm = |pairs, extra| {
+            let mut support = EdgeSupport::default();
+            support.observe(0, pairs);
+            if extra > 0 {
+                support.observe(1, extra);
+            }
+            support
+        };
+        let strong = arm(8, 0);
+        let four = arm(3, 1);
+        let six = arm(3, 3);
+        for sides in [[&strong, &four], [&four, &strong]] {
+            assert!(competing_arms(sides, 2, &config));
+            assert!(!competing_arms(sides, 3, &config));
+        }
+        assert!(!competing_arms([&strong, &arm(4, 0)], 2, &config));
+        assert!(!competing_arms([&strong, &arm(2, 1)], 1, &config));
+        assert!(!competing_arms([&arm(7, 0), &six], 2, &config));
+        assert!(!competing_arms([&strong, &strong], 3, &config));
+        assert!(competing_arms([&strong, &six], 3, &config));
+        assert!(!competing_arms([&strong, &arm(4, 4)], 4, &config));
+        assert!(!competing_arms([&strong, &six], 0, &config));
+
+        config.discovery_min_pair_support = 5;
+        assert!(!competing_arms([&strong, &four], 2, &config));
+        config.discovery_min_read_support = 11;
+        assert!(!competing_arms([&arm(11, 0), &arm(3, 2)], 2, &config));
+        assert!(competing_arms([&arm(11, 0), &six], 2, &config));
+    }
 
     #[test]
     fn repeated_contexts_count_each_class_once_and_disagreement_is_permanent() {
