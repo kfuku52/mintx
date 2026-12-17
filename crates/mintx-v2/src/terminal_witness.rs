@@ -72,8 +72,123 @@ pub(super) fn placement(
     })
 }
 
+// A short fragment can have the inner read pointing out of the transcript.
+// Its mate need not reach the existing sequence, but must confirm the read
+// through a unique, exact overlap of at least two full k-mers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Overlap {
+    start: usize,
+    span: usize,
+    quality: u8,
+    covers_edit: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Proof {
+    Inward(Placement),
+    Outward(Overlap),
+}
+
+pub(super) fn overlapping_pair(
+    read: &[u8],
+    (mate, reverse_mate): (&[u8], &[u8]),
+    quality: &[u8],
+    end: usize,
+    k: usize,
+    max_fragment: usize,
+) -> Option<Overlap> {
+    let tail = &read[end..];
+    let width = 2 * k;
+    if tail.len() <= k + EDGE_TRIM
+        || read.len() <= width
+        || reverse_mate.len() <= width
+        || quality.len() != read.len()
+        || quality[end] < 33 + 30
+        || quality[end..].iter().any(|&q| q < 33 + 20)
+        || tail.iter().any(|&b| mintx_kmer::encode_base(b).is_none())
+    {
+        return None;
+    }
+    let key = &read[read.len() - width..];
+    let mut hits = reverse_mate
+        .windows(width)
+        .enumerate()
+        .filter(|(_, w)| *w == key);
+    let overlap = hits.next()?.0 + width;
+    if hits.next().is_some()
+        || overlap >= read.len().min(reverse_mate.len())
+        || !read.ends_with(&reverse_mate[..overlap])
+    {
+        return None;
+    }
+    // Neither end of this fragment may vote again for the same marker.
+    let marker = &read[end - k..end];
+    if read.windows(k).filter(|w| *w == marker).count() != 1 || mate.windows(k).any(|w| w == marker)
+    {
+        return None;
+    }
+    let span = read.len() - overlap + reverse_mate.len();
+    (span <= max_fragment).then_some(Overlap {
+        start: end - k,
+        span,
+        quality: quality[end] - 33,
+        covers_edit: overlap >= tail.len(),
+    })
+}
+
+// Keep only one sequence, even at high depth. Agreement is checked up to
+// the shorter of each pair of tails and only the common prefix is emitted.
+#[derive(Debug, Clone)]
+struct Outward {
+    first: Overlap,
+    different_start: bool,
+    different_span: bool,
+    covers_edit: bool,
+    min_quality: u8,
+    shortest: usize,
+    longest: Vec<u8>,
+}
+
+impl Outward {
+    fn add(&mut self, hit: Overlap, tail: Vec<u8>) {
+        self.different_start |= hit.start != self.first.start;
+        self.different_span |= hit.span != self.first.span;
+        self.covers_edit |= hit.covers_edit;
+        self.min_quality = self.min_quality.min(hit.quality);
+        let shared = self.longest.len().min(tail.len());
+        if self.longest[..shared] != tail[..shared] {
+            self.shortest = 0;
+        }
+        self.shortest = self.shortest.min(tail.len());
+        if self.longest.len() < tail.len() {
+            self.longest = tail;
+        }
+    }
+
+    fn resolve(
+        &self,
+        original: u8,
+        stop: Placement,
+        parent_len: usize,
+        config: &Config,
+    ) -> Option<Vec<u8>> {
+        if !self.different_start
+            || !self.different_span
+            || !self.covers_edit
+            || self.min_quality < stop.quality
+            || self.shortest <= config.k + EDGE_TRIM
+            || self.shortest - 1 > parent_len / 4
+            || self.longest[0] == original
+        {
+            return None;
+        }
+        Some(self.longest[..self.shortest - EDGE_TRIM].to_vec())
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub(super) struct Evidence {
+    outward: Option<Box<Outward>>,
     reads: Vec<(Placement, Vec<u8>)>,
     rejected: bool,
 }
@@ -153,6 +268,21 @@ impl Evidence {
         Some((stop.mate, base[0] != long[0]))
     }
 
+    pub(super) fn observe_outward(&mut self, hit: Overlap, tail: Vec<u8>) {
+        let group = self.outward.get_or_insert_with(|| {
+            Box::new(Outward {
+                first: hit,
+                different_start: false,
+                different_span: false,
+                covers_edit: false,
+                min_quality: hit.quality,
+                shortest: tail.len(),
+                longest: Vec::new(),
+            })
+        });
+        group.add(hit, tail);
+    }
+
     pub(super) fn observe(
         &mut self,
         placement: Option<Placement>,
@@ -181,10 +311,21 @@ impl Evidence {
         noise: FirstCycleNoise,
     ) -> Option<Vec<u8>> {
         if self.rejected
-            || self.reads.len() < 2
             || config.terminal_extension_min_support != 1
             || config.terminal_extension_dominance > 1.0
         {
+            return None;
+        }
+        // The separate outward search can only challenge an isolated
+        // first-cycle stop. It cannot cast an ordinary vote or affect the
+        // noise estimate, which uses only inward placements.
+        if let [(stop, old)] = self.reads.as_slice() {
+            if old == &[original] && noise.noisy_mate() == Some(stop.mate as usize) {
+                return self
+                    .outward
+                    .as_ref()?
+                    .resolve(original, *stop, parent_len, config);
+            }
             return None;
         }
         self.reads.sort_unstable_by_key(|(_, tail)| tail.len());
@@ -240,6 +381,220 @@ mod tests {
         config.terminal_extension_min_support = 1;
         config.terminal_extension_dominance = 1.0;
         config
+    }
+
+    #[test]
+    fn outward_repairs_need_independent_placements_and_unanimous_tails() {
+        let c = config();
+        let noise = FirstCycleNoise([false, true]);
+        let tail = b"ATTGACCGAACTTGTGACTAAGTGGACCTTCAT";
+        let a = Overlap {
+            start: 10,
+            span: 140,
+            quality: 30,
+            covers_edit: true,
+        };
+        let b = Overlap {
+            start: 7,
+            span: 142,
+            covers_edit: false,
+            ..a
+        };
+        let run = |x, y, other: &[u8], noise| {
+            let mut e = Evidence::default();
+            e.observe(
+                Some(proof(Mate::Second, 220, 30)),
+                vec![b'C'],
+                EndSide::Suffix,
+            );
+            e.observe_outward(x, tail.to_vec());
+            e.observe_outward(y, other.to_vec());
+            e.resolve(b'C', 200, &c, noise)
+        };
+        let short = &tail[..29];
+        assert_eq!(run(a, b, short, noise).unwrap(), &short[..27]);
+        assert_eq!(run(b, a, short, noise).unwrap(), &short[..27]);
+        assert!(run(a, b, short, FirstCycleNoise::default()).is_none());
+        assert!(run(a, b, short, FirstCycleNoise([true, false])).is_none());
+        assert!(run(a, a, short, noise).is_none());
+        assert!(run(
+            a,
+            Overlap {
+                start: a.start,
+                ..b
+            },
+            short,
+            noise
+        )
+        .is_none());
+        assert!(run(a, Overlap { span: a.span, ..b }, short, noise).is_none());
+        assert!(run(a, Overlap { quality: 29, ..b }, short, noise).is_none());
+        assert!(run(
+            Overlap {
+                covers_edit: false,
+                ..a
+            },
+            b,
+            short,
+            noise
+        )
+        .is_none());
+        let mut different = short.to_vec();
+        different[17] = b'G';
+        assert_ne!(different[17], short[17]);
+        assert!(run(a, b, &different, noise).is_none());
+    }
+
+    #[test]
+    fn overlapping_mates_need_unique_exact_overlap_and_quality() {
+        let dna = crate::tests::low_k_thread_dna(300, 982);
+        let read = &dna[..100];
+        let qual = [b'?'; 100];
+        let check = |mate: &[u8], q: &[u8], limit| {
+            overlapping_pair(
+                read,
+                (&reverse_complement_sequence(mate), mate),
+                q,
+                40,
+                21,
+                limit,
+            )
+        };
+        let mate = &dna[36..136];
+        assert!(check(mate, &qual, 136).unwrap().covers_edit);
+        assert!(check(mate, &qual, 135).is_none());
+        assert!(check(&dna[59..159], &qual, 200).is_none());
+        assert!(check(&[mate, mate].concat(), &qual, 300).is_none());
+        let mut bad = mate.to_vec();
+        bad[0] = if bad[0] == b'A' { b'C' } else { b'A' };
+        assert!(check(&bad, &qual, 200).is_none());
+        for (i, q) in [(40, b'>'), (70, b'4')] {
+            let mut low = qual;
+            low[i] = q;
+            assert!(check(mate, &low, 200).is_none());
+        }
+    }
+
+    #[test]
+    fn outward_pairs_repair_both_orientations_without_casting_inward_votes() {
+        use crate::{
+            collect_paired_terminal_round, repair_singleton_end, EndConsensus, ReadExtensions,
+            TerminalEndIndex,
+        };
+        use std::fs;
+        let dir =
+            std::env::temp_dir().join(format!("mintx-overlapping-mates-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut c = low_k_thread_test_config(&dir);
+        c.k = 21;
+        c.revcomp_left = false;
+        c.terminal_extension_min_support = 1;
+        c.terminal_extension_dominance = 1.0;
+        c.max_pair_fragment_bases = 500;
+        let right = dir.join("right.fq");
+        let seq = crate::tests::low_k_thread_dna(500, 1519);
+        let mut old = seq[..301].to_vec();
+        old[300] = if old[300] == b'A' { b'C' } else { b'A' };
+        let mut files = [String::new(), String::new()];
+        for (i, (read, mate)) in [
+            (&old[80..180], &old[201..301]),
+            (&seq[260..360], &seq[296..396]),
+            (&seq[264..364], &seq[302..402]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (m, s) in [read.to_vec(), reverse_complement_sequence(mate)]
+                .into_iter()
+                .enumerate()
+            {
+                let raw = String::from_utf8(s).unwrap();
+                files[m].push_str(&format!("@p{i}/{}\n{raw}\n+\n{}\n", m + 1, "?".repeat(100)));
+            }
+        }
+        fs::write(&c.left, &files[0]).unwrap();
+        fs::write(&right, &files[1]).unwrap();
+        for (threads, flip) in [(1, false), (4, true)] {
+            c.threads = threads;
+            let orient = |s: &[u8]| {
+                if flip {
+                    reverse_complement_sequence(s)
+                } else {
+                    s.to_vec()
+                }
+            };
+            let mut parent = crate::tests::paired_stitch_parent();
+            parent.pair_support = 4;
+            parent.read_support = 2;
+            parent.sequence = orient(&old);
+            let mut inference = InferenceResult {
+                transcripts: vec![parent],
+                ..Default::default()
+            };
+            let ends = ReadExtensions {
+                extended: true,
+                prefix_singleton: flip,
+                suffix_singleton: !flip,
+            };
+            let index = TerminalEndIndex::build_paired(
+                &inference,
+                c.k,
+                vec![TerminalInset {
+                    parent: 0,
+                    bases: 1,
+                }],
+                &[ends],
+            );
+            let mut votes = vec![EndConsensus::default(); 2];
+            let mut evidence =
+                collect_paired_terminal_round(&inference, &c, &right, &index, 100, 2, &mut votes)
+                    .unwrap();
+            let inward = if flip {
+                &votes[1].prefix
+            } else {
+                &votes[1].suffix
+            };
+            assert_eq!(inward.len(), 1);
+            assert_eq!(inward[0].iter().sum::<u32>(), 1);
+            let mut resolve = |noise| {
+                repair_singleton_end(
+                    &inference.transcripts[0],
+                    ends,
+                    &votes[0],
+                    &votes[1],
+                    &mut evidence[0],
+                    noise,
+                    &c,
+                )
+            };
+            assert!(resolve(FirstCycleNoise::default()).is_none());
+            assert_eq!(
+                resolve(FirstCycleNoise([false, true])).unwrap(),
+                orient(&seq[..358])
+            );
+
+            // A second read-supported path ends at the same base, even
+            // though it was never eligible for an inset query itself.
+            let mut nested = crate::tests::paired_stitch_parent();
+            nested.sequence = reverse_complement_sequence(&orient(&old[50..]));
+            nested.read_support = 1;
+            nested.pair_support = 0;
+            inference.transcripts.push(nested);
+            let index = TerminalEndIndex::build_paired(
+                &inference,
+                c.k,
+                index.inset,
+                &[ends, ReadExtensions::default()],
+            );
+            let mut votes = vec![EndConsensus::default(); 3];
+            let evidence =
+                collect_paired_terminal_round(&inference, &c, &right, &index, 100, 2, &mut votes)
+                    .unwrap();
+            let guarded = &evidence[0][usize::from(!flip)];
+            assert!(guarded.outward.is_none());
+            assert_eq!(guarded.reads.len(), 1);
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

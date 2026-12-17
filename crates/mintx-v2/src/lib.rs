@@ -3047,11 +3047,12 @@ struct IndexedEnd {
     transcript: usize,
     side: EndSide,
     forward: bool,
+    outward: bool,
 }
 
 #[derive(Clone, Copy)]
-enum TerminalKeyView {
-    PairedRead,
+enum TerminalKeyView<'a> {
+    PairedRead(&'a [ReadExtensions]),
     Canonical,
 }
 
@@ -3117,8 +3118,13 @@ fn terminal_query_sequence<'a>(
 }
 
 impl TerminalEndIndex {
-    fn build_paired(inference: &InferenceResult, k: usize, inset: Vec<TerminalInset>) -> Self {
-        Self::build_for_keys(inference, k, None, TerminalKeyView::PairedRead, inset)
+    fn build_paired(
+        inference: &InferenceResult,
+        k: usize,
+        inset: Vec<TerminalInset>,
+        ends: &[ReadExtensions],
+    ) -> Self {
+        Self::build_for_keys(inference, k, None, TerminalKeyView::PairedRead(ends), inset)
     }
 
     fn build_selected(inference: &InferenceResult, k: usize, selected: Option<&[bool]>) -> Self {
@@ -3135,7 +3141,7 @@ impl TerminalEndIndex {
         inference: &InferenceResult,
         k: usize,
         selected: Option<&[bool]>,
-        view: TerminalKeyView,
+        view: TerminalKeyView<'_>,
         inset: Vec<TerminalInset>,
     ) -> Self {
         let targets = match selected {
@@ -3145,7 +3151,24 @@ impl TerminalEndIndex {
             }
             None => inference.transcripts.len(),
         };
-        let mut raw = Vec::<(u128, IndexedEnd)>::with_capacity((targets + inset.len()) * 2);
+        // Account for the extra singleton keys before allocating the sort
+        // buffer. A single push beyond its original capacity would double it.
+        let singleton = |transcript: usize| {
+            let TerminalKeyView::PairedRead(ends) = view else {
+                return None;
+            };
+            let index = transcript.checked_sub(inference.transcripts.len())?;
+            let query = inset[index];
+            if query.bases != 1 {
+                return None;
+            }
+            ends.get(query.parent)
+        };
+        let extra = (0..inset.len())
+            .filter_map(|i| singleton(inference.transcripts.len() + i))
+            .map(|e| usize::from(e.prefix_singleton) + usize::from(e.suffix_singleton))
+            .sum::<usize>();
+        let mut raw = Vec::<(u128, IndexedEnd)>::with_capacity((targets + inset.len()) * 2 + extra);
         for transcript in 0..inference.transcripts.len() + inset.len() {
             let seq = terminal_query_sequence(inference, &inset, transcript);
             if selected.is_some_and(|mask| !mask[transcript]) || seq.len() < k {
@@ -3161,19 +3184,32 @@ impl TerminalEndIndex {
                         let canonical = mintx_kmer::canonical_bits(bits, k);
                         (canonical.bits, canonical.forward)
                     }
-                    TerminalKeyView::PairedRead if side == EndSide::Suffix => {
+                    TerminalKeyView::PairedRead(_) if side == EndSide::Suffix => {
                         (mintx_kmer::reverse_complement_bits(bits, k), false)
                     }
-                    TerminalKeyView::PairedRead => (bits, true),
+                    TerminalKeyView::PairedRead(_) => (bits, true),
                 };
-                raw.push((
-                    key,
-                    IndexedEnd {
-                        transcript,
-                        side,
-                        forward,
-                    },
-                ));
+                let hit = IndexedEnd {
+                    transcript,
+                    side,
+                    forward,
+                    outward: false,
+                };
+                raw.push((key, hit));
+                // Add the opposite orientation only for a one-base inset
+                // at a singleton end. This uses the existing read pass.
+                if singleton(transcript).is_some_and(|ends| match side {
+                    EndSide::Prefix => ends.prefix_singleton,
+                    EndSide::Suffix => ends.suffix_singleton,
+                }) {
+                    raw.push((
+                        mintx_kmer::reverse_complement_bits(key, k),
+                        IndexedEnd {
+                            outward: true,
+                            ..hit
+                        },
+                    ));
+                }
             }
         }
         raw.sort_unstable_by_key(|value| value.0);
@@ -3218,6 +3254,28 @@ impl TerminalEndIndex {
             index.slots[slot] = u32::try_from(key_index + 1).unwrap();
         }
         index
+    }
+
+    // A path may have acquired its last base from one read even though
+    // another read-supported path already ends in the same k-mer. Moving
+    // just one copy can invalidate a reciprocal overlap of the group.
+    fn shared_read_end(&self, inference: &InferenceResult, hit: IndexedEnd, k: usize) -> bool {
+        let parent = self.inset[hit.transcript - inference.transcripts.len()].parent;
+        let seq = &inference.transcripts[parent].sequence;
+        let key = match hit.side {
+            EndSide::Prefix => mintx_kmer::encode_kmer(&seq[..k]).unwrap(),
+            EndSide::Suffix => mintx_kmer::reverse_complement_bits(
+                mintx_kmer::encode_kmer(&seq[seq.len() - k..]).unwrap(),
+                k,
+            ),
+        };
+        self.get(key).iter().any(|other| {
+            other.transcript != parent
+                && inference
+                    .transcripts
+                    .get(other.transcript)
+                    .is_some_and(|t| t.read_support > 0)
+        })
     }
 
     fn get(&self, key: u128) -> &[IndexedEnd] {
@@ -3516,7 +3574,20 @@ fn extend_transcript_terminals_paired(
             Vec::new()
         };
         let mut consensus = vec![EndConsensus::default(); original_count + inset.len()];
-        let end_index = TerminalEndIndex::build_paired(inference, config.k, inset);
+        let can_repair = !read_ends.is_empty()
+            && config.long_reads.is_empty()
+            && config.fragment_competitive_prune
+            && config.discovery_min_pair_support > 0;
+        let outward = if can_repair
+            && !config.revcomp_left
+            && config.k >= paired_bridge::MIN_OVERLAP
+            && min_support == 1
+        {
+            read_ends
+        } else {
+            &[]
+        };
+        let end_index = TerminalEndIndex::build_paired(inference, config.k, inset, outward);
         let mut witnesses = collect_paired_terminal_round(
             inference,
             config,
@@ -3527,11 +3598,7 @@ fn extend_transcript_terminals_paired(
             &mut consensus,
         )?;
         if !end_index.inset.is_empty() {
-            if !read_ends.is_empty()
-                && config.long_reads.is_empty()
-                && config.fragment_competitive_prune
-                && config.discovery_min_pair_support > 0
-            {
+            if can_repair {
                 let noise = terminal_witness::FirstCycleNoise::estimate(
                     inference,
                     &end_index.inset,
@@ -3660,7 +3727,7 @@ fn retain_bounded_paired_extensions(
 }
 
 type TerminalObservation = (usize, EndSide, Vec<u8>);
-type PairedObservation = (usize, EndSide, Vec<u8>, Option<terminal_witness::Placement>);
+type PairedObservation = (usize, EndSide, Vec<u8>, Option<terminal_witness::Proof>);
 
 fn read_paired_terminal_records(
     left_path: &Path,
@@ -3805,6 +3872,16 @@ fn collect_paired_terminal_round(
         },
         |obs| obs.2.len(),
         |(id, side, tail, proof)| {
+            let proof = match proof {
+                Some(terminal_witness::Proof::Outward(hit)) => {
+                    let inset = id - inference.transcripts.len();
+                    witnesses[inset][usize::from(side == EndSide::Suffix)]
+                        .observe_outward(hit, tail);
+                    return;
+                }
+                Some(terminal_witness::Proof::Inward(placement)) => Some(placement),
+                None => None,
+            };
             let tail = fold_terminal_observation((id, side, tail), consensus);
             if let Some(inset) = id.checked_sub(inference.transcripts.len()) {
                 if index.inset[inset].bases == 1 {
@@ -3998,7 +4075,47 @@ fn collect_paired_terminal_observations(
         if valid < k {
             continue;
         }
-        for hit in end_index.get(bits) {
+        let hits = end_index.get(bits);
+        for hit in hits {
+            if hit.outward {
+                let Some((_, qual)) = quality else { continue };
+                let end = end_position + 1;
+                if hits.len() != 1 || read.len() - end > max_extension {
+                    continue;
+                }
+                let Some(placement) = terminal_witness::overlapping_pair(
+                    read,
+                    (mate, reverse_mate),
+                    qual,
+                    end,
+                    k,
+                    max_fragment_bases,
+                ) else {
+                    continue;
+                };
+                if end_index.shared_read_end(inference, *hit, k)
+                    || observations
+                        .iter()
+                        .any(|(id, s, _, _)| *id == hit.transcript && *s == hit.side)
+                {
+                    continue;
+                }
+                // Store bases from the disputed site outwards on either side.
+                let tail = match hit.side {
+                    EndSide::Prefix => read[end..]
+                        .iter()
+                        .map(|&b| mintx_kmer::decode_base(mintx_kmer::encode_base(b).unwrap() ^ 3))
+                        .collect(),
+                    EndSide::Suffix => read[end..].to_vec(),
+                };
+                observations.push((
+                    hit.transcript,
+                    hit.side,
+                    tail,
+                    Some(terminal_witness::Proof::Outward(placement)),
+                ));
+                continue;
+            }
             // Prefixes use the forward read. Suffix keys were complemented
             // when indexed, so the same scan can also find reverse-read hits.
             let side = hit.side;
@@ -4049,15 +4166,21 @@ fn collect_paired_terminal_observations(
             // A pair has one vote per inset end. Conflicting placements
             // within that pair supply no evidence for a changed base.
             if hit.transcript >= inference.transcripts.len() {
-                if let Some((_, _, previous, proof)) = observations
-                    .iter_mut()
-                    .find(|(id, s, _, _)| *id == hit.transcript && *s == side)
+                if let Some(pos) = observations
+                    .iter()
+                    .position(|(id, s, _, _)| *id == hit.transcript && *s == side)
                 {
-                    *proof = None;
-                    if previous.as_slice() != overhang {
-                        previous.clear();
+                    // Inward evidence takes priority in either mate order.
+                    let (_, _, previous, proof) = &mut observations[pos];
+                    if matches!(proof, Some(terminal_witness::Proof::Outward(_))) {
+                        observations.swap_remove(pos);
+                    } else {
+                        *proof = None;
+                        if previous.as_slice() != overhang {
+                            previous.clear();
+                        }
+                        continue;
                     }
-                    continue;
                 }
             }
             if !observations
@@ -4084,7 +4207,12 @@ fn collect_paired_terminal_observations(
                             max_fragment_bases,
                         )
                     });
-                observations.push((hit.transcript, side, overhang.to_vec(), proof));
+                observations.push((
+                    hit.transcript,
+                    side,
+                    overhang.to_vec(),
+                    proof.map(terminal_witness::Proof::Inward),
+                ));
             }
         }
     }
@@ -7928,7 +8056,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    fn low_k_thread_dna(len: usize, mut seed: u64) -> Vec<u8> {
+    pub(super) fn low_k_thread_dna(len: usize, mut seed: u64) -> Vec<u8> {
         (0..len)
             .map(|_| {
                 seed ^= seed << 13;
@@ -9995,7 +10123,7 @@ mod tests {
             }],
             ..InferenceResult::default()
         };
-        let index = TerminalEndIndex::build_paired(&inference, config.k, Vec::new());
+        let index = TerminalEndIndex::build_paired(&inference, config.k, Vec::new(), &[]);
         let left_sequence = String::from_utf8(reverse_complement_sequence(b"GGATCTTAA")).unwrap();
         let mut left_text = String::new();
         let mut right_text = String::new();
@@ -10791,7 +10919,7 @@ mod tests {
             };
             let inset = inset_parents(&inference, &config);
             assert_eq!(inset.len(), 2);
-            let index = TerminalEndIndex::build_paired(&inference, config.k, inset);
+            let index = TerminalEndIndex::build_paired(&inference, config.k, inset, &[]);
             let mut votes = vec![EndConsensus::default(); 3];
             for _ in 0..2 {
                 let mut observations = vec![];
@@ -10915,7 +11043,7 @@ mod tests {
             ..InferenceResult::default()
         };
         let k = 5;
-        let index = TerminalEndIndex::build_paired(&inference, k, Vec::new());
+        let index = TerminalEndIndex::build_paired(&inference, k, Vec::new(), &[]);
         let reverse_read = b"GGATCTTAA";
         let read = reverse_complement_sequence(reverse_read);
         let mut accepted = Vec::new();
