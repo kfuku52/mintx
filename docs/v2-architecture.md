@@ -195,6 +195,13 @@ lookup rules out all substitutions in the block. Positive lookups still
 need an exact key match to supply a vote. The correction index byte count
 includes the bitmap.
 
+The [correction scan](correction_votes_2026-12-17.md) tracks overlapping
+windows in four rolling bitsets. One counts original hits and three mark
+windows that could support an edit in each block. At most 63 windows cover
+a base. A candidate can be skipped once its score plus all remaining votes
+falls below the required score. A candidate that could still tie a valid
+winner must be checked. Edits take effect only after scoring the entire read.
+
 ### Sample-specific threshold diagnostics
 
 Add `--v2-threshold-audit thresholds.tsv` to a paired-end v2 assembly to
