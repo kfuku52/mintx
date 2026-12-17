@@ -1915,14 +1915,32 @@ fn build_accumulated_low_k_proposals(
     config: &Config,
 ) -> Result<(Vec<KmerCount>, usize)> {
     let primary_set = ExactKmerSet::from_spectrum(primary, config.k)?;
-    let (mut proposals, gap_runs) = propose_primary_kmers_from_low_unitigs(
-        &primary_set,
-        config.k,
-        low_unitigs,
-        config.accumulated_min_unitig_coverage,
-        config.accumulated_max_novel_run,
-        config.min_count,
-    );
+    let scan = |ids| propose_primary_kmers_from_low_unitigs(&primary_set, low_unitigs, ids, config);
+    // Both anchors must belong to the same unitig. Share the exact index,
+    // keep short scans serial and use the caller for the first range.
+    let len = low_unitigs.len();
+    let workers = config.threads.min(len / 1024);
+    let (mut proposals, gap_runs) = if workers <= 1 {
+        scan(0..len)
+    } else {
+        let step = len.div_ceil(workers);
+        std::thread::scope(|scope| -> Result<_> {
+            let jobs: Vec<_> = (step..len)
+                .step_by(step)
+                .map(|start| scope.spawn(move || scan(start..(start + step).min(len))))
+                .collect();
+            let (mut proposals, mut runs) = scan(0..step);
+            for job in jobs {
+                let (more, count) = job
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("low-k proposal worker panicked"))?;
+                proposals.extend(more);
+                runs += count;
+            }
+            Ok((proposals, runs))
+        })?
+    };
+    drop(primary_set);
     proposals.sort_unstable_by_key(|entry| entry.bits);
     // All proposals share the same count and anchor support. Retain
     // the best quality when several unitigs propose the same key.
@@ -2971,19 +2989,20 @@ fn hash_overlap_anchor(sequence: &[u8]) -> u64 {
 
 fn propose_primary_kmers_from_low_unitigs(
     primary: &ExactKmerSet,
-    primary_k: usize,
     low_unitigs: &PackedUnitigStore,
-    min_unitig_coverage: f32,
-    max_novel_run: usize,
-    proposal_count: u32,
+    ids: std::ops::Range<usize>,
+    config: &Config,
 ) -> (Vec<KmerCount>, usize) {
+    let primary_k = primary.k();
     let mut proposals = Vec::<KmerCount>::new();
     let mut gap_runs = 0_usize;
-    let count = proposal_count.max(1);
+    let count = config.min_count.max(1);
     let mut gap = Vec::new();
-    for id in 0..low_unitigs.len() {
+    for id in ids {
         let unitig = &low_unitigs.unitigs[id];
-        if unitig.mean_coverage < min_unitig_coverage || unitig.len < primary_k + 2 {
+        if unitig.mean_coverage < config.accumulated_min_unitig_coverage
+            || unitig.len < primary_k + 2
+        {
             continue;
         }
         let sequence = low_unitigs.sequence(id, true);
@@ -3005,7 +3024,7 @@ fn propose_primary_kmers_from_low_unitigs(
                 }
                 anchored = true;
             } else if anchored {
-                if gap.len() == max_novel_run {
+                if gap.len() == config.accumulated_max_novel_run {
                     gap.clear();
                     anchored = false;
                 } else {
@@ -9828,6 +9847,44 @@ mod tests {
     }
 
     #[test]
+    fn parallel_low_k_proposals_merge_duplicate_keys_across_uneven_ranges() {
+        let mut config = low_k_thread_test_config(Path::new("."));
+        config.k = 5;
+        config.min_count = 3;
+        config.accumulated_min_unitig_coverage = 3.0;
+        config.accumulated_max_novel_run = 2;
+        let seq = b"AACCGTTAGGCA";
+        let counts: Vec<_> = seq
+            .windows(config.k)
+            .enumerate()
+            .filter(|(i, _)| !matches!(i, 1 | 2 | 5))
+            .map(|(_, window)| (window, 5))
+            .collect();
+        let primary = spectrum_from_counts(&counts, config.k);
+        let mut store = PackedUnitigStore::default();
+        // Only the last unitig has the best eligible quality. Short and
+        // low-coverage unitigs must stay excluded at any partition size.
+        for _ in 0..1024 {
+            store.push(seq, 0, 0, 3.0, 20.0, 10).unwrap();
+            store.push(seq, 0, 0, 2.0, 60.0, 10).unwrap();
+            store.push(&seq[..6], 0, 0, 3.0, 60.0, 4).unwrap();
+        }
+        store.push(seq, 0, 0, 3.0, 40.0, 10).unwrap();
+        config.threads = 1;
+        let serial = build_accumulated_low_k_proposals(&primary, &store, &config).unwrap();
+        assert_eq!(serial.1, 2 * 1025);
+        assert_eq!(serial.0.len(), 3);
+        assert!(serial.0.iter().all(|p| p.quality_sum == 120));
+        for threads in [2, 3, 8] {
+            config.threads = threads;
+            assert_eq!(
+                build_accumulated_low_k_proposals(&primary, &store, &config).unwrap(),
+                serial
+            );
+        }
+    }
+
+    #[test]
     fn accumulated_low_k_proposes_only_internally_two_anchor_bounded_windows() {
         let sequence = b"AACCGTTAGGCA";
         let primary_k = 5;
@@ -9845,9 +9902,13 @@ mod tests {
             .map(|(_, window)| (window, 10))
             .collect::<Vec<_>>();
         let primary_spectrum = spectrum_from_counts(&primary_counts, primary_k);
-        let primary = ExactKmerSet::from_spectrum(&primary_spectrum, primary_k).unwrap();
+        let mut config = low_k_thread_test_config(Path::new("."));
+        config.k = primary_k;
+        config.accumulated_min_unitig_coverage = 3.0;
+        config.accumulated_max_novel_run = 2;
+        config.min_count = 3;
         let (proposals, runs) =
-            propose_primary_kmers_from_low_unitigs(&primary, primary_k, &low_unitigs, 3.0, 2, 3);
+            build_accumulated_low_k_proposals(&primary_spectrum, &low_unitigs, &config).unwrap();
         let missing = mintx_kmer::canonical_bits(
             mintx_kmer::encode_kmer(&sequence[internal_gap..internal_gap + primary_k]).unwrap(),
             primary_k,
@@ -9862,9 +9923,8 @@ mod tests {
             .map(|window| (window, 10))
             .collect::<Vec<_>>();
         let terminal_spectrum = spectrum_from_counts(&terminal_counts, primary_k);
-        let terminal = ExactKmerSet::from_spectrum(&terminal_spectrum, primary_k).unwrap();
         let (terminal_proposals, terminal_runs) =
-            propose_primary_kmers_from_low_unitigs(&terminal, primary_k, &low_unitigs, 3.0, 2, 3);
+            build_accumulated_low_k_proposals(&terminal_spectrum, &low_unitigs, &config).unwrap();
         assert_eq!(terminal_runs, 0);
         assert!(terminal_proposals.is_empty());
     }
