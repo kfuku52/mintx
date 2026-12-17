@@ -645,13 +645,24 @@ check](weak_crossovers_2026-12-17.md) also considers paths with at least
 two non-dominant transitions, even if both transitions have support.
 For A-X-B, X must have one entry and one exit, span at most 2k + 1
 bases, and leave at least 4k graph bases on each side. Both edges must
-occur exactly once in the same single evidence class, with one or two
+occur exactly once in the same single evidence class, with one to three
 pairs and no independent single-read or long-read support. A mate link
 across either edge, even an ambiguous link, protects the path.
 
 A must have exactly one other exit D and B exactly one other entry E.
-Each alternative needs at least eight pairs and must meet both discovery
-thresholds. Skip shared arms, alternatives already on the path and
+Let S be the maximum of eight and both discovery thresholds. Count
+paired fragments on A-D and E-B separately. Either of these tests
+can establish competition.
+
+- For one or two pairs through X, both alternatives have at least S pairs.
+- For one to three pairs through X, one alternative has at least S pairs.
+  The other has at least half of S rounded up, at least twice the count
+  through X and at least the configured discovery pair minimum. At least
+  one alternative must occur on [two distinct paired paths](competing_paths_2026-12-17.md).
+  Repeats within a class, reverse views of the same path and classes
+  without paired support do not count toward this requirement.
+
+Skip shared arms, alternatives already on the path and
 adjacent bubbles where A and E share a start or D and B share an end.
 Only exclude a path if graph traversal proves D cannot reach E. If
 the forward search exceeds 64 states, try the reverse strand from E.
