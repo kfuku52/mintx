@@ -303,6 +303,14 @@ This is safe enough to continue as an opt-in substrate, but it does not yet
 satisfy the full-length recall objective; mate-recruited local assembly remains
 required.
 
+The [low-k proposal scan](parallel_low_k_2026-12-17.md) partitions
+whole unitigs across the configured threads. Each worker shares the
+read-only primary membership table and keeps its own pending gap.
+The caller scans the first range and collects the others in order.
+One global sort and deduplication retains the highest quality for
+each proposed key, including keys found in different ranges. Fewer
+than 2,048 unitigs use the serial path.
+
 The corrected multi-k rescue layer extends that substrate without taking a
 blind FASTA union.  When enabled, the low-k spectrum receives its own
 two-anchor correction, the low-k graph is threaded with the original read
