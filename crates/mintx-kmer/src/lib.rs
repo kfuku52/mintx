@@ -229,13 +229,15 @@ impl SubstitutionFilter {
         }
     }
 
+    // Bit b admits edits in block b. Block 0 holds the low bits of the
+    // forward encoding, corresponding to the right end of the window.
     #[inline]
-    fn possible_edits(&self, forward: u64, reverse: u64) -> u64 {
+    fn possible_blocks(&self, forward: u64, reverse: u64) -> u8 {
         let mut edits = 0;
         for block in 0..3 {
             let (slot, mask) = self.probe(forward, reverse, block);
             if self.words[slot] & mask == mask {
-                edits |= self.blocks[block];
+                edits |= 1 << block;
             }
         }
         edits
@@ -344,81 +346,80 @@ fn correct_and_visit(
         return 0;
     }
     let window_count = seq.len() - k + 1;
-    // A zero edit mask skips both invalid windows and windows with no
-    // candidate substitutions. All base encodings, including zero, are valid.
-    let mut windows = vec![(0_u128, 0_u128, 0_u64); window_count];
+    // Invalid windows keep zero flags. A solid window contributes to
+    // the original score and may also support any replacement.
+    const ALL_BLOCKS: u8 = 0b111;
+    const HIT: u8 = 0b1000;
+    let mut windows = vec![(0_u128, 0_u128); window_count];
+    let mut flags = vec![0_u8; window_count];
     for_each_strand_pair(seq, k, |start, forward, reverse| {
-        windows[start] = (forward, reverse, u64::MAX);
-    });
-    let mut coverage_delta = vec![0_i32; seq.len() + 1];
-    for (start, (forward, reverse, edits)) in windows.iter_mut().enumerate() {
-        if *edits == 0 {
-            continue;
-        }
-        if solid.contains((*forward).min(*reverse)) {
+        windows[start] = (forward, reverse);
+        flags[start] = if solid.contains(forward.min(reverse)) {
             on_solid(start);
-            coverage_delta[start] += 1;
-            coverage_delta[start + k] -= 1;
+            HIT | ALL_BLOCKS
         } else if let Some(filter) = &solid.substitutions {
-            *edits = filter.possible_edits(*forward as u64, *reverse as u64);
-        }
-    }
-    let mut active = 0_i32;
-    for value in coverage_delta.iter_mut().take(seq.len()) {
-        active += *value;
-        *value = active.max(0);
-    }
-    let mut corrections = Vec::<(usize, u8)>::new();
-    for position in 0..seq.len() {
-        let original_score = coverage_delta[position] as usize;
+            filter.possible_blocks(forward as u64, reverse as u64)
+        } else {
+            ALL_BLOCKS
+        };
+    });
+
+    // Bit i represents the window starting i bases before this position.
+    // MAX_K is 63, so all covering windows fit in one word. The first
+    // offset belongs to the high block of the forward encoding.
+    let active = (1_u64 << k) - 1;
+    let outer = k / 3;
+    let head = (1_u64 << outer) - 1;
+    let tail = head << (k - outer);
+    let middle = active & !(head | tail);
+    let mut corrections = Vec::new();
+    let mut recent = [0_u64; 3];
+    let mut hits = 0_u64;
+    for (position, &base) in seq.iter().enumerate() {
+        let edits = u64::from(flags.get(position).copied().unwrap_or(0));
+        recent[0] = (recent[0] << 1) | (edits & 1);
+        recent[1] = (recent[1] << 1) | ((edits >> 1) & 1);
+        recent[2] = (recent[2] << 1) | ((edits >> 2) & 1);
+        hits = ((hits << 1) | (edits >> 3)) & active;
+        let original_score = hits.count_ones() as usize;
         if original_score >= min_solid_windows {
             continue;
         }
-        let Some(original) = encode_base(seq[position]) else {
+        let mut candidates = (recent[0] & tail) | (recent[1] & middle) | (recent[2] & head);
+        let required = min_solid_windows.max(original_score.saturating_add(min_gain));
+        let mut remaining = candidates.count_ones() as usize;
+        if remaining < required {
+            continue;
+        }
+        let Some(original) = encode_base(base) else {
             continue;
         };
-        let first_start = position.saturating_add(1).saturating_sub(k);
-        let last_start = position.min(window_count - 1);
-        let mut ranked = [(0_usize, 0_u8); 3];
-        let mut ranked_len = 0;
-        for alternative in 0_u8..4 {
-            if alternative != original {
-                ranked[ranked_len].1 = alternative;
-                ranked_len += 1;
-            }
-        }
-        debug_assert_eq!(ranked_len, ranked.len());
-        for (relative_start, value) in windows[first_start..=last_start].iter().enumerate() {
-            let start = first_start + relative_start;
-            let (window, reverse_window, edits) = *value;
-            if edits == 0 {
-                continue;
-            }
-            let offset = position - start;
+        let mut scores = [0_usize; 3];
+        while candidates != 0 {
+            let offset = candidates.trailing_zeros() as usize;
+            candidates &= candidates - 1;
+            let (window, reverse_window) = windows[position - offset];
             let shift = 2 * (k - 1 - offset);
-            // A shift >= 64 occurs only for unfiltered wide keys, where
-            // every bit is set and the wrapped offset always passes.
-            if edits & 1_u64.wrapping_shl(shift as u32) == 0 {
-                continue;
-            }
             let reverse_shift = 2 * offset;
-            let window = window & !(3_u128 << shift);
-            let reverse_window = reverse_window & !(3_u128 << reverse_shift);
-            for (score, alternative) in &mut ranked {
-                let substituted = window | ((*alternative as u128) << shift);
-                let reverse_substituted =
-                    reverse_window | (((*alternative ^ 3) as u128) << reverse_shift);
+            // Complement is xor 3, so the same delta edits both strands.
+            for (index, score) in scores.iter_mut().enumerate() {
+                // A tie at the threshold still vetoes an edit.
+                if *score + remaining < required {
+                    continue;
+                }
+                let delta = (index + 1) as u128;
+                let substituted = window ^ (delta << shift);
+                let reverse_substituted = reverse_window ^ (delta << reverse_shift);
                 *score += usize::from(solid.contains(substituted.min(reverse_substituted)));
             }
+            remaining -= 1;
         }
-        ranked.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
-        let (best_score, best_base) = ranked[0];
-        let runner_up = ranked[1].0;
-        if best_score >= min_solid_windows
-            && best_score >= original_score.saturating_add(min_gain)
-            && best_score > runner_up
-        {
-            corrections.push((position, decode_base(best_base)));
+        let best = scores[0].max(scores[1]).max(scores[2]);
+        if best >= required {
+            let mut winners = (1..=3_u8).filter(|&delta| scores[usize::from(delta - 1)] == best);
+            if let (Some(delta), None) = (winners.next(), winners.next()) {
+                corrections.push((position, decode_base(original ^ delta)));
+            }
         }
     }
     for &(position, base) in &corrections {
@@ -2596,6 +2597,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn correction_counts_solid_votes_and_expires_windows_across_invalid_bases() {
+        for k in [21, 23, 27, 32, 33, MAX_K] {
+            for offset in [2, k / 2, k - 1] {
+                // Three windows overlap the error. The first is also a
+                // solid key, so a gain of two requires all three votes.
+                let mut fragment = vec![b'A'; k + 2];
+                fragment[offset] = b'C';
+                let key = canonical_bits(encode_kmer(&fragment[..k]).unwrap(), k).bits;
+                let model = ExactKmerSet::from_keys(
+                    (0..24000).map(|i| if i % 2 == 0 { 0 } else { key }),
+                    k,
+                )
+                .unwrap()
+                .with_substitution_filter();
+                let mut read = vec![b'A'; 70];
+                read.push(b'N');
+                read.extend_from_slice(&fragment);
+                let mut expected = read.clone();
+                expected[71 + offset] = b'A';
+                assert_eq!(
+                    correct_isolated_substitutions(&read, &model, 2, 2),
+                    (expected, 1),
+                    "k={k}, offset={offset}"
+                );
+                assert_eq!(
+                    correct_isolated_substitutions(&read, &model, 3, 2),
+                    (read, 0),
+                    "k={k}, offset={offset}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn last_possible_vote_can_tie_at_the_correction_threshold() {
+        // At position 2 the windows starting at 2, 1, 0 support C, C/G,
+        // and G respectively. G needs both remaining votes after its miss.
+        let model = exact_set_from_sequences(5, &[b"CAAAA", b"ACAAA", b"AGAAA", b"AAGAA"]);
+        let read = b"AAAAAAA";
+        let result = correct_isolated_substitutions(read, &model, 2, 2);
+        assert_eq!(result.0[2], b'A');
+        assert_eq!(
+            result,
+            correct_isolated_substitutions_reference(read, &model, 2, 2)
+        );
     }
 
     #[test]
