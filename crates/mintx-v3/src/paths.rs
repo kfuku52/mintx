@@ -3,6 +3,7 @@
 //! single traversal of a two-segment loop with support on both flanks.
 mod bridges;
 mod phase;
+mod prefix;
 mod splice;
 
 use std::cmp::Reverse;
@@ -533,6 +534,7 @@ impl Extender<'_> {
                 transcripts.push(t);
             }
         }
+        prefix::remove_supported_prefixes(&mut transcripts, &self.support);
         let initial = transcripts.len();
         self.add_phased_paths(&mut transcripts, min_len);
         let phased = transcripts.len();
