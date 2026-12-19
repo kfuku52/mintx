@@ -12,7 +12,7 @@ use crate::graph::{Builder, Fragments, Graph, Prepared};
 use crate::overlap::{self, Overlap};
 use crate::Correction;
 use correct::{Corrector, Sample};
-use spectrum::Spectrum;
+use spectrum::{Counter, Spectrum};
 use stored::Stored;
 
 #[derive(Default)]
@@ -200,19 +200,20 @@ pub(crate) fn load(
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.
-        let mut spectrum = Spectrum::new();
+        let mut counter = Counter::new();
         let mut stored = std::collections::VecDeque::new();
         pipeline(
             batch,
             |records, worker| store(records, worker, &pairs),
             |(batch, counts)| {
                 stats.add(counts);
-                batch.visit(|seq, _| spectrum.observe(seq));
+                batch.visit(|seq, _| counter.observe(seq));
                 stored.push_back(batch);
                 Ok(())
             },
             threads,
         )?;
+        let spectrum = counter.finish();
         pipeline(
             || Ok(stored.pop_front()),
             |batch, worker| batch.prepare(worker, &spectrum, k),

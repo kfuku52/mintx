@@ -5,7 +5,7 @@
 
 use mintx_kmer::{decode_base, encode_base};
 
-use super::spectrum::{Spectrum, K};
+use super::spectrum::{Counter, Spectrum, K};
 use super::Fragment;
 
 fn windows<const N: usize>(seq: &[u8], mut visit: impl FnMut(usize, u64, u64)) {
@@ -96,7 +96,7 @@ impl Sample {
     }
 }
 
-impl Spectrum {
+impl Counter {
     pub fn observe(&mut self, seq: &[u8]) {
         windows::<K>(seq, |_, f, r| self.add(f.min(r)));
     }
@@ -301,6 +301,14 @@ mod tests {
         }
     }
 
+    fn observed_spectrum(reads: &[&[u8]]) -> Spectrum {
+        let mut counter = Counter::new();
+        for read in reads {
+            counter.observe(read);
+        }
+        counter.finish()
+    }
+
     fn alternative(b: u8, delta: u8) -> u8 {
         decode_base(encode_base(b).unwrap() ^ delta)
     }
@@ -371,10 +379,7 @@ mod tests {
         for p in [0, 1, 18, 22, 49, 73, 74] {
             let mut error = seq.clone();
             error[p] = alternative(seq[p], 1);
-            let mut spectrum = Spectrum::new();
-            spectrum.observe(&seq);
-            spectrum.observe(&seq);
-            spectrum.observe(&error);
+            let spectrum = observed_spectrum(&[&seq, &seq, &error]);
             let mut worker = Corrector::default();
             for reverse in [false, true] {
                 let mut f = fragment(error.clone());
@@ -397,10 +402,7 @@ mod tests {
         for i in [1, 10] {
             error[i] = alternative(seq[i], 1);
         }
-        let mut spectrum = Spectrum::new();
-        spectrum.observe(&seq);
-        spectrum.observe(&seq);
-        spectrum.observe(&error);
+        let spectrum = observed_spectrum(&[&seq, &seq, &error]);
         let mut worker = Corrector::default();
         assert_eq!(worker.apply(&mut error, &spectrum), 2);
         assert_eq!(error, seq);
@@ -419,10 +421,7 @@ mod tests {
             for &i in positions {
                 error[i] = alternative(seq[i], 1);
             }
-            let mut spectrum = Spectrum::new();
-            spectrum.observe(seq);
-            spectrum.observe(seq);
-            spectrum.observe(&error);
+            let spectrum = observed_spectrum(&[seq, seq, &error]);
             windows::<K>(&error, |_, f, r| assert_eq!(spectrum.count(f.min(r)), 1));
             for reverse in [false, true] {
                 let mut record = fragment(error.clone()).left;
@@ -442,12 +441,13 @@ mod tests {
     #[test]
     fn unanchored_short_reads_need_an_unambiguous_and_continuous_repair() {
         let unchanged = |observed: &[u8], support: &[&[u8]]| {
-            let mut spectrum = Spectrum::new();
+            let mut counter = Counter::new();
             for seq in support {
-                spectrum.observe(seq);
-                spectrum.observe(seq);
+                counter.observe(seq);
+                counter.observe(seq);
             }
-            spectrum.observe(observed);
+            counter.observe(observed);
+            let spectrum = counter.finish();
             let mut result = observed.to_vec();
             assert_eq!(Corrector::default().apply(&mut result, &spectrum), 0);
             assert_eq!(result, observed);
@@ -482,18 +482,19 @@ mod tests {
             } else {
                 alternative(seq[35], 1)
             };
-            let mut spectrum = Spectrum::new();
-            spectrum.observe(&seq);
-            spectrum.observe(&seq);
-            spectrum.observe(&error);
+            let mut counter = Counter::new();
+            counter.observe(&seq);
+            counter.observe(&seq);
+            counter.observe(&error);
             if mode == 1 {
                 let mut competitor = seq.clone();
                 competitor[35] = alternative(seq[35], 2);
-                spectrum.observe(&competitor);
-                spectrum.observe(&competitor);
+                counter.observe(&competitor);
+                counter.observe(&competitor);
             } else if mode == 2 {
-                spectrum.observe(&error);
+                counter.observe(&error);
             }
+            let spectrum = counter.finish();
             let mut observed = error.clone();
             assert_eq!(Corrector::default().apply(&mut observed, &spectrum), 0);
             assert_eq!(observed, error);

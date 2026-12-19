@@ -7,6 +7,8 @@
 pub(super) const K: usize = 19;
 const KEY_BITS: usize = 30;
 const KEY_MASK: u32 = (1 << KEY_BITS) - 1;
+const TABLES: usize = 1 << (2 * K - KEY_BITS);
+const BATCH: usize = 4096;
 
 #[derive(Default)]
 struct Table {
@@ -49,24 +51,55 @@ impl Table {
             self.slots[i] = (key << 2) | 2;
         }
     }
+
+    fn flush(&mut self, pending: &mut Vec<u32>) {
+        for key in pending.drain(..) {
+            self.insert(key);
+        }
+    }
 }
 
-pub(super) struct Spectrum {
-    tables: [Table; 1 << (2 * K - KEY_BITS)],
+/// Keep insertions local to one table while retaining encounter order
+/// within each table. At most 4 MiB of keys wait across all 256 buffers.
+pub(super) struct Counter {
+    tables: [Table; TABLES],
+    pending: [Vec<u32>; TABLES],
 }
 
-impl Spectrum {
+impl Counter {
     pub fn new() -> Self {
         Self {
             tables: std::array::from_fn(|_| Table::default()),
+            pending: std::array::from_fn(|_| Vec::new()),
         }
     }
 
     #[inline]
     pub fn add(&mut self, word: u64) {
-        self.tables[(word >> KEY_BITS) as usize].insert(word as u32 & KEY_MASK);
+        let i = (word >> KEY_BITS) as usize;
+        let pending = &mut self.pending[i];
+        pending.push(word as u32 & KEY_MASK);
+        if pending.len() == BATCH {
+            self.tables[i].flush(pending);
+        }
     }
 
+    pub fn finish(mut self) -> Spectrum {
+        for (table, pending) in self.tables.iter_mut().zip(&mut self.pending) {
+            table.flush(pending);
+        }
+        Spectrum {
+            tables: self.tables,
+        }
+    }
+}
+
+/// Correction can only query a fully flushed spectrum.
+pub(super) struct Spectrum {
+    tables: [Table; TABLES],
+}
+
+impl Spectrum {
     #[inline]
     pub fn count(&self, word: u64) -> u8 {
         let table = &self.tables[(word >> KEY_BITS) as usize];
@@ -84,20 +117,39 @@ mod tests {
 
     #[test]
     fn exact_counts_survive_collisions_and_per_table_growth() {
-        let mut spectrum = Spectrum::new();
+        let mut counter = Counter::new();
         let prefix = 137_u64 << KEY_BITS;
         for i in 0..5000_u64 {
             for _ in 0..i % 4 {
-                spectrum.add(prefix | i);
+                counter.add(prefix | i);
             }
         }
+        let spectrum = counter.finish();
         for i in 0..5000_u64 {
             assert_eq!(spectrum.count(prefix | i), (i % 4).min(2) as u8);
             assert_eq!(spectrum.count(i), 0);
         }
-        for key in [0, (1 << (K * 2)) - 1, KEY_MASK as u64] {
-            spectrum.add(key);
+    }
+
+    #[test]
+    fn full_batches_and_partial_tails_count_the_same_keys_in_distinct_tables() {
+        let mut counter = Counter::new();
+        let prefix = (TABLES as u64 - 1) << KEY_BITS;
+        let keys = [0, (1 << (K * 2)) - 1, KEY_MASK as u64];
+        for key in keys {
+            counter.add(key);
+        }
+        for i in 0..2 * BATCH + 1 {
+            counter.add(prefix | (i % (BATCH + 1)) as u64);
+        }
+        let spectrum = counter.finish();
+        for key in keys {
             assert_eq!(spectrum.count(key), 1);
         }
+        for i in 0..BATCH {
+            assert_eq!(spectrum.count(prefix | i as u64), 2);
+        }
+        assert_eq!(spectrum.count(prefix | BATCH as u64), 1);
+        assert_eq!(spectrum.count(prefix | (BATCH + 1) as u64), 0);
     }
 }
