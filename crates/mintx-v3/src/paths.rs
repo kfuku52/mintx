@@ -171,8 +171,8 @@ impl Extender<'_> {
             if outgoing.len() > MAX_BRANCHES {
                 break;
             }
-            if let Some((next, _)) = self.bridges.next(edge) {
-                edge = next;
+            if let Some(bridge) = self.bridges.next(edge) {
+                edge = bridge.next;
             } else if let Some(&next) = outgoing
                 .iter()
                 .max_by_key(|&&x| (g.support(x), g.segment(x).mass))
@@ -223,8 +223,8 @@ impl Extender<'_> {
     }
 
     fn continuation(&self, at: Handle) -> Option<Handle> {
-        if let Some((other, _)) = self.bridges.next(at) {
-            return Some(other);
+        if let Some(bridge) = self.bridges.next(at) {
+            return Some(bridge.next);
         }
         let v = self.graph.end(at);
         let outgoing = self.graph.outgoing(v);
@@ -373,10 +373,10 @@ impl Extender<'_> {
         for (i, &x) in self.path.iter().enumerate() {
             let skip = if i == 0 {
                 0
-            } else if let Some((next, n)) = self.bridges.next(self.path[i - 1]) {
-                debug_assert_eq!(next, x);
-                bridges += 1;
-                n
+            } else if let Some(bridge) = self.bridges.next(self.path[i - 1]) {
+                debug_assert_eq!(bridge.next, x);
+                bridges += usize::from(bridge.fragment);
+                bridge.overlap
             } else {
                 g.k
             };

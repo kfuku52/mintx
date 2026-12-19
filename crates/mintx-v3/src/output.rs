@@ -62,8 +62,8 @@ fn gfa(out: &mut impl Write, g: &Compact, assembly: &Assembly) -> Result<()> {
             for &b in g.outgoing(g.end(a)) {
                 link(b, g.k)?;
             }
-            if let Some((b, n)) = assembly.bridges.next(a) {
-                link(b, n)?;
+            if let Some(bridge) = assembly.bridges.next(a) {
+                link(bridge.next, bridge.overlap)?;
             }
         }
     }
@@ -83,7 +83,10 @@ fn gfa(out: &mut impl Write, g: &Compact, assembly: &Assembly) -> Result<()> {
             if j > 0 {
                 write!(out, ",")?;
             }
-            let n = assembly.bridges.next(edges[0]).map_or(g.k, |(_, n)| n);
+            let n = assembly
+                .bridges
+                .next(edges[0])
+                .map_or(g.k, |bridge| bridge.overlap);
             write!(out, "{n}M")?;
         }
         writeln!(out)?;

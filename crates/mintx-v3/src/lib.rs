@@ -94,6 +94,7 @@ pub struct Stats {
     completed_bases: usize,
     links: usize,
     bridges: usize,
+    overlap_bridges: usize,
     phased_paths: usize,
     trimmed_ends: usize,
     trimmed_bases: usize,
@@ -129,6 +130,7 @@ impl Stats {
         writeln!(out, "completed_bases\t{}", self.completed_bases)?;
         writeln!(out, "fragment_links\t{}", self.links)?;
         writeln!(out, "fragment_bridges\t{}", self.bridges)?;
+        writeln!(out, "overlap_bridges\t{}", self.overlap_bridges)?;
         writeln!(out, "trimmed_ends\t{}", self.trimmed_ends)?;
         writeln!(out, "trimmed_bases\t{}", self.trimmed_bases)?;
         writeln!(out, "phased_paths\t{}", self.phased_paths)?;
@@ -206,7 +208,8 @@ pub fn run_with_correction(
         completed_ends,
         completed_bases,
         links: assembly.links,
-        bridges: assembly.bridges.len(),
+        bridges: assembly.bridges.len() - assembly.bridges.overlap_only,
+        overlap_bridges: assembly.bridges.overlap_only,
         phased_paths: assembly.phased_paths,
         trimmed_ends: assembly.bridges.trimmed_ends,
         trimmed_bases: assembly.bridges.trimmed_bases,

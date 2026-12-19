@@ -452,6 +452,92 @@ fn only_a_unique_fragment_supported_short_overlap_is_bridged() {
 }
 
 #[test]
+fn independent_tips_require_two_fragments_moderate_depth_and_nineteen_bases() {
+    let molecule = bases(951, 275);
+    for (overlap, n, join) in [
+        (18, 3, false),
+        (19, 2, true),
+        (23, 3, true),
+        (23, 10, false),
+    ] {
+        let left = &molecule[..155];
+        let right = &molecule[155 - overlap..];
+        for reverse in [false, true] {
+            let mut builder = Builder::new(25);
+            if reverse {
+                add(&mut builder, 3, &[&rc(right)]);
+                add(&mut builder, n, &[left]);
+            } else {
+                add(&mut builder, n, &[left]);
+                add(&mut builder, 3, &[right]);
+            }
+            let (assembly, _) = assemble(builder);
+            assert_eq!(assembly.bridges.overlap_only, usize::from(join));
+            assert!(assembly.transcripts.iter().all(|t| t.bridges == 0));
+            if join {
+                assert_eq!(sequences(&assembly), expected(&[&molecule]));
+            } else {
+                assert_eq!(sequences(&assembly), expected(&[left, right]));
+            }
+        }
+    }
+    // Two observations from the same fragment cast only one vote.
+    let mut builder = Builder::new(25);
+    add(&mut builder, 1, &[&molecule[..155], &molecule[..155]]);
+    add(&mut builder, 3, &[&molecule[132..]]);
+    assert_eq!(assemble(builder).0.bridges.len(), 0);
+
+    // The left tip has sufficient depth to emit on its own but its
+    // two reads share at most 83 - k of the 155 - k transition bases.
+    let mut builder = Builder::new(25);
+    add(&mut builder, 1, &[&molecule[..120]]);
+    add(&mut builder, 1, &[&molecule[37..155]]);
+    add(&mut builder, 3, &[&molecule[132..]]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(assembly.bridges.len(), 0);
+    assert_eq!(
+        sequences(&assembly),
+        expected(&[&molecule[..155], &molecule[132..]])
+    );
+}
+
+#[test]
+fn a_repeated_anchor_anywhere_in_the_graph_blocks_sequence_only_joins() {
+    let molecule = bases(952, 275);
+    let left = &molecule[..155];
+    let right = &molecule[132..];
+    for start in [132, 136] {
+        let mut decoy = bases(953, 180);
+        decoy[82..101].copy_from_slice(&rc(&molecule[start..start + 19]));
+        let mut builder = Builder::new(25);
+        add(&mut builder, 3, &[left]);
+        add(&mut builder, 3, &[right]);
+        add(&mut builder, 1, &[&decoy]);
+        assert_eq!(assemble(builder).0.bridges.len(), 0);
+    }
+}
+
+#[test]
+fn conflicting_fragment_links_block_a_longer_sequence_only_match() {
+    let molecule = bases(954, 275);
+    let left = &molecule[..155];
+    let right = &molecule[132..];
+    let a = [&left[145..], &bases(955, 120)].concat();
+    let b = [&left[145..], &bases(956, 120)].concat();
+    for conflict in [false, true] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 3, &[right]);
+        add(&mut builder, 2, &[left, &a]);
+        if conflict {
+            add(&mut builder, 2, &[left, &b]);
+        }
+        let (assembly, _) = assemble(builder);
+        assert_eq!(assembly.bridges.len(), usize::from(!conflict));
+        assert_eq!(assembly.bridges.overlap_only, 0);
+    }
+}
+
+#[test]
 fn neighboring_pairs_need_two_fragments_per_tip_and_a_long_exact_overlap() {
     let molecule = bases(771, 450);
     let stem = &molecule[..140];

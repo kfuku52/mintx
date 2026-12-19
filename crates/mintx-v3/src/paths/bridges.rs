@@ -1,4 +1,7 @@
-//! Reciprocal overlaps between dead ends supported by a common fragment.
+//! Reciprocal overlaps between dead ends. Fragment evidence takes priority
+//! over sequence alone, including when fragments suggest competing partners.
+mod sparse;
+
 use std::collections::HashMap;
 
 use super::{Support, MAX_BRANCHES};
@@ -72,15 +75,23 @@ impl Flanks {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Bridge {
+    pub next: Handle,
+    pub overlap: usize,
+    pub fragment: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Bridges {
-    links: HashMap<Handle, (Handle, usize)>,
+    links: HashMap<Handle, Bridge>,
+    pub overlap_only: usize,
     pub trimmed_ends: usize,
     pub trimmed_bases: usize,
 }
 
 impl Bridges {
-    pub fn next(&self, edge: Handle) -> Option<(Handle, usize)> {
+    pub fn next(&self, edge: Handle) -> Option<Bridge> {
         self.links.get(&edge).copied()
     }
 
@@ -169,8 +180,16 @@ impl Bridges {
                 bridges.trimmed_ends += 1;
                 bridges.trimmed_bases += clip;
             }
-            bridges.links.insert(x, (next, overlap));
+            bridges.links.insert(
+                x,
+                Bridge {
+                    next,
+                    overlap,
+                    fragment: true,
+                },
+            );
         }
+        bridges.join_sparse(graph, support, &exact);
         bridges
     }
 }

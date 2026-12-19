@@ -41,6 +41,57 @@ const FRAGMENT: &str = concat!(
 );
 
 #[test]
+fn v3_distinguishes_sequence_overlaps_from_fragment_bridges() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut reads = String::new();
+    for i in 0..3 {
+        reads.push_str(&format!(
+            ">a{i}\n{}\n>b{i}\n{}\n",
+            &FRAGMENT[..110],
+            &FRAGMENT[89..]
+        ));
+    }
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+    let out = assemble(
+        dir,
+        &[
+            "-k",
+            "25",
+            "--gfa",
+            "graph.gfa",
+            "--component-confidence",
+            "confidence.tsv",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+    let report = read("report.tsv");
+    for entry in [
+        "fragment_bridges\t0",
+        "overlap_bridges\t1",
+        "output_records\t1",
+    ] {
+        assert!(report.lines().any(|s| s == entry), "{report}");
+    }
+    assert!(read("confidence.tsv").contains("tx1\t190\t2\t0\t"));
+    let gfa = read("graph.gfa");
+    for prefix in ["L\t", "P\ttx1\t"] {
+        assert!(gfa
+            .lines()
+            .any(|line| line.starts_with(prefix) && line.ends_with("\t21M")));
+    }
+    let mut reader = Reader::from_path(&dir.join("out.fa")).unwrap();
+    let seq = reader.next_record().unwrap().unwrap().seq;
+    assert!(seq == FRAGMENT.as_bytes() || seq == reverse(FRAGMENT).as_bytes());
+    assert!(reader.next_record().unwrap().is_none());
+}
+
+#[test]
 fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
