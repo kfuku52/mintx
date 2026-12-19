@@ -187,6 +187,37 @@ fn one_erroneous_base_is_removed_but_a_distinct_internal_exon_survives() {
 }
 
 #[test]
+fn a_second_fork_inside_a_bubble_only_prunes_the_singleton() {
+    let reference = bases(433, 260);
+    let variant = |i: usize| {
+        let mut seq = reference.clone();
+        seq[i] = if seq[i] == b'A' { b'C' } else { b'A' };
+        seq
+    };
+    // The variant at 130 splits the main arm before the substitution
+    // at 120 can rejoin it. No two linear arms have the same endpoint.
+    let (early, late) = (variant(120), variant(130));
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        for count in [1, 2] {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 4, &[&orient(&reference)]);
+            add(&mut builder, 3, &[&orient(&rc(&late))]);
+            add(&mut builder, count, &[&orient(&early)]);
+            let (assembly, pruned) = assemble(builder);
+            assert_eq!(pruned.crossovers, 0);
+            if count == 1 {
+                assert_eq!(pruned.bubbles, 1);
+                assert_eq!(sequences(&assembly), expected(&[&reference, &late]));
+            } else {
+                assert_eq!(pruned.bubbles, 0);
+                assert_eq!(sequences(&assembly), expected(&[&reference, &late, &early]));
+            }
+        }
+    }
+}
+
+#[test]
 fn one_base_indel_bubbles_respect_relative_support_on_both_strands() {
     let reference = bases(856, 390);
     let shorter = [&reference[..175], &reference[176..]].concat();

@@ -99,7 +99,15 @@ impl Fork {
             && self.watch.iter().all(|v| edited[v.index()] < pass - 1)
     }
 
-    fn preferred_sequence(&mut self, g: &Graph, arm: Arm, span: usize) -> Vec<u8> {
+    /// Starting with the given edge, require min_count on each continuation.
+    /// Callers that only need bases can truncate the final edge.
+    fn preferred_path(
+        &mut self,
+        g: &Graph,
+        arm: Arm,
+        span: usize,
+        min_count: u32,
+    ) -> (Vec<u8>, Handle) {
         let mut edge = arm.first;
         let mut seq = Vec::with_capacity(span + STEP);
         loop {
@@ -116,8 +124,16 @@ impl Fork {
             let Some(next) = g.outgoing(end).max_by_key(|&e| g.count(e)) else {
                 break;
             };
+            if g.count(next) < min_count {
+                break;
+            }
             edge = next;
         }
+        (seq, edge)
+    }
+
+    fn preferred_sequence(&mut self, g: &Graph, arm: Arm, span: usize) -> Vec<u8> {
+        let (mut seq, _) = self.preferred_path(g, arm, span, 1);
         seq.truncate(span);
         seq
     }
@@ -168,6 +184,27 @@ impl Fork {
             && (self.similar(g, a, b) || self.single_indel(g, a, b))
     }
 
+    /// A second fork can interrupt the main arm before a singleton
+    /// substitution rejoins it. Require a supported path all the way to
+    /// the same oriented vertex, without clipping the last edge.
+    fn nested_bubble(&mut self, g: &Graph, a: Arm, main: Arm) -> bool {
+        if a.peak != 1
+            || a.span <= g.k
+            || a.span > g.k + 2 * STEP + 5
+            || main.span >= a.span
+            || g.branch_support(main.first) < 2
+        {
+            return false;
+        }
+        let (y, last) = self.preferred_path(g, main, a.span, 2);
+        if y.len() != a.span || g.end(last) != a.end || g.branch_support(last.rev()) < 2 {
+            return false;
+        }
+        let x = self.preferred_sequence(g, a, a.span);
+        let differences = x.iter().zip(&y).filter(|(p, q)| p != q).count();
+        (1..=1 + a.span / 25).contains(&differences)
+    }
+
     fn removable(&mut self, g: &Graph, arms: &mut Vec<Arm>, stats: &mut Pruned) -> Option<Arm> {
         let limit = 3 * g.k + 2 * STEP;
         arms.clear();
@@ -187,6 +224,7 @@ impl Fork {
             } else if arms[i + 1..]
                 .iter()
                 .any(|&b| self.minor_bubble(g, a, b, limit))
+                || self.nested_bubble(g, a, main)
             {
                 stats.bubbles += 1;
             } else if a.span <= g.k + 2 * STEP + 5
@@ -265,6 +303,36 @@ mod tests {
     use super::*;
     use crate::graph::Builder;
 
+    const TEMPLATE: &[u8; 147] = b"TGGTATCGCCTTTAGCACGTAAATGTCATCAATAGACTCCGCCAGCTAG\
+                                     GTGCACTCTAAGTCGGCTACCTCCCATTGACGCTCAGCAACATTCGCAT\
+                                     AGGGCCTACGTATCATGACTCAGAGAGACCGGAACGGATATTACAACGA";
+
+    #[test]
+    fn preferred_path_stops_before_a_singleton_between_supported_ends() {
+        let template = TEMPLATE;
+        let mut builder = Builder::new(25);
+        for read in [template.as_slice(), &template[..65], &template[80..]] {
+            builder.add_read(read).unwrap();
+        }
+        let g = builder.finish().0;
+        let starts = g
+            .states()
+            .filter(|&v| g.first(v) != Handle::NONE && g.first(v.rev()) == Handle::NONE)
+            .collect::<Vec<_>>();
+        assert_eq!(starts.len(), 2);
+        for v in starts {
+            let arm = g.arm(g.first(v), 1);
+            assert_eq!(g.count(arm.first), 2);
+            let mut fork = Fork::new(v);
+            let (supported, last) = fork.preferred_path(&g, arm, 105, 2);
+            assert_eq!(g.count(last), 2);
+            assert_eq!(g.count(g.first(g.end(last))), 1);
+            let ordinary = fork.preferred_sequence(&g, arm, 105);
+            assert_eq!(ordinary.len(), 105);
+            assert!(ordinary.starts_with(&supported));
+        }
+    }
+
     fn rescan(g: &mut Graph) -> Pruned {
         let forks = g.states().filter(|&v| g.fork(v)).collect::<Vec<_>>();
         let mut stats = Pruned {
@@ -296,9 +364,7 @@ mod tests {
         for k in (15..=31).step_by(2) {
             let graph = || {
                 let mut builder = Builder::new(k);
-                let template = b"TGGTATCGCCTTTAGCACGTAAATGTCATCAATAGACTCCGCCAGCTAG\
-                                 GTGCACTCTAAGTCGGCTACCTCCCATTGACGCTCAGCAACATTCGCAT\
-                                 AGGGCCTACGTATCATGACTCAGAGAGACCGGAACGGATATTACAACGA";
+                let template = TEMPLATE;
                 for i in 0..18 {
                     let mut read = *template;
                     if i % 3 != 0 {
