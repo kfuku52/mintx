@@ -159,6 +159,24 @@ fn fragment_votes_phase_alternatives_across_a_shared_exon() {
 }
 
 #[test]
+fn fragments_spanning_both_forks_outweigh_local_exon_depth() {
+    let shared = bases(200, 86);
+    let a = [bases(1, 211), shared.clone(), bases(2, 148)].concat();
+    let b = [bases(3, 184), shared, bases(4, 160)].concat();
+    for reverse in [false, true] {
+        let mut builder = Builder::new(25);
+        let orient = |seq: &[u8]| if reverse { rc(seq) } else { seq.to_vec() };
+        add(&mut builder, 5, &[&orient(&a)]);
+        add(&mut builder, 4, &[&orient(&b)]);
+        // Additional reads cover only the shared exon and the end of B.
+        // None of them establish a link from the start of A to that end.
+        add(&mut builder, 24, &[&orient(&b[184..])]);
+        let (assembly, _) = assemble(builder);
+        assert_eq!(sequences(&assembly), expected(&[&a, &b]));
+    }
+}
+
+#[test]
 fn a_low_depth_exon_skipping_path_rejoins_the_abundant_transcript() {
     let full = bases(4839, 504);
     let skipped = [&full[..202], &full[285..]].concat();

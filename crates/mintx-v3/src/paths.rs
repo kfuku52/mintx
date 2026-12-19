@@ -113,20 +113,27 @@ struct Extender<'a> {
 }
 
 impl Extender<'_> {
-    /// More distant co-observations distinguish paths that share the last
-    /// exon. Local depth breaks ties between equally witnessed extensions.
-    fn score(&self, edge: Handle) -> (u64, u32, u64) {
+    /// Prefer fragments that identify the incoming arm of an earlier
+    /// merge. Fragments starting in a shared exon cannot distinguish the
+    /// upstream alternatives, even when they give one exit high depth.
+    fn score(&self, edge: Handle) -> (u64, u64, u32, u64) {
+        let mut spanning = 0;
         let mut support = 0;
         let mut distance = 0;
         for (i, &past) in self.path.iter().rev().take(MAX_CONTEXT).enumerate() {
+            let votes = u64::from(self.support.get(past, edge));
+            if votes != 0 && self.graph.outgoing(self.graph.end(past).rev()).len() > 1 {
+                spanning += votes;
+            }
             let weight = if i == 0 { 1 } else { 3 };
-            support += u64::from(self.support.get(past, edge)) * weight;
+            support += votes * weight;
             distance += self.graph.span(past);
             if distance > MAX_CONTEXT_BASES {
                 break;
             }
         }
         (
+            spanning,
             support,
             self.graph.support(edge),
             self.graph.segment(edge).mass,
