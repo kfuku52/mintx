@@ -41,6 +41,65 @@ const FRAGMENT: &str = concat!(
 );
 
 #[test]
+fn v3_overlap_sampling_precedes_correction_and_parallel_batches() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut noisy = FRAGMENT[..110].to_owned();
+    noisy.replace_range(107..108, if &noisy[107..108] == "A" { "C" } else { "A" });
+    let mut reads = String::new();
+    let mut mates = String::new();
+    let mate = reverse(&FRAGMENT[80..]);
+    for i in 0..4101 {
+        // Only the long, imperfect overlaps count toward the estimate.
+        // The second batch and trailing partial batch contain short overlaps.
+        let left = if i % 2048 < 1024 && i < 4096 {
+            &noisy
+        } else {
+            &FRAGMENT[..94]
+        };
+        reads.push_str(&format!(">r{i}/1\n{left}\n"));
+        mates.push_str(&format!(">r{i}/2\n{mate}\n"));
+    }
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+    fs::write(dir.join("mates.fa"), mates).unwrap();
+    for (threads, correction) in [("1", "off"), ("2", "on"), ("4", "auto")] {
+        let out = assemble(
+            dir,
+            &[
+                "-2",
+                "mates.fa",
+                "-k",
+                "25",
+                "--v3-threads",
+                threads,
+                "--v3-correction",
+                correction,
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        for entry in [
+            "sample_pairs\t4096",
+            "sample_overlap_pairs\t2048",
+            "sample_overlap_bases\t61440",
+            "sample_overlap_errors\t2048",
+            "mate_overlap\tnoisy",
+            "merged_pairs\t4101",
+            "output_records\t1",
+        ] {
+            assert!(report.lines().any(|s| s == entry), "{report}");
+        }
+        let mut reader = Reader::from_path(&dir.join("out.fa")).unwrap();
+        let seq = reader.next_record().unwrap().unwrap().seq;
+        assert!(seq == FRAGMENT.as_bytes() || seq == reverse(FRAGMENT).as_bytes());
+    }
+}
+
+#[test]
 fn v3_distinguishes_sequence_overlaps_from_fragment_bridges() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -73,6 +132,8 @@ fn v3_distinguishes_sequence_overlaps_from_fragment_bridges() {
     let report = read("report.tsv");
     for entry in [
         "fragment_bridges\t0",
+        "mate_overlap\tsingle",
+        "sample_pairs\t0",
         "overlap_bridges\t1",
         "output_records\t1",
     ] {
@@ -126,6 +187,8 @@ fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
         "engine\tv3",
         "k\t25",
         "input_records\t6",
+        "mate_overlap\tstandard",
+        "sample_pairs\t3",
         "merged_pairs\t0",
         "fragment_bridges\t1",
         "phased_paths\t0",

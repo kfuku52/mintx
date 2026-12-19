@@ -8,7 +8,7 @@ use anyhow::{ensure, Context, Result};
 use mintx_io::{normalized_pair_id, Reader, Record};
 
 use crate::graph::{Builder, Fragments, Graph, Prepared};
-use crate::overlap::Overlap;
+use crate::overlap::{self, Mode, Overlap};
 use crate::Correction;
 use correct::{Corrector, Sample};
 use spectrum::Spectrum;
@@ -18,6 +18,7 @@ pub(crate) struct InputStats {
     pub records: u64,
     pub bases: u64,
     pub merged: u64,
+    pub overlap: overlap::Sample,
     pub sample: Sample,
     pub correction: bool,
     pub corrected_bases: u64,
@@ -114,17 +115,33 @@ pub(crate) fn load(
     };
     let mut sample = Vec::new();
     let mut bases = 0;
-    let auto = correction == Correction::Auto;
-    for _ in 0..if auto { 8192 } else { 256 } {
+    let limit = if correction == Correction::Auto {
+        8192
+    } else if right.is_some() {
+        overlap::SAMPLE_PAIRS
+    } else if requested_k == 0 {
+        256
+    } else {
+        1
+    };
+    for _ in 0..limit {
         let Some(fragment) = input.next()? else { break };
         bases += fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
         sample.push(fragment);
-        if (!auto && requested_k != 0) || (sample.len() >= 256 && bases >= 4_000_000) {
+        if sample.len() >= 256 && bases >= 4_000_000 {
             break;
         }
     }
     ensure!(!sample.is_empty(), "input contains no reads");
-    let mut stats = InputStats::default();
+    let mut stats = InputStats {
+        overlap: overlap::Sample::measure(
+            sample
+                .iter()
+                .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
+        ),
+        ..InputStats::default()
+    };
+    let mode = stats.overlap.mode();
     stats.correction = match correction {
         Correction::Auto => {
             stats.sample = Sample::measure(&sample);
@@ -158,7 +175,7 @@ pub(crate) fn load(
         let mut stored = std::collections::VecDeque::new();
         pipeline(
             batch,
-            store,
+            |records, worker| store(records, worker, mode),
             |(batch, counts)| {
                 stats.add(counts);
                 for seq in batch.sequences() {
@@ -183,7 +200,7 @@ pub(crate) fn load(
             batch,
             |records, overlap| {
                 let mut prepared = Prepared::default();
-                let counts = merge(records, overlap, |seq, last| {
+                let counts = merge(records, overlap, mode, |seq, last| {
                     prepared.push(trim_tail(seq), k, last)
                 });
                 (prepared, counts)
@@ -215,9 +232,9 @@ struct Stored {
     ends: Vec<(usize, bool)>,
 }
 
-fn store(records: Vec<Fragment>, overlap: &mut Overlap) -> (Stored, InputStats) {
+fn store(records: Vec<Fragment>, overlap: &mut Overlap, mode: Mode) -> (Stored, InputStats) {
     let mut batch = Stored::default();
-    let counts = merge(records, overlap, |seq, last| {
+    let counts = merge(records, overlap, mode, |seq, last| {
         batch.bases.extend_from_slice(seq);
         batch.ends.push((batch.bases.len(), last));
     });
@@ -325,6 +342,7 @@ fn pipeline<I: Send, O: Send, State: Default>(
 fn merge(
     records: Vec<Fragment>,
     overlap: &mut Overlap,
+    mode: Mode,
     mut observe: impl FnMut(&[u8], bool),
 ) -> InputStats {
     let mut stats = InputStats::default();
@@ -339,7 +357,7 @@ fn merge(
             stats.records += 1;
             stats.bases += b.seq.len() as u64;
             b.reverse_complement_in_place();
-            if overlap.merge(&mut left, b) {
+            if overlap.merge(&mut left, b, mode) {
                 stats.merged += 1;
                 right = None;
             }
@@ -396,7 +414,7 @@ mod tests {
                 let mut seen = Vec::new();
                 pipeline(
                     || Ok(input.next()),
-                    store,
+                    |records, worker| store(records, worker, Mode::Standard),
                     |(_, stats)| {
                         seen.push(stats.records);
                         Ok(())
@@ -419,7 +437,7 @@ mod tests {
                     left -= 1;
                     Ok(Some(reads(3)))
                 },
-                store,
+                |records, worker| store(records, worker, Mode::Standard),
                 |_| Ok(()),
                 threads,
             )
@@ -427,7 +445,7 @@ mod tests {
             assert_eq!(error.to_string(), "malformed record");
             let error = pipeline(
                 || Ok(Some(reads(3))),
-                store,
+                |records, worker| store(records, worker, Mode::Standard),
                 |_| anyhow::bail!("graph error"),
                 threads,
             )

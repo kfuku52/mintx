@@ -3,7 +3,62 @@
 use mintx_io::Record;
 
 const MIN_OVERLAP: usize = 20;
+const SHORT_OVERLAP: usize = 14;
 const WORD_BASES: usize = 16;
+pub(crate) const SAMPLE_PAIRS: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Separate,
+    Standard,
+    Noisy,
+}
+
+#[derive(Default)]
+pub(crate) struct Sample {
+    pub pairs: usize,
+    pub hits: usize,
+    pub bases: usize,
+    pub errors: usize,
+}
+
+impl Sample {
+    /// Measure disagreement between mates on conservative, unambiguous
+    /// alignments, independently of read correction and Phred calibration.
+    pub(crate) fn measure<'a>(pairs: impl Iterator<Item = (&'a Record, &'a Record)>) -> Self {
+        let mut sample = Self::default();
+        let mut overlap = Overlap::default();
+        for (left, right) in pairs.take(SAMPLE_PAIRS) {
+            sample.pairs += 1;
+            let mut mate = right.clone();
+            mate.reverse_complement_in_place();
+            if let Some(hit) = overlap.alignment(&left.seq, &mate.seq, false) {
+                sample.hits += 1;
+                sample.bases += hit.len;
+                sample.errors += hit.errors;
+            }
+        }
+        sample
+    }
+
+    pub(crate) fn mode(&self) -> Mode {
+        if self.pairs < 1024 {
+            return Mode::Standard;
+        }
+        // Chance matches between copies of repeats occur even in libraries
+        // with no overlapping mates. Leave both reads intact in this regime.
+        if self.hits * 256 < self.pairs {
+            return Mode::Separate;
+        }
+        // Two observations of the same insert can each contribute noise.
+        // Require frequent overlaps as well as >=0.6% disagreement.
+        if self.hits * 8 >= self.pairs && self.errors * 1000 >= 6 * self.bases {
+            Mode::Noisy
+        } else {
+            Mode::Standard
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Overlap {
@@ -16,6 +71,7 @@ struct Alignment {
     left: usize,
     right: usize,
     len: usize,
+    errors: usize,
 }
 
 // One bit per base within each nibble. AND + popcount counts exact matches
@@ -37,7 +93,7 @@ fn windows(seq: &[u8], words: &mut Vec<u64>) {
 }
 
 impl Overlap {
-    fn alignment(&mut self, a: &[u8], b: &[u8]) -> Option<Alignment> {
+    fn alignment(&mut self, a: &[u8], b: &[u8], noisy: bool) -> Option<Alignment> {
         if a.len().min(b.len()) < MIN_OVERLAP {
             return None;
         }
@@ -49,12 +105,15 @@ impl Overlap {
         // Both mates are already in fragment orientation. Negative offsets
         // also allow inserts shorter than either read, with flanking adapters.
         let first = MIN_OVERLAP as isize - b.len() as isize;
-        for offset in first..=(a.len() - MIN_OVERLAP) as isize {
+        let minimum = if noisy { SHORT_OVERLAP } else { MIN_OVERLAP };
+        for offset in first..=(a.len() - minimum) as isize {
             let left = offset.max(0) as usize;
             let right = (-offset).max(0) as usize;
             let n = (a.len() - left).min(b.len() - right);
             let mut errors = 0;
-            let max_errors = n / 20;
+            // Negative offsets imply read-through. Keep the conservative
+            // threshold there even if ordinary overlaps are often noisy.
+            let max_errors = if noisy && right == 0 { n / 14 } else { n / 20 };
             for j in (0..n).step_by(WORD_BASES) {
                 let common = self.left[left + j] & self.right[right + j];
                 errors += (n - j).min(WORD_BASES) - common.count_ones() as usize;
@@ -65,6 +124,15 @@ impl Overlap {
             if errors > max_errors {
                 continue;
             }
+            if n < MIN_OVERLAP || errors > n / 20 {
+                let changes = a[left..left + n]
+                    .windows(2)
+                    .filter(|w| w[0] != w[1])
+                    .count();
+                if changes < n / 3 {
+                    continue;
+                }
+            }
             let score = n - 6 * errors;
             if score > high {
                 second = high;
@@ -73,6 +141,7 @@ impl Overlap {
                     left,
                     right,
                     len: n,
+                    errors,
                 });
             } else {
                 second = second.max(score);
@@ -88,8 +157,14 @@ impl Overlap {
 
     /// The right mate must be reverse-complemented, including its qualities.
     /// On success the left record holds the insert. On failure neither changes.
-    pub(crate) fn merge(&mut self, a: &mut Record, b: &Record) -> bool {
-        let Some(Alignment { left, right, len }) = self.alignment(&a.seq, &b.seq) else {
+    pub(crate) fn merge(&mut self, a: &mut Record, b: &Record, mode: Mode) -> bool {
+        if mode == Mode::Separate {
+            return false;
+        }
+        let Some(Alignment {
+            left, right, len, ..
+        }) = self.alignment(&a.seq, &b.seq, mode == Mode::Noisy)
+        else {
             return false;
         };
         for j in 0..len {
@@ -140,12 +215,71 @@ mod tests {
     const INSERT: &[u8] = b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGT";
 
     #[test]
+    fn overlap_modes_require_both_frequency_and_disagreement() {
+        let mut sample = Sample::default();
+        assert_eq!(sample.mode(), Mode::Standard);
+        sample.pairs = 1023;
+        assert_eq!(sample.mode(), Mode::Standard);
+        sample.pairs += 1;
+        assert_eq!(sample.mode(), Mode::Separate);
+        sample.hits = 4;
+        sample.bases = 200;
+        sample.errors = 4;
+        assert_eq!(sample.mode(), Mode::Standard);
+        sample.hits = 128;
+        sample.bases = 5000;
+        sample.errors = 29;
+        assert_eq!(sample.mode(), Mode::Standard);
+        sample.errors += 1;
+        assert_eq!(sample.mode(), Mode::Noisy);
+    }
+
+    #[test]
+    fn noisy_pairs_allow_short_overlaps_and_correct_disagreements() {
+        let mut overlap = Overlap::default();
+        for (offset, edits) in [(25, 1), (11, 2)] {
+            let mut left = read(&INSERT[..39], 27);
+            let right = read(&INSERT[offset..], 35);
+            for base in &mut left.seq[offset..offset + edits] {
+                *base = if *base == b'A' { b'C' } else { b'A' };
+            }
+            let before = left.clone();
+            assert!(!overlap.merge(&mut left, &right, Mode::Standard));
+            assert_eq!(left, before);
+            assert!(overlap.merge(&mut left, &right, Mode::Noisy));
+            assert_eq!(left.seq, INSERT);
+            assert_eq!(left.qual.unwrap().len(), INSERT.len());
+        }
+    }
+
+    #[test]
+    fn noisy_policy_keeps_short_read_through_and_low_complexity_separate() {
+        for (a, b) in [
+            (&INSERT[..39], &INSERT[26..]), // only 13 bases
+            (&INSERT[12..], &INSERT[..30]), // read-through, 18 bases
+            (b"GCTAATGCGTTAAAAAAAAAAAAAA", b"AAAAAAAAAAAAAACTGGTCTAAC"),
+        ] {
+            let mut left = read(a, 30);
+            assert!(!Overlap::default().merge(&mut left, &read(b, 30), Mode::Noisy));
+        }
+    }
+
+    #[test]
+    fn an_isolated_repeat_match_does_not_modify_either_mate() {
+        let mut a = read(&INSERT[..39], 28);
+        let b = read(&INSERT[14..], 35);
+        let before = a.clone();
+        assert!(!Overlap::default().merge(&mut a, &b, Mode::Separate));
+        assert_eq!(a, before);
+    }
+
+    #[test]
     fn overlap_votes_once_and_respects_mate_quality() {
         let mut a = read(&INSERT[..39], 28);
         let b = read(&INSERT[14..], 35);
         a.seq[18] = b'A';
         assert_ne!(a.seq[18], b.seq[4]);
-        assert!(Overlap::default().merge(&mut a, &b));
+        assert!(Overlap::default().merge(&mut a, &b, Mode::Standard));
         assert_eq!(a.seq, INSERT);
         assert_eq!(a.qual.as_ref().unwrap().len(), INSERT.len());
         assert_eq!((a.phred(13), a.phred(14), a.phred(50)), (28, 35, 35));
@@ -155,7 +289,7 @@ mod tests {
     fn clips_read_through_on_both_sides_of_short_inserts() {
         let mut a = read(&[INSERT, b"GTCAG"].concat(), 37);
         let b = read(&[b"TTCCAAGT".as_slice(), INSERT].concat(), 34);
-        assert!(Overlap::default().merge(&mut a, &b));
+        assert!(Overlap::default().merge(&mut a, &b, Mode::Standard));
         assert_eq!(a.seq, INSERT);
         assert_eq!(a.qual.unwrap(), vec![70; INSERT.len()]);
     }
@@ -169,7 +303,7 @@ mod tests {
         ] {
             let mut left = read(&a, 30);
             let before = left.clone();
-            assert!(!Overlap::default().merge(&mut left, &read(&b, 30)));
+            assert!(!Overlap::default().merge(&mut left, &read(&b, 30), Mode::Standard));
             assert_eq!(left, before);
         }
     }

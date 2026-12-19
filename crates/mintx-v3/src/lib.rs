@@ -114,6 +114,18 @@ impl Stats {
         writeln!(out, "input_records\t{}", self.input.records)?;
         writeln!(out, "input_bases\t{}", self.input.bases)?;
         writeln!(out, "merged_pairs\t{}", self.input.merged)?;
+        let sample = &self.input.overlap;
+        let mode = match sample.mode() {
+            _ if sample.pairs == 0 => "single",
+            overlap::Mode::Separate => "separate",
+            overlap::Mode::Standard => "standard",
+            overlap::Mode::Noisy => "noisy",
+        };
+        writeln!(out, "mate_overlap\t{mode}")?;
+        writeln!(out, "sample_pairs\t{}", sample.pairs)?;
+        writeln!(out, "sample_overlap_pairs\t{}", sample.hits)?;
+        writeln!(out, "sample_overlap_bases\t{}", sample.bases)?;
+        writeln!(out, "sample_overlap_errors\t{}", sample.errors)?;
         writeln!(out, "sample_centers\t{}", self.input.sample.centers)?;
         writeln!(out, "sample_discordant\t{}", self.input.sample.discordant)?;
         writeln!(out, "correction\t{}", self.input.correction)?;
