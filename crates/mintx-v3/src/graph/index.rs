@@ -1,21 +1,13 @@
 //! Insert-only dictionary for the raw graph. Store the 64-bit syncmer once,
-//! in its vertex. Each slot needs only a fingerprint and the vertex handle.
-//! Equal fingerprints always trigger a full-key comparison.
+//! in its vertex. For 2^p slots an unoriented vertex index fits in p bits.
+//! Keep a fingerprint in the remaining high bits and verify every match
+//! against the full key. The 75% load limit leaves the all-ones index free.
 use super::{Handle, Vertex};
 
-#[derive(Clone, Copy)]
-struct Slot {
-    fingerprint: u32,
-    id: Handle,
-}
-
-const EMPTY: Slot = Slot {
-    fingerprint: 0,
-    id: Handle::NONE,
-};
+const EMPTY: u32 = u32::MAX;
 
 pub(super) struct Index {
-    slots: Vec<Slot>,
+    slots: Vec<u32>,
 }
 
 impl Index {
@@ -32,46 +24,50 @@ impl Index {
     }
 
     #[cold]
-    fn grow(&mut self) {
-        let mut slots = vec![EMPTY; self.slots.len() * 2];
-        let mask = slots.len() - 1;
-        for &slot in &self.slots {
-            if slot.id != Handle::NONE {
-                let mut i = slot.fingerprint as usize & mask;
-                while slots[i].id != Handle::NONE {
-                    i = (i + 1) & mask;
-                }
-                slots[i] = slot;
+    fn grow(&mut self, vertices: &[Vertex]) {
+        // The tag loses one bit at each growth. Rebuild in vertex order
+        // so full keys are read sequentially and IDs remain unchanged.
+        self.slots = vec![EMPTY; self.slots.len() * 2];
+        let mask = (self.slots.len() - 1) as u32;
+        for (index, vertex) in vertices.iter().enumerate() {
+            let fingerprint = Self::fingerprint(vertex.key);
+            let mut i = fingerprint & mask;
+            while self.slots[i as usize] != EMPTY {
+                i = i.wrapping_add(1) & mask;
             }
+            self.slots[i as usize] = (fingerprint & !mask) | index as u32;
         }
-        self.slots = slots;
     }
 
     #[inline]
     pub fn intern(&mut self, vertices: &mut Vec<Vertex>, key: u64) -> Handle {
-        // The table is append-only and at most 75% full, so linear probing
-        // always reaches the key or an empty slot.
+        // Graph handles allow fewer than 2^31 vertices. Even at that
+        // limit the table needs at most 2^32 slots, with a zero-bit tag.
         if vertices.len() >= self.slots.len() / 4 * 3 {
-            self.grow();
+            self.grow(vertices);
         }
+        let mask = (self.slots.len() - 1) as u32;
         let fingerprint = Self::fingerprint(key);
-        let mask = self.slots.len() - 1;
-        let mut i = fingerprint as usize & mask;
+        let tag = fingerprint & !mask;
+        let mut i = fingerprint & mask;
         loop {
-            let slot = &mut self.slots[i];
-            if slot.id == Handle::NONE {
-                let id = Handle::new(vertices.len());
+            let slot = &mut self.slots[i as usize];
+            if *slot == EMPTY {
+                let index = vertices.len();
                 vertices.push(Vertex {
                     key,
                     first: [Handle::NONE; 2],
                 });
-                *slot = Slot { fingerprint, id };
-                return id;
+                *slot = tag | index as u32;
+                return Handle::new(index);
             }
-            if slot.fingerprint == fingerprint && vertices[slot.id.index()].key == key {
-                return slot.id;
+            if *slot & !mask == tag {
+                let index = (*slot & mask) as usize;
+                if vertices[index].key == key {
+                    return Handle::new(index);
+                }
             }
-            i = (i + 1) & mask;
+            i = i.wrapping_add(1) & mask;
         }
     }
 }
@@ -89,10 +85,7 @@ mod tests {
             key: 123,
             first: [Handle::NONE; 2],
         });
-        index.slots[0] = Slot {
-            fingerprint: Index::fingerprint(0),
-            id: Handle::new(0),
-        };
+        index.slots[0] = 0; // zero tag, vertex zero
         let zero = index.intern(&mut vertices, 0);
         assert_eq!(zero, Handle::new(1));
         assert_eq!(index.intern(&mut vertices, 0), zero);
@@ -109,5 +102,28 @@ mod tests {
             );
         }
         assert_eq!(vertices.len(), 5001);
+    }
+
+    #[test]
+    fn colliding_home_slots_wrap_and_rehash_without_renumbering() {
+        let mut index = Index::new();
+        let mut vertices = Vec::new();
+        let mask = index.slots.len() as u32 - 1;
+        let keys: Vec<_> = (0..)
+            .filter(|&key| Index::fingerprint(key) & mask == mask)
+            .take(8)
+            .collect();
+        for (i, &key) in keys.iter().enumerate() {
+            assert_eq!(index.intern(&mut vertices, key), Handle::new(i));
+        }
+        assert_eq!(index.slots[0] & mask, 1);
+        // Insert unrelated keys through several changes in the tag width.
+        for key in 0..20_000 {
+            index.intern(&mut vertices, (1 << 62) | key);
+        }
+        for (i, &key) in keys.iter().enumerate() {
+            assert_eq!(index.intern(&mut vertices, key), Handle::new(i));
+        }
+        assert_eq!(vertices.len(), keys.len() + 20_000);
     }
 }
