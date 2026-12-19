@@ -1,7 +1,7 @@
 //! Infer substitution noise independently of FASTQ quality calibration. For
-//! noisy libraries, propose corrections at boundaries of singleton runs.
-//! Each pass scores all proposals before changing the read. Both use the
-//! same spectrum of original observations.
+//! noisy libraries, propose corrections at boundaries of singleton runs
+//! or recover a missing anchor in a short read. Each pass scores all
+//! proposals before changing the read. Both use the original spectrum.
 
 use mintx_kmer::{decode_base, encode_base};
 
@@ -91,9 +91,24 @@ impl Spectrum {
 
 #[derive(Clone, Copy, Default)]
 struct Word {
-    forward: u64,
-    reverse: u64,
+    strands: [u64; 2],
     count: u8,
+}
+
+/// XOR by the same two bits changes the complementary base as well.
+fn substitute([f, r]: [u64; 2], offset: usize, change: u8) -> [u64; 2] {
+    let mask = u64::from(change);
+    [
+        f ^ (mask << (2 * (K - 1 - offset))),
+        r ^ (mask << (2 * offset)),
+    ]
+}
+
+impl Word {
+    fn restored(self, spectrum: &Spectrum, offset: usize, change: u8) -> bool {
+        let [f, r] = substitute(self.strands, offset, change);
+        spectrum.count(f.min(r)) == 2
+    }
 }
 
 #[derive(Default)]
@@ -113,14 +128,10 @@ impl Corrector {
             return;
         }
         let mut choices = (1_u8..=3).filter(|&change| {
-            affected.iter().enumerate().all(|(i, word)| {
-                // XOR by the same two bits changes the complementary
-                // base on the opposite strand as well.
-                let offset = pos - (left + i);
-                let f = word.forward ^ (u64::from(change) << (2 * (K - 1 - offset)));
-                let r = word.reverse ^ (u64::from(change) << (2 * offset));
-                spectrum.count(f.min(r)) == 2
-            })
+            affected
+                .iter()
+                .enumerate()
+                .all(|(i, word)| word.restored(spectrum, pos - (left + i), change))
         });
         if let (Some(change), None) = (choices.next(), choices.next()) {
             let base = encode_base(seq[pos]).expect("observed word contains only concrete bases");
@@ -135,8 +146,7 @@ impl Corrector {
         self.words.resize(n, Word::default());
         windows::<K>(seq, |i, f, r| {
             self.words[i] = Word {
-                forward: f,
-                reverse: r,
+                strands: [f, r],
                 // A changed read can contain novel windows. Treat them as
                 // weak evidence, reserving zero for ambiguous sequence.
                 count: spectrum.count(f.min(r)).max(1),
@@ -148,6 +158,69 @@ impl Corrector {
                 (1, 2) => self.propose(seq, spectrum, i - 1, i.saturating_sub(3), i),
                 _ => {}
             }
+        }
+    }
+
+    /// Two individually supported repairs can imply an unsupported
+    /// combination. Check every word, including those spanning both edits.
+    fn joint_support(&self, spectrum: &Spectrum, edits: [(usize, u8); 2]) -> bool {
+        edits[0].0 != edits[1].0
+            && self.words.iter().enumerate().all(|(i, w)| {
+                let mut strands = w.strands;
+                for (pos, change) in edits {
+                    if (i..i + K).contains(&pos) {
+                        strands = substitute(strands, pos - i, change);
+                    }
+                }
+                let [f, r] = strands;
+                spectrum.count(f.min(r)) == 2
+            })
+    }
+
+    /// Two substitutions can affect at most 2*K words. Only a read
+    /// shorter than 3*K can lose all of its anchors this way.
+    fn recover_anchor(&mut self, seq: &[u8], spectrum: &Spectrum) {
+        const RUN: usize = 8;
+        if seq.len() >= 3 * K || !self.words.iter().all(|w| w.count == 1) {
+            return;
+        }
+        let mut edits = [(0, 0); 2];
+        let mut count = 0;
+        // Every qualifying run contains a sampled word. Extend on both
+        // sides so a different sampling phase on the reverse strand finds
+        // exactly the same set of repairs.
+        for i in (RUN - 1..self.words.len()).step_by(RUN) {
+            for pos in i..i + K {
+                let start = (pos + 1).saturating_sub(K);
+                let end = self.words.len().min(pos + 1);
+                if end - start < RUN {
+                    continue;
+                }
+                for change in 1..=3 {
+                    let hit = |j: usize| self.words[j].restored(spectrum, pos - j, change);
+                    if !hit(i) {
+                        continue;
+                    }
+                    let before = (start..i).rev().take_while(|&j| hit(j)).count();
+                    let after = (i + 1..end).take_while(|&j| hit(j)).count();
+                    let edit = (pos, change);
+                    if before + 1 + after < RUN || edits[..count].contains(&edit) {
+                        continue;
+                    }
+                    if count == edits.len() {
+                        return;
+                    }
+                    edits[count] = edit;
+                    count += 1;
+                }
+            }
+        }
+        if count == 2 && !self.joint_support(spectrum, edits) {
+            return;
+        }
+        for &(pos, change) in &edits[..count] {
+            let base = encode_base(seq[pos]).expect("singleton words have concrete bases");
+            self.edits.push((pos, decode_base(base ^ change)));
         }
     }
 
@@ -169,6 +242,9 @@ impl Corrector {
             return 0;
         }
         self.proposals(seq, spectrum);
+        if self.edits.is_empty() {
+            self.recover_anchor(seq, spectrum);
+        }
         if self.edits.is_empty() {
             return 0;
         }
@@ -280,6 +356,72 @@ mod tests {
         let mut worker = Corrector::default();
         assert_eq!(worker.apply(&mut error, &spectrum), 2);
         assert_eq!(error, seq);
+    }
+
+    #[test]
+    fn short_reads_can_recover_without_any_intact_word_in_either_orientation() {
+        for (length, positions) in [
+            (35, &[17][..]),
+            (40, &[4, 22]), // Only the second repair has eight words initially.
+            (40, &[12, 27]),
+            (50, &[17, 34]),
+        ] {
+            let seq = &read(136)[..length];
+            let mut error = seq.to_vec();
+            for &i in positions {
+                error[i] = alternative(seq[i], 1);
+            }
+            let mut spectrum = Spectrum::new();
+            spectrum.observe(seq);
+            spectrum.observe(seq);
+            spectrum.observe(&error);
+            windows::<K>(&error, |_, f, r| assert_eq!(spectrum.count(f.min(r)), 1));
+            for reverse in [false, true] {
+                let mut record = fragment(error.clone()).left;
+                if reverse {
+                    record.reverse_complement_in_place();
+                }
+                let count = Corrector::default().apply(&mut record.seq, &spectrum);
+                if reverse {
+                    record.reverse_complement_in_place();
+                }
+                assert_eq!(count, positions.len());
+                assert_eq!(record.seq, seq);
+            }
+        }
+    }
+
+    #[test]
+    fn unanchored_short_reads_need_an_unambiguous_and_continuous_repair() {
+        let unchanged = |observed: &[u8], support: &[&[u8]]| {
+            let mut spectrum = Spectrum::new();
+            for seq in support {
+                spectrum.observe(seq);
+                spectrum.observe(seq);
+            }
+            spectrum.observe(observed);
+            let mut result = observed.to_vec();
+            assert_eq!(Corrector::default().apply(&mut result, &spectrum), 0);
+            assert_eq!(result, observed);
+        };
+        let seq = &read(137)[..40];
+        let mut error = seq.to_vec();
+        for i in [12, 27] {
+            error[i] = alternative(seq[i], 1);
+        }
+        // Either flank alone looks repairable, but the four words
+        // containing both substitutions are absent from the spectrum.
+        unchanged(&error, &[&seq[..27], &seq[13..]]);
+
+        let seq = &seq[..35];
+        let mut error = seq.to_vec();
+        error[17] = alternative(seq[17], 1);
+        unchanged(&error, &[&seq[..K + 6]]); // Only seven repeated words.
+        let mut rival = seq.to_vec();
+        rival[17] = alternative(seq[17], 2);
+        unchanged(&error, &[seq, &rival]);
+        error[17] = b'N';
+        unchanged(&error, &[seq]);
     }
 
     #[test]
