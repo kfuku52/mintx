@@ -101,6 +101,62 @@ fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
 }
 
 #[test]
+fn v3_terminal_correction_leaves_exact_gfa_overlaps() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut left = FRAGMENT[..100].to_owned();
+    let terminal = if left.ends_with('T') { "A" } else { "T" };
+    left.replace_range(99.., terminal);
+    // Only the first left read extends into the region shared with R2.
+    let shorter = &FRAGMENT[..78];
+    let right = reverse(&FRAGMENT[84..]);
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">a/1\n{left}\n>b/1\n{shorter}\n>c/1\n{shorter}\n"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("mates.fa"),
+        format!(">a/2\n{right}\n>b/2\n{right}\n>c/2\n{right}\n"),
+    )
+    .unwrap();
+    let result = assemble(
+        dir,
+        &[
+            "-2",
+            "mates.fa",
+            "--min-len",
+            "190",
+            "-k",
+            "25",
+            "--gfa",
+            "graph.gfa",
+        ],
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    for value in ["trimmed_bases\t1", "trimmed_ends\t1", "fragment_bridges\t1"] {
+        assert!(report.lines().any(|s| s == value), "{report}");
+    }
+    let mut reader = Reader::from_path(&dir.join("out.fa")).unwrap();
+    let rec = reader.next_record().unwrap().unwrap();
+    assert!(rec.seq == FRAGMENT.as_bytes() || rec.seq == reverse(FRAGMENT).as_bytes());
+    assert!(reader.next_record().unwrap().is_none());
+    let gfa = fs::read_to_string(dir.join("graph.gfa")).unwrap();
+    for kind in ["L\t", "P\ttx1\t"] {
+        assert!(
+            gfa.lines()
+                .any(|s| s.starts_with(kind) && s.ends_with("\t15M")),
+            "{gfa}"
+        );
+    }
+}
+
+#[test]
 fn v3_single_end_honors_explicit_k_and_length_cutoff() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

@@ -1,0 +1,181 @@
+//! Reciprocal overlaps between dead ends observed on the same fragment.
+use std::collections::HashMap;
+
+use super::Support;
+use crate::compact::Compact;
+use crate::graph::{Handle, STEP};
+
+const MIN_EXACT: usize = 6;
+// Removing fewer than STEP bases leaves more than half the overlap
+// intact and cannot put the disagreement equally close to both ends.
+const MIN_WITH_CLIP: usize = 2 * STEP;
+// Leave enough sequence outside the overlap for a possible trim of up
+// to STEP - 1 bases at the opposite end of the same segment.
+const MIN_FLANK: usize = 10;
+
+#[derive(Clone, Copy)]
+struct Choice {
+    next: Handle,
+    overlap: usize,
+    clip: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Bridges {
+    links: HashMap<Handle, (Handle, usize)>,
+    pub trimmed_ends: usize,
+    pub trimmed_bases: usize,
+}
+
+impl Bridges {
+    pub fn next(&self, edge: Handle) -> Option<(Handle, usize)> {
+        self.links.get(&edge).copied()
+    }
+
+    pub fn len(&self) -> usize {
+        self.links.len() / 2
+    }
+
+    pub(super) fn build(graph: &mut Compact, support: &Support) -> Self {
+        let mut exact = HashMap::new();
+        let mut tentative = HashMap::new();
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        for &(a, b) in support.links.keys() {
+            if a.index() == b.index()
+                || !graph.outgoing(graph.end(a)).is_empty()
+                || !graph.outgoing(graph.end(b.rev())).is_empty()
+            {
+                continue;
+            }
+            let len = graph.segment(a).sequence.len();
+            let shorter = len.min(graph.segment(b).sequence.len());
+            let n = (graph.k + 2 * STEP).min(shorter.saturating_sub(MIN_FLANK));
+            left.clear();
+            right.clear();
+            graph.append_range(a, len - n..len, &mut left);
+            graph.append_range(b, 0..n, &mut right);
+            let Some(hit) = overlap(&left, &right) else {
+                continue;
+            };
+            let choices = if hit.left != 0 || hit.right != 0 {
+                if (hit.left != 0 && !graph.can_clip_end(a, hit.left))
+                    || (hit.right != 0 && !graph.can_clip_end(b.rev(), hit.right))
+                {
+                    continue;
+                }
+                &mut tentative
+            } else {
+                &mut exact
+            };
+            for (x, next, clip) in [(a, b, hit.left), (b.rev(), a.rev(), hit.right)] {
+                let choice = Choice {
+                    next,
+                    overlap: hit.shared,
+                    clip,
+                };
+                choices
+                    .entry(x)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(choice));
+            }
+        }
+
+        // Exact matches have priority even when several exact partners
+        // compete. Resolve both directions before changing any bases.
+        tentative.retain(|x, _| !exact.contains_key(x));
+        exact.extend(tentative);
+        let mut bridges = Self::default();
+        for (&x, &choice) in &exact {
+            let Some(Choice {
+                next,
+                overlap,
+                clip,
+            }) = choice
+            else {
+                continue;
+            };
+            let Some(Some(back)) = exact.get(&next.rev()) else {
+                continue;
+            };
+            if back.next != x.rev() {
+                continue;
+            }
+            if clip > 0 {
+                graph.clip_end(x, clip);
+                bridges.trimmed_ends += 1;
+                bridges.trimmed_bases += clip;
+            }
+            bridges.links.insert(x, (next, overlap));
+        }
+        bridges
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct Overlap {
+    shared: usize,
+    left: usize,
+    right: usize,
+}
+
+fn overlap(left: &[u8], right: &[u8]) -> Option<Overlap> {
+    let max = left.len().min(right.len());
+    for n in (MIN_EXACT..=max).rev() {
+        if left[left.len() - n..] == right[..n] {
+            return Some(Overlap {
+                shared: n,
+                left: 0,
+                right: 0,
+            });
+        }
+    }
+    for n in (MIN_WITH_CLIP..=max).rev() {
+        let a = &left[left.len() - n..];
+        let b = &right[..n];
+        // All exact alignments were handled above. The disagreement
+        // must be isolated and closer to one end than to the other.
+        let i = a.iter().zip(b).position(|(x, y)| x != y)?;
+        let (l, r) = (n - i, i + 1);
+        let clip = l.min(r);
+        if clip >= STEP || a[i + 1..] != b[i + 1..] {
+            continue;
+        }
+        return Some(Overlap {
+            shared: n - clip,
+            left: if l < r { l } else { 0 },
+            right: if r < l { r } else { 0 },
+        });
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mismatch_must_be_isolated_terminal_and_in_a_long_overlap() {
+        let reference = b"ACATCTGATATGGATC";
+        for (index, left, right) in [(0, 0, 1), (3, 0, 4), (13, 3, 0), (15, 1, 0)] {
+            let mut changed = *reference;
+            changed[index] = b'G';
+            assert_eq!(
+                overlap(&changed, reference),
+                Some(Overlap {
+                    shared: 16 - left - right,
+                    left,
+                    right
+                })
+            );
+        }
+        let mut changed = *reference;
+        changed[7] = b'C';
+        assert_eq!(overlap(&changed, reference), None);
+        changed[7] = reference[7];
+        changed[0] = b'G';
+        assert_eq!(overlap(&changed[..15], &reference[..15]), None);
+        changed[1] = b'T';
+        assert_eq!(overlap(&changed, reference), None);
+    }
+}

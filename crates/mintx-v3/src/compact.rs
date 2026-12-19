@@ -11,6 +11,9 @@ pub(crate) struct Segment {
     pub mass: u64,
     ends: [Handle; 2],
     support: [u32; 2],
+    // Singleton bases at the start of each orientation. Only the outer
+    // transition and any overhang beyond it are eligible for trimming.
+    unconfirmed: [u8; 2],
 }
 
 pub(crate) struct Compact {
@@ -69,11 +72,19 @@ impl Compact {
                         edge = graph.first(end);
                     }
                     let end = graph.end(edge);
+                    let unconfirmed = [first, edge].map(|e| {
+                        if graph.count(e) == 1 {
+                            graph.gap(e) as u8
+                        } else {
+                            0
+                        }
+                    });
                     compact.segments.push(Segment {
                         sequence,
                         mass,
                         ends: [end, v.rev()],
                         support: [graph.count(first), graph.count(edge)],
+                        unconfirmed,
                     });
                     compact.outgoing.entry(v).or_default().push(id);
                     compact
@@ -109,18 +120,41 @@ impl Compact {
     }
 
     pub fn append(&self, id: Handle, skip: usize, seq: &mut Vec<u8>) {
+        self.append_range(id, skip..self.segment(id).sequence.len(), seq);
+    }
+
+    pub fn append_range(&self, id: Handle, range: std::ops::Range<usize>, seq: &mut Vec<u8>) {
         let bases = &self.segment(id).sequence;
         if id.strand() == 0 {
-            seq.extend_from_slice(&bases[skip..]);
+            seq.extend_from_slice(&bases[range]);
         } else {
             seq.extend(
-                bases[..bases.len() - skip]
+                bases[bases.len() - range.end..bases.len() - range.start]
                     .iter()
                     .rev()
                     .copied()
                     .map(complement),
             );
         }
+    }
+
+    pub fn can_clip_end(&self, id: Handle, n: usize) -> bool {
+        n <= self.segment(id).unconfirmed[id.rev().strand()] as usize
+            && 2 * n < self.span(id)
+            && self.outgoing(self.end(id).rev()).len() == 1
+    }
+
+    /// Called once per chosen dead end, after checking both orientations
+    /// against the unmodified sequences. Each removed base had depth one.
+    pub fn clip_end(&mut self, id: Handle, n: usize) {
+        let seg = &mut self.segments[id.index()];
+        if id.strand() == 0 {
+            seg.sequence.truncate(seg.sequence.len() - n);
+        } else {
+            seg.sequence.drain(..n);
+        }
+        seg.mass -= n as u64;
+        seg.unconfirmed[id.rev().strand()] -= n as u8;
     }
 
     /// Complete only dead ends. A sparse seed can leave up to STEP - 1
@@ -146,6 +180,7 @@ impl Compact {
             }
             let mut ext = [0; STEP - 1];
             let mut n = 0;
+            let mut confirmed = 0;
             for row in counts {
                 let sum = row.iter().map(|&x| u64::from(x)).sum::<u64>();
                 let Some(i) = row.iter().position(|&x| 2 * u64::from(x) > sum) else {
@@ -153,12 +188,21 @@ impl Compact {
                 };
                 ext[n] = decode_base(i as u8);
                 n += 1;
+                if sum > 1 {
+                    confirmed = n;
+                }
             }
             if n == 0 {
                 continue;
             }
             for &reverse in incoming {
                 let seg = &mut self.segments[reverse.index()];
+                let weak = &mut seg.unconfirmed[reverse.strand()];
+                *weak = if confirmed == 0 {
+                    *weak + n as u8
+                } else {
+                    (n - confirmed) as u8
+                };
                 if reverse.strand() == 0 {
                     let mut seq = Vec::with_capacity(seg.sequence.len() + n);
                     seq.extend(ext[..n].iter().rev().copied().map(complement));

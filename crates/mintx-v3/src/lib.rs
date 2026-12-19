@@ -71,6 +71,8 @@ pub struct Stats {
     completed_bases: usize,
     links: usize,
     bridges: usize,
+    trimmed_ends: usize,
+    trimmed_bases: usize,
     build_ms: u128,
     simplify_ms: u128,
     compact_ms: u128,
@@ -98,6 +100,8 @@ impl Stats {
         writeln!(out, "completed_bases\t{}", self.completed_bases)?;
         writeln!(out, "fragment_links\t{}", self.links)?;
         writeln!(out, "fragment_bridges\t{}", self.bridges)?;
+        writeln!(out, "trimmed_ends\t{}", self.trimmed_ends)?;
+        writeln!(out, "trimmed_bases\t{}", self.trimmed_bases)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         writeln!(out, "build_ms\t{}", self.build_ms)?;
@@ -139,7 +143,7 @@ pub fn run_with_threads(config: Config, threads: usize) -> Result<Stats> {
         graph.complete_ends(std::mem::take(&mut fragments.tails));
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let assembly = paths::infer(&graph, translation, fragments, config.min_len);
+    let assembly = paths::infer(&mut graph, translation, fragments, config.min_len);
     let inference_ms = stage.elapsed().as_millis();
     let stats = Stats {
         k,
@@ -160,6 +164,8 @@ pub fn run_with_threads(config: Config, threads: usize) -> Result<Stats> {
         completed_bases,
         links: assembly.links,
         bridges: assembly.bridges.len(),
+        trimmed_ends: assembly.bridges.trimmed_ends,
+        trimmed_bases: assembly.bridges.trimmed_bases,
         build_ms,
         simplify_ms,
         compact_ms,

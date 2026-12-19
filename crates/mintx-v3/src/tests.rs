@@ -38,7 +38,7 @@ fn assemble(builder: Builder) -> (Assembly, Pruned) {
     let pruned = graph.simplify();
     let (mut compact, translation) = Compact::build(graph);
     compact.complete_ends(std::mem::take(&mut fragments.tails));
-    let assembly = paths::infer(&compact, translation, fragments, 1);
+    let assembly = paths::infer(&mut compact, translation, fragments, 1);
     (assembly, pruned)
 }
 
@@ -217,6 +217,49 @@ fn only_a_unique_fragment_supported_short_overlap_is_bridged() {
     let (assembly, _) = assemble(competing);
     assert_eq!(assembly.bridges.len(), 0);
     assert_eq!(sequences(&assembly), expected(&[left, right, &other]));
+}
+
+#[test]
+fn a_fragment_can_correct_a_single_unconfirmed_terminal_base_only() {
+    let molecule = bases(276, 192);
+    let mut left = molecule[..100].to_vec();
+    let right = &molecule[84..];
+    left[99] = if left[99] == b'A' { b'C' } else { b'A' };
+    for reverse in [false, true] {
+        for observations in [1, 2] {
+            let mut builder = Builder::new(25);
+            if reverse {
+                add(&mut builder, observations, &[&rc(right), &rc(&left)]);
+            } else {
+                add(&mut builder, observations, &[&left, right]);
+            }
+            add(&mut builder, 3, &[right]);
+            let (assembly, _) = assemble(builder);
+            if observations == 1 {
+                assert_eq!(assembly.bridges.len(), 1);
+                assert_eq!(sequences(&assembly), expected(&[&molecule]));
+            } else {
+                assert_eq!(assembly.bridges.len(), 0);
+                assert_eq!(sequences(&assembly), expected(&[&left, right]));
+            }
+        }
+    }
+}
+
+#[test]
+fn competing_corrections_do_not_change_either_dead_end() {
+    let right = bases(174, 94);
+    let mut overlap = right[..16].to_vec();
+    overlap[15] = if overlap[15] == b'A' { b'C' } else { b'A' };
+    let a = [bases(8, 89), overlap.clone()].concat();
+    let b = [bases(26, 92), overlap].concat();
+    let mut builder = Builder::new(25);
+    add(&mut builder, 1, &[&a, &right]);
+    add(&mut builder, 1, &[&b, &right]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(assembly.bridges.len(), 0);
+    assert_eq!(assembly.bridges.trimmed_bases, 0);
+    assert_eq!(sequences(&assembly), expected(&[&right]));
 }
 
 #[test]

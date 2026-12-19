@@ -1,8 +1,11 @@
 //! Seed the longest uncovered segments and extend in both directions. Shared
 //! exons may be reused by distinct isoforms. Only the current path is acyclic.
+mod bridges;
+
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
+use self::bridges::Bridges;
 use crate::compact::{Compact, Translation};
 use crate::graph::{Fragments, Handle, STEP};
 
@@ -14,7 +17,6 @@ const MAX_CONTEXT_BASES: usize = 600;
 const PHASE_BASES: usize = 180;
 const REJOIN_STEPS: usize = 8;
 const REJOIN_BASES: usize = 2_000;
-const MIN_OVERLAP: usize = 6;
 
 #[derive(Default)]
 struct Support {
@@ -76,61 +78,6 @@ impl Support {
 
     fn get(&self, a: Handle, b: Handle) -> u32 {
         self.links.get(&key(a, b)).copied().unwrap_or(0)
-    }
-
-    /// Close only dead ends with a co-observed continuation, an exact
-    /// overlap, and no other viable partner at either end.
-    fn bridges(&self, graph: &Compact) -> Bridges {
-        let mut choices = HashMap::new();
-        let mut left = Vec::new();
-        let mut right = Vec::new();
-        for &(a, b) in self.links.keys() {
-            if a.index() == b.index()
-                || !graph.outgoing(graph.end(a)).is_empty()
-                || !graph.outgoing(graph.end(b.rev())).is_empty()
-            {
-                continue;
-            }
-            left.clear();
-            right.clear();
-            graph.append(a, 0, &mut left);
-            graph.append(b, 0, &mut right);
-            let max = (graph.k + 2 * STEP).min(left.len().min(right.len()).saturating_sub(10));
-            let Some(n) = (MIN_OVERLAP..=max)
-                .rev()
-                .find(|&n| left[left.len() - n..] == right[..n])
-            else {
-                continue;
-            };
-            for (x, y) in [(a, b), (b.rev(), a.rev())] {
-                choices
-                    .entry(x)
-                    .and_modify(|v| *v = None)
-                    .or_insert(Some((y, n)));
-            }
-        }
-        let mut bridges = Bridges::default();
-        for (&x, &candidate) in &choices {
-            if let Some((y, n)) = candidate {
-                if choices.get(&y.rev()) == Some(&Some((x.rev(), n))) {
-                    bridges.0.insert(x, (y, n));
-                }
-            }
-        }
-        bridges
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Bridges(HashMap<Handle, (Handle, usize)>);
-
-impl Bridges {
-    pub fn next(&self, edge: Handle) -> Option<(Handle, usize)> {
-        self.0.get(&edge).copied()
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len() / 2
     }
 }
 
@@ -369,13 +316,13 @@ impl Extender<'_> {
 }
 
 pub(crate) fn infer(
-    graph: &Compact,
+    graph: &mut Compact,
     translation: Translation,
     reads: Fragments,
     min_len: usize,
 ) -> Assembly {
     let support = Support::build(reads, translation);
-    let bridges = support.bridges(graph);
+    let bridges = Bridges::build(graph, &support);
     Extender {
         graph,
         support,
