@@ -4,16 +4,17 @@
 
 use mintx_kmer::{decode_base, encode_base};
 
-struct Read {
-    len: usize,
-    last: bool,
-    packed: bool,
-}
+// Two flags and a 14-bit length per read. Reserve the largest length
+// for an entry in long_lengths, in the same order as the reads.
+const PACKED: u16 = 1;
+const LAST: u16 = 2;
+const LONG: usize = (u16::MAX >> 2) as usize;
 
 #[derive(Default)]
 pub(super) struct Stored {
     bases: Vec<u8>,
-    reads: Vec<Read>,
+    reads: Vec<u16>,
+    long_lengths: Vec<usize>,
 }
 
 impl Stored {
@@ -24,11 +25,18 @@ impl Stored {
             self.bases.truncate(start);
             self.bases.extend_from_slice(seq);
         }
-        self.reads.push(Read {
-            len: seq.len(),
-            last,
-            packed,
-        });
+        let len = seq.len().min(LONG);
+        if len == LONG {
+            self.long_lengths.push(seq.len());
+        }
+        let mut header = (len as u16) << 2;
+        if packed {
+            header |= PACKED;
+        }
+        if last {
+            header |= LAST;
+        }
+        self.reads.push(header);
     }
 
     /// The spectrum pass and the correction pass see the same bases. Edits
@@ -36,7 +44,14 @@ impl Stored {
     pub(super) fn visit(&self, mut observe: impl FnMut(&mut [u8], bool)) {
         let mut seq = Vec::new();
         let mut rest = self.bases.as_slice();
-        for &Read { len, last, packed } in &self.reads {
+        let mut long_lengths = self.long_lengths.iter();
+        for &header in &self.reads {
+            let mut len = usize::from(header >> 2);
+            if len == LONG {
+                len = *long_lengths.next().unwrap();
+            }
+            let packed = header & PACKED != 0;
+            let last = header & LAST != 0;
             let bytes = if packed { len.div_ceil(4) } else { len };
             let (head, tail) = rest.split_at(bytes);
             rest = tail;
@@ -106,6 +121,40 @@ mod tests {
             assert_eq!(seq, expected.next().unwrap());
         });
         assert!(expected.next().is_none());
+    }
+
+    #[test]
+    fn compact_boundaries_preserve_long_and_ambiguous_reads() {
+        let mut batch = Stored::default();
+        let mut reads = Vec::new();
+        for (i, len) in [150, 16_382, 16_383, 25, 16_384, 65_537, 0, 151]
+            .into_iter()
+            .enumerate()
+        {
+            let mut bases = b"ACGT"
+                .iter()
+                .copied()
+                .cycle()
+                .take(len)
+                .collect::<Vec<_>>();
+            if i % 2 == 1 {
+                bases[len - 1] = b'N';
+            }
+            let last = i % 3 != 0;
+            batch.push(&bases, last);
+            reads.push((bases, last));
+        }
+        assert_eq!(std::mem::size_of_val(&batch.reads[..]), 2 * reads.len());
+        assert_eq!(batch.long_lengths, [16_383, 16_384, 65_537]);
+        for _ in 0..2 {
+            let mut expected = reads.iter();
+            batch.visit(|seq, last| {
+                let (bases, end) = expected.next().unwrap();
+                assert_eq!(seq, bases.as_slice());
+                assert_eq!(last, *end);
+            });
+            assert!(expected.next().is_none());
+        }
     }
 
     #[test]
