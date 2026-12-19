@@ -21,6 +21,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 "--mintx-bin", str(root / "mintx"),
                 "--root", str(root),
                 "--tools", "mintx-v3,rnaspades",
+                "--threads", "3",
                 "--tool-bin-dir", str(root / "native"),
                 "--min-free-gb", "0",
             ]
@@ -34,6 +35,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 dest = Path(flag_value(command, "-o"))
                 if "--engine" in command:
                     self.assertEqual(flag_value(command, "--engine"), "v3")
+                    self.assertEqual(flag_value(command, "--v3-threads"), "3")
                     self.assertEqual(flag_value(command, "-1"), str(root / "r1.fq"))
                     self.assertEqual(flag_value(command, "-2"), str(root / "r2.fq"))
                     self.assertFalse(any(arg.startswith("--v2-") for arg in command))

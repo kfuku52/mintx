@@ -1,11 +1,14 @@
 //! The two orientations of a vertex share one exact syncmer key. Each edge
 //! records an observed transition and its reverse, never a hypothetical
 //! adjacency obtained by enumerating possible next bases.
-use std::collections::HashMap;
+mod index;
+mod prepare;
+
+use index::Index;
+pub(crate) use prepare::Prepared;
 
 use anyhow::{ensure, Result};
-use mintx_kmer::{decode_base, decode_kmer, encode_base, reverse_complement_bits};
-use mintx_store::{for_each_closed_syncmer, ClosedSyncmerConfig};
+use mintx_kmer::{decode_base, decode_kmer, reverse_complement_bits};
 
 /// Consecutive closed syncmers in unambiguous sequence are at most k - s
 /// bases apart. Set s = k - 8 so either endpoint contains all new bases.
@@ -99,26 +102,11 @@ impl Fragments {
             path
         })
     }
-
-    fn record_tail(&mut self, vertex: Handle, seq: &[u8], reverse: bool) {
-        let mut bases = 1_u16;
-        for i in 0..seq.len().min(STEP - 1) {
-            let idx = if reverse { seq.len() - 1 - i } else { i };
-            let Some(code) = encode_base(seq[idx]) else {
-                break;
-            };
-            let oriented = if reverse { code ^ 3 } else { code };
-            bases = (bases << 2) | u16::from(oriented);
-        }
-        if bases != 1 {
-            self.tails.push(Overhang { vertex, bases });
-        }
-    }
 }
 
 pub(crate) struct Builder {
     graph: Graph,
-    index: HashMap<u64, Handle>,
+    index: Index,
     pub fragments: Fragments,
 }
 
@@ -130,51 +118,77 @@ impl Builder {
                 vertices: Vec::new(),
                 links: Vec::new(),
             },
-            index: HashMap::new(),
+            index: Index::new(),
             fragments: Fragments::default(),
         }
     }
 
+    #[cfg(test)]
     pub fn add_read(&mut self, seq: &[u8]) -> Result<()> {
-        let k = self.graph.k;
-        if seq.len() < k {
-            return Ok(());
-        }
-        // A base can add at most one vertex and one edge. Reserve the final
-        // handle pair for the empty-list sentinel.
+        let mut batch = Prepared::default();
+        batch.push(seq, self.graph.k, false);
+        self.consume(batch)
+    }
+
+    pub fn consume(&mut self, batch: Prepared) -> Result<()> {
+        // A seed can add at most one vertex and one link. The final pair of
+        // 32-bit handles is reserved for the empty-list sentinel.
         let used = self.graph.vertices.len().max(self.graph.links.len());
         ensure!(
-            used.saturating_add(seq.len() - k + 1) <= (u32::MAX / 2) as usize,
+            used.saturating_add(batch.seeds.len()) <= (u32::MAX / 2) as usize,
             "sparse graph exceeds the 32-bit handle limit"
         );
-        let config = ClosedSyncmerConfig { k, s: k - STEP };
-        let mut previous = None;
-        for_each_closed_syncmer(seq, config, |seed, forward| {
-            let key = seed.key.bits() as u64;
-            let base = *self.index.entry(key).or_insert_with(|| {
-                let id = Handle::new(self.graph.vertices.len());
-                self.graph.vertices.push(Vertex {
-                    key,
-                    first: [Handle::NONE; 2],
-                });
-                id
-            });
-            let node = if forward { base } else { base.rev() };
-            let pos = seed.position;
-            if let Some((v, start)) = previous {
-                let gap = pos - start;
-                // Longer gaps contain an ambiguity. Do not spell across it.
-                if gap <= STEP {
-                    let id = self.graph.connect(v, node, gap as u8);
-                    self.fragments.steps.push(id);
+        let mut start = 0;
+        for read in batch.reads {
+            let mut previous = None;
+            for seed in &batch.seeds[start..read.end] {
+                let pos = seed.position;
+                // Most observed transitions follow an existing chain. Check
+                // the exact destination, strand and distance before skipping
+                // the dictionary lookup.
+                if let Some((v, prev)) = previous {
+                    let edge = self.graph.first(v);
+                    if edge != Handle::NONE && self.graph.gap(edge) == pos - prev {
+                        let node = self.graph.end(edge);
+                        if node.strand() == seed.strand()
+                            && self.graph.vertices[node.index()].key == seed.key()
+                        {
+                            self.graph.observe(edge);
+                            self.fragments.steps.push(edge);
+                            previous = Some((node, pos));
+                            continue;
+                        }
+                    }
                 }
-            } else {
-                self.fragments.record_tail(node.rev(), &seq[..pos], true);
+                let base = self.index.intern(&mut self.graph.vertices, seed.key());
+                let node = if seed.strand() == 0 { base } else { base.rev() };
+                if let Some((v, prev)) = previous {
+                    let gap = pos - prev;
+                    // Longer gaps contain an ambiguity. Never spell across it.
+                    if gap <= STEP {
+                        let edge = self.graph.connect(v, node, gap as u8);
+                        self.fragments.steps.push(edge);
+                    }
+                } else if read.prefix != 1 {
+                    self.fragments.tails.push(Overhang {
+                        vertex: node.rev(),
+                        bases: read.prefix,
+                    });
+                }
+                previous = Some((node, pos));
             }
-            previous = Some((node, pos));
-        });
-        if let Some((v, pos)) = previous {
-            self.fragments.record_tail(v, &seq[pos + k..], false);
+            if let Some((node, _)) = previous {
+                if read.suffix != 1 {
+                    self.fragments.tails.push(Overhang {
+                        vertex: node,
+                        bases: read.suffix,
+                    });
+                }
+            }
+            if read.last {
+                self.fragments.finish_fragment();
+            }
+            start = read.end;
         }
         Ok(())
     }
@@ -269,12 +283,18 @@ impl Graph {
         }
     }
 
+    #[inline]
+    fn observe(&mut self, edge: Handle) {
+        let count = &mut self.links[edge.index()].count;
+        *count = count.saturating_add(1);
+    }
+
     fn connect(&mut self, from: Handle, to: Handle, gap: u8) -> Handle {
         let mut cursor = self.first(from);
         while cursor != Handle::NONE {
-            let link = &mut self.links[cursor.index()];
+            let link = &self.links[cursor.index()];
             if link.dest[cursor.strand()] == to && link.gap == gap {
-                link.count = link.count.saturating_add(1);
+                self.observe(cursor);
                 return cursor;
             }
             cursor = link.next[cursor.strand()];

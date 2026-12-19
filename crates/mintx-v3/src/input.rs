@@ -1,9 +1,10 @@
 use std::path::Path;
+use std::sync::mpsc::sync_channel;
 
 use anyhow::{ensure, Context, Result};
 use mintx_io::{normalized_pair_id, Reader, Record};
 
-use crate::graph::{Builder, Fragments, Graph};
+use crate::graph::{Builder, Fragments, Graph, Prepared};
 use crate::overlap::Overlap;
 
 #[derive(Default)]
@@ -67,17 +68,16 @@ fn automatic_k(sample: &[Fragment]) -> usize {
 fn trim_tail(seq: &[u8]) -> &[u8] {
     const RUN: usize = 13;
     const FLANK: usize = 16;
-    let mut start = 0;
-    let mut end = seq.len();
-    for (i, window) in seq.windows(RUN).enumerate() {
-        if i + RUN + FLANK >= seq.len() && window == [b'A'; RUN] {
-            end = i + 3;
-            break;
-        }
-        if i <= FLANK && window == [b'T'; RUN] {
-            start = i + RUN - 3;
-        }
-    }
+    let head = seq.len().min(RUN + FLANK);
+    let tail = seq.len() - head;
+    let end = seq[tail..]
+        .windows(RUN)
+        .position(|w| w == [b'A'; RUN])
+        .map_or(seq.len(), |p| tail + p + 3);
+    let start = seq[..head.min(end)]
+        .windows(RUN)
+        .rposition(|w| w == [b'T'; RUN])
+        .map_or(0, |p| p + RUN - 3);
     &seq[start..end]
 }
 
@@ -85,6 +85,7 @@ pub(crate) fn load(
     left: &Path,
     right: Option<&Path>,
     requested_k: usize,
+    threads: usize,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input {
         left: Reader::from_path(left)?,
@@ -105,23 +106,109 @@ pub(crate) fn load(
     } else {
         requested_k
     };
+    let mut stream = sample
+        .into_iter()
+        .map(Ok)
+        .chain(std::iter::from_fn(|| input.next().transpose()));
+    let mut batch = || {
+        stream
+            .by_ref()
+            .take(BATCH_SIZE)
+            .collect::<Result<Vec<_>>>()
+            .context("reading RNA fragments")
+    };
     let mut builder = Builder::new(k);
     let mut stats = InputStats::default();
-    let mut overlap = Overlap::default();
-    let mut sample = sample.into_iter();
-    loop {
-        let fragment = if let Some(first) = sample.next() {
-            first
-        } else {
-            let Some(next) = input.next().context("reading RNA fragments")? else {
+    let mut consume = |(prepared, input): (Prepared, InputStats)| -> Result<()> {
+        stats.records += input.records;
+        stats.bases += input.bases;
+        stats.merged += input.merged;
+        builder.consume(prepared)
+    };
+    if threads == 1 {
+        let mut overlap = Overlap::default();
+        loop {
+            let records = batch()?;
+            if records.is_empty() {
                 break;
-            };
-            next
-        };
-        let Fragment {
-            mut left,
-            mut right,
-        } = fragment;
+            }
+            consume(prepare(records, &mut overlap, k))?;
+        }
+    } else {
+        pipeline(&mut batch, consume, k, threads)?;
+    }
+    let (graph, fragments) = builder.finish();
+    Ok((graph, fragments, stats))
+}
+
+const BATCH_SIZE: usize = 1024;
+
+/// A reader, optional preparation workers and a single ordered graph writer.
+/// Each queue holds one batch. Dispatch and collect in the same round-robin
+/// order so vertex IDs, tie breaks and output order never depend on timing.
+fn pipeline(
+    batch: &mut impl FnMut() -> Result<Vec<Fragment>>,
+    mut consume: impl FnMut((Prepared, InputStats)) -> Result<()> + Send,
+    k: usize,
+    threads: usize,
+) -> Result<()> {
+    std::thread::scope(|scope| {
+        let workers = threads - 2;
+        let (mut outputs, results): (Vec<_>, Vec<_>) =
+            (0..workers.max(1)).map(|_| sync_channel(1)).unzip();
+        let writer = std::thread::Builder::new().spawn_scoped(scope, move || -> Result<()> {
+            for receiver in results.iter().cycle() {
+                let Ok(ready) = receiver.recv() else { break };
+                consume(ready)?;
+            }
+            Ok(())
+        })?;
+
+        if workers == 0 {
+            // With two threads, prepare on the reader and build on the writer.
+            let send = outputs.pop().unwrap();
+            let mut overlap = Overlap::default();
+            loop {
+                let records = batch()?;
+                if records.is_empty() || send.send(prepare(records, &mut overlap, k)).is_err() {
+                    break;
+                }
+            }
+        } else {
+            let mut jobs = Vec::with_capacity(workers);
+            for send in outputs {
+                let (job, tasks) = sync_channel(1);
+                jobs.push(job);
+                std::thread::Builder::new().spawn_scoped(scope, move || {
+                    let mut overlap = Overlap::default();
+                    for records in tasks {
+                        if send.send(prepare(records, &mut overlap, k)).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+            }
+            for send in jobs.iter().cycle() {
+                let records = batch()?;
+                if records.is_empty() || send.send(records).is_err() {
+                    break;
+                }
+            }
+        }
+        // Dropping the senders lets the writer drain the last partial round.
+        // A disconnected consumer reports its original graph error here.
+        writer.join().expect("graph writer panicked")
+    })
+}
+
+fn prepare(records: Vec<Fragment>, overlap: &mut Overlap, k: usize) -> (Prepared, InputStats) {
+    let mut prepared = Prepared::default();
+    let mut stats = InputStats::default();
+    for Fragment {
+        mut left,
+        mut right,
+    } in records
+    {
         stats.records += 1;
         stats.bases += left.seq.len() as u64;
         if let Some(b) = &mut right {
@@ -133,19 +220,78 @@ pub(crate) fn load(
                 right = None;
             }
         }
-        builder.add_read(trim_tail(&left.seq))?;
+        prepared.push(trim_tail(&left.seq), k, right.is_none());
         if let Some(b) = right {
-            builder.add_read(trim_tail(&b.seq))?;
+            prepared.push(trim_tail(&b.seq), k, true);
         }
-        builder.fragments.finish_fragment();
     }
-    let (graph, fragments) = builder.finish();
-    Ok((graph, fragments, stats))
+    (prepared, stats)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reads(n: usize) -> Vec<Fragment> {
+        (0..n)
+            .map(|_| Fragment {
+                left: Record {
+                    id: String::from("read"),
+                    seq: b"ACGT".to_vec(),
+                    qual: None,
+                },
+                right: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pipeline_preserves_order_including_partial_rounds() {
+        for threads in [2, 3, 4, 7] {
+            for count in [0, 1, 4, 5, 13] {
+                let mut input = (1..=count).map(reads);
+                let mut seen = Vec::new();
+                pipeline(
+                    &mut || Ok(input.next().unwrap_or_default()),
+                    |(_, stats)| {
+                        seen.push(stats.records);
+                        Ok(())
+                    },
+                    25,
+                    threads,
+                )
+                .unwrap();
+                assert_eq!(seen, (1..=count as u64).collect::<Vec<_>>());
+            }
+        }
+    }
+
+    #[test]
+    fn pipeline_propagates_read_and_graph_errors_with_batches_in_flight() {
+        for threads in [2, 3, 5] {
+            let mut left = 20;
+            let error = pipeline(
+                &mut || {
+                    ensure!(left > 0, "malformed record");
+                    left -= 1;
+                    Ok(reads(3))
+                },
+                |_| Ok(()),
+                25,
+                threads,
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), "malformed record");
+            let error = pipeline(
+                &mut || Ok(reads(3)),
+                |_| anyhow::bail!("graph error"),
+                25,
+                threads,
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), "graph error");
+        }
+    }
 
     #[test]
     fn poly_a_clipping_respects_the_fragment_orientation_and_interior() {

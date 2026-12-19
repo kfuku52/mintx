@@ -57,6 +57,7 @@ fn main() -> Result<()> {
                             | "check_pair_ids"
                             | "k"
                             | "min_len"
+                            | "v3_threads"
                             | "output"
                             | "report"
                             | "gfa"

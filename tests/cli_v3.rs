@@ -134,6 +134,7 @@ fn v3_rejects_mismatched_inputs_and_unsupported_options_before_publication() {
         (vec!["-2", "wrong.fa"], "mate ID mismatch at pair 2"),
         (vec!["-2", "short.fa"], "different record counts at pair 2"),
         (vec!["--k", "24"], "v3 k must be"),
+        (vec!["--v3-threads", "0"], "thread count must be positive"),
         (vec!["--min-len", "0"], "length must be positive"),
         (vec!["--v2-balanced"], "--v2-balanced is not supported"),
         (vec!["-m", "4"], "--min-count is not supported"),
@@ -147,4 +148,63 @@ fn v3_rejects_mismatched_inputs_and_unsupported_options_before_publication() {
         assert_eq!(fs::read(dir.join("out.fa")).unwrap(), b"previous");
         assert!(!dir.join("report.tsv").exists());
     }
+}
+
+#[test]
+fn v3_batch_boundaries_leave_paths_and_evidence_unchanged() {
+    use std::io::Write;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let reads = dir.join("reads.fa");
+    let left = &FRAGMENT[..100];
+    let right = reverse(&FRAGMENT[90..]);
+    let mut r1 = String::new();
+    let mut r2 = String::new();
+    for i in 0..4099 {
+        r1.push_str(&format!(">r{i}/1\n{left}\n"));
+        r2.push_str(&format!(">r{i}/2\n{right}\n"));
+    }
+    fs::write(&reads, r1).unwrap();
+    fs::write(dir.join("r2.fa"), r2).unwrap();
+    let run = |workers| {
+        assemble(
+            dir,
+            &[
+                "-2",
+                "r2.fa",
+                "--gfa",
+                "paths.gfa",
+                "-l",
+                "180",
+                "--component-confidence",
+                "details.tsv",
+                "--v3-threads",
+                workers,
+            ],
+        )
+    };
+    let mut expected = None;
+    for workers in ["1", "2", "4", "6"] {
+        let output = run(workers);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let files = ["out.fa", "paths.gfa", "details.tsv"].map(|p| fs::read(dir.join(p)).unwrap());
+        assert!(files.iter().all(|file| !file.is_empty()));
+        if let Some(previous) = &expected {
+            assert_eq!(previous, &files);
+        }
+        expected = Some(files);
+    }
+    let mut extra = fs::OpenOptions::new().append(true).open(reads).unwrap();
+    writeln!(extra, ">unmatched/1\n{left}").unwrap();
+    let output = run("4");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("different record counts at pair 4100")
+    );
+    let files = ["out.fa", "paths.gfa", "details.tsv"].map(|p| fs::read(dir.join(p)).unwrap());
+    assert_eq!(files, expected.unwrap());
 }

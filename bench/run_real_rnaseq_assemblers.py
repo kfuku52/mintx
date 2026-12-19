@@ -638,6 +638,7 @@ def build_specs(
             str(mintx_bin),
             "assemble",
             "--engine", "v3",
+            "--v3-threads", str(threads),
             "-1", str(left),
             "-2", str(right),
             "-o", str(out / "mintx-v3.fa"),

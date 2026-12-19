@@ -79,6 +79,10 @@ pub struct AssembleArgs {
     #[arg(short = 'l', long, default_value_t = 200)]
     pub min_len: usize,
 
+    /// Total thread budget for v3 read preparation and graph construction (default 4).
+    #[arg(long)]
+    pub v3_threads: Option<usize>,
+
     /// v2 k-mer length; defaults to the validated k=27 profile.
     #[arg(long, default_value_t = 27)]
     pub v2_k: usize,
@@ -3626,21 +3630,27 @@ fn edge_mask(to: u64) -> u8 {
 pub fn run(mut args: AssembleArgs) -> Result<()> {
     if args.engine == AssemblyEngine::V3 {
         // V3 validates normalized mate IDs while reading the fragments.
-        let stats = mintx_v3::run(mintx_v3::Config {
-            left: args.left,
-            right: args.right,
-            output: args.output,
-            report: args.report,
-            confidence: args.component_confidence,
-            gfa: args.gfa,
-            k: args.k,
-            min_len: args.min_len,
-        })?;
+        let stats = mintx_v3::run_with_threads(
+            mintx_v3::Config {
+                left: args.left,
+                right: args.right,
+                output: args.output,
+                report: args.report,
+                confidence: args.component_confidence,
+                gfa: args.gfa,
+                k: args.k,
+                min_len: args.min_len,
+            },
+            args.v3_threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
+        )?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
             stats.k, stats.output_records, stats.output_bases
         );
         return Ok(());
+    }
+    if args.v3_threads.is_some() {
+        bail!("--v3-threads requires --engine v3");
     }
     if args.check_pair_ids {
         let right = args
@@ -51336,6 +51346,7 @@ mod tests {
             v2_rescue_min_mean_quality: 30,
             v2_buckets: Some(2),
             v2_threads: 1,
+            v3_threads: None,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
@@ -51811,6 +51822,7 @@ mod tests {
             v2_rescue_min_mean_quality: 30,
             v2_buckets: Some(2),
             v2_threads: 1,
+            v3_threads: None,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
@@ -52300,6 +52312,7 @@ mod tests {
             v2_rescue_min_mean_quality: 30,
             v2_buckets: Some(2),
             v2_threads: 1,
+            v3_threads: None,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,

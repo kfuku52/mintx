@@ -58,6 +58,7 @@ impl Config {
 
 pub struct Stats {
     pub k: usize,
+    pub threads: usize,
     pub vertices: usize,
     pub edges: usize,
     pub segments: usize,
@@ -80,6 +81,7 @@ impl Stats {
     fn report(&self, out: &mut impl Write, config: &Config) -> Result<()> {
         writeln!(out, "engine\tv3")?;
         writeln!(out, "k\t{}", self.k)?;
+        writeln!(out, "threads\t{}", self.threads)?;
         writeln!(out, "syncmer_s\t{}", self.k - STEP)?;
         writeln!(out, "min_len\t{}", config.min_len)?;
         writeln!(out, "input_records\t{}", self.input.records)?;
@@ -110,10 +112,20 @@ impl Stats {
 /// Assemble paired (inward-facing) or single-end reads. The graph and all
 /// fragment evidence are kept in memory. Input and output paths must differ.
 pub fn run(config: Config) -> Result<Stats> {
+    run_with_threads(config, DEFAULT_THREADS)
+}
+
+pub const DEFAULT_THREADS: usize = 4;
+
+/// Limit the reader, preparation workers and graph writer together. Use one
+/// thread to perform every step on the calling thread without queues.
+pub fn run_with_threads(config: Config, threads: usize) -> Result<Stats> {
     config.validate()?;
+    ensure!(threads > 0, "v3 thread count must be positive");
+    let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
     let (mut graph, mut fragments, input) =
-        input::load(&config.left, config.right.as_deref(), config.k)?;
+        input::load(&config.left, config.right.as_deref(), config.k, threads)?;
     let k = graph.k;
     let vertices = graph.vertices();
     let edges = graph.edges();
@@ -131,6 +143,7 @@ pub fn run(config: Config) -> Result<Stats> {
     let inference_ms = stage.elapsed().as_millis();
     let stats = Stats {
         k,
+        threads,
         vertices,
         edges,
         segments: graph.segments.len(),
