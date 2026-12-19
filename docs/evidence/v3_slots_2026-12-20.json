@@ -1,0 +1,1379 @@
+{
+  "scope": "v3 packed vertex index",
+  "sota_established": false,
+  "hardware": "Apple M2 Max, 12 logical CPUs, 64 GiB, macOS 27.0.1 arm64",
+  "toolchain": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "build": "cargo build --offline --locked --release --bin mintx from git archive of each revision",
+  "command": "mintx assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv",
+  "measurement": "Each row is a new process. Lowercase arms are warmups. Wall time from launch to wait4. CPU is user plus system time. RSS is ru_maxrss in bytes divided by 1048576. File digests verified outside timing. Shared host with substantial concurrent CPU load.",
+  "columns": [
+    "arm",
+    "wall_seconds",
+    "cpu_seconds",
+    "peak_rss_mib",
+    "build_ms",
+    "simplify_ms",
+    "compact_ms",
+    "inference_ms",
+    "host_load_1m_start",
+    "host_load_1m_end"
+  ],
+  "panels": {
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "7a34c3e9df6c952701a0eab6a21246c623e45a5820d91d24a6a35c99e58ad269",
+        "graph.gfa": "ae25768be11b31256b3e5fee72b88acc89e554fe0d5b649584c299825d7e03fb",
+        "confidence.tsv": "2725ad82e77a9dc33c1576e8af7bdea8e2dc8873b52eee927abe228fd9666c64"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "25",
+        "threads": "4",
+        "syncmer_s": "17",
+        "min_len": "150",
+        "input_records": "2000000",
+        "input_bases": "202000000",
+        "merged_pairs": "507720",
+        "mate_overlap": "standard",
+        "sample_pairs": "4096",
+        "sample_overlap_pairs": "2051",
+        "sample_overlap_bases": "126607",
+        "sample_overlap_errors": "279",
+        "sample_centers": "86990",
+        "sample_discordant": "60",
+        "correction": "false",
+        "corrected_reads": "0",
+        "corrected_bases": "0",
+        "graph_nodes": "4957346",
+        "observed_edges": "4932464",
+        "removed_low_fraction": "163105",
+        "removed_tips": "123803",
+        "removed_bubbles": "14333",
+        "removed_crossovers": "3874",
+        "unitigs": "215848",
+        "completed_ends": "186692",
+        "completed_bases": "622491",
+        "fragment_links": "595419",
+        "fragment_bridges": "13221",
+        "overlap_bridges": "71",
+        "trimmed_ends": "2781",
+        "trimmed_bases": "3845",
+        "phased_paths": "11",
+        "output_records": "27151",
+        "output_bases": "14691059"
+      },
+      "source": "DRR016127",
+      "pairs": 1000000,
+      "measurements": [
+        [
+          "a",
+          5.781821,
+          9.775005,
+          492.9375,
+          4395,
+          265,
+          392,
+          584,
+          196.566895,
+          194.359375
+        ],
+        [
+          "b",
+          5.18793,
+          9.250657,
+          421.1875,
+          3506,
+          265,
+          372,
+          776,
+          194.359375,
+          195.291504
+        ],
+        [
+          "A",
+          6.12321,
+          9.956791,
+          480.703125,
+          4544,
+          228,
+          426,
+          714,
+          195.291504,
+          202.39209
+        ],
+        [
+          "B",
+          5.640043,
+          9.187102,
+          424.6875,
+          4271,
+          259,
+          357,
+          573,
+          202.39209,
+          195.713867
+        ],
+        [
+          "B",
+          6.188199,
+          9.337384,
+          427.015625,
+          4484,
+          331,
+          394,
+          763,
+          195.713867,
+          192.132812
+        ],
+        [
+          "A",
+          7.164625,
+          9.90459,
+          487.4375,
+          5181,
+          298,
+          502,
+          972,
+          192.132812,
+          193.963867
+        ],
+        [
+          "B",
+          6.184099,
+          8.991889,
+          425.125,
+          4018,
+          335,
+          455,
+          1079,
+          193.963867,
+          190.243652
+        ],
+        [
+          "A",
+          6.024184,
+          9.656289,
+          489.765625,
+          4281,
+          252,
+          497,
+          719,
+          190.243652,
+          185.899902
+        ],
+        [
+          "A",
+          6.515661,
+          9.700728,
+          487.625,
+          4692,
+          238,
+          541,
+          667,
+          185.899902,
+          183.505371
+        ],
+        [
+          "B",
+          6.77676,
+          9.497524,
+          427.234375,
+          4757,
+          282,
+          578,
+          933,
+          183.505371,
+          183.865234
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall_seconds": [
+            6.024184,
+            6.319435,
+            7.164625
+          ],
+          "cpu_seconds": [
+            9.656289,
+            9.802659,
+            9.956791
+          ],
+          "peak_rss_mib": [
+            480.703125,
+            487.53125,
+            489.765625
+          ],
+          "build_ms": [
+            4281,
+            4618.0,
+            5181
+          ],
+          "simplify_ms": [
+            228,
+            245.0,
+            298
+          ],
+          "compact_ms": [
+            426,
+            499.5,
+            541
+          ],
+          "inference_ms": [
+            667,
+            716.5,
+            972
+          ],
+          "host_load_1m_start": [
+            185.899902,
+            191.188232,
+            195.291504
+          ],
+          "host_load_1m_end": [
+            183.505371,
+            189.931884,
+            202.39209
+          ]
+        },
+        "B": {
+          "wall_seconds": [
+            5.640043,
+            6.186149,
+            6.77676
+          ],
+          "cpu_seconds": [
+            8.991889,
+            9.262243,
+            9.497524
+          ],
+          "peak_rss_mib": [
+            424.6875,
+            426.070312,
+            427.234375
+          ],
+          "build_ms": [
+            4018,
+            4377.5,
+            4757
+          ],
+          "simplify_ms": [
+            259,
+            306.5,
+            335
+          ],
+          "compact_ms": [
+            357,
+            424.5,
+            578
+          ],
+          "inference_ms": [
+            573,
+            848.0,
+            1079
+          ],
+          "host_load_1m_start": [
+            183.505371,
+            194.838867,
+            202.39209
+          ],
+          "host_load_1m_end": [
+            183.865234,
+            191.188232,
+            195.713867
+          ]
+        }
+      }
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "722370e3e72d3fbbdf8862d8341431100ed3f598f0865aca350299018be1b4e1",
+        "graph.gfa": "08b6811401fcb598d35ce074654862e3e165969152ae6a16b36ea155c4239bed",
+        "confidence.tsv": "a99a38965915c1936fd06fddd7a152afcc5302072c7562ae158dcc458c9a9e2d"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "25",
+        "threads": "4",
+        "syncmer_s": "17",
+        "min_len": "150",
+        "input_records": "6000000",
+        "input_bases": "606000000",
+        "merged_pairs": "1519472",
+        "mate_overlap": "standard",
+        "sample_pairs": "4096",
+        "sample_overlap_pairs": "2108",
+        "sample_overlap_bases": "128042",
+        "sample_overlap_errors": "277",
+        "sample_centers": "86281",
+        "sample_discordant": "63",
+        "correction": "false",
+        "corrected_reads": "0",
+        "corrected_bases": "0",
+        "graph_nodes": "8854026",
+        "observed_edges": "8893297",
+        "removed_low_fraction": "468451",
+        "removed_tips": "278125",
+        "removed_bubbles": "19685",
+        "removed_crossovers": "6979",
+        "unitigs": "506370",
+        "completed_ends": "346719",
+        "completed_bases": "1148534",
+        "fragment_links": "2905152",
+        "fragment_bridges": "19894",
+        "overlap_bridges": "122",
+        "trimmed_ends": "3176",
+        "trimmed_bases": "4678",
+        "phased_paths": "41",
+        "output_records": "39695",
+        "output_bases": "27904362"
+      },
+      "source": "DRR016127",
+      "pairs": 3000000,
+      "measurements": [
+        [
+          "a",
+          28.964805,
+          41.23133,
+          962.546875,
+          23619,
+          782,
+          885,
+          3148,
+          189.253906,
+          195.30127
+        ],
+        [
+          "b",
+          34.01141,
+          39.45632,
+          829.328125,
+          27082,
+          1120,
+          1213,
+          4179,
+          195.30127,
+          199.459961
+        ],
+        [
+          "A",
+          38.209061,
+          40.310968,
+          950.859375,
+          29146,
+          1131,
+          1280,
+          5943,
+          199.459961,
+          194.484375
+        ],
+        [
+          "B",
+          32.82194,
+          38.723712,
+          826.40625,
+          24658,
+          1250,
+          1353,
+          5073,
+          194.484375,
+          189.666016
+        ],
+        [
+          "B",
+          36.631035,
+          38.497449,
+          830.109375,
+          27811,
+          1240,
+          1241,
+          5831,
+          189.666016,
+          187.652832
+        ],
+        [
+          "A",
+          40.284472,
+          41.442797,
+          963.859375,
+          32351,
+          1218,
+          1243,
+          4860,
+          187.652832,
+          203.198242
+        ],
+        [
+          "B",
+          34.46506,
+          40.788754,
+          828.46875,
+          27411,
+          1042,
+          1169,
+          4408,
+          203.198242,
+          205.521484
+        ],
+        [
+          "A",
+          29.881647,
+          38.468327,
+          951.40625,
+          23227,
+          1035,
+          1086,
+          4136,
+          205.521484,
+          192.108398
+        ],
+        [
+          "A",
+          35.463539,
+          38.980956,
+          965.28125,
+          29154,
+          1334,
+          1186,
+          3382,
+          192.108398,
+          202.17334
+        ],
+        [
+          "B",
+          36.048958,
+          40.536552,
+          831.71875,
+          28714,
+          1073,
+          705,
+          4956,
+          202.17334,
+          197.807129
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall_seconds": [
+            29.881647,
+            36.8363,
+            40.284472
+          ],
+          "cpu_seconds": [
+            38.468327,
+            39.645962,
+            41.442797
+          ],
+          "peak_rss_mib": [
+            950.859375,
+            957.632812,
+            965.28125
+          ],
+          "build_ms": [
+            23227,
+            29150.0,
+            32351
+          ],
+          "simplify_ms": [
+            1035,
+            1174.5,
+            1334
+          ],
+          "compact_ms": [
+            1086,
+            1214.5,
+            1280
+          ],
+          "inference_ms": [
+            3382,
+            4498.0,
+            5943
+          ],
+          "host_load_1m_start": [
+            187.652832,
+            195.784179,
+            205.521484
+          ],
+          "host_load_1m_end": [
+            192.108398,
+            198.328857,
+            203.198242
+          ]
+        },
+        "B": {
+          "wall_seconds": [
+            32.82194,
+            35.257009,
+            36.631035
+          ],
+          "cpu_seconds": [
+            38.497449,
+            39.630132,
+            40.788754
+          ],
+          "peak_rss_mib": [
+            826.40625,
+            829.289062,
+            831.71875
+          ],
+          "build_ms": [
+            24658,
+            27611.0,
+            28714
+          ],
+          "simplify_ms": [
+            1042,
+            1156.5,
+            1250
+          ],
+          "compact_ms": [
+            705,
+            1205.0,
+            1353
+          ],
+          "inference_ms": [
+            4408,
+            5014.5,
+            5831
+          ],
+          "host_load_1m_start": [
+            189.666016,
+            198.328857,
+            203.198242
+          ],
+          "host_load_1m_end": [
+            187.652832,
+            193.736573,
+            205.521484
+          ]
+        }
+      }
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "8eb9c7e6c4b53407ed78bc4b10cbc203ea8d7b6634714047b5e61331e168f243",
+        "graph.gfa": "b0d5dec68ae1e6a454b9bf935a67e84be8a9ddd3fd3a5b9373a378882e6961cb",
+        "confidence.tsv": "c8e7e385bdbbec08abb6bd565072428aa0b748f24c2864f9e0e4a3181156169d"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "31",
+        "threads": "4",
+        "syncmer_s": "23",
+        "min_len": "150",
+        "input_records": "1000000",
+        "input_bases": "150000000",
+        "merged_pairs": "214307",
+        "mate_overlap": "standard",
+        "sample_pairs": "4096",
+        "sample_overlap_pairs": "1759",
+        "sample_overlap_bases": "118922",
+        "sample_overlap_errors": "128",
+        "sample_centers": "131469",
+        "sample_discordant": "115",
+        "correction": "false",
+        "corrected_reads": "0",
+        "corrected_bases": "0",
+        "graph_nodes": "4586486",
+        "observed_edges": "4583943",
+        "removed_low_fraction": "65622",
+        "removed_tips": "33533",
+        "removed_bubbles": "16760",
+        "removed_crossovers": "3097",
+        "unitigs": "128712",
+        "completed_ends": "104485",
+        "completed_bases": "350635",
+        "fragment_links": "242262",
+        "fragment_bridges": "9367",
+        "overlap_bridges": "218",
+        "trimmed_ends": "273",
+        "trimmed_bases": "872",
+        "phased_paths": "8",
+        "output_records": "26515",
+        "output_bases": "17063654"
+      },
+      "source": "SRR10137291",
+      "pairs": 500000,
+      "measurements": [
+        [
+          "a",
+          3.142291,
+          6.20114,
+          444.1875,
+          2173,
+          132,
+          282,
+          402,
+          197.969238,
+          197.969238
+        ],
+        [
+          "b",
+          3.042663,
+          5.906732,
+          385.109375,
+          2041,
+          108,
+          270,
+          469,
+          197.969238,
+          196.530273
+        ],
+        [
+          "A",
+          3.331873,
+          6.314962,
+          442.0625,
+          2267,
+          111,
+          355,
+          378,
+          196.530273,
+          200.411621
+        ],
+        [
+          "B",
+          3.161464,
+          5.859323,
+          378.3125,
+          2195,
+          106,
+          286,
+          419,
+          200.411621,
+          200.411621
+        ],
+        [
+          "B",
+          2.718141,
+          5.871537,
+          386.125,
+          1801,
+          145,
+          280,
+          380,
+          200.411621,
+          200.618652
+        ],
+        [
+          "A",
+          2.990773,
+          6.039665,
+          444.21875,
+          1989,
+          128,
+          244,
+          414,
+          200.618652,
+          200.618652
+        ],
+        [
+          "B",
+          2.722348,
+          5.878066,
+          383.546875,
+          1829,
+          113,
+          250,
+          404,
+          200.618652,
+          198.486816
+        ],
+        [
+          "A",
+          3.510804,
+          6.040222,
+          446.453125,
+          2068,
+          192,
+          649,
+          484,
+          198.486816,
+          197.486816
+        ],
+        [
+          "A",
+          3.418319,
+          6.00446,
+          445.6875,
+          2239,
+          109,
+          373,
+          569,
+          197.486816,
+          197.486816
+        ],
+        [
+          "B",
+          3.699052,
+          6.0749,
+          382.828125,
+          2441,
+          162,
+          368,
+          479,
+          197.486816,
+          196.566895
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall_seconds": [
+            2.990773,
+            3.375096,
+            3.510804
+          ],
+          "cpu_seconds": [
+            6.00446,
+            6.039943,
+            6.314962
+          ],
+          "peak_rss_mib": [
+            442.0625,
+            444.953125,
+            446.453125
+          ],
+          "build_ms": [
+            1989,
+            2153.5,
+            2267
+          ],
+          "simplify_ms": [
+            109,
+            119.5,
+            192
+          ],
+          "compact_ms": [
+            244,
+            364.0,
+            649
+          ],
+          "inference_ms": [
+            378,
+            449.0,
+            569
+          ],
+          "host_load_1m_start": [
+            196.530273,
+            197.986816,
+            200.618652
+          ],
+          "host_load_1m_end": [
+            197.486816,
+            198.949219,
+            200.618652
+          ]
+        },
+        "B": {
+          "wall_seconds": [
+            2.718141,
+            2.941906,
+            3.699052
+          ],
+          "cpu_seconds": [
+            5.859323,
+            5.874802,
+            6.0749
+          ],
+          "peak_rss_mib": [
+            378.3125,
+            383.1875,
+            386.125
+          ],
+          "build_ms": [
+            1801,
+            2012.0,
+            2441
+          ],
+          "simplify_ms": [
+            106,
+            129.0,
+            162
+          ],
+          "compact_ms": [
+            250,
+            283.0,
+            368
+          ],
+          "inference_ms": [
+            380,
+            411.5,
+            479
+          ],
+          "host_load_1m_start": [
+            197.486816,
+            200.411621,
+            200.618652
+          ],
+          "host_load_1m_end": [
+            196.566895,
+            199.449219,
+            200.618652
+          ]
+        }
+      }
+    },
+    "plant75": {
+      "input_sha256": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "a89b4359d7c335bd8471280a9e0d8afc1df9b4ea1520b4ae705497dcb728c143",
+        "graph.gfa": "006e035554a4d434d4574411b7ea589a639408fc3bb8c5d8c2af93c7c2eb2d4b",
+        "confidence.tsv": "7d907f249a09a38e263ae84f9b381b987b51b2e75d7143568ed0cb30639df9fc"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "25",
+        "threads": "4",
+        "syncmer_s": "17",
+        "min_len": "150",
+        "input_records": "1984022",
+        "input_bases": "145854311",
+        "merged_pairs": "366871",
+        "mate_overlap": "noisy",
+        "sample_pairs": "4096",
+        "sample_overlap_pairs": "1230",
+        "sample_overlap_bases": "63390",
+        "sample_overlap_errors": "497",
+        "sample_centers": "31612",
+        "sample_discordant": "209",
+        "correction": "true",
+        "corrected_reads": "359967",
+        "corrected_bases": "574246",
+        "graph_nodes": "5355430",
+        "observed_edges": "5279692",
+        "removed_low_fraction": "169903",
+        "removed_tips": "193928",
+        "removed_bubbles": "7732",
+        "removed_crossovers": "3629",
+        "unitigs": "462018",
+        "completed_ends": "417028",
+        "completed_bases": "1409095",
+        "fragment_links": "2648306",
+        "fragment_bridges": "16084",
+        "overlap_bridges": "311",
+        "trimmed_ends": "1605",
+        "trimmed_bases": "6257",
+        "phased_paths": "15",
+        "output_records": "21672",
+        "output_bases": "8996334"
+      },
+      "source": "SRR5285888",
+      "pairs": 992011,
+      "measurements": [
+        [
+          "a",
+          13.58125,
+          18.498607,
+          943.140625,
+          10299,
+          540,
+          578,
+          1944,
+          183.865234,
+          179.266113
+        ],
+        [
+          "b",
+          12.014811,
+          18.348981,
+          928.0625,
+          8789,
+          494,
+          547,
+          1850,
+          179.266113,
+          180.324707
+        ],
+        [
+          "A",
+          13.065258,
+          18.998729,
+          937.90625,
+          9387,
+          501,
+          660,
+          2234,
+          180.324707,
+          185.578613
+        ],
+        [
+          "B",
+          12.798819,
+          17.917956,
+          931.109375,
+          9820,
+          613,
+          528,
+          1604,
+          185.578613,
+          181.683105
+        ],
+        [
+          "B",
+          13.689059,
+          18.829092,
+          939.484375,
+          10181,
+          612,
+          609,
+          1979,
+          181.683105,
+          176.953125
+        ],
+        [
+          "A",
+          13.355904,
+          18.798639,
+          946.484375,
+          9564,
+          514,
+          639,
+          2300,
+          176.953125,
+          175.175781
+        ],
+        [
+          "B",
+          14.343835,
+          19.439929,
+          929.28125,
+          10490,
+          487,
+          546,
+          2399,
+          175.175781,
+          177.493164
+        ],
+        [
+          "A",
+          14.20874,
+          18.726326,
+          945.609375,
+          10322,
+          489,
+          649,
+          2330,
+          177.493164,
+          183.988281
+        ],
+        [
+          "A",
+          13.291541,
+          18.403052,
+          1012.640625,
+          10202,
+          568,
+          604,
+          1616,
+          183.988281,
+          185.398438
+        ],
+        [
+          "B",
+          14.227624,
+          17.183546,
+          924.078125,
+          10396,
+          602,
+          699,
+          2184,
+          185.398438,
+          184.775879
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall_seconds": [
+            13.065258,
+            13.323723,
+            14.20874
+          ],
+          "cpu_seconds": [
+            18.403052,
+            18.762483,
+            18.998729
+          ],
+          "peak_rss_mib": [
+            937.90625,
+            946.046875,
+            1012.640625
+          ],
+          "build_ms": [
+            9387,
+            9883.0,
+            10322
+          ],
+          "simplify_ms": [
+            489,
+            507.5,
+            568
+          ],
+          "compact_ms": [
+            604,
+            644.0,
+            660
+          ],
+          "inference_ms": [
+            1616,
+            2267.0,
+            2330
+          ],
+          "host_load_1m_start": [
+            176.953125,
+            178.908935,
+            183.988281
+          ],
+          "host_load_1m_end": [
+            175.175781,
+            184.693359,
+            185.578613
+          ]
+        },
+        "B": {
+          "wall_seconds": [
+            12.798819,
+            13.958341,
+            14.343835
+          ],
+          "cpu_seconds": [
+            17.183546,
+            18.373524,
+            19.439929
+          ],
+          "peak_rss_mib": [
+            924.078125,
+            930.195312,
+            939.484375
+          ],
+          "build_ms": [
+            9820,
+            10288.5,
+            10490
+          ],
+          "simplify_ms": [
+            487,
+            607.0,
+            613
+          ],
+          "compact_ms": [
+            528,
+            577.5,
+            699
+          ],
+          "inference_ms": [
+            1604,
+            2081.5,
+            2399
+          ],
+          "host_load_1m_start": [
+            175.175781,
+            183.540772,
+            185.578613
+          ],
+          "host_load_1m_end": [
+            176.953125,
+            179.588135,
+            184.775879
+          ]
+        }
+      }
+    },
+    "simulation": {
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "db03cbcb181faaedca0e0de129b97fd32988d317d74f978f1d44583ef78dc55d",
+        "graph.gfa": "6fc5d07745519daedbaf4bd914c75b7bd11413376bde7d540ec2217c53c29c08",
+        "confidence.tsv": "f6416e5e4d4cb3560c4130f254f19db0036b839c1b3262fd8bc098e819a94bee"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "25",
+        "threads": "4",
+        "syncmer_s": "17",
+        "min_len": "150",
+        "input_records": "1000000",
+        "input_bases": "100000000",
+        "merged_pairs": "0",
+        "mate_overlap": "separate",
+        "sample_pairs": "4096",
+        "sample_overlap_pairs": "2",
+        "sample_overlap_bases": "131",
+        "sample_overlap_errors": "5",
+        "sample_centers": "55177",
+        "sample_discordant": "290",
+        "correction": "true",
+        "corrected_reads": "365240",
+        "corrected_bases": "451342",
+        "graph_nodes": "946945",
+        "observed_edges": "955795",
+        "removed_low_fraction": "28378",
+        "removed_tips": "6419",
+        "removed_bubbles": "2044",
+        "removed_crossovers": "80",
+        "unitigs": "29205",
+        "completed_ends": "16357",
+        "completed_bases": "54417",
+        "fragment_links": "59531",
+        "fragment_bridges": "820",
+        "overlap_bridges": "10",
+        "trimmed_ends": "78",
+        "trimmed_bases": "357",
+        "phased_paths": "47",
+        "output_records": "4769",
+        "output_bases": "6812729"
+      },
+      "source": "MinTx simulated Arabidopsis, 100 bp paired",
+      "pairs": 500000,
+      "measurements": [
+        [
+          "a",
+          5.345842,
+          7.160423,
+          346.078125,
+          5073,
+          22,
+          54,
+          117,
+          184.775879,
+          187.42334
+        ],
+        [
+          "b",
+          5.547552,
+          7.244076,
+          325.671875,
+          5244,
+          22,
+          47,
+          108,
+          187.42334,
+          186.187988
+        ],
+        [
+          "A",
+          5.299252,
+          7.335072,
+          345.84375,
+          4900,
+          22,
+          49,
+          102,
+          186.187988,
+          188.975586
+        ],
+        [
+          "B",
+          5.344007,
+          7.14882,
+          324.4375,
+          5029,
+          21,
+          62,
+          111,
+          188.975586,
+          189.938477
+        ],
+        [
+          "B",
+          5.671498,
+          7.13554,
+          324.625,
+          5365,
+          21,
+          45,
+          130,
+          189.938477,
+          188.421875
+        ],
+        [
+          "A",
+          6.008596,
+          7.299337,
+          346.96875,
+          5628,
+          25,
+          57,
+          110,
+          188.421875,
+          187.186523
+        ],
+        [
+          "B",
+          6.242919,
+          7.337852,
+          327.09375,
+          5848,
+          22,
+          51,
+          102,
+          187.186523,
+          187.571777
+        ],
+        [
+          "A",
+          5.930331,
+          7.214899,
+          340.0625,
+          5650,
+          21,
+          46,
+          102,
+          187.571777,
+          187.086426
+        ],
+        [
+          "A",
+          5.712653,
+          7.238413,
+          344.828125,
+          5411,
+          22,
+          46,
+          102,
+          187.086426,
+          186.838867
+        ],
+        [
+          "B",
+          4.892677,
+          6.9946,
+          332.53125,
+          4616,
+          22,
+          48,
+          102,
+          186.838867,
+          189.253906
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall_seconds": [
+            5.299252,
+            5.821492,
+            6.008596
+          ],
+          "cpu_seconds": [
+            7.214899,
+            7.268875,
+            7.335072
+          ],
+          "peak_rss_mib": [
+            340.0625,
+            345.335938,
+            346.96875
+          ],
+          "build_ms": [
+            4900,
+            5519.5,
+            5650
+          ],
+          "simplify_ms": [
+            21,
+            22.0,
+            25
+          ],
+          "compact_ms": [
+            46,
+            47.5,
+            57
+          ],
+          "inference_ms": [
+            102,
+            102.0,
+            110
+          ],
+          "host_load_1m_start": [
+            186.187988,
+            187.329101,
+            188.421875
+          ],
+          "host_load_1m_end": [
+            186.838867,
+            187.136474,
+            188.975586
+          ]
+        },
+        "B": {
+          "wall_seconds": [
+            4.892677,
+            5.507753,
+            6.242919
+          ],
+          "cpu_seconds": [
+            6.9946,
+            7.14218,
+            7.337852
+          ],
+          "peak_rss_mib": [
+            324.4375,
+            325.859375,
+            332.53125
+          ],
+          "build_ms": [
+            4616,
+            5197.0,
+            5848
+          ],
+          "simplify_ms": [
+            21,
+            21.5,
+            22
+          ],
+          "compact_ms": [
+            45,
+            49.5,
+            62
+          ],
+          "inference_ms": [
+            102,
+            106.5,
+            130
+          ],
+          "host_load_1m_start": [
+            186.838867,
+            188.081054,
+            189.938477
+          ],
+          "host_load_1m_end": [
+            187.571777,
+            188.837891,
+            189.938477
+          ]
+        }
+      }
+    }
+  },
+  "arms": {
+    "A": {
+      "binary_sha256": "1e992c817c591d47b289098bb966afa18a3e44bd3aaccfb2b28c5228fa65f425",
+      "revision": "28f42e26cbeb23d789982f255bc13c934b00e32b"
+    },
+    "B": {
+      "binary_sha256": "0b345428c77df4151eb0d985d01bc79e4e14c499a5d3628823fa2ee4411d1ea4",
+      "revision": "9fa1760c32dc71b50ebfd24b06ff746c0b0a3b00"
+    }
+  },
+  "simulation": {
+    "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+    "templates_sha256": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+    "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261217",
+    "selection": "Group 500 to 4000 base ACGT-only cDNAs by gene. Keep genes with at least two such transcripts. Sort genes by SHA-256 of their identifier. Take the first 2000 genes and emit all eligible transcripts per gene in transcript ID order, ID only in header, one sequence line."
+  }
+}
