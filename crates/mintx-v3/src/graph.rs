@@ -18,6 +18,10 @@ pub(crate) const STEP: usize = 8;
 // Two low bits identify read position within the fragment and orientation.
 // Larger offsets share the top code and cannot establish repeated starts.
 const SATURATED_OFFSET: u16 = u16::MAX >> 2;
+// At most one row per edge. A local index fits alongside gap and origin
+// without widening Link, even when every edge in the block is at a fork.
+const LINKS_PER_BLOCK: usize = 128;
+const NO_ROW: u8 = u8::MAX;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Handle(u32);
@@ -58,12 +62,12 @@ struct Vertex {
 struct Link {
     // dest[1] is the reverse of the source of the forward edge.
     dest: [Handle; 2],
-    next: [Handle; 2],
     count: u32,
     // Offset of the second syncmer plus the two flags above. Zero means
     // the edge was observed with more than one signature.
     origin: u16,
     gap: u8,
+    row: u8,
 }
 
 #[derive(Debug)]
@@ -71,6 +75,9 @@ pub(crate) struct Graph {
     pub k: usize,
     vertices: Vec<Vertex>,
     links: Vec<Link>,
+    // Allocate the two next pointers only when an edge has a sibling
+    // in an incidence list. Both orientations share the same row.
+    siblings: Vec<Vec<[Handle; 2]>>,
 }
 
 /// Sequence beyond the last complete syncmer, recorded outwards at either
@@ -103,6 +110,7 @@ impl Builder {
                 k,
                 vertices: Vec::new(),
                 links: Vec::new(),
+                siblings: Vec::new(),
             },
             index: Index::new(),
             fragments: Fragments::default(),
@@ -216,7 +224,24 @@ impl Graph {
 
     #[inline]
     fn next(&self, edge: Handle) -> Handle {
-        self.links[edge.index()].next[edge.strand()]
+        let row = self.links[edge.index()].row;
+        if row == NO_ROW {
+            Handle::NONE
+        } else {
+            self.siblings[edge.index() / LINKS_PER_BLOCK][usize::from(row)][edge.strand()]
+        }
+    }
+
+    #[inline]
+    fn next_pair_mut(&mut self, edge: Handle) -> &mut [Handle; 2] {
+        let row = &mut self.links[edge.index()].row;
+        let block = &mut self.siblings[edge.index() / LINKS_PER_BLOCK];
+        if *row == NO_ROW {
+            debug_assert!(block.len() < LINKS_PER_BLOCK);
+            *row = block.len() as u8;
+            block.push([Handle::NONE; 2]);
+        }
+        &mut block[usize::from(*row)]
     }
 
     #[inline]
@@ -320,29 +345,31 @@ impl Graph {
         let mut prev = Handle::NONE;
         while cursor != Handle::NONE {
             let link = &self.links[cursor.index()];
-            let next = link.next[cursor.strand()];
             if link.dest[cursor.strand()] == to && link.gap == gap {
                 self.observe(cursor, origin);
                 // A rare error can hide a common transition behind dozens
                 // of branches. Try the last observed edge first on the next
                 // visit. Its incidence at the opposite end stays in place.
                 if prev != Handle::NONE {
-                    self.links[prev.index()].next[prev.strand()] = next;
-                    self.links[cursor.index()].next[cursor.strand()] = first;
+                    self.next_pair_mut(prev)[prev.strand()] = self.next(cursor);
+                    self.next_pair_mut(cursor)[cursor.strand()] = first;
                     self.vertices[from.index()].first[from.strand()] = cursor;
                 }
                 return cursor;
             }
             prev = cursor;
-            cursor = next;
+            cursor = self.next(cursor);
         }
         let id = Handle::new(self.links.len());
+        if self.links.len().is_multiple_of(LINKS_PER_BLOCK) {
+            self.siblings.push(Vec::new());
+        }
         self.links.push(Link {
             dest: [to, from.rev()],
-            next: [Handle::NONE; 2],
             count: 1,
             origin,
             gap,
+            row: NO_ROW,
         });
         self.attach(id);
         id
@@ -352,7 +379,12 @@ impl Graph {
         let [to, back] = self.links[id.index()].dest;
         let from = back.rev();
         let reverse = to.rev();
-        self.links[id.index()].next = [self.first(from), self.first(reverse)];
+        let next = [self.first(from), self.first(reverse)];
+        // Restoring insertion order can put a promoted edge back at the
+        // tail. Clear both pointers in that case and reuse its row.
+        if next != [Handle::NONE; 2] || self.links[id.index()].row != NO_ROW {
+            *self.next_pair_mut(id) = next;
+        }
         self.vertices[from.index()].first[from.strand()] = id;
         // A self-mirror transition has just one incidence in this list.
         if from != reverse {
@@ -369,7 +401,7 @@ impl Graph {
             while self.next(cursor) != edge {
                 cursor = self.next(cursor);
             }
-            self.links[cursor.index()].next[cursor.strand()] = next;
+            self.next_pair_mut(cursor)[cursor.strand()] = next;
         }
     }
 
@@ -387,6 +419,41 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_forks_keep_both_incidence_lists_across_storage_blocks() {
+        let mut builder = Builder::new(21);
+        let g = &mut builder.graph;
+        let from = builder.index.intern(&mut g.vertices, 0);
+        let to = builder.index.intern(&mut g.vertices, 1);
+        let mut exits = Vec::new();
+        let mut entries = Vec::new();
+        for i in 2..302 {
+            let via = builder.index.intern(&mut g.vertices, i);
+            exits.push(g.connect(from, via, 3, 12));
+            entries.push(g.connect(via, to, 4, 16).rev());
+        }
+        // Even the first edges now have successors. Finishing restores
+        // their original positions at the ends of the lists.
+        for i in (0..exits.len()).step_by(3) {
+            assert_eq!(g.connect(from, g.end(exits[i]), 3, 12), exits[i]);
+            assert_eq!(g.connect(to.rev(), g.end(entries[i]), 4, 16), entries[i]);
+        }
+        let (mut g, _) = builder.finish();
+        for (v, edges) in [(from, exits), (to.rev(), entries)] {
+            assert!(g.outgoing(v).eq(edges.iter().rev().copied()));
+            for &x in edges.iter().step_by(3) {
+                g.remove(x);
+            }
+            let kept = edges
+                .into_iter()
+                .enumerate()
+                .rev()
+                .filter_map(|(i, x)| (i % 3 != 0).then_some(x));
+            assert!(g.outgoing(v).eq(kept));
+        }
+        assert_eq!(std::mem::size_of::<Link>(), 16);
+    }
 
     #[test]
     fn returning_to_either_side_of_a_fork_preserves_final_edge_order() {
