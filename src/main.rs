@@ -58,6 +58,7 @@ fn main() -> Result<()> {
                             | "k"
                             | "min_len"
                             | "v3_threads"
+                            | "v3_correction"
                             | "output"
                             | "report"
                             | "gfa"

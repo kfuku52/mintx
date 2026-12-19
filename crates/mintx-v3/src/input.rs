@@ -1,3 +1,6 @@
+mod correct;
+mod spectrum;
+
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
 
@@ -6,12 +9,19 @@ use mintx_io::{normalized_pair_id, Reader, Record};
 
 use crate::graph::{Builder, Fragments, Graph, Prepared};
 use crate::overlap::Overlap;
+use crate::Correction;
+use correct::{Corrector, Sample};
+use spectrum::Spectrum;
 
 #[derive(Default)]
 pub(crate) struct InputStats {
     pub records: u64,
     pub bases: u64,
     pub merged: u64,
+    pub sample: Sample,
+    pub correction: bool,
+    pub corrected_bases: u64,
+    pub corrected_reads: u64,
 }
 
 struct Fragment {
@@ -55,11 +65,21 @@ impl Input {
     }
 }
 
-fn automatic_k(sample: &[Fragment]) -> usize {
-    let mut lengths = sample.iter().map(|f| f.left.seq.len()).collect::<Vec<_>>();
+fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
+    let mut lengths = sample
+        .iter()
+        .take(256)
+        .map(|f| f.left.seq.len())
+        .collect::<Vec<_>>();
     let middle = lengths.len() / 2;
     let median = *lengths.select_nth_unstable(middle).1;
-    ((median / 4) | 1).clamp(15, 31)
+    let k = ((median / 4) | 1).clamp(15, 31);
+    if correct {
+        // Fewer substitutions allow longer anchors on short reads.
+        k.max(((median / 3) | 1).min(25))
+    } else {
+        k
+    }
 }
 
 // Terminal poly(A) and reverse-strand poly(T) runs connect otherwise unrelated
@@ -86,6 +106,7 @@ pub(crate) fn load(
     right: Option<&Path>,
     requested_k: usize,
     threads: usize,
+    correction: Correction,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input {
         left: Reader::from_path(left)?,
@@ -93,16 +114,28 @@ pub(crate) fn load(
         index: 0,
     };
     let mut sample = Vec::new();
-    for _ in 0..256 {
+    let mut bases = 0;
+    let auto = correction == Correction::Auto;
+    for _ in 0..if auto { 8192 } else { 256 } {
         let Some(fragment) = input.next()? else { break };
+        bases += fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
         sample.push(fragment);
-        if requested_k != 0 {
+        if (!auto && requested_k != 0) || (sample.len() >= 256 && bases >= 4_000_000) {
             break;
         }
     }
     ensure!(!sample.is_empty(), "input contains no reads");
+    let mut stats = InputStats::default();
+    stats.correction = match correction {
+        Correction::Auto => {
+            stats.sample = Sample::measure(&sample);
+            stats.sample.noisy()
+        }
+        Correction::On => true,
+        Correction::Off => false,
+    };
     let k = if requested_k == 0 {
-        automatic_k(&sample)
+        automatic_k(&sample, stats.correction)
     } else {
         requested_k
     };
@@ -110,35 +143,117 @@ pub(crate) fn load(
         .into_iter()
         .map(Ok)
         .chain(std::iter::from_fn(|| input.next().transpose()));
-    let mut batch = || {
-        stream
+    let batch = || {
+        let records = stream
             .by_ref()
             .take(BATCH_SIZE)
             .collect::<Result<Vec<_>>>()
-            .context("reading RNA fragments")
+            .context("reading RNA fragments")?;
+        Ok((!records.is_empty()).then_some(records))
     };
     let mut builder = Builder::new(k);
-    let mut stats = InputStats::default();
-    let mut consume = |(prepared, input): (Prepared, InputStats)| -> Result<()> {
-        stats.records += input.records;
-        stats.bases += input.bases;
-        stats.merged += input.merged;
-        builder.consume(prepared)
-    };
-    if threads == 1 {
-        let mut overlap = Overlap::default();
-        loop {
-            let records = batch()?;
-            if records.is_empty() {
-                break;
-            }
-            consume(prepare(records, &mut overlap, k))?;
-        }
+    if stats.correction {
+        // Keep merged bases and read boundaries only. This avoids reopening
+        // the input, decompressing it twice or retaining names and qualities.
+        let mut spectrum = Spectrum::new();
+        let mut stored = std::collections::VecDeque::new();
+        pipeline(
+            batch,
+            store,
+            |(batch, counts)| {
+                stats.add(counts);
+                for seq in batch.sequences() {
+                    spectrum.observe(seq);
+                }
+                stored.push_back(batch);
+                Ok(())
+            },
+            threads,
+        )?;
+        pipeline(
+            || Ok(stored.pop_front()),
+            |batch, worker| batch.prepare(worker, &spectrum, k),
+            |(prepared, counts)| {
+                stats.add(counts);
+                builder.consume(prepared)
+            },
+            threads,
+        )?;
     } else {
-        pipeline(&mut batch, consume, k, threads)?;
+        pipeline(
+            batch,
+            |records, overlap| {
+                let mut prepared = Prepared::default();
+                let counts = merge(records, overlap, |seq, last| {
+                    prepared.push(trim_tail(seq), k, last)
+                });
+                (prepared, counts)
+            },
+            |(prepared, counts)| {
+                stats.add(counts);
+                builder.consume(prepared)
+            },
+            threads,
+        )?;
     }
     let (graph, fragments) = builder.finish();
     Ok((graph, fragments, stats))
+}
+
+impl InputStats {
+    fn add(&mut self, input: Self) {
+        self.records += input.records;
+        self.bases += input.bases;
+        self.merged += input.merged;
+        self.corrected_bases += input.corrected_bases;
+        self.corrected_reads += input.corrected_reads;
+    }
+}
+
+#[derive(Default)]
+struct Stored {
+    bases: Vec<u8>,
+    ends: Vec<(usize, bool)>,
+}
+
+fn store(records: Vec<Fragment>, overlap: &mut Overlap) -> (Stored, InputStats) {
+    let mut batch = Stored::default();
+    let counts = merge(records, overlap, |seq, last| {
+        batch.bases.extend_from_slice(seq);
+        batch.ends.push((batch.bases.len(), last));
+    });
+    (batch, counts)
+}
+
+impl Stored {
+    fn sequences(&self) -> impl Iterator<Item = &[u8]> {
+        let mut start = 0;
+        self.ends.iter().map(move |&(end, _)| {
+            let seq = &self.bases[start..end];
+            start = end;
+            seq
+        })
+    }
+
+    fn prepare(
+        mut self,
+        worker: &mut Corrector,
+        spectrum: &Spectrum,
+        k: usize,
+    ) -> (Prepared, InputStats) {
+        let mut prepared = Prepared::default();
+        let mut counts = InputStats::default();
+        let mut start = 0;
+        for (end, last) in self.ends {
+            let seq = &mut self.bases[start..end];
+            let n = worker.apply(seq, spectrum);
+            counts.corrected_bases += n as u64;
+            counts.corrected_reads += u64::from(n > 0);
+            prepared.push(trim_tail(seq), k, last);
+            start = end;
+        }
+        (prepared, counts)
+    }
 }
 
 const BATCH_SIZE: usize = 1024;
@@ -146,12 +261,20 @@ const BATCH_SIZE: usize = 1024;
 /// A reader, optional preparation workers and a single ordered graph writer.
 /// Each queue holds one batch. Dispatch and collect in the same round-robin
 /// order so vertex IDs, tie breaks and output order never depend on timing.
-fn pipeline(
-    batch: &mut impl FnMut() -> Result<Vec<Fragment>>,
-    mut consume: impl FnMut((Prepared, InputStats)) -> Result<()> + Send,
-    k: usize,
+fn pipeline<I: Send, O: Send, State: Default>(
+    mut batch: impl FnMut() -> Result<Option<I>>,
+    prepare: impl Fn(I, &mut State) -> O + Sync,
+    mut consume: impl FnMut(O) -> Result<()> + Send,
     threads: usize,
 ) -> Result<()> {
+    if threads == 1 {
+        let mut state = State::default();
+        while let Some(records) = batch()? {
+            consume(prepare(records, &mut state))?;
+        }
+        return Ok(());
+    }
+    let prepare = &prepare;
     std::thread::scope(|scope| {
         let workers = threads - 2;
         let (mut outputs, results): (Vec<_>, Vec<_>) =
@@ -167,10 +290,9 @@ fn pipeline(
         if workers == 0 {
             // With two threads, prepare on the reader and build on the writer.
             let send = outputs.pop().unwrap();
-            let mut overlap = Overlap::default();
-            loop {
-                let records = batch()?;
-                if records.is_empty() || send.send(prepare(records, &mut overlap, k)).is_err() {
+            let mut state = State::default();
+            while let Some(records) = batch()? {
+                if send.send(prepare(records, &mut state)).is_err() {
                     break;
                 }
             }
@@ -180,17 +302,17 @@ fn pipeline(
                 let (job, tasks) = sync_channel(1);
                 jobs.push(job);
                 std::thread::Builder::new().spawn_scoped(scope, move || {
-                    let mut overlap = Overlap::default();
+                    let mut state = State::default();
                     for records in tasks {
-                        if send.send(prepare(records, &mut overlap, k)).is_err() {
+                        if send.send(prepare(records, &mut state)).is_err() {
                             break;
                         }
                     }
                 })?;
             }
             for send in jobs.iter().cycle() {
-                let records = batch()?;
-                if records.is_empty() || send.send(records).is_err() {
+                let Some(records) = batch()? else { break };
+                if send.send(records).is_err() {
                     break;
                 }
             }
@@ -201,8 +323,11 @@ fn pipeline(
     })
 }
 
-fn prepare(records: Vec<Fragment>, overlap: &mut Overlap, k: usize) -> (Prepared, InputStats) {
-    let mut prepared = Prepared::default();
+fn merge(
+    records: Vec<Fragment>,
+    overlap: &mut Overlap,
+    mut observe: impl FnMut(&[u8], bool),
+) -> InputStats {
     let mut stats = InputStats::default();
     for Fragment {
         mut left,
@@ -220,12 +345,12 @@ fn prepare(records: Vec<Fragment>, overlap: &mut Overlap, k: usize) -> (Prepared
                 right = None;
             }
         }
-        prepared.push(trim_tail(&left.seq), k, right.is_none());
+        observe(&left.seq, right.is_none());
         if let Some(b) = right {
-            prepared.push(trim_tail(&b.seq), k, true);
+            observe(&b.seq, true);
         }
     }
-    (prepared, stats)
+    stats
 }
 
 #[cfg(test)]
@@ -247,17 +372,17 @@ mod tests {
 
     #[test]
     fn pipeline_preserves_order_including_partial_rounds() {
-        for threads in [2, 3, 4, 7] {
+        for threads in [1, 2, 3, 4, 7] {
             for count in [0, 1, 4, 5, 13] {
                 let mut input = (1..=count).map(reads);
                 let mut seen = Vec::new();
                 pipeline(
-                    &mut || Ok(input.next().unwrap_or_default()),
+                    || Ok(input.next()),
+                    store,
                     |(_, stats)| {
                         seen.push(stats.records);
                         Ok(())
                     },
-                    25,
                     threads,
                 )
                 .unwrap();
@@ -268,24 +393,24 @@ mod tests {
 
     #[test]
     fn pipeline_propagates_read_and_graph_errors_with_batches_in_flight() {
-        for threads in [2, 3, 5] {
+        for threads in [1, 2, 3, 5] {
             let mut left = 20;
             let error = pipeline(
-                &mut || {
+                || {
                     ensure!(left > 0, "malformed record");
                     left -= 1;
-                    Ok(reads(3))
+                    Ok(Some(reads(3)))
                 },
+                store,
                 |_| Ok(()),
-                25,
                 threads,
             )
             .unwrap_err();
             assert_eq!(error.to_string(), "malformed record");
             let error = pipeline(
-                &mut || Ok(reads(3)),
+                || Ok(Some(reads(3))),
+                store,
                 |_| anyhow::bail!("graph error"),
-                25,
                 threads,
             )
             .unwrap_err();

@@ -212,6 +212,7 @@ fn v3_rejects_mismatched_inputs_and_unsupported_options_before_publication() {
         (vec!["-2", "short.fa"], "different record counts at pair 2"),
         (vec!["--k", "24"], "v3 k must be"),
         (vec!["--v3-threads", "0"], "thread count must be positive"),
+        (vec!["--v3-correction", "bad"], "expected auto, on or off"),
         (vec!["--min-len", "0"], "length must be positive"),
         (vec!["--v2-balanced"], "--v2-balanced is not supported"),
         (vec!["-m", "4"], "--min-count is not supported"),
@@ -284,4 +285,127 @@ fn v3_batch_boundaries_leave_paths_and_evidence_unchanged() {
     );
     let files = ["out.fa", "paths.gfa", "details.tsv"].map(|p| fs::read(dir.join(p)).unwrap());
     assert_eq!(files, expected.unwrap());
+}
+
+#[test]
+fn v3_correction_is_configurable_and_preserves_explicit_k() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let seq = &FRAGMENT[..75];
+    let mut variant = seq.to_owned();
+    variant.replace_range(35..36, if &seq[35..36] == "A" { "G" } else { "A" });
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">a\n{seq}\n>b\n{seq}\n>c\n{variant}\n"),
+    )
+    .unwrap();
+    for (mode, requested, k, edits) in [
+        ("off", "0", 19, 0),
+        ("auto", "0", 19, 0),
+        ("on", "0", 25, 1),
+        ("on", "21", 21, 1),
+    ] {
+        let output = assemble(dir, &["--v3-correction", mode, "-k", requested, "-l", "55"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        for value in [
+            format!("k\t{k}"),
+            format!("corrected_bases\t{edits}"),
+            format!("corrected_reads\t{edits}"),
+        ] {
+            assert!(report.lines().any(|s| s == value), "{report}");
+        }
+        if edits == 1 {
+            let fasta = fs::read_to_string(dir.join("out.fa")).unwrap();
+            assert!(
+                fasta.contains(seq) || fasta.contains(&reverse(seq)),
+                "{fasta}"
+            );
+        }
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "assemble",
+            "--engine",
+            "v2",
+            "-1",
+            "reads.fa",
+            "-o",
+            "out.fa",
+            "--v3-correction",
+            "on",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("--v3-correction requires --engine v3")
+    );
+}
+
+#[test]
+fn v3_automatic_correction_is_deterministic_across_batches() {
+    use std::fmt::Write;
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut input = String::new();
+    for n in 0..2000_u64 {
+        let mut state = n;
+        let seq: String = (0..75)
+            .map(|_| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"ACGT"[(state >> 62) as usize] as char
+            })
+            .collect();
+        let mut error = seq.clone();
+        error.replace_range(37..38, if &seq[37..38] == "A" { "C" } else { "A" });
+        writeln!(
+            input,
+            ">a{n}\n{seq}\n>b{n}\n{}\n>c{n}\n{error}",
+            reverse(&seq)
+        )
+        .unwrap();
+    }
+    fs::write(dir.join("reads.fa"), input).unwrap();
+    let mut expected = None;
+    for threads in ["1", "2", "4"] {
+        let result = assemble(
+            dir,
+            &[
+                "--v3-threads",
+                threads,
+                "-l",
+                "55",
+                "--gfa",
+                "graph.gfa",
+                "--component-confidence",
+                "depth.tsv",
+            ],
+        );
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        for stat in [
+            "correction\ttrue",
+            "corrected_bases\t2000",
+            "corrected_reads\t2000",
+            "input_records\t6000",
+        ] {
+            assert!(report.lines().any(|s| s == stat), "{report}");
+        }
+        let files = ["out.fa", "graph.gfa", "depth.tsv"].map(|p| fs::read(dir.join(p)).unwrap());
+        if let Some(previous) = expected {
+            assert!(files == previous);
+        }
+        expected = Some(files);
+    }
 }

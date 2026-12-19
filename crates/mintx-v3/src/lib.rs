@@ -20,6 +20,29 @@ use graph::STEP;
 use input::InputStats;
 use simplify::Pruned;
 
+/// Substitution correction before sparse graph construction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Correction {
+    /// Estimate noise from bases surrounded by the same flanking sequence.
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl std::str::FromStr for Correction {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(Self::Auto),
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            _ => Err("expected auto, on or off"),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Config {
     pub left: PathBuf,
@@ -89,6 +112,11 @@ impl Stats {
         writeln!(out, "input_records\t{}", self.input.records)?;
         writeln!(out, "input_bases\t{}", self.input.bases)?;
         writeln!(out, "merged_pairs\t{}", self.input.merged)?;
+        writeln!(out, "sample_centers\t{}", self.input.sample.centers)?;
+        writeln!(out, "sample_discordant\t{}", self.input.sample.discordant)?;
+        writeln!(out, "correction\t{}", self.input.correction)?;
+        writeln!(out, "corrected_reads\t{}", self.input.corrected_reads)?;
+        writeln!(out, "corrected_bases\t{}", self.input.corrected_bases)?;
         writeln!(out, "graph_nodes\t{}", self.vertices)?;
         writeln!(out, "observed_edges\t{}", self.edges)?;
         writeln!(out, "removed_low_fraction\t{}", self.pruned.low_fraction)?;
@@ -124,12 +152,26 @@ pub const DEFAULT_THREADS: usize = 4;
 /// Limit the reader, preparation workers and graph writer together. Use one
 /// thread to perform every step on the calling thread without queues.
 pub fn run_with_threads(config: Config, threads: usize) -> Result<Stats> {
+    run_with_correction(config, threads, Correction::Auto)
+}
+
+/// Set both the thread budget and read correction policy.
+pub fn run_with_correction(
+    config: Config,
+    threads: usize,
+    correction: Correction,
+) -> Result<Stats> {
     config.validate()?;
     ensure!(threads > 0, "v3 thread count must be positive");
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, input) =
-        input::load(&config.left, config.right.as_deref(), config.k, threads)?;
+    let (mut graph, mut fragments, input) = input::load(
+        &config.left,
+        config.right.as_deref(),
+        config.k,
+        threads,
+        correction,
+    )?;
     let k = graph.k;
     let vertices = graph.vertices();
     let edges = graph.edges();
