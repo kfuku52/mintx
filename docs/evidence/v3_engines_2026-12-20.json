@@ -1,0 +1,1037 @@
+{
+  "scope": "Costs of different algorithms on identical input. Reproducibility checked within engine. The engines intentionally produce different sequences and graphs.",
+  "sota_established": false,
+  "hardware": "Apple M2 Max, 12 logical CPUs, 64 GiB, macOS 27.0.1 arm64",
+  "toolchain": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "build": "cargo build --offline --locked --release --bin mintx from git archive",
+  "measurement": "Each row is a new process in a fresh directory. Lowercase letters indicate warmups. Elapsed time through wait4, before digest checks and cleanup. CPU is user plus system time. RSS is ru_maxrss divided by 1048576. Significant concurrent host load.",
+  "columns": [
+    "arm",
+    "wall_seconds",
+    "cpu_seconds",
+    "peak_rss_mib",
+    "host_load_1m_start",
+    "host_load_1m_end"
+  ],
+  "panels": {
+    "simulation": {
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "arms": {
+        "A": {
+          "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 4 --work-dir scratch -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "3070aba5738ebb8c4045e5ac7bb439d24b88969d1a581a64f98fbf267aeb700d",
+            "graph.gfa": "6ee828ad6e0a6f7261b972a65f694dd2176081b2ba03b3c36ea8463b1735d27f",
+            "confidence.tsv": "9d35c9f896ef65df3a72fcc258a9e71ab3e95cca877c31302b71e90cd77badd4"
+          },
+          "bytes": {
+            "transcripts.fa": 15996623,
+            "graph.gfa": 4445898,
+            "confidence.tsv": 978439
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 12851,
+            "output_bases": 13629358,
+            "k": 27
+          },
+          "quality": {
+            "bi90": 3374,
+            "bi95": 2627,
+            "cdna_sha256": "f945f888484efe7bfaf4a1075f27fa91c7954131072b7a214a4c20c341b3e2d0"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              25.894343,
+              26.638596,
+              28.773547
+            ],
+            "cpu_seconds": [
+              52.235657,
+              53.238719,
+              55.271343
+            ],
+            "peak_rss_mib": [
+              371.578125,
+              400.117188,
+              448.046875
+            ],
+            "host_load_1m_start": [
+              105.833496,
+              109.124511,
+              124.608398
+            ],
+            "host_load_1m_end": [
+              98.202637,
+              109.676513,
+              127.099121
+            ]
+          }
+        },
+        "B": {
+          "command": "mintx assemble --engine v3 --v3-threads 4 -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "317d33f59d0044e11aaedc37455dd2ecefbcb03dc161c55059ecd3858c80c121",
+            "graph.gfa": "f924b6327a276c00b77712b6a7be619c66c0670a995a6a07d8119a412d6d62bf",
+            "confidence.tsv": "0e21736d6b600dae584b888d07f33917de8539024a7ff2865eda07a73e3e04df"
+          },
+          "bytes": {
+            "transcripts.fa": 6994117,
+            "graph.gfa": 5763100,
+            "confidence.tsv": 118440
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 4709,
+            "output_bases": 6828953,
+            "k": 25
+          },
+          "quality": {
+            "bi90": 3430,
+            "bi95": 2703,
+            "cdna_sha256": "3136df5687af27f0fe16214da23d5e1f264135abae477022df2b2b209a5457d1"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              3.505941,
+              3.66769,
+              3.766796
+            ],
+            "cpu_seconds": [
+              6.448047,
+              6.608773,
+              6.769211
+            ],
+            "peak_rss_mib": [
+              322.296875,
+              324.40625,
+              327.5
+            ],
+            "host_load_1m_start": [
+              98.202637,
+              119.941162,
+              127.099121
+            ],
+            "host_load_1m_end": [
+              98.202637,
+              118.143799,
+              127.099121
+            ]
+          }
+        }
+      },
+      "measurements": [
+        [
+          "a",
+          30.763725,
+          53.387965,
+          455.046875,
+          92.928711,
+          105.296875
+        ],
+        [
+          "b",
+          3.937141,
+          6.638506,
+          326.9375,
+          105.296875,
+          105.833496
+        ],
+        [
+          "A",
+          28.773547,
+          52.235657,
+          448.046875,
+          105.833496,
+          127.099121
+        ],
+        [
+          "B",
+          3.733658,
+          6.769211,
+          324.671875,
+          127.099121,
+          127.099121
+        ],
+        [
+          "B",
+          3.766796,
+          6.754066,
+          322.296875,
+          127.099121,
+          124.608398
+        ],
+        [
+          "A",
+          25.894343,
+          53.864679,
+          393.921875,
+          124.608398,
+          112.783203
+        ],
+        [
+          "B",
+          3.505941,
+          6.448047,
+          324.140625,
+          112.783203,
+          111.679199
+        ],
+        [
+          "A",
+          26.190346,
+          55.271343,
+          406.3125,
+          111.679199,
+          106.569824
+        ],
+        [
+          "A",
+          27.086846,
+          52.612759,
+          371.578125,
+          106.569824,
+          98.202637
+        ],
+        [
+          "B",
+          3.601723,
+          6.463479,
+          327.5,
+          98.202637,
+          98.202637
+        ]
+      ],
+      "selection": {
+        "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "templates_sha256": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+        "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261217",
+        "selection": "Group 500 to 4000 base ACGT-only cDNAs by gene. Keep genes with at least two such transcripts. Sort genes by SHA-256 of their identifier. Take the first 2000 genes and emit all eligible transcripts per gene in transcript ID order, ID only in header, one sequence line."
+      },
+      "pairs": 500000
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "arms": {
+        "A": {
+          "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 4 --work-dir scratch -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "f5938b6649c39743b93afc40d94826e6e5e3673fa2f0626fe2303ecb11965bce",
+            "graph.gfa": "c696950bfbf61c837c4bf1e40a474423ed181db8537f21080421c0a194376b99",
+            "confidence.tsv": "16b9be351bbd99df7710dfe21d06e9f3117a39083705ab7fcdfc6bdb361d58c5"
+          },
+          "bytes": {
+            "transcripts.fa": 36095465,
+            "graph.gfa": 18291493,
+            "confidence.tsv": 3714750
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 46902,
+            "output_bases": 27791219,
+            "k": 27
+          },
+          "quality": {
+            "bi90": 852,
+            "bi95": 272,
+            "split": 315,
+            "cdna_sha256": "5650ea45a65310daf08cad795608f2897f803f29a2b79ea9116c2837b081007c"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              75.565058,
+              79.321984,
+              88.17879
+            ],
+            "cpu_seconds": [
+              118.040344,
+              118.777,
+              118.981954
+            ],
+            "peak_rss_mib": [
+              984.59375,
+              1040.539062,
+              1135.828125
+            ],
+            "host_load_1m_start": [
+              116.905273,
+              239.868896,
+              345.987305
+            ],
+            "host_load_1m_end": [
+              189.880859,
+              306.791992,
+              500.690918
+            ]
+          }
+        },
+        "B": {
+          "command": "mintx assemble --engine v3 --v3-threads 4 -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "a2bdbe12483c4ced3f42942910e68e4a08e30bfcd5456daf0fdce47ebc7e0265",
+            "graph.gfa": "c5aa2ad3e0ab9d63408791fccccff78677def2cf742aa3c278ad09debcd938d8",
+            "confidence.tsv": "55a5f445c65f677643377853384bd5e5e6786a2147f2a365d697cfe359243466"
+          },
+          "bytes": {
+            "transcripts.fa": 17724418,
+            "graph.gfa": 27755586,
+            "confidence.tsv": 657857
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 26423,
+            "output_bases": 17055613,
+            "k": 31
+          },
+          "quality": {
+            "bi90": 1204,
+            "bi95": 366,
+            "split": 36,
+            "cdna_sha256": "06c1ad007c015ff71e5dd9c28e9506afdd084fb82d01e41709311562b609b9d5"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              3.125317,
+              4.242054,
+              4.904459
+            ],
+            "cpu_seconds": [
+              5.587888,
+              5.80811,
+              6.165891
+            ],
+            "peak_rss_mib": [
+              352.984375,
+              355.085938,
+              355.828125
+            ],
+            "host_load_1m_start": [
+              189.880859,
+              231.065674,
+              500.690918
+            ],
+            "host_load_1m_end": [
+              194.534668,
+              239.868896,
+              510.324707
+            ]
+          }
+        }
+      },
+      "measurements": [
+        [
+          "a",
+          60.0548,
+          113.665866,
+          1073.609375,
+          98.202637,
+          110.629883
+        ],
+        [
+          "b",
+          3.011817,
+          5.765463,
+          350.46875,
+          110.629883,
+          116.905273
+        ],
+        [
+          "A",
+          76.382923,
+          118.040344,
+          1002.5,
+          116.905273,
+          189.880859
+        ],
+        [
+          "B",
+          4.272601,
+          5.587888,
+          355.828125,
+          189.880859,
+          194.534668
+        ],
+        [
+          "B",
+          4.211507,
+          5.904558,
+          352.984375,
+          194.534668,
+          200.41748
+        ],
+        [
+          "A",
+          88.17879,
+          118.780494,
+          984.59375,
+          200.41748,
+          267.59668
+        ],
+        [
+          "B",
+          4.904459,
+          6.165891,
+          355.28125,
+          267.59668,
+          279.320312
+        ],
+        [
+          "A",
+          75.565058,
+          118.773505,
+          1078.578125,
+          279.320312,
+          345.987305
+        ],
+        [
+          "A",
+          82.261044,
+          118.981954,
+          1135.828125,
+          345.987305,
+          500.690918
+        ],
+        [
+          "B",
+          3.125317,
+          5.711661,
+          354.890625,
+          500.690918,
+          510.324707
+        ]
+      ],
+      "selection": {
+        "source": "NCBI SRA",
+        "inclusive_spot_ranges": [
+          [
+            1117111,
+            1242110
+          ],
+          [
+            3476331,
+            3601330
+          ],
+          [
+            5835551,
+            5960550
+          ],
+          [
+            8194771,
+            8319770
+          ]
+        ]
+      },
+      "accession": "SRR10137291",
+      "pairs": 500000
+    },
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "arms": {
+        "A": {
+          "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 4 --work-dir scratch -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "db6501d7351cb99a7ac736cac154371371d0bd4c1df6d0dde48f86f387bd243c",
+            "graph.gfa": "9db119fe70c3cb635218920727f5e29afc725311351a687fda777d772663890c",
+            "confidence.tsv": "ff465ef350dc41f32cc207b1dcfe46839b9065a14b48822de74f2d92792b3ee0"
+          },
+          "bytes": {
+            "transcripts.fa": 44424685,
+            "graph.gfa": 27867496,
+            "confidence.tsv": 5627287
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 66128,
+            "output_bases": 32695084,
+            "k": 27
+          },
+          "quality": {
+            "bi90": 484,
+            "bi95": 164,
+            "split": 50,
+            "cdna_sha256": "c8cc01af1dac8c663c7b37f9135041dd65fdb7279ca71d4e26374f0394056980"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              98.704767,
+              104.593858,
+              107.895728
+            ],
+            "cpu_seconds": [
+              151.950288,
+              152.811267,
+              154.78599
+            ],
+            "peak_rss_mib": [
+              1120.203125,
+              1290.375,
+              1333.546875
+            ],
+            "host_load_1m_start": [
+              462.17627,
+              489.355713,
+              541.308105
+            ],
+            "host_load_1m_end": [
+              423.161133,
+              465.934571,
+              515.026855
+            ]
+          }
+        },
+        "B": {
+          "command": "mintx assemble --engine v3 --v3-threads 4 -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "0e03d51d888b03e043dd4e0dee8afea0fa4c2a9a6a688fda28ff2b793a3c0eec",
+            "graph.gfa": "d7de2ed38e622dc7fdd4a66ea31313c26bad76a1bd604ab8c7bcb1c654315520",
+            "confidence.tsv": "c9ced047c06e689b0d1743030c2b8bfb16e5d221d0323a850909bd2d08126631"
+          },
+          "bytes": {
+            "transcripts.fa": 15356938,
+            "graph.gfa": 31538296,
+            "confidence.tsv": 673182
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 27039,
+            "output_bases": 14707373,
+            "k": 25
+          },
+          "quality": {
+            "bi90": 698,
+            "bi95": 237,
+            "split": 4,
+            "cdna_sha256": "6d6e0b12836f49b4965a1ca5ed4d113876022fd2275305539dd053ccb4c73aef"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              4.579305,
+              5.090266,
+              6.297576
+            ],
+            "cpu_seconds": [
+              7.310887,
+              8.413991,
+              8.538854
+            ],
+            "peak_rss_mib": [
+              391.34375,
+              392.734375,
+              397.671875
+            ],
+            "host_load_1m_start": [
+              423.161133,
+              489.996338,
+              515.026855
+            ],
+            "host_load_1m_end": [
+              423.308105,
+              489.355713,
+              510.299805
+            ]
+          }
+        }
+      },
+      "measurements": [
+        [
+          "a",
+          113.391768,
+          151.015748,
+          1307.0625,
+          510.324707,
+          537.447266
+        ],
+        [
+          "b",
+          6.071805,
+          8.499318,
+          396.296875,
+          537.447266,
+          541.308105
+        ],
+        [
+          "A",
+          107.776815,
+          153.207017,
+          1333.546875,
+          541.308105,
+          515.026855
+        ],
+        [
+          "B",
+          4.888356,
+          8.438458,
+          391.6875,
+          515.026855,
+          510.299805
+        ],
+        [
+          "B",
+          4.579305,
+          8.389523,
+          397.671875,
+          510.299805,
+          505.550781
+        ],
+        [
+          "A",
+          98.704767,
+          154.78599,
+          1255.03125,
+          505.550781,
+          469.692871
+        ],
+        [
+          "B",
+          5.292176,
+          7.310887,
+          391.34375,
+          469.692871,
+          473.160645
+        ],
+        [
+          "A",
+          101.410901,
+          152.415518,
+          1120.203125,
+          473.160645,
+          462.17627
+        ],
+        [
+          "A",
+          107.895728,
+          151.950288,
+          1325.71875,
+          462.17627,
+          423.161133
+        ],
+        [
+          "B",
+          6.297576,
+          8.538854,
+          393.78125,
+          423.161133,
+          423.308105
+        ]
+      ],
+      "selection": {
+        "source": "SRA Lite; bases are original, quality scores are simplified to Q30",
+        "selection": "seqkit sample -n 1000000 -s 20260720 independently on synchronized mates",
+        "initial_pairs": 3001748
+      },
+      "accession": "DRR016127",
+      "pairs": 1000000
+    },
+    "plant75": {
+      "input_sha256": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "arms": {
+        "A": {
+          "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 4 --work-dir scratch -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "29239262ebe94a9634646276b3768fed58be90c77f722b4aa5b8a288dfa516d9",
+            "graph.gfa": "328d3e3a9717d4468402fe1c6d87d7cdd9c25e9269d5157110cb9d7b2543ac62",
+            "confidence.tsv": "923aa2d37769407b77cb9e300cc4c08a7ba0350f395936be40136190a0fc2dba"
+          },
+          "bytes": {
+            "transcripts.fa": 15404584,
+            "graph.gfa": 14723645,
+            "confidence.tsv": 2653812
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 25420,
+            "output_bases": 10906319,
+            "k": 27
+          },
+          "quality": {
+            "bi90": 269,
+            "bi95": 72,
+            "split": 42,
+            "cdna_sha256": "931a692c4ecd69ab1c3509e73f787902058af3311beee5ce831481e2e8a784b4"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              178.570264,
+              200.082529,
+              232.836618
+            ],
+            "cpu_seconds": [
+              203.188266,
+              210.030079,
+              214.067982
+            ],
+            "peak_rss_mib": [
+              876.78125,
+              888.359375,
+              1036.40625
+            ],
+            "host_load_1m_start": [
+              185.250488,
+              191.431397,
+              218.924805
+            ],
+            "host_load_1m_end": [
+              182.313965,
+              189.735595,
+              199.734375
+            ]
+          }
+        },
+        "B": {
+          "command": "mintx assemble --engine v3 --v3-threads 4 -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "bb4cc96348a8f137b0d69406560bcc03ad0c97d35fecb2b0cf10deb880cc921e",
+            "graph.gfa": "11029da50e9cf7f1e7f103352ba4eac87755f8f83b7b1c363e6335c89916bf33",
+            "confidence.tsv": "968601dfdc80382980ea8198609ff1053d5225d4f26e53bbcf4a10acb03a77de"
+          },
+          "bytes": {
+            "transcripts.fa": 9507554,
+            "graph.gfa": 48776560,
+            "confidence.tsv": 531853
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 21391,
+            "output_bases": 9030164,
+            "k": 25
+          },
+          "quality": {
+            "bi90": 438,
+            "bi95": 131,
+            "split": 6,
+            "cdna_sha256": "95f0e0089a6b9762eb3c9448980a09294b78b7b1d4ad1108f162c5e96d86fd44"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              14.003227,
+              16.746073,
+              24.149742
+            ],
+            "cpu_seconds": [
+              15.13179,
+              16.416092,
+              17.126621
+            ],
+            "peak_rss_mib": [
+              722.125,
+              726.992188,
+              741.171875
+            ],
+            "host_load_1m_start": [
+              182.313965,
+              188.187988,
+              199.734375
+            ],
+            "host_load_1m_end": [
+              183.740234,
+              190.638916,
+              197.10498
+            ]
+          }
+        }
+      },
+      "measurements": [
+        [
+          "a",
+          188.74392,
+          214.414156,
+          1017.8125,
+          423.308105,
+          240.22168
+        ],
+        [
+          "b",
+          19.812946,
+          17.131338,
+          724.984375,
+          240.22168,
+          218.924805
+        ],
+        [
+          "A",
+          232.836618,
+          214.067982,
+          1036.40625,
+          218.924805,
+          182.313965
+        ],
+        [
+          "B",
+          18.674756,
+          15.13179,
+          724.84375,
+          182.313965,
+          183.740234
+        ],
+        [
+          "B",
+          24.149742,
+          17.126621,
+          722.125,
+          183.740234,
+          185.250488
+        ],
+        [
+          "A",
+          220.170969,
+          203.188266,
+          876.78125,
+          185.250488,
+          199.734375
+        ],
+        [
+          "B",
+          14.81739,
+          15.91721,
+          741.171875,
+          199.734375,
+          196.027344
+        ],
+        [
+          "A",
+          179.994088,
+          211.954263,
+          883.1875,
+          196.027344,
+          186.835449
+        ],
+        [
+          "A",
+          178.570264,
+          208.105896,
+          893.53125,
+          186.835449,
+          192.635742
+        ],
+        [
+          "B",
+          14.003227,
+          16.914974,
+          729.140625,
+          192.635742,
+          197.10498
+        ]
+      ],
+      "selection": {
+        "source": "ENA FASTQ",
+        "selection": "all pairs"
+      },
+      "accession": "SRR5285888",
+      "pairs": 992011
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "arms": {
+        "A": {
+          "command": "mintx assemble --engine v2 --v2-balanced --v2-threads 4 --work-dir scratch -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "3c3743980cd35e4ddd4286aea3a7f446aaf04127c3710998651242277063f3c8",
+            "graph.gfa": "60d3b17bf6cf12e27c39f26f24bfbf70f00b6f79daac1c6661b9e53b5e579ece",
+            "confidence.tsv": "9274be9cf53a4574842b5e87987237635fc4e359daecb34014d670e7ec82be44"
+          },
+          "bytes": {
+            "transcripts.fa": 113308396,
+            "graph.gfa": 75558851,
+            "confidence.tsv": 13110770
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 148272,
+            "output_bases": 86647057,
+            "k": 27
+          },
+          "quality": {
+            "bi90": 1513,
+            "bi95": 520,
+            "split": 87,
+            "cdna_sha256": "28891d6e1fba47107d0b6c34356183293b5e93de238e3e62c27949636edbcb8e"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              441.640103,
+              485.367074,
+              608.068277
+            ],
+            "cpu_seconds": [
+              544.324843,
+              549.71097,
+              568.554474
+            ],
+            "peak_rss_mib": [
+              1994.8125,
+              2136.375,
+              2200.109375
+            ],
+            "host_load_1m_start": [
+              181.975586,
+              207.718506,
+              216.563477
+            ],
+            "host_load_1m_end": [
+              206.82959,
+              213.746582,
+              240.780273
+            ]
+          }
+        },
+        "B": {
+          "command": "mintx assemble --engine v3 --v3-threads 4 -1 R1 -2 R2 -o transcripts.fa --gfa graph.gfa --component-confidence confidence.tsv --report report.tsv",
+          "hashes": {
+            "transcripts.fa": "3ff211360cc094af0702137f849af8189db6567dc8b079a751941333e00750b8",
+            "graph.gfa": "c2225fb9833a9aa119665d6678eff01d68dfbac9cad9c0d3687cf9c813c3dfb5",
+            "confidence.tsv": "24008c0f2e20c20b652573ea1d567f53f875a05749baf35747e539b0cde867c2"
+          },
+          "bytes": {
+            "transcripts.fa": 28965700,
+            "graph.gfa": 60103867,
+            "confidence.tsv": 1002610
+          },
+          "report": {
+            "threads": 4,
+            "output_records": 39533,
+            "output_bases": 27926570,
+            "k": 25
+          },
+          "quality": {
+            "bi90": 1992,
+            "bi95": 703,
+            "split": 11,
+            "cdna_sha256": "e0497743d2281a12e7abc72c4523b9f8578705aeaeec23cadf125d82c5527310"
+          },
+          "min_median_max": {
+            "wall_seconds": [
+              26.328226,
+              28.248841,
+              36.771134
+            ],
+            "cpu_seconds": [
+              28.02322,
+              28.246467,
+              29.648288
+            ],
+            "peak_rss_mib": [
+              560.578125,
+              561.570312,
+              563.953125
+            ],
+            "host_load_1m_start": [
+              213.709961,
+              216.042724,
+              240.780273
+            ],
+            "host_load_1m_end": [
+              208.607422,
+              217.432862,
+              241.45752
+            ]
+          }
+        }
+      },
+      "measurements": [
+        [
+          "a",
+          386.622678,
+          550.447055,
+          2260.21875,
+          197.10498,
+          187.475098
+        ],
+        [
+          "b",
+          19.584822,
+          29.878629,
+          562.296875,
+          187.475098,
+          181.975586
+        ],
+        [
+          "A",
+          447.742475,
+          549.408554,
+          2200.109375,
+          181.975586,
+          213.709961
+        ],
+        [
+          "B",
+          28.551248,
+          28.02322,
+          560.578125,
+          213.709961,
+          218.302246
+        ],
+        [
+          "B",
+          26.328226,
+          29.648288,
+          561.609375,
+          218.302246,
+          208.607422
+        ],
+        [
+          "A",
+          522.991672,
+          568.554474,
+          2096.515625,
+          208.607422,
+          213.783203
+        ],
+        [
+          "B",
+          27.946433,
+          28.257667,
+          563.953125,
+          213.783203,
+          216.563477
+        ],
+        [
+          "A",
+          441.640103,
+          550.013386,
+          2176.234375,
+          216.563477,
+          206.82959
+        ],
+        [
+          "A",
+          608.068277,
+          544.324843,
+          1994.8125,
+          206.82959,
+          240.780273
+        ],
+        [
+          "B",
+          36.771134,
+          28.235267,
+          561.53125,
+          240.780273,
+          241.45752
+        ]
+      ],
+      "selection": {
+        "source": "DDBJ FASTQ",
+        "selection": "first 3,000,000 matched pairs"
+      },
+      "accession": "DRR016127",
+      "pairs": 3000000
+    }
+  },
+  "binary_sha256": "346a64acccacca3c87eeb5e4b8cee34dd18b8dd78227e35f63b4e038e1e6e455",
+  "revision": "5015e6aaad43cd5b6b44f75d4d1a953327a3f26a"
+}
