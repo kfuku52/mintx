@@ -3,6 +3,7 @@
 //! single traversal of a two-segment loop with support on both flanks.
 mod bridges;
 mod phase;
+mod splice;
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -105,6 +106,7 @@ pub(crate) struct Transcript {
 pub(crate) struct Assembly {
     pub transcripts: Vec<Transcript>,
     pub phased_paths: usize,
+    pub splice_paths: usize,
     pub links: usize,
     pub bridges: Bridges,
 }
@@ -450,6 +452,11 @@ impl Extender<'_> {
         })
     }
 
+    fn shallow_seed(&self, id: Handle) -> bool {
+        let span = self.graph.span(id);
+        span < 60 && 2 * self.graph.segment(id).mass < 3 * span as u64
+    }
+
     fn assemble(mut self, min_len: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
@@ -463,7 +470,7 @@ impl Extender<'_> {
             }
             // A short singleton is a poor seed. It may still be incorporated
             // when a longer segment and fragment evidence lead through it.
-            if g.span(id) < 60 && 2 * g.segment(id).mass < 3 * g.span(id) as u64 {
+            if self.shallow_seed(id) {
                 continue;
             }
             let seed_pos = self.walk(&[id]);
@@ -482,8 +489,16 @@ impl Extender<'_> {
         }
         let initial = transcripts.len();
         self.add_phased_paths(&mut transcripts, min_len);
+        let phased = transcripts.len();
+        for tx in &transcripts[initial..] {
+            for id in &tx.path {
+                emitted[id.index()] = true;
+            }
+        }
+        self.add_splice_paths(&mut transcripts, min_len, &mut emitted);
         Assembly {
-            phased_paths: transcripts.len() - initial,
+            phased_paths: phased - initial,
+            splice_paths: transcripts.len() - phased,
             transcripts,
             links: self.support.links.len(),
             bridges: self.bridges,

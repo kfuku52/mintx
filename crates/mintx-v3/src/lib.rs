@@ -96,6 +96,7 @@ pub struct Stats {
     bridges: usize,
     overlap_bridges: usize,
     phased_paths: usize,
+    splice_paths: usize,
     tandem_paths: usize,
     trimmed_ends: usize,
     trimmed_bases: usize,
@@ -158,6 +159,7 @@ impl Stats {
         writeln!(out, "trimmed_ends\t{}", self.trimmed_ends)?;
         writeln!(out, "trimmed_bases\t{}", self.trimmed_bases)?;
         writeln!(out, "phased_paths\t{}", self.phased_paths)?;
+        writeln!(out, "splice_paths\t{}", self.splice_paths)?;
         writeln!(out, "tandem_paths\t{}", self.tandem_paths)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
@@ -236,6 +238,7 @@ pub fn run_with_correction(
         bridges: assembly.bridges.len() - assembly.bridges.overlap_only,
         overlap_bridges: assembly.bridges.overlap_only,
         phased_paths: assembly.phased_paths,
+        splice_paths: assembly.splice_paths,
         tandem_paths: assembly
             .transcripts
             .iter()

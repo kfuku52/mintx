@@ -387,6 +387,48 @@ fn a_low_depth_exon_skipping_path_rejoins_the_abundant_transcript() {
 }
 
 #[test]
+fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
+    for reverse in [false, true] {
+        for canonical in [false, true] {
+            let mut full = bases(4839, 504);
+            full[202..204].copy_from_slice(if canonical { b"GT" } else { b"GG" });
+            full[283..285].copy_from_slice(b"AG");
+            let skipped = [&full[..202], &full[285..]].concat();
+            let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+            for second_mate in [false, true] {
+                let mut builder = Builder::new(25);
+                // Reads covering the retained interval stop inside it. They
+                // support both boundaries but cannot link the outer exons.
+                add(&mut builder, 5, &[&orient(&full[..275])]);
+                add(&mut builder, 5, &[&orient(&full[212..])]);
+                add(&mut builder, 1, &[&orient(&skipped)]);
+                let left = orient(&skipped[70..212]);
+                let right = orient(&skipped[265..]);
+                if !second_mate {
+                    add(&mut builder, 1, &[&left]);
+                } else if reverse {
+                    add(&mut builder, 1, &[&right, &left]);
+                } else {
+                    add(&mut builder, 1, &[&left, &right]);
+                }
+                let (assembly, _) = assemble(builder);
+                let rescued = canonical && second_mate;
+                assert_eq!(assembly.splice_paths, usize::from(rescued));
+                let want = if rescued {
+                    expected(&[&full, &skipped])
+                } else {
+                    expected(&[&full])
+                };
+                assert!(
+                    sequences(&assembly) == want,
+                    "{reverse} {canonical} {second_mate}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn one_fragment_cannot_phase_a_four_way_junction() {
     use mintx_store::{closed_syncmer_seeds, ClosedSyncmerConfig};
 

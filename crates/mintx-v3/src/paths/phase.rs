@@ -74,7 +74,7 @@ impl Extender<'_> {
 
     /// Extending a new combination can change the pairing at a nearby
     /// bubble. Require a witness across each nearby merge and fork.
-    fn witnessed(&self) -> bool {
+    pub(super) fn witnessed(&self) -> bool {
         let g = self.graph;
         for (i, &a) in self.path.iter().enumerate() {
             if g.outgoing(g.end(a).rev()).len() < 2 {
