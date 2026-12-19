@@ -12,6 +12,7 @@ pub(crate) struct Segment {
     pub sequence: Vec<u8>,
     pub mass: u64,
     pub supported_overlap: bool,
+    pub repeated_starts_only: bool,
     ends: [Handle; 2],
     support: [u32; 2],
     // Consecutive bases at the start of each orientation observed once.
@@ -29,6 +30,9 @@ struct Coverage {
     repeated: usize,
     single_run: usize,
     longest_single: usize,
+    // A singleton, distinct offsets or a saturated offset prevents
+    // treating the entire segment as repeated copies of one observation.
+    has_other_evidence: bool,
 }
 
 impl Coverage {
@@ -36,6 +40,7 @@ impl Coverage {
         let gap = graph.gap(edge);
         let count = graph.count(edge);
         self.mass += u64::from(count) * gap as u64;
+        self.has_other_evidence |= !graph.repeated_start(edge);
         // A terminal substitution may affect several consecutive syncmers.
         // Repeated observations, even with identical offsets, protect bases
         // from clipping. The varied-start test below has a different purpose.
@@ -120,6 +125,7 @@ impl Compact {
                         [coverage.prefix, coverage.suffix].map(|n| n.min(k + 3 * STEP) as u8);
                     segments.push(Segment {
                         supported_overlap: coverage.supported_overlap(sequence.len() - k),
+                        repeated_starts_only: !coverage.has_other_evidence,
                         sequence,
                         mass: coverage.mass,
                         ends: [end, v.rev()],

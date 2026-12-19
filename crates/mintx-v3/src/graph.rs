@@ -258,13 +258,17 @@ impl Graph {
         self.links[edge.index()].origin == 0
     }
 
+    pub fn repeated_start(&self, edge: Handle) -> bool {
+        let link = &self.links[edge.index()];
+        link.count >= 2 && (1..SATURATED_OFFSET).contains(&(link.origin >> 2))
+    }
+
     /// Two or three identical starts are weak evidence for a minor arm
     /// when a stronger competitor has observations at different offsets.
     /// Keep raw depth for simplification and transcript coverage.
     pub fn branch_support(&self, edge: Handle) -> u32 {
         let link = &self.links[edge.index()];
-        let offset = link.origin >> 2;
-        if (1..SATURATED_OFFSET).contains(&offset) && (2..=3).contains(&link.count) {
+        if link.count <= 3 && self.repeated_start(edge) {
             let source = self.end(edge.rev()).rev();
             if self.fork(source)
                 && self.outgoing(source).any(|other| {

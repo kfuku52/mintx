@@ -869,6 +869,49 @@ fn an_isolated_cross_between_emitted_paths_needs_additional_evidence() {
 }
 
 #[test]
+fn a_repeated_read_cannot_join_independently_supported_arms() {
+    let left = bases(700, 221);
+    let right = bases(701, 238);
+    let a = [left.clone(), bases(702, 192)].concat();
+    let b = [bases(703, 197), right.clone()].concat();
+    let cross = [left, right].concat();
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        for offset in [0, 17, 1 << 14] {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 5, &[&orient(&a)]);
+            add(&mut builder, 5, &[&orient(&b)]);
+            // Different starts well inside each arm support the alternatives
+            // without changing the counts at the two branch points.
+            add(&mut builder, 1, &[&orient(&a[254..])]);
+            add(&mut builder, 1, &[&orient(&b[..135])]);
+            if offset < cross.len() {
+                add(&mut builder, 2, &[&orient(&cross)]);
+                add(
+                    &mut builder,
+                    1,
+                    &[&orient(&cross[offset..cross.len() - offset])],
+                );
+            } else {
+                // Saturated offsets cannot prove identical starts.
+                let mut padded = vec![b'N'; offset];
+                padded.extend(orient(&cross));
+                add(&mut builder, 3, &[&padded]);
+            }
+            let (assembly, _) = assemble(builder);
+            let mut truth = vec![a.as_slice(), b.as_slice()];
+            if offset != 0 {
+                truth.push(&cross);
+            }
+            assert!(
+                sequences(&assembly) == expected(&truth),
+                "{reverse} {offset}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_crowded_fork_needs_a_dominant_continuation_and_two_witnesses() {
     // The last 25 bases of the stem select a syncmer. Each suffix
     // reaches a different next syncmer, producing ten outgoing arms.

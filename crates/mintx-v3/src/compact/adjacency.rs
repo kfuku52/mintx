@@ -88,6 +88,7 @@ mod tests {
             sequence: Vec::new(),
             mass: 0,
             supported_overlap: false,
+            repeated_starts_only: false,
             ends: [end, start.rev()],
             support: [1, 1],
             unconfirmed: [0, 0],

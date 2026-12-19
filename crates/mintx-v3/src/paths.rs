@@ -457,6 +457,50 @@ impl Extender<'_> {
         span < 60 && 2 * self.graph.segment(id).mass < 3 * span as u64
     }
 
+    /// Multiple observations of the same fragment can look like support
+    /// for a crossover between two unrelated sequences. Require disjoint
+    /// endpoint k-mers, no rejoining arm on either side, and evidence from
+    /// distinct starts on at least one competing arm.
+    fn repeated_cross(&self, id: Handle) -> bool {
+        let g = self.graph;
+        if !g.segment(id).repeated_starts_only || g.span(id) < g.k {
+            return false;
+        }
+        let mut alternative = false;
+        for arm in [id, id.rev()] {
+            let choices = g.outgoing(g.end(arm.rev()).rev());
+            if choices.len() < 2 || self.rejoins(arm, choices, 1) {
+                return false;
+            }
+            alternative |= choices.iter().any(|&x| g.segment(x).supported_overlap);
+        }
+        alternative
+    }
+
+    /// Keep the part of a walk containing its seed. Leave the opposite
+    /// side uncovered so a later walk can recover it independently.
+    fn seed_walk(&mut self, id: Handle) -> Option<usize> {
+        let pos = self.walk(&[id]);
+        let mut start = 0;
+        let mut end = self.path.len();
+        for i in 1..end - 1 {
+            if !self.repeated_cross(self.path[i]) {
+                continue;
+            }
+            match i.cmp(&pos) {
+                std::cmp::Ordering::Less => start = i + 1,
+                std::cmp::Ordering::Equal => return None,
+                std::cmp::Ordering::Greater => {
+                    end = i;
+                    break;
+                }
+            }
+        }
+        self.path.truncate(end);
+        self.path.drain(..start);
+        Some(pos - start)
+    }
+
     fn assemble(mut self, min_len: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
@@ -473,7 +517,9 @@ impl Extender<'_> {
             if self.shallow_seed(id) {
                 continue;
             }
-            let seed_pos = self.walk(&[id]);
+            let Some(seed_pos) = self.seed_walk(id) else {
+                continue;
+            };
             for x in &self.path {
                 covered[x.index()] = true;
             }
