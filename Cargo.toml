@@ -19,10 +19,13 @@ members = [
 ]
 resolver = "2"
 
+[workspace.dependencies]
+flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
+
 [dependencies]
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
-flate2 = "1.0"
+flate2.workspace = true
 mintx-io = { path = "crates/mintx-io" }
 mintx-v2 = { path = "crates/mintx-v2" }
 mintx-v3 = { path = "crates/mintx-v3" }

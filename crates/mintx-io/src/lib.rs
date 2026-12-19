@@ -1,7 +1,7 @@
 pub mod paths;
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -43,7 +43,8 @@ impl Record {
 
 pub struct Reader {
     input: Box<dyn BufRead>,
-    pending_header: Option<String>,
+    // Reading a FASTA record can leave the next header in `line`.
+    pending_header: bool,
     line: String,
     line_no: usize,
 }
@@ -52,42 +53,55 @@ impl Reader {
     pub fn from_path(path: &Path) -> Result<Self> {
         let file =
             File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-        let input: Box<dyn Read> = if path
+        let input: Box<dyn BufRead> = if path
             .extension()
             .and_then(|value| value.to_str())
             .is_some_and(|value| value.eq_ignore_ascii_case("gz"))
         {
-            Box::new(MultiGzDecoder::new(file))
+            Box::new(BufReader::with_capacity(
+                128 * 1024,
+                MultiGzDecoder::new(file),
+            ))
         } else {
-            Box::new(file)
+            Box::new(BufReader::new(file))
         };
-        Ok(Self::from_bufread(Box::new(BufReader::new(input))))
+        Ok(Self::from_bufread(input))
     }
 
     pub fn from_bufread(input: Box<dyn BufRead>) -> Self {
         Self {
             input,
-            pending_header: None,
+            pending_header: false,
             line: String::new(),
             line_no: 0,
         }
     }
 
     pub fn next_record(&mut self) -> Result<Option<Record>> {
-        let Some(header) = self.take_header()? else {
-            return Ok(None);
-        };
-        if let Some(text) = header.strip_prefix('>') {
-            return self.read_fasta(text).map(Some);
+        if !std::mem::take(&mut self.pending_header) {
+            loop {
+                if !self.read_line()? {
+                    return Ok(None);
+                }
+                if !self.line.trim().is_empty() {
+                    break;
+                }
+            }
         }
-        if let Some(text) = header.strip_prefix('@') {
-            return self.read_fastq(text).map(Some);
+        if let Some(text) = self.line.strip_prefix('>') {
+            return self.read_fasta(first_token(text)).map(Some);
         }
-        bail!("invalid FASTA/FASTQ header at line {}", self.line_no)
+        if let Some(text) = self.line.strip_prefix('@') {
+            return self.read_fastq(first_token(text)).map(Some);
+        }
+        bail!(
+            "expected FASTA/FASTQ header at line {}, got {:?}",
+            self.line_no,
+            self.line
+        )
     }
 
-    fn read_fasta(&mut self, header: &str) -> Result<Record> {
-        let id = first_token(header);
+    fn read_fasta(&mut self, id: String) -> Result<Record> {
         let mut seq = Vec::new();
         loop {
             if !self.read_line()? {
@@ -95,7 +109,7 @@ impl Reader {
             }
             let line = &self.line;
             if line.starts_with('>') || line.starts_with('@') {
-                self.pending_header = Some(line.clone());
+                self.pending_header = true;
                 break;
             }
             seq.extend_from_slice(line.trim().as_bytes());
@@ -108,8 +122,7 @@ impl Reader {
         })
     }
 
-    fn read_fastq(&mut self, header: &str) -> Result<Record> {
-        let id = first_token(header);
+    fn read_fastq(&mut self, id: String) -> Result<Record> {
         let mut seq = Vec::new();
         loop {
             if !self.read_line()? {
@@ -146,29 +159,6 @@ impl Reader {
             seq,
             qual: Some(qual),
         })
-    }
-
-    fn take_header(&mut self) -> Result<Option<String>> {
-        if let Some(header) = self.pending_header.take() {
-            return Ok(Some(header));
-        }
-        loop {
-            if !self.read_line()? {
-                return Ok(None);
-            }
-            let line = &self.line;
-            if line.trim().is_empty() {
-                continue;
-            }
-            if line.starts_with('>') || line.starts_with('@') {
-                return Ok(Some(line.clone()));
-            }
-            bail!(
-                "expected FASTA/FASTQ header at line {}, got {:?}",
-                self.line_no,
-                line
-            );
-        }
     }
 
     fn read_line(&mut self) -> Result<bool> {
@@ -234,12 +224,59 @@ fn normalize_sequence(seq: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufReader, Cursor};
+    use std::io::{BufReader, Cursor, Write};
 
     use super::*;
+    use flate2::{write::GzEncoder, Compression};
 
     fn reader(text: &'static [u8]) -> Reader {
         Reader::from_bufread(Box::new(BufReader::new(Cursor::new(text))))
+    }
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn concatenated_gzip_preserves_mixed_records_and_split_utf8_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mixed.GZ");
+        let seq = "acgu".repeat(40_000);
+        let mut input = gzip(format!(">first\r\n{seq}\r\n@read-").as_bytes());
+        // A UTF-8 character can straddle two gzip members.
+        input.extend(gzip(&[0xce]));
+        input.extend(gzip(b"\xb1 description\nac\ngt\n+\n@@"));
+        input.extend(gzip(b"!!\n>last\ngg"));
+        std::fs::write(&path, input).unwrap();
+        let mut reader = Reader::from_path(&path).unwrap();
+        let first = reader.next_record().unwrap().unwrap();
+        assert_eq!(first.id, "first");
+        assert_eq!(first.seq, b"ACGT".repeat(40_000));
+        let second = reader.next_record().unwrap().unwrap();
+        assert_eq!(second.id, "read-α");
+        assert_eq!(second.seq, b"ACGT");
+        assert_eq!(second.qual.as_deref(), Some(b"@@!!".as_slice()));
+        assert_eq!(reader.next_record().unwrap().unwrap().id, "last");
+        assert!(reader.next_record().unwrap().is_none());
+    }
+
+    #[test]
+    fn corrupted_or_truncated_later_gzip_member_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reads.fastq.gz");
+        let mut input = gzip(b"@a\nAA\n+\nII\n");
+        input.extend(gzip(b"@b\nGG\n+\n!!\n"));
+        let mut corrupt = input.clone();
+        let crc = input.len() - 8;
+        corrupt[crc] ^= 1;
+        input.pop();
+        for bytes in [corrupt, input] {
+            std::fs::write(&path, bytes).unwrap();
+            let result = for_each_record(std::slice::from_ref(&path), |_| Ok(()));
+            assert!(result.is_err());
+        }
     }
 
     #[test]
