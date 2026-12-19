@@ -147,6 +147,26 @@ fn one_erroneous_base_is_removed_but_a_distinct_internal_exon_survives() {
 }
 
 #[test]
+fn one_base_indel_bubbles_respect_relative_support_on_both_strands() {
+    let reference = bases(856, 390);
+    let shorter = [&reference[..175], &reference[176..]].concat();
+    for (major, other) in [(&reference, &shorter), (&shorter, &reference)] {
+        for count in [2, 8] {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 9, &[major]);
+            add(&mut builder, count, &[&rc(other)]);
+            let (assembly, pruned) = assemble(builder);
+            if count == 2 {
+                assert_eq!(pruned.bubbles, 1);
+                assert_eq!(sequences(&assembly), expected(&[major]));
+            } else {
+                assert_eq!(sequences(&assembly), expected(&[major, other]));
+            }
+        }
+    }
+}
+
+#[test]
 fn fragment_votes_phase_alternatives_across_a_shared_exon() {
     let shared = bases(200, 76);
     let a = [bases(1, 131), shared.clone(), bases(2, 148)].concat();

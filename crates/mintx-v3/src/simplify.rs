@@ -109,13 +109,31 @@ impl Graph {
         short || shallow || (other / 2 >= count && self.similar(a, main))
     }
 
+    /// One extra base shifts all downstream comparisons. Compare the two
+    /// arms up to their common end instead of extending the shorter one
+    /// past the merge to make its length match.
+    fn single_indel(&self, a: Arm, b: Arm) -> bool {
+        if a.span.abs_diff(b.span) != 1 {
+            return false;
+        }
+        let (a, b) = if a.span < b.span { (a, b) } else { (b, a) };
+        let shorter = self.preferred_sequence(a.first, a.span);
+        let longer = self.preferred_sequence(b.first, b.span);
+        let same = shorter
+            .iter()
+            .zip(&longer)
+            .take_while(|(x, y)| x == y)
+            .count();
+        shorter[same..] == longer[same + 1..]
+    }
+
     fn minor_bubble(&self, a: Arm, b: Arm, limit: usize) -> bool {
         a.end == b.end
             && a.span.abs_diff(b.span) <= 2
             && b.span < limit
             && (b.coverage() >= a.coverage() * 3.0
                 || (self.count(a.first) <= 2 && a.span <= self.k + 2 * STEP + 2))
-            && self.similar(a, b)
+            && (self.similar(a, b) || self.single_indel(a, b))
     }
 
     fn remove_arm(&mut self, arm: Arm) {
