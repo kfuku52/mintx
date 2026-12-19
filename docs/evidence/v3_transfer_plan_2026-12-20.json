@@ -1,0 +1,100 @@
+{
+  "study": "Exploratory transfer to D. melanogaster after development on Arabidopsis and spike-ins",
+  "sota_established": false,
+  "arm": "cli-nested",
+  "revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+  "binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+  "build": "cargo build --offline --locked --release --bin mintx",
+  "command": "mintx assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv",
+  "toolchain": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "scope": "Freeze before examining fly assembly scores. Inputs and comparator assemblies were prepared earlier. Do not tune the candidate on the six conditions. The four simulations share a transcript pool. The last two share the same seed.",
+  "endpoints": [
+    "recovered targets and maximum one-to-one matching at bilateral 90% and 95% coverage, alignment block >=100 bp, identity >=95%, all PAF alignments",
+    "real: reference transcripts Salmon TPM >=1, genomic split candidates, annotated splice precision and expressed splice recall, remapping",
+    "simulation: sampled transcripts, full-length exact sequence including reverse complement, query coverage, unique gene assignment at 54/75/100 bp ends, contig count and bases"
+  ],
+  "real_comparators": [
+    "v2_balanced",
+    "rnaSPAdes",
+    "RNA_Bloom"
+  ],
+  "simulation_comparators": [
+    "v2_balanced",
+    "rnaSPAdes"
+  ],
+  "additional": [
+    "Trinity on fly75 and transfer100, if successful before 2026-12-20T00:00Z. Retain and report failures."
+  ],
+  "evaluation_code_sha256": {
+    "one_to_one_recovery.py": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+    "evaluate_real_rnaseq_assemblies.py": "542009f96663a519782596b6aa251761662d5d9dba7145b7964314a0279d7963",
+    "run_real_rnaseq_assemblers.py": "fef23341153cf013b25c74a28ba544a77a07496b305190ac3357f23e98f85a8c"
+  },
+  "fly75": {
+    "evaluation_sha256": "56fc423c8d2d7f0e770d93d5dae1153f6a743196ebafd996b2c9635323f24b1b",
+    "pairs": 1298333,
+    "input_sha256": [
+      "989a44abfd8fd8fa8d3b0065693a28cf5ec0af9960e9d517def1efd4e3ba26c0",
+      "6c2759c2583708a52e284c13b93cbc848e9bfcc0feb04d419865d17489c2e6ac"
+    ],
+    "accession": "SRR11541883"
+  },
+  "fly150": {
+    "evaluation_sha256": "c8ed3b75329b3e62c335a6cda25bcfae1f8747c50bdd4947df22c81802a9324a",
+    "pairs": 1000000,
+    "input_sha256": [
+      "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+      "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511"
+    ],
+    "accession": "SRR27930027"
+  },
+  "transfer75": {
+    "manifest_sha256": "6baeb22924d099d31260ef79079db6f7d77bb3c0b23cd9195646ef18e2ec23f1",
+    "templates_sha256": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+    "gene_map_sha256": "4450ac7cd4f69764c8df8f79c1a0ef72052f3d4ceaaa20fd5666339a9aa4851f",
+    "input_sha256": [
+      "391007f9ede10cc6ef815e14743e97ba3b6d5bee45fca009f56c2501d42994b1",
+      "013b68634c913ac2039620aeb3cc39167410f42718ae7fe5488bd224a88de2c6"
+    ],
+    "truth_sha256": "a23c7893b23a4f8c1931960214f4c907fe70296c0f247e8b65e02ea00a1036f0",
+    "simulation": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 75 --frag-mean 190 --error-rate 0.008 --expression-model geometric --expression-dynamic-range 200 --seed 2026122075 --positional-bias uniform --degradation-strength 0",
+    "binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca"
+  },
+  "transfer150": {
+    "manifest_sha256": "3dc3303f99aa5cb76a499fe5bece1ad043897cb55fae13678d5c437d1bd9b638",
+    "templates_sha256": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+    "gene_map_sha256": "4450ac7cd4f69764c8df8f79c1a0ef72052f3d4ceaaa20fd5666339a9aa4851f",
+    "input_sha256": [
+      "fb642dea556e835c6d0b057057eb9109dce39a8abd23b0f102ea7d3e402451dd",
+      "37f5d0bd7671b060d864344e5aaf1621e3ad7d308efedc16ea2dec61dd5c2714"
+    ],
+    "truth_sha256": "6116e1fa6865453e301e44f06dbc8335560a358c69aa5a0765c11f57b4d341f1",
+    "simulation": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 150 --frag-mean 340 --error-rate 0.002 --expression-model geometric --expression-dynamic-range 200 --seed 2026122150 --positional-bias uniform --degradation-strength 0",
+    "binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca"
+  },
+  "transfer100": {
+    "manifest_sha256": "8deff7c54275119a04c1f0c1cd96e32bf86940547242b53ed63ebae1fd69586a",
+    "templates_sha256": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+    "gene_map_sha256": "4450ac7cd4f69764c8df8f79c1a0ef72052f3d4ceaaa20fd5666339a9aa4851f",
+    "input_sha256": [
+      "c9ba983d7258f91034baba001fcf4ca28abb65c9fde9757e94552bf8c3081ffb",
+      "fc25f44769cc12a1002861c4979dc4dedc232046f66d759cc6592fa63a4c0012"
+    ],
+    "truth_sha256": "f851a9ee20bb0e27e03c9518520f6ad26f130ec4dc81de779a51728741a67173",
+    "simulation": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 250 --error-rate 0.003 --expression-model geometric --expression-dynamic-range 200 --seed 2026122100 --positional-bias uniform --degradation-strength 0",
+    "binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca"
+  },
+  "transfer3p": {
+    "manifest_sha256": "eff7ad3ddb07e9576f923b31d0f108ec03410f27d159f270f6ddb615d02208b4",
+    "templates_sha256": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+    "gene_map_sha256": "4450ac7cd4f69764c8df8f79c1a0ef72052f3d4ceaaa20fd5666339a9aa4851f",
+    "input_sha256": [
+      "b6a3a321173b44aa8a2e68505ee0903822d993529763d64515def9c878ae2aab",
+      "d82214550fe2c624e4247c60d2bee28bada7e8c24f2aef0deaedb6de305a186e"
+    ],
+    "truth_sha256": "9503e06a5725000c87f613a5562e44ad3b39b2a11d54b49b821d49d991c1c793",
+    "simulation": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 250 --error-rate 0.003 --expression-model geometric --expression-dynamic-range 200 --seed 2026122100 --positional-bias exponential-3prime --degradation-strength 2.5",
+    "binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca"
+  },
+  "frozen_at": "2026-12-19T21:38:49+00:00"
+}
