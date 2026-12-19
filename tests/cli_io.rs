@@ -19,7 +19,7 @@ fn assembly_rejects_colliding_outputs_before_writing() {
     if dir.path().join("e\u{301}.probe").exists() {
         paths.push(("é.fa", "e\u{301}.fa"));
     }
-    for engine in ["legacy", "v2"] {
+    for engine in ["legacy", "v2", "v3"] {
         for &(out, report) in &paths {
             let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
                 .current_dir(dir.path())

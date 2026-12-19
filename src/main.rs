@@ -7,7 +7,7 @@ mod stitch;
 mod swissprot;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{parser::ValueSource, CommandFactory, FromArgMatches, Parser, Subcommand};
 
 #[derive(Parser, Debug)]
 #[command(name = "mintx")]
@@ -39,7 +39,39 @@ enum Command {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let mut command = Cli::command();
+    let mut matches = command.get_matches_mut();
+    if let Some(args) = matches.subcommand_matches("assemble") {
+        // Check explicit options before converting to AssembleArgs, where
+        // a user-supplied legacy setting is indistinguishable from a default.
+        if args.get_one("engine") == Some(&assembler::AssemblyEngine::V3) {
+            let assemble = command.find_subcommand("assemble").unwrap();
+            for arg in assemble.get_arguments() {
+                let id = arg.get_id().as_str();
+                if args.value_source(id) == Some(ValueSource::CommandLine)
+                    && !matches!(
+                        id,
+                        "engine"
+                            | "left"
+                            | "right"
+                            | "check_pair_ids"
+                            | "k"
+                            | "min_len"
+                            | "output"
+                            | "report"
+                            | "gfa"
+                            | "component_confidence"
+                    )
+                {
+                    anyhow::bail!(
+                        "--{} is not supported by --engine v3",
+                        arg.get_long().unwrap_or(id)
+                    );
+                }
+            }
+        }
+    }
+    let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|err| err.exit());
     match cli.command {
         Command::Assemble(args) => assembler::run(*args),
         Command::Db(args) => swissprot::run_db(args),

@@ -200,6 +200,7 @@ dependencies = [
  "flate2",
  "mintx-io",
  "mintx-v2",
+ "mintx-v3",
  "tempfile",
 ]
 
@@ -270,6 +271,17 @@ dependencies = [
  "mintx-io",
  "mintx-kmer",
  "mintx-store",
+]
+
+[[package]]
+name = "mintx-v3"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "mintx-io",
+ "mintx-kmer",
+ "mintx-store",
+ "tempfile",
 ]
 
 [[package]]

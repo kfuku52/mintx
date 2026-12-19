@@ -1,0 +1,12 @@
+[package]
+name = "mintx-v3"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+anyhow = "1.0"
+mintx-io = { path = "../mintx-io" }
+mintx-kmer = { path = "../mintx-kmer" }
+mintx-store = { path = "../mintx-store" }
+tempfile = { version = "3.20", default-features = false }

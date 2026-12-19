@@ -1,0 +1,203 @@
+use super::*;
+use graph::Builder;
+use paths::Assembly;
+
+fn bases(mut state: u64, n: usize) -> Vec<u8> {
+    (0..n)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize]
+        })
+        .collect()
+}
+
+fn rc(seq: &[u8]) -> Vec<u8> {
+    seq.iter()
+        .rev()
+        .map(|&b| match b {
+            b'A' => b'T',
+            b'C' => b'G',
+            b'G' => b'C',
+            b'T' => b'A',
+            _ => b'N',
+        })
+        .collect()
+}
+
+fn add(builder: &mut Builder, count: usize, reads: &[&[u8]]) {
+    for _ in 0..count {
+        for read in reads {
+            builder.add_read(read).unwrap();
+        }
+        builder.fragments.finish_fragment();
+    }
+}
+
+fn assemble(builder: Builder) -> (Assembly, Pruned) {
+    let (mut graph, mut fragments) = builder.finish();
+    let pruned = graph.simplify();
+    let (mut compact, translation) = Compact::build(graph);
+    compact.complete_ends(std::mem::take(&mut fragments.tails));
+    let assembly = paths::infer(&compact, translation, fragments, 1);
+    (assembly, pruned)
+}
+
+fn sequences(assembly: &Assembly) -> Vec<Vec<u8>> {
+    let mut seqs: Vec<_> = assembly
+        .transcripts
+        .iter()
+        .map(|t| {
+            let reverse = rc(&t.sequence);
+            t.sequence.clone().min(reverse)
+        })
+        .collect();
+    seqs.sort();
+    seqs
+}
+
+fn expected(reads: &[&[u8]]) -> Vec<Vec<u8>> {
+    let mut seqs = reads
+        .iter()
+        .map(|s| s.to_vec().min(rc(s)))
+        .collect::<Vec<_>>();
+    seqs.sort();
+    seqs
+}
+
+#[test]
+fn observed_transitions_and_terminal_bases_are_strand_invariant() {
+    let seq = bases(3, 302);
+    for k in (15..=31).step_by(2) {
+        let mut builder = Builder::new(k);
+        add(&mut builder, 1, &[&seq]);
+        add(&mut builder, 1, &[&rc(&seq)]);
+        let (assembly, _) = assemble(builder);
+        assert_eq!(sequences(&assembly), expected(&[&seq]), "k={k}");
+        assert_eq!(assembly.transcripts[0].path.len(), 1);
+    }
+}
+
+#[test]
+fn tiled_reads_recover_the_ends_beyond_the_first_and_last_syncmers() {
+    let seq = bases(77, 460);
+    let mut builder = Builder::new(25);
+    for (index, read) in seq.windows(100).step_by(30).enumerate() {
+        if index % 2 == 0 {
+            add(&mut builder, 2, &[read]);
+        } else {
+            add(&mut builder, 2, &[&rc(read)]);
+        }
+    }
+    let (assembly, _) = assemble(builder);
+    assert_eq!(sequences(&assembly), expected(&[&seq]));
+}
+
+#[test]
+fn ambiguous_bases_break_the_graph_and_do_not_become_arbitrary_sequence() {
+    let (a, b) = (bases(12, 149), bases(52, 106));
+    let seq = [a.as_slice(), b"NNN", &b].concat();
+    let mut builder = Builder::new(25);
+    add(&mut builder, 3, &[&seq]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(assembly.transcripts.len(), 2);
+    for t in &assembly.transcripts {
+        let s = &t.sequence;
+        assert!(s.len() >= 99);
+        assert!(s.iter().all(|b| *b != b'N'));
+        assert!(seq.windows(s.len()).any(|w| w == s || w == rc(s)));
+    }
+}
+
+#[test]
+fn one_erroneous_base_is_removed_but_a_distinct_internal_exon_survives() {
+    let reference = bases(433, 420);
+    let mut error = reference.clone();
+    error[217] = if reference[217] == b'A' { b'C' } else { b'A' };
+    let mut alternate = reference.clone();
+    alternate[90..164].copy_from_slice(&bases(812, 74));
+    let mut builder = Builder::new(25);
+    add(&mut builder, 8, &[&reference]);
+    add(&mut builder, 1, &[&error]);
+    add(&mut builder, 4, &[&alternate]);
+    let (assembly, pruned) = assemble(builder);
+    assert_eq!(pruned.bubbles, 1);
+    assert_eq!(sequences(&assembly), expected(&[&reference, &alternate]));
+}
+
+#[test]
+fn fragment_votes_phase_alternatives_across_a_shared_exon() {
+    let shared = bases(200, 76);
+    let a = [bases(1, 131), shared.clone(), bases(2, 148)].concat();
+    let b = [bases(3, 147), shared, bases(4, 160)].concat();
+    let mut builder = Builder::new(25);
+    add(&mut builder, 4, &[&a]);
+    add(&mut builder, 4, &[&b]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(sequences(&assembly), expected(&[&a, &b]));
+}
+
+#[test]
+fn only_a_unique_fragment_supported_short_overlap_is_bridged() {
+    let molecule = bases(1337, 190);
+    let left = &molecule[..100];
+    let right = &molecule[90..];
+    let mut linked = Builder::new(25);
+    add(&mut linked, 3, &[left, right]);
+    let (assembly, _) = assemble(linked);
+    assert_eq!(assembly.bridges.len(), 1);
+    assert_eq!(assembly.transcripts[0].bridges, 1);
+    assert_eq!(sequences(&assembly), expected(&[&molecule]));
+
+    let mut independent = Builder::new(25);
+    add(&mut independent, 3, &[left]);
+    add(&mut independent, 3, &[right]);
+    let (assembly, _) = assemble(independent);
+    assert_eq!(assembly.bridges.len(), 0);
+    assert_eq!(sequences(&assembly), expected(&[left, right]));
+
+    let mut competing = Builder::new(25);
+    let other = [&right[..10], &bases(7, 90)].concat();
+    add(&mut competing, 3, &[left, right]);
+    add(&mut competing, 3, &[left, &other]);
+    let (assembly, _) = assemble(competing);
+    assert_eq!(assembly.bridges.len(), 0);
+    assert_eq!(sequences(&assembly), expected(&[left, right, &other]));
+}
+
+#[test]
+fn low_fraction_pruning_is_local_and_capped() {
+    let main = bases(662, 358);
+    let alternate = [&main[..160], &bases(463, 198)].concat();
+    let isolated = bases(841, 258);
+    for (depth, minor, removed) in [(19, 1, 0), (20, 1, 1), (340, 16, 0)] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, depth, &[&main]);
+        add(&mut builder, minor, &[&alternate]);
+        add(&mut builder, 2, &[&isolated]);
+        let (assembly, pruned) = assemble(builder);
+        assert_eq!(pruned.low_fraction, removed);
+        assert!(sequences(&assembly).contains(&isolated.clone().min(rc(&isolated))));
+    }
+}
+
+#[test]
+fn cycles_and_hairpins_never_reuse_a_segment_in_one_path() {
+    let repeat = bases(922, 78);
+    let palindrome = [repeat.clone(), rc(&repeat)].concat();
+    for seq in [
+        repeat.repeat(8),
+        palindrome,
+        b"ACGT".repeat(50),
+        b"A".repeat(80),
+    ] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 2, &[&seq]);
+        let (assembly, _) = assemble(builder);
+        for t in assembly.transcripts {
+            let mut ids = std::collections::HashSet::new();
+            assert!(t.path.iter().all(|id| ids.insert(id.index())));
+            assert!(t.sequence.len() <= seq.len());
+            assert!(t.bridges < t.path.len());
+        }
+    }
+}

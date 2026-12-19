@@ -38,7 +38,7 @@ pub struct AssembleArgs {
     #[arg(long, requires = "right")]
     pub check_pair_ids: bool,
 
-    /// Assembly engine. Legacy remains the default until the v2 acceptance gates pass.
+    /// Assembly engine. Legacy remains the default. V3 is experimental.
     #[arg(long, value_enum, default_value_t = AssemblyEngine::Legacy)]
     pub engine: AssemblyEngine,
 
@@ -50,8 +50,13 @@ pub struct AssembleArgs {
     #[arg(short = '2', long)]
     pub right: Option<PathBuf>,
 
-    /// Legacy k-mer length. The current u64 backend supports k <= 31.
-    #[arg(short = 'k', long, default_value_t = 25)]
+    /// Legacy k-mer length (<=31). For v3 use 0 (automatic) or odd k from 15 to 31.
+    #[arg(
+        short = 'k',
+        long,
+        default_value_t = 25,
+        default_value_if("engine", "v3", "0")
+    )]
     pub k: usize,
 
     /// Keep the requested --k after applying a component preset. Used by multi-k consensus runs.
@@ -737,7 +742,7 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_paths: Option<PathBuf>,
 
-    /// Optional TSV of confidence metrics for final --component-paths records.
+    /// Optional TSV of confidence metrics for final --component-paths or v3 transcripts.
     #[arg(long)]
     pub component_confidence: Option<PathBuf>,
 
@@ -1855,6 +1860,8 @@ pub enum AssemblyEngine {
     Legacy,
     /// Quality-aware external-memory bidirected cDBG implementation.
     V2,
+    /// In-memory sparse graph with fragment-supported isoform paths (experimental).
+    V3,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -3617,6 +3624,24 @@ fn edge_mask(to: u64) -> u8 {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    if args.engine == AssemblyEngine::V3 {
+        // V3 validates normalized mate IDs while reading the fragments.
+        let stats = mintx_v3::run(mintx_v3::Config {
+            left: args.left,
+            right: args.right,
+            output: args.output,
+            report: args.report,
+            confidence: args.component_confidence,
+            gfa: args.gfa,
+            k: args.k,
+            min_len: args.min_len,
+        })?;
+        eprintln!(
+            "mintx v3: k={}  {} transcripts ({} bases)",
+            stats.k, stats.output_records, stats.output_bases
+        );
+        return Ok(());
+    }
     if args.check_pair_ids {
         let right = args
             .right

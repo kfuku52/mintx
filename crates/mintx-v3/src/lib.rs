@@ -1,0 +1,160 @@
+//! Sparse, fragment-supported assembly of short-read transcript isoforms.
+
+mod compact;
+mod graph;
+mod input;
+mod output;
+mod overlap;
+mod paths;
+mod simplify;
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use anyhow::{ensure, Result};
+use mintx_io::paths::validate_paths;
+
+use compact::Compact;
+use graph::STEP;
+use input::InputStats;
+use simplify::Pruned;
+
+#[derive(Debug)]
+pub struct Config {
+    pub left: PathBuf,
+    pub right: Option<PathBuf>,
+    pub output: PathBuf,
+    pub report: Option<PathBuf>,
+    pub confidence: Option<PathBuf>,
+    pub gfa: Option<PathBuf>,
+    /// Zero selects an odd k from the median left read length.
+    pub k: usize,
+    pub min_len: usize,
+}
+
+impl Config {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
+            "v3 k must be 0 (automatic) or odd between 15 and 31"
+        );
+        ensure!(
+            self.min_len > 0,
+            "minimum transcript length must be positive"
+        );
+        validate_paths(
+            &[("left", Some(&self.left)), ("right", self.right.as_deref())],
+            &[
+                ("output", Some(&self.output)),
+                ("report", self.report.as_deref()),
+                ("component-confidence", self.confidence.as_deref()),
+                ("gfa", self.gfa.as_deref()),
+            ],
+            None,
+        )
+    }
+}
+
+pub struct Stats {
+    pub k: usize,
+    pub vertices: usize,
+    pub edges: usize,
+    pub segments: usize,
+    pub output_records: usize,
+    pub output_bases: usize,
+    pub total_ms: u128,
+    input: InputStats,
+    pruned: Pruned,
+    completed_ends: usize,
+    completed_bases: usize,
+    links: usize,
+    bridges: usize,
+    build_ms: u128,
+    simplify_ms: u128,
+    compact_ms: u128,
+    inference_ms: u128,
+}
+
+impl Stats {
+    fn report(&self, out: &mut impl Write, config: &Config) -> Result<()> {
+        writeln!(out, "engine\tv3")?;
+        writeln!(out, "k\t{}", self.k)?;
+        writeln!(out, "syncmer_s\t{}", self.k - STEP)?;
+        writeln!(out, "min_len\t{}", config.min_len)?;
+        writeln!(out, "input_records\t{}", self.input.records)?;
+        writeln!(out, "input_bases\t{}", self.input.bases)?;
+        writeln!(out, "merged_pairs\t{}", self.input.merged)?;
+        writeln!(out, "graph_nodes\t{}", self.vertices)?;
+        writeln!(out, "observed_edges\t{}", self.edges)?;
+        writeln!(out, "removed_low_fraction\t{}", self.pruned.low_fraction)?;
+        writeln!(out, "removed_tips\t{}", self.pruned.tips)?;
+        writeln!(out, "removed_bubbles\t{}", self.pruned.bubbles)?;
+        writeln!(out, "removed_crossovers\t{}", self.pruned.crossovers)?;
+        writeln!(out, "unitigs\t{}", self.segments)?;
+        writeln!(out, "completed_ends\t{}", self.completed_ends)?;
+        writeln!(out, "completed_bases\t{}", self.completed_bases)?;
+        writeln!(out, "fragment_links\t{}", self.links)?;
+        writeln!(out, "fragment_bridges\t{}", self.bridges)?;
+        writeln!(out, "output_records\t{}", self.output_records)?;
+        writeln!(out, "output_bases\t{}", self.output_bases)?;
+        writeln!(out, "build_ms\t{}", self.build_ms)?;
+        writeln!(out, "simplify_ms\t{}", self.simplify_ms)?;
+        writeln!(out, "compact_ms\t{}", self.compact_ms)?;
+        writeln!(out, "inference_ms\t{}", self.inference_ms)?;
+        writeln!(out, "total_ms\t{}", self.total_ms)?;
+        Ok(())
+    }
+}
+
+/// Assemble paired (inward-facing) or single-end reads. The graph and all
+/// fragment evidence are kept in memory. Input and output paths must differ.
+pub fn run(config: Config) -> Result<Stats> {
+    config.validate()?;
+    let start = Instant::now();
+    let (mut graph, mut fragments, input) =
+        input::load(&config.left, config.right.as_deref(), config.k)?;
+    let k = graph.k;
+    let vertices = graph.vertices();
+    let edges = graph.edges();
+    let build_ms = start.elapsed().as_millis();
+    let stage = Instant::now();
+    let pruned = graph.simplify();
+    let simplify_ms = stage.elapsed().as_millis();
+    let stage = Instant::now();
+    let (mut graph, translation) = Compact::build(graph);
+    let (completed_ends, completed_bases) =
+        graph.complete_ends(std::mem::take(&mut fragments.tails));
+    let compact_ms = stage.elapsed().as_millis();
+    let stage = Instant::now();
+    let assembly = paths::infer(&graph, translation, fragments, config.min_len);
+    let inference_ms = stage.elapsed().as_millis();
+    let stats = Stats {
+        k,
+        vertices,
+        edges,
+        segments: graph.segments.len(),
+        output_records: assembly.transcripts.len(),
+        output_bases: assembly
+            .transcripts
+            .iter()
+            .map(|tx| tx.sequence.len())
+            .sum(),
+        total_ms: start.elapsed().as_millis(),
+        input,
+        pruned,
+        completed_ends,
+        completed_bases,
+        links: assembly.links,
+        bridges: assembly.bridges.len(),
+        build_ms,
+        simplify_ms,
+        compact_ms,
+        inference_ms,
+    };
+    output::publish(&config, &stats, &graph, &assembly)?;
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests;
