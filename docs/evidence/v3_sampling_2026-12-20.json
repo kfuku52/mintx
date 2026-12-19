@@ -1,0 +1,1322 @@
+{
+  "scope": "Adaptive correction sampling on single and paired RNA reads",
+  "sota_established": false,
+  "tools": {
+    "initial": {
+      "revision": "d59257ea7441b96601a69b814fbfc27a3474f6b0",
+      "binary_sha256": "82f7ef8648e343cb84e7151d5ca40d4cce46833f960f7ffe84dd63605f0c3faf"
+    },
+    "adaptive": {
+      "revision": "eb619404ed0172ab883df4bd07baedcb13fa106f",
+      "binary_sha256": "0a2f95843aed0e610bad607eaf28adbb845d60b9b56bf8ec136f0cfc7ddcecc8"
+    },
+    "v2_balanced": {
+      "binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca",
+      "revision": "8f649d33a49cce3739f5ae35d8b2a3b22c4b9935"
+    },
+    "rnaSPAdes": {
+      "script_sha256": "1e4b04612721e15afe6b9181ffdace2d4950af37ed8b3f6a2719febee29c63d8",
+      "version": "4.3.0"
+    }
+  },
+  "minimap2": {
+    "version": "2.30-r1287",
+    "cdna": [
+      "-x",
+      "asm5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ],
+    "genome": [
+      "-x",
+      "splice:hq",
+      "-u",
+      "b",
+      "-C5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ]
+  },
+  "panels": {
+    "noise40": {
+      "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 40 --frag-mean 170 --error-rate 0.01 --expression-model geometric --expression-dynamic-range 100 --seed 132",
+      "selection": "Uppercase sequences 500 to 4000 bp inclusive with ACGT only. Group by gene: tag. Keep genes with at least two eligible transcripts, skip offset genes then take the next 2000 in ascending SHA256(gene ID) order. Emit all eligible records in gene rank then transcript ID order, ID only header and single sequence line.",
+      "templates_sha256": "9b12486891ee8d597e721af04e92eff9f35c71a039048bc9e4b982a634597d63",
+      "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "offset": 6000,
+      "expressed": 5840,
+      "truth_sha256": "7d1dddee05dd8838432b128d02ba070f1c3e9bfaec5ed9516fd4dda8469823ba",
+      "before_mutation_sha256": "943a96c21a320f8f4fa8fabb5d5dad92bf5000add401f24ce9dd27be0017d58c",
+      "input_sha256": [
+        "15789186cd99d258f409d5387dcbfc94de7ad7eab5623147e969b3dc21bfd376",
+        "342a845bcb1085c948e9c63f63d2c5dd71e7831aab29bd1c37225107a9227f92"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 110,
+              "bi95": 7,
+              "q20": 24,
+              "n": 4082,
+              "bp": 1462829
+            },
+            "hashes": {
+              "transcripts.fa": "e87aabf51f11c32552bc7773dda44569752a52e5e5a35f6b528130d9f49d262c",
+              "graph.gfa": "a8c1733f63933b96f561b177427e4df6babbd58dc711ea9dc39c87ab2f9c364d",
+              "confidence.tsv": "1e253c526a739d025545a0f67669469f564c6136a2270b7b0d035df5807e7125"
+            },
+            "alignments": {
+              "cdna.paf": "bf07fd7e6d26555c04846415936fc70b7f9438cf0a0b3e7b61f53c6c5cbd4c40"
+            },
+            "report": {
+              "k": 17,
+              "input_records": 500000,
+              "input_bases": 20000000,
+              "sample_centers": 599,
+              "sample_discordant": 2,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 161,
+              "bi95": 24,
+              "q20": 39,
+              "n": 4000,
+              "bp": 1612366
+            },
+            "hashes": {
+              "transcripts.fa": "fdd021a3bec1ef00fd5ea5842b2b8f5f0d1c6b972dd33a4261f55817b3d9eefb",
+              "graph.gfa": "cc167d4e8db3030d01ddea46935dfbd9351d3d8dc9597d8212166a4d499a8cbb",
+              "confidence.tsv": "2eedaaba85be6495b8a8e56a1dd3653ecaf2406453a33f68c37ff3677ad852c6"
+            },
+            "alignments": {
+              "cdna.paf": "3ada22a03ca0ef8a56c18c0225f7b90e2ec388691fcbbc133f7177d06bb80e99"
+            },
+            "report": {
+              "k": 17,
+              "input_records": 500000,
+              "input_bases": 20000000,
+              "correction_sample_fragments": 65536,
+              "sample_centers": 27403,
+              "sample_discordant": 267,
+              "correction": "true",
+              "corrected_reads": 120409,
+              "corrected_bases": 135050
+            },
+            "base_audit": {
+              "tested": 20000000,
+              "errors": 200752,
+              "restored": 134252,
+              "harmed": 785,
+              "wrong": 13,
+              "precision": 0.994091,
+              "recall": 0.668746
+            }
+          }
+        },
+        "pe": {
+          "initial": {
+            "metrics": {
+              "bi90": 1033,
+              "bi95": 686,
+              "q20": 486,
+              "n": 4670,
+              "bp": 3255528
+            },
+            "hashes": {
+              "transcripts.fa": "67bf75a690ea144bab3d4cc8fbdd0c8b09a309610e3563c78703ef6ed251bb0e",
+              "graph.gfa": "d93e04daada4b381f30cf35b95a055d84b1c90c7f02626aa18b3c7027fa9f197",
+              "confidence.tsv": "db7d110ab9f8f48dbe66eb35d4b2d69c46b6831ad88f6e7d07167618c03f45f7"
+            },
+            "alignments": {
+              "cdna.paf": "b8f308adb3523738235582a55155ca9527965535dab2c1169bce122cf0728451"
+            },
+            "report": {
+              "k": 17,
+              "input_records": 1000000,
+              "input_bases": 40000000,
+              "sample_centers": 2168,
+              "sample_discordant": 17,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 1424,
+              "bi95": 968,
+              "q20": 682,
+              "n": 4152,
+              "bp": 3481698
+            },
+            "hashes": {
+              "transcripts.fa": "c86f3f385596617ae8d46643c4da342661acee51e3d9adcb7083f12bb681a9eb",
+              "graph.gfa": "ad3eb3ea3ce8516b0d6bdfabd4a943c2eca8e5cbfeea2fc845a5efe3567d40d9",
+              "confidence.tsv": "332eb823054807174a4690d63feaa59e748f7a56bc274f4381d1d1cc39ed5322"
+            },
+            "alignments": {
+              "cdna.paf": "0f9b96662a0c879ef618ca33e41fedad40473f14561ce7d1b6f8bdfa0bc36c3a"
+            },
+            "report": {
+              "k": 17,
+              "input_records": 1000000,
+              "input_bases": 40000000,
+              "correction_sample_fragments": 32768,
+              "sample_centers": 25953,
+              "sample_discordant": 247,
+              "correction": "true",
+              "corrected_reads": 271782,
+              "corrected_bases": 305823
+            },
+            "base_audit": {
+              "tested": 40000000,
+              "errors": 400536,
+              "restored": 304909,
+              "harmed": 896,
+              "wrong": 18,
+              "precision": 0.997011,
+              "recall": 0.761252
+            }
+          }
+        }
+      }
+    },
+    "noise50": {
+      "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 50 --frag-mean 180 --error-rate 0.01 --expression-model geometric --expression-dynamic-range 100 --seed 131",
+      "selection": "Uppercase sequences 500 to 4000 bp inclusive with ACGT only. Group by gene: tag. Keep genes with at least two eligible transcripts, skip offset genes then take the next 2000 in ascending SHA256(gene ID) order. Emit all eligible records in gene rank then transcript ID order, ID only header and single sequence line.",
+      "templates_sha256": "f440f1152373f7368c96028c2f68dc85b376ec4b091ce056ab5b9d1f9062ba63",
+      "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "offset": 8000,
+      "expressed": 5829,
+      "truth_sha256": "cfd52ccb480dad92a6c456637b295a6cde406821eaf51c7a96addb10fc6b7786",
+      "before_mutation_sha256": "afecafc313cd6e6556976fd03a4e3c74cdea9639260869549873bc97f1850cfd",
+      "input_sha256": [
+        "8f7b8ceb3e684b36c0178a3bc9367668f428387b3f9a3ae3e0048688f03d4560",
+        "ff664a7d399566c05c12818acda2ed9d0fe9f82205b9e3c6213839a0f6375640"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 213,
+              "bi95": 47,
+              "q20": 73,
+              "n": 5420,
+              "bp": 2379890
+            },
+            "hashes": {
+              "transcripts.fa": "a6537711a3ac71dc95e0144230c641911e9155ba3cf1213ff233d478ca75fe1e",
+              "graph.gfa": "660970eacbfcceaba50c25333ab53ad3427c4bb8bcc313c3d4c3eb653fe10e53",
+              "confidence.tsv": "c8f4ad4b34fc187ad8db1e01372c7c070ca4b3dd3e62cbfaeb9a609b51b6ab5a"
+            },
+            "alignments": {
+              "cdna.paf": "82afc76bc11fa555874d3014e6277ba5a96544fd81042ddc52f861d4ea36a183"
+            },
+            "report": {
+              "k": 19,
+              "input_records": 500000,
+              "input_bases": 25000000,
+              "sample_centers": 1704,
+              "sample_discordant": 11,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 361,
+              "bi95": 78,
+              "q20": 145,
+              "n": 4843,
+              "bp": 2542420
+            },
+            "hashes": {
+              "transcripts.fa": "657b2ed1b0fe8699a802ab7dbe3ff4388483775e5593f3eb6008fa3ca9417455",
+              "graph.gfa": "0031986cdf54229974c3529bfe3880d9af0976f3be4134bcc473f3e095cb8f2f",
+              "confidence.tsv": "ef82bba9401f3842cf26db6a30809bf87164e6e4e7d564d1e646ab90b9ed9d20"
+            },
+            "alignments": {
+              "cdna.paf": "57b9d335ad021904e027268bb5779390832cf2330cf18153656d0efb73b08b32"
+            },
+            "report": {
+              "k": 19,
+              "input_records": 500000,
+              "input_bases": 25000000,
+              "correction_sample_fragments": 32768,
+              "sample_centers": 21501,
+              "sample_discordant": 206,
+              "correction": "true",
+              "corrected_reads": 165104,
+              "corrected_bases": 197464
+            },
+            "base_audit": {
+              "tested": 25000000,
+              "errors": 249938,
+              "restored": 196770,
+              "harmed": 685,
+              "wrong": 9,
+              "precision": 0.996485,
+              "recall": 0.787275
+            }
+          }
+        },
+        "pe": {
+          "initial": {
+            "metrics": {
+              "bi90": 1591,
+              "bi95": 1118,
+              "q20": 809,
+              "n": 5302,
+              "bp": 4472279
+            },
+            "hashes": {
+              "transcripts.fa": "4512408814f108e67ef97c2e3920ceb4f939e1c3d2e66080a7a69fefa0ea05fc",
+              "graph.gfa": "a4da5be7d0735afcf1a636a30232eef4b6dc347ccf3df5316f459038e0ed39aa",
+              "confidence.tsv": "577c5d6734d71a36b836e6cf74907b17aa5d349c7580d5264955dce98be5592f"
+            },
+            "alignments": {
+              "cdna.paf": "c8c274a2bdfe283cc8c34f297baf64d14b2b78801df3c3e1c055db5c81eb3c40"
+            },
+            "report": {
+              "k": 19,
+              "input_records": 1000000,
+              "input_bases": 50000000,
+              "sample_centers": 5928,
+              "sample_discordant": 54,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 2077,
+              "bi95": 1538,
+              "q20": 1078,
+              "n": 4365,
+              "bp": 4581397
+            },
+            "hashes": {
+              "transcripts.fa": "325da554ff1f443f0bc87f09d21bad491f5e02793da741c061fea19bf02cc66d",
+              "graph.gfa": "300a67eec6833e9f16d01ed7d0963869474b9dc11418d3df71e4cabf834ee1e7",
+              "confidence.tsv": "2f1016bd74da1ed191c6875153463eff864754a5118d4aed78864e7e70f5a3fc"
+            },
+            "alignments": {
+              "cdna.paf": "bf4b8335cede91fe30f6e1d5f33874e43f8f196f07d7d29f7eb6f2e3ebeaca2e"
+            },
+            "report": {
+              "k": 19,
+              "input_records": 1000000,
+              "input_bases": 50000000,
+              "correction_sample_fragments": 16384,
+              "sample_centers": 20892,
+              "sample_discordant": 196,
+              "correction": "true",
+              "corrected_reads": 348003,
+              "corrected_bases": 417201
+            },
+            "base_audit": {
+              "tested": 50000000,
+              "errors": 500219,
+              "restored": 416405,
+              "harmed": 784,
+              "wrong": 12,
+              "precision": 0.998092,
+              "recall": 0.832445
+            }
+          }
+        }
+      }
+    },
+    "weak65": {
+      "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 65 --frag-mean 210 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 133",
+      "selection": "Uppercase sequences 500 to 4000 bp inclusive with ACGT only. Group by gene: tag. Keep genes with at least two eligible transcripts, skip offset genes then take the next 2000 in ascending SHA256(gene ID) order. Emit all eligible records in gene rank then transcript ID order, ID only header and single sequence line.",
+      "templates_sha256": "77ea715dea8db7047ec0b9385cba1a0f8a8368c1a91021158c6c8e83eca4f3fe",
+      "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "offset": 4000,
+      "expressed": 5791,
+      "truth_sha256": "66f748a6a92869786b2a671671f7489b383725231044f520812c6a437d416859",
+      "before_mutation_sha256": "9744c16eb60c9638af473d527aed0c5fa4dea2022eaebd4d2253f99fb181c74c",
+      "input_sha256": [
+        "999965085f1f7658f1c0a73becf19c29640cd470a8700a154e40e3151fc0ee0f",
+        "8f84b3755274c9606df914ced63231e29d7662233981afe4fe7293b6eadbc39f"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 544,
+              "bi95": 76,
+              "q20": 230,
+              "n": 5524,
+              "bp": 3501750
+            },
+            "hashes": {
+              "transcripts.fa": "ef98512d94df7de039e51ac881d13b6cd69b67e2afa634c1a33066bf420725c2",
+              "graph.gfa": "cb0a6fcc20765b64bd53cfbd9b1ba5026738679cf9f9dba2ac7b8673188401e1",
+              "confidence.tsv": "295f9e01cc128a46dc7e979b7dbc8230ec05cf67de7c38668caf1c2b3eede521"
+            },
+            "alignments": {
+              "cdna.paf": "b828931568ac1fdcaccc4c56f82554537b35c56db71577f4738d4305a010b7c1"
+            },
+            "report": {
+              "k": 23,
+              "input_records": 500000,
+              "input_bases": 32500000,
+              "sample_centers": 5144,
+              "sample_discordant": 18,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 704,
+              "bi95": 96,
+              "q20": 309,
+              "n": 4999,
+              "bp": 3602118
+            },
+            "hashes": {
+              "transcripts.fa": "8a746ec7114a903d7f2f3701910c241b6af5a632847cb29365daa61f67cb1bc1",
+              "graph.gfa": "dabdc1f8c3597ab973b9689447e55aead63fd70409694a11908cb61c664fcf64",
+              "confidence.tsv": "920e0065eee74049bd873ce96bfc0cf2474e8717d6c9e341f73f9ac27fdcbcac"
+            },
+            "alignments": {
+              "cdna.paf": "f226fe8da4fc199b79489781edf93a9f04892177f0956c03a7b254443d571471"
+            },
+            "report": {
+              "k": 23,
+              "input_records": 500000,
+              "input_bases": 32500000,
+              "correction_sample_fragments": 16384,
+              "sample_centers": 18344,
+              "sample_discordant": 97,
+              "correction": "true",
+              "corrected_reads": 127917,
+              "corrected_bases": 146499
+            },
+            "base_audit": {
+              "tested": 32500000,
+              "errors": 162140,
+              "restored": 145913,
+              "harmed": 580,
+              "wrong": 6,
+              "precision": 0.996,
+              "recall": 0.89992
+            }
+          }
+        },
+        "pe": {
+          "initial": {
+            "metrics": {
+              "bi90": 2804,
+              "bi95": 2197,
+              "q20": 1555,
+              "n": 4252,
+              "bp": 5505577
+            },
+            "hashes": {
+              "transcripts.fa": "8a46f406a8b89aa46e4d6331ca97d04a6e365b39bf789b6204c9e3584299069f",
+              "graph.gfa": "e73b179ca1bf2382e57d957b8fce7c6bd3be695bddd3d6c6d71c45ecbc1d1b42",
+              "confidence.tsv": "916c4f1bd3e73c142a3da5a9f787def56f80a720c8711fc6f91a22032bc8cf57"
+            },
+            "alignments": {
+              "cdna.paf": "6339d2bd2514abe03a2ed0d02772f87130282f11b7d6ac8742d3f3ad19926014"
+            },
+            "report": {
+              "k": 23,
+              "input_records": 1000000,
+              "input_bases": 65000000,
+              "sample_centers": 17312,
+              "sample_discordant": 92,
+              "correction": "true",
+              "corrected_reads": 259718,
+              "corrected_bases": 297807
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 2804,
+              "bi95": 2197,
+              "q20": 1555,
+              "n": 4252,
+              "bp": 5505577
+            },
+            "hashes": {
+              "transcripts.fa": "8a46f406a8b89aa46e4d6331ca97d04a6e365b39bf789b6204c9e3584299069f",
+              "graph.gfa": "e73b179ca1bf2382e57d957b8fce7c6bd3be695bddd3d6c6d71c45ecbc1d1b42",
+              "confidence.tsv": "916c4f1bd3e73c142a3da5a9f787def56f80a720c8711fc6f91a22032bc8cf57"
+            },
+            "alignments": {
+              "cdna.paf": "6339d2bd2514abe03a2ed0d02772f87130282f11b7d6ac8742d3f3ad19926014"
+            },
+            "report": {
+              "k": 23,
+              "input_records": 1000000,
+              "input_bases": 65000000,
+              "correction_sample_fragments": 8192,
+              "sample_centers": 17312,
+              "sample_discordant": 92,
+              "correction": "true",
+              "corrected_reads": 259718,
+              "corrected_bases": 297807
+            },
+            "base_audit": {
+              "tested": 65000000,
+              "errors": 324342,
+              "restored": 297228,
+              "harmed": 574,
+              "wrong": 5,
+              "precision": 0.998056,
+              "recall": 0.916403
+            }
+          }
+        }
+      }
+    },
+    "shortdev": {
+      "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 75 --frag-mean 200 --error-rate 0.01 --expression-model geometric --expression-dynamic-range 100 --seed 125",
+      "selection": "Uppercase sequences 500 to 4000 bp inclusive with ACGT only. Group by gene: tag. Keep genes with at least two eligible transcripts, skip offset genes then take the next 2000 in ascending SHA256(gene ID) order. Emit all eligible records in gene rank then transcript ID order, ID only header and single sequence line.",
+      "templates_sha256": "77741985525bdb57cf24758bebf2c076da0622c3062bf886d9e9b88377224581",
+      "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "offset": 2000,
+      "expressed": 5826,
+      "truth_sha256": "c77858da094174acae6d5c9e957d96431b14bb6d84c171ac2a8e4b7bcdb558ee",
+      "before_mutation_sha256": "3e7a2c004431371d033e10b461a0685fcbef98eb0cb1b672da51141fd773e949",
+      "input_sha256": [
+        "3b03caec5d9a27b29d682f711d92f9e74ab661f16ca25e66a69580316a65649d",
+        "a36d4715f8fe72e10f985d32d1e1705148bcd22a026c79429f86a1a5a97c3133"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 591,
+              "bi95": 95,
+              "q20": 255,
+              "n": 6980,
+              "bp": 4135208
+            },
+            "hashes": {
+              "transcripts.fa": "b2629af92f961263d547cf4f8d524253474e8bd5b2470cb18e46a18f3ad4ad1d",
+              "graph.gfa": "ce82990b2c7f760951b1ad4c6229dac9ec5aa2990a18c20d55b67cbec8c983c5",
+              "confidence.tsv": "f1436a07d4786f1514472822fd2d3fe09ad3954084834c01f782636bfcbcf050"
+            },
+            "alignments": {
+              "cdna.paf": "51ca710f504e052316d1252e49a7c0542ad5528ecc9cf1fa036c2ee1e56b95b1"
+            },
+            "report": {
+              "k": 23,
+              "input_records": 500000,
+              "input_bases": 37500000,
+              "sample_centers": 6278,
+              "sample_discordant": 66,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 1031,
+              "bi95": 156,
+              "q20": 476,
+              "n": 5156,
+              "bp": 4024545
+            },
+            "hashes": {
+              "transcripts.fa": "f46c9461abc5df3969df0ee9a5ae13392bdc0350c91650e5bf3efb6eec87e369",
+              "graph.gfa": "b8dfa776dbe2ab47dcfdb0a511c898034624faf9e770d4aeb74ccdb5f5d3a828",
+              "confidence.tsv": "527a33aab0e9d1f536767a4b5ad559d1e086e9376a45021b61c6c6ba6e1a780b"
+            },
+            "alignments": {
+              "cdna.paf": "2e5f8f842e54c4677321f114c6e0e3129527f3a10e4e0074fc56cc629c4c9a5d"
+            },
+            "report": {
+              "k": 25,
+              "input_records": 500000,
+              "input_bases": 37500000,
+              "correction_sample_fragments": 16384,
+              "sample_centers": 22192,
+              "sample_discordant": 214,
+              "correction": "true",
+              "corrected_reads": 240990,
+              "corrected_bases": 323142
+            },
+            "base_audit": {
+              "tested": 37500000,
+              "errors": 374848,
+              "restored": 322372,
+              "harmed": 748,
+              "wrong": 22,
+              "precision": 0.997617,
+              "recall": 0.860007
+            }
+          },
+          "v2_balanced": {
+            "metrics": {
+              "bi90": 833,
+              "bi95": 143,
+              "q20": 371,
+              "n": 9517,
+              "bp": 6101634
+            },
+            "hashes": {
+              "confidence.tsv": "d701d91198fd72e4d7477ea6d13580d4db52b64e91feb8bf35c03bbc914d69c3",
+              "graph.gfa": "a66d511bfb8dc9e2259e747f27278abaf549b784a811337d647dc4d34fa90d18",
+              "report.tsv": "cd0f0092d57c8edbb14655659a2eb88e67290f46ee4f452bc4df940f542113c6",
+              "transcripts.fa": "41e7bc45c0f57c4036767802516fa65e75c96cf93c96e36c785b5c217a0d93c2"
+            },
+            "alignments": {
+              "cdna.paf": "36c66ee3f8228af5295ab349c8aedbc90c274e83f5857e6d09b3bbe7c0f02668"
+            }
+          },
+          "rnaSPAdes": {
+            "metrics": {
+              "bi90": 645,
+              "bi95": 109,
+              "q20": 275,
+              "n": 4961,
+              "bp": 2848505
+            },
+            "hashes": {
+              "transcripts.fa": "cf23e61f471208291b4e8e901923c1402cf5dc9bb1721bfe8092295243e8f790"
+            },
+            "alignments": {
+              "cdna.paf": "6b483dbfde3d2751cbda89b52e04d54aaecd42b38f34da50efac1c359a4f7904"
+            }
+          }
+        }
+      }
+    },
+    "simulation": {
+      "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 100 --frag-mean 260 --error-rate 0.005 --expression-model geometric --expression-dynamic-range 100 --seed 20261217",
+      "selection": "Group 500 to 4000 base ACGT-only cDNAs by gene. Keep genes with at least two such transcripts. Sort genes by SHA-256 of their identifier. Take the first 2000 genes and emit all eligible transcripts per gene in transcript ID order, ID only in header, one sequence line.",
+      "templates_sha256": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+      "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "expressed": 5842,
+      "truth_sha256": "0ba6a6614d1093487de2efe74b55ab11e2e934e16f401d0f29f7d4a12722a2f5",
+      "before_mutation_sha256": "86c88ada8b5a5c7e64c5a376fe8e2c22da89874b1c62b19da4f87ef6b31aa5c9",
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 1009,
+              "bi95": 136,
+              "q20": 409,
+              "n": 5061,
+              "bp": 4886445
+            },
+            "hashes": {
+              "transcripts.fa": "81933820029bc931e723c21f9d9f28e88b1ee75b6b9c9d8f397a7832f0679313",
+              "graph.gfa": "76d815873ce9a29d51206da9ef2a167298ec485adb4d8214e6aefc0be8d1d456",
+              "confidence.tsv": "11f3c14e98906422cabcf2f183ce3d919691c4e534f0a7c3570faaef30e09176"
+            },
+            "alignments": {
+              "cdna.paf": "3c28e8a91a37e86568073879813b3e98df549dc676d91f8337ac376011f1c5c0"
+            },
+            "report": {
+              "k": 25,
+              "input_records": 500000,
+              "input_bases": 50000000,
+              "sample_centers": 18175,
+              "sample_discordant": 104,
+              "correction": "true",
+              "corrected_reads": 185653,
+              "corrected_bases": 230322
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 1009,
+              "bi95": 136,
+              "q20": 409,
+              "n": 5061,
+              "bp": 4886445
+            },
+            "hashes": {
+              "transcripts.fa": "81933820029bc931e723c21f9d9f28e88b1ee75b6b9c9d8f397a7832f0679313",
+              "graph.gfa": "76d815873ce9a29d51206da9ef2a167298ec485adb4d8214e6aefc0be8d1d456",
+              "confidence.tsv": "11f3c14e98906422cabcf2f183ce3d919691c4e534f0a7c3570faaef30e09176"
+            },
+            "alignments": {
+              "cdna.paf": "3c28e8a91a37e86568073879813b3e98df549dc676d91f8337ac376011f1c5c0"
+            },
+            "report": {
+              "k": 25,
+              "input_records": 500000,
+              "input_bases": 50000000,
+              "correction_sample_fragments": 8192,
+              "sample_centers": 18175,
+              "sample_discordant": 104,
+              "correction": "true",
+              "corrected_reads": 185653,
+              "corrected_bases": 230322
+            },
+            "base_audit": {
+              "tested": 50000000,
+              "errors": 250170,
+              "restored": 229776,
+              "harmed": 540,
+              "wrong": 6,
+              "precision": 0.997629,
+              "recall": 0.918479
+            }
+          },
+          "v2_balanced": {
+            "metrics": {
+              "bi90": 881,
+              "bi95": 133,
+              "q20": 345,
+              "n": 10291,
+              "bp": 8039089
+            },
+            "hashes": {
+              "confidence.tsv": "fd5ae6fe4400d546d9f9091160b0035ca180b65d49b57bfc2319a4ff0a139f27",
+              "graph.gfa": "3c4252fba99439a90948306c178fb066f90892978dfd239f3f0645252f2ce2c1",
+              "report.tsv": "d475a7c775331d3d2225ac502d02bbf2b56246f5699a8aa7e12ff5529a1e76b7",
+              "transcripts.fa": "a7b59c8e2c6f30a295fd0e2b822aceddec13bf8c45986336e7dfbedd3288d53e"
+            },
+            "alignments": {
+              "cdna.paf": "69222eb876803fe20a20eaa73d7fbc2a5604fda1ce731d8470280e371a296e1a"
+            }
+          },
+          "rnaSPAdes": {
+            "metrics": {
+              "bi90": 764,
+              "bi95": 107,
+              "q20": 277,
+              "n": 4147,
+              "bp": 3379877
+            },
+            "hashes": {
+              "transcripts.fa": "531d676e4339aba5c2b268ed55e747d9f6a88edb116ffdcc8bd87e71e01b9f70"
+            },
+            "alignments": {
+              "cdna.paf": "4520207c05acf7d8badfa6941468c9b48bd3688617c50d69e77fe7f38db65841"
+            }
+          }
+        }
+      }
+    },
+    "longdev": {
+      "command": "mintx simulate --transcript-fasta templates.fa --out-prefix sim --fragments 500000 --read-len 150 --frag-mean 320 --error-rate 0.002 --expression-model geometric --expression-dynamic-range 100 --seed 126",
+      "selection": "Uppercase sequences 500 to 4000 bp inclusive with ACGT only. Group by gene: tag. Keep genes with at least two eligible transcripts, skip offset genes then take the next 2000 in ascending SHA256(gene ID) order. Emit all eligible records in gene rank then transcript ID order, ID only header and single sequence line.",
+      "templates_sha256": "77ea715dea8db7047ec0b9385cba1a0f8a8368c1a91021158c6c8e83eca4f3fe",
+      "source_cdna_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "offset": 4000,
+      "expressed": 5785,
+      "truth_sha256": "d3791836bd52bdd2fa517282e2f7f893f32966bbf3771a812e9b1884352bb654",
+      "input_sha256": [
+        "4e02e7cc7f4449e3cebbaafa26c069b690f8d01d2ee64a5276b72fdf8f9eaf20",
+        "e2c6bdf3f698054430708cab29cd5216cb26f5062a7afb0cfdf7ab4ecb402907"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 1174,
+              "bi95": 160,
+              "q20": 485,
+              "n": 4729,
+              "bp": 5740877
+            },
+            "hashes": {
+              "transcripts.fa": "bc662a1aafeba100446d805b29a277fb82e78e63209fd78b66431e23158e2a83",
+              "graph.gfa": "8c9ac8f05ac5f315cd80fe767aa353143628c93ad8129cf4dc6cc96d0e6a0e5b",
+              "confidence.tsv": "ac1c288f7ce2de4be3d3b423a963baa4496e6e390452bd26e8d25ba302852e3a"
+            },
+            "alignments": {
+              "cdna.paf": "45cb4650763dda52329764f57a4f492a3f6aca42db165de98151cb8db850ca00"
+            },
+            "report": {
+              "k": 31,
+              "input_records": 500000,
+              "input_bases": 75000000,
+              "sample_centers": 49397,
+              "sample_discordant": 85,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 1174,
+              "bi95": 160,
+              "q20": 485,
+              "n": 4729,
+              "bp": 5740877
+            },
+            "hashes": {
+              "transcripts.fa": "bc662a1aafeba100446d805b29a277fb82e78e63209fd78b66431e23158e2a83",
+              "graph.gfa": "8c9ac8f05ac5f315cd80fe767aa353143628c93ad8129cf4dc6cc96d0e6a0e5b",
+              "confidence.tsv": "ac1c288f7ce2de4be3d3b423a963baa4496e6e390452bd26e8d25ba302852e3a"
+            },
+            "alignments": {
+              "cdna.paf": "45cb4650763dda52329764f57a4f492a3f6aca42db165de98151cb8db850ca00"
+            },
+            "report": {
+              "k": 31,
+              "input_records": 500000,
+              "input_bases": 75000000,
+              "correction_sample_fragments": 8192,
+              "sample_centers": 49397,
+              "sample_discordant": 85,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "v2_balanced": {
+            "metrics": {
+              "bi90": 1086,
+              "bi95": 168,
+              "q20": 443,
+              "n": 10773,
+              "bp": 10278084
+            },
+            "hashes": {
+              "confidence.tsv": "a4d85bc8a9466a28f5fbb0532ed1effac2bebc8ae871ef5274defd8de3ff9e34",
+              "graph.gfa": "c764151850ceb23821c87478c5db06da823fe3a59022463ce43c812fe5748097",
+              "report.tsv": "717c7be78f6e3fe0a2faea6ed4c1308a9fcd40e9b03c8a0d3833b7a761468fe0",
+              "transcripts.fa": "4f770cf3f562f4051ba24b814f596901110aa1f55d355b938d01d9e23526557d"
+            },
+            "alignments": {
+              "cdna.paf": "c870c75d47ce37b5ea36ba89478bc668ad497f973855526f90aa88a98dd274c5"
+            }
+          },
+          "rnaSPAdes": {
+            "metrics": {
+              "bi90": 896,
+              "bi95": 122,
+              "q20": 333,
+              "n": 3154,
+              "bp": 3779197
+            },
+            "hashes": {
+              "transcripts.fa": "8872908416d0283b63e0268c37e6860d872d30965f490fc5ab1826acfb2b85d9"
+            },
+            "alignments": {
+              "cdna.paf": "e3b86c21aa769d751616a534152596080b2dbc092261dee84208213322c8d743"
+            }
+          }
+        }
+      }
+    },
+    "fixed1m": {
+      "accession": "DRR016127",
+      "selection": {
+        "source": "SRA Lite; bases are original, quality scores are simplified to Q30",
+        "selection": "seqkit sample -n 1000000 -s 20260720 independently on synchronized mates",
+        "initial_pairs": 3001748
+      },
+      "expressed": 19691,
+      "references": {
+        "reference_cdna": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "reference_genome": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "reference_gtf": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+        "salmon_quant": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764"
+      },
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 134,
+              "bi95": 31,
+              "q20": 69,
+              "n": 23059,
+              "bp": 8151256,
+              "split": 2,
+              "precision": 0.985073,
+              "recall": 0.254894
+            },
+            "hashes": {
+              "transcripts.fa": "8f29d9361c59ade912c1b63fce11a815da6804c2f0310b5f34ccf8f76fa6a3f0",
+              "graph.gfa": "b5f85948dcfe89ba65d62481842dcceff4f26583308e7e1e40f7bbb709e2c7bb",
+              "confidence.tsv": "f6aec339b3ca35131a41041cf1a3836556836af8b25a5dfaf9381777eb22c67b"
+            },
+            "alignments": {
+              "cdna.paf": "23322acb9dafbcba77a60550b2f14726686075dbdcc08fc97b941f199f75c3b5",
+              "genome.paf": "3fcdb5535ab4089abb126c38b4da9c1bea669330c11d0456d354d03926e75350",
+              "split.tsv": "f4180b97c976d7609ea224aba0ec594fd34aeff0d1c7d4da8d5240a73855e783"
+            },
+            "report": {
+              "k": 25,
+              "input_records": 1000000,
+              "input_bases": 100000000,
+              "sample_centers": 29455,
+              "sample_discordant": 20,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 134,
+              "bi95": 31,
+              "q20": 69,
+              "n": 23059,
+              "bp": 8151256,
+              "split": 2,
+              "precision": 0.985073,
+              "recall": 0.254894
+            },
+            "hashes": {
+              "transcripts.fa": "8f29d9361c59ade912c1b63fce11a815da6804c2f0310b5f34ccf8f76fa6a3f0",
+              "graph.gfa": "b5f85948dcfe89ba65d62481842dcceff4f26583308e7e1e40f7bbb709e2c7bb",
+              "confidence.tsv": "f6aec339b3ca35131a41041cf1a3836556836af8b25a5dfaf9381777eb22c67b"
+            },
+            "alignments": {
+              "cdna.paf": "23322acb9dafbcba77a60550b2f14726686075dbdcc08fc97b941f199f75c3b5",
+              "genome.paf": "3fcdb5535ab4089abb126c38b4da9c1bea669330c11d0456d354d03926e75350",
+              "split.tsv": "f4180b97c976d7609ea224aba0ec594fd34aeff0d1c7d4da8d5240a73855e783"
+            },
+            "report": {
+              "k": 25,
+              "input_records": 1000000,
+              "input_bases": 100000000,
+              "correction_sample_fragments": 8192,
+              "sample_centers": 29455,
+              "sample_discordant": 20,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "v2_balanced": {
+            "metrics": {
+              "bi90": 93,
+              "bi95": 21,
+              "q20": 53,
+              "n": 30068,
+              "bp": 9798826,
+              "split": 6,
+              "precision": 0.986419,
+              "recall": 0.204852
+            },
+            "hashes": {
+              "confidence.tsv": "46ed2b5d72df98252d9b8d87fde109c7aad661dcb1c2e8eac927524317f1ddd8",
+              "graph.gfa": "f4c4b9c7b2311a7ce4b5ad90af6c2a39e427d36c25710a316f0fe9374b142163",
+              "report.tsv": "9ab56c4e5df255a49016e24a9c7833ab58ec1128f59b80e6ecb6f90c41dcd33b",
+              "transcripts.fa": "6075bac9092c8f021e8dc8cf275aebe42c5158ed6bb95a1a803bef4ce0bb42ba"
+            },
+            "alignments": {
+              "cdna.paf": "f112cde6639c270b76f29f35d898bf49ea57d263d189a97caf71c9526a4bb0a4",
+              "genome.paf": "8700289dde15c5a245570407191fab8736068926b2ffd17f6be80a359b8ee6f6",
+              "split.tsv": "14045925518af37e714f14798dd94c2539dd1fbca2228d953d53a6ede4edca10"
+            }
+          },
+          "rnaSPAdes": {
+            "metrics": {
+              "bi90": 115,
+              "bi95": 29,
+              "q20": 56,
+              "n": 21357,
+              "bp": 6845321,
+              "split": 0,
+              "precision": 0.988426,
+              "recall": 0.234382
+            },
+            "hashes": {
+              "transcripts.fa": "a3ec9fd50635fba89b3b9cd08266914d6479403b96526a24bd63226a513ffe3b"
+            },
+            "alignments": {
+              "cdna.paf": "032854d64acee3e14ff277d5c2f8e8db8aa2f40afd68a3f5afcf4a874aab0363",
+              "genome.paf": "140545885d1a8348c32c578813e6453d628d9816617813ed3eb59d13a6199910",
+              "split.tsv": "0494d6022a38da2947f2521e750f332b2392370a4db9e6ad2789ae78a132f316"
+            }
+          }
+        }
+      }
+    },
+    "third": {
+      "accession": "SRR10137291",
+      "selection": {
+        "source": "NCBI SRA",
+        "inclusive_spot_ranges": [
+          [
+            1117111,
+            1242110
+          ],
+          [
+            3476331,
+            3601330
+          ],
+          [
+            5835551,
+            5960550
+          ],
+          [
+            8194771,
+            8319770
+          ]
+        ]
+      },
+      "expressed": 17766,
+      "references": {
+        "reference_cdna": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "reference_genome": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "reference_gtf": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+        "salmon_quant": "b0bf8959ace8fbc8b07a4ec02b79190923de12878b8db1d91518a9ef8b9bb9ab"
+      },
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 431,
+              "bi95": 121,
+              "q20": 259,
+              "n": 30345,
+              "bp": 11751379,
+              "split": 14,
+              "precision": 0.988908,
+              "recall": 0.40013
+            },
+            "hashes": {
+              "transcripts.fa": "7fea6898c031039989021c4bc202d225b052f7fcccd6ad61129c54ef528154b7",
+              "graph.gfa": "d55ab255b369425055c7269ebe94a988024ee62dc8d00ecf186e19020d8b3b55",
+              "confidence.tsv": "56b0e836754b41fe0a13e59ff2a73b3367d9da16054252e8bee5c68357081544"
+            },
+            "alignments": {
+              "cdna.paf": "32215bbeb061927c02fdb6d2fecfa32df5a414a268f8e32a916bb667b846d189",
+              "genome.paf": "2d32e57541dc9645ade1716c5e1c556841c04b0c07dff6e287758c05ceacdbd4",
+              "split.tsv": "5fa29a583fa5e612ddb52c9459f0f98f14003e607cc8dddcc23ca5141acd2fd7"
+            },
+            "report": {
+              "k": 31,
+              "input_records": 500000,
+              "input_bases": 75000000,
+              "sample_centers": 47391,
+              "sample_discordant": 39,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 431,
+              "bi95": 121,
+              "q20": 259,
+              "n": 30345,
+              "bp": 11751379,
+              "split": 14,
+              "precision": 0.988908,
+              "recall": 0.40013
+            },
+            "hashes": {
+              "transcripts.fa": "7fea6898c031039989021c4bc202d225b052f7fcccd6ad61129c54ef528154b7",
+              "graph.gfa": "d55ab255b369425055c7269ebe94a988024ee62dc8d00ecf186e19020d8b3b55",
+              "confidence.tsv": "56b0e836754b41fe0a13e59ff2a73b3367d9da16054252e8bee5c68357081544"
+            },
+            "alignments": {
+              "cdna.paf": "32215bbeb061927c02fdb6d2fecfa32df5a414a268f8e32a916bb667b846d189",
+              "genome.paf": "2d32e57541dc9645ade1716c5e1c556841c04b0c07dff6e287758c05ceacdbd4",
+              "split.tsv": "5fa29a583fa5e612ddb52c9459f0f98f14003e607cc8dddcc23ca5141acd2fd7"
+            },
+            "report": {
+              "k": 31,
+              "input_records": 500000,
+              "input_bases": 75000000,
+              "correction_sample_fragments": 8192,
+              "sample_centers": 47391,
+              "sample_discordant": 39,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "v2_balanced": {
+            "metrics": {
+              "bi90": 278,
+              "bi95": 84,
+              "q20": 167,
+              "n": 31423,
+              "bp": 13535141,
+              "split": 61,
+              "precision": 0.988551,
+              "recall": 0.309663
+            },
+            "hashes": {
+              "confidence.tsv": "9430117662240d3845fafe64334c23c374f6d3953b605ac535fb87e33bb0c50f",
+              "graph.gfa": "7f1a3a481cd06d08daa9c643b64322dfb7b8272e6b02cb0aac361f0b0c0f75ad",
+              "report.tsv": "f9cb1aeca6da3f82007f0623b7d3aa7f471d9e33ebeeb9d389ab4e2fa39fb85d",
+              "transcripts.fa": "124564ece33a659bd9d2854a2a8dbe6ec47c6d545b41330dce71e43f23648f86"
+            },
+            "alignments": {
+              "cdna.paf": "70779e77d21fde80dd0feb7a86763a1da12b0f5eb5bf481ef5b7c50809da6043",
+              "genome.paf": "5e31f3547871eccfdf4630da47c2f530c39216813e7c9c5838d2243465eaebe9",
+              "split.tsv": "6ee1c99d761289b15613fa566f249b9f3b67a8b77070279ba3dd6a3e1ee76d3d"
+            }
+          },
+          "rnaSPAdes": {
+            "metrics": {
+              "bi90": 313,
+              "bi95": 92,
+              "q20": 190,
+              "n": 14892,
+              "bp": 7184773,
+              "split": 13,
+              "precision": 0.993238,
+              "recall": 0.288584
+            },
+            "hashes": {
+              "transcripts.fa": "a7cf82ff037fe9425eb970ce49ca97ebd39d72c5cd8682b333d8c9fa21e16ab2"
+            },
+            "alignments": {
+              "cdna.paf": "04898a055474ef8064a5220a1100d34a35934affacff75b104db8efef677f2b4",
+              "genome.paf": "f095501a500675905db6dff4e772e57e2db824f31313218c27c133f90b7c5bc6",
+              "split.tsv": "2a1ffc6a4f0ba715ac7aef989baf1d240f28b55762ac75a504815d31b1debfad"
+            }
+          }
+        }
+      }
+    },
+    "plant75": {
+      "accession": "SRR5285888",
+      "selection": {
+        "source": "ENA FASTQ",
+        "selection": "all pairs"
+      },
+      "expressed": 20270,
+      "references": {
+        "reference_cdna": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "reference_genome": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "reference_gtf": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+        "salmon_quant": "574b8ea975da12e7a5498b396006662a2ec1accbe556434c98f52dac7678abed"
+      },
+      "input_sha256": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "cases": {
+        "se": {
+          "initial": {
+            "metrics": {
+              "bi90": 107,
+              "bi95": 29,
+              "q20": 66,
+              "n": 12882,
+              "bp": 3996080,
+              "split": 4,
+              "precision": 0.987279,
+              "recall": 0.099401
+            },
+            "hashes": {
+              "transcripts.fa": "fc9cdac68fe19fa7d84c590605ded8f3499c371978b5b2e216f2ff787463fdae",
+              "graph.gfa": "0ccda241528decd70105095b4ad0abcaf7815457c7eb52a17fd4c9376886729d",
+              "confidence.tsv": "1d678cd17cbf1bb66efbd9f1889179d59447716fb2486190df5f5c62a0036b70"
+            },
+            "alignments": {
+              "cdna.paf": "d4c71138a4f8dafeec1ee28b1b906fb66b606221c220145463c8c4693c95af4e",
+              "genome.paf": "09ce9e9102c335d2b03c858ca15d48dd28646e99b2d5e85f08b91a3e273bbdac",
+              "split.tsv": "7e655471853a2d805be2f13de4e375e130426d9aae33825f1cc38eb0b56941ca"
+            },
+            "report": {
+              "k": 23,
+              "input_records": 992011,
+              "input_bases": 72912286,
+              "sample_centers": 9685,
+              "sample_discordant": 86,
+              "correction": "false",
+              "corrected_reads": 0,
+              "corrected_bases": 0
+            }
+          },
+          "adaptive": {
+            "metrics": {
+              "bi90": 143,
+              "bi95": 39,
+              "q20": 86,
+              "n": 12273,
+              "bp": 4097101,
+              "split": 4,
+              "precision": 0.985332,
+              "recall": 0.10184
+            },
+            "hashes": {
+              "transcripts.fa": "1e7d3b5454482c847b5eab3c97b666107c8d2b9ab140f82387ab9a95573b7000",
+              "graph.gfa": "a5c43e1e790cfc1d4ff667fee5e7dae1b97f7ba594867746735ec036bbb0ae32",
+              "confidence.tsv": "f39f254de0517b8d7200c5f7e84955c2f83563131cf5ea6a6f21eeb4291da05d"
+            },
+            "alignments": {
+              "cdna.paf": "69d81ba027472fc52603b81fea7be6ab7b5474582f42a21653bf0e7ab195ffa1",
+              "genome.paf": "3fadb812f8607145ff8aacab3b080fefea9bc79cecb14a4afe1830953469beb9",
+              "split.tsv": "30222f7153be1a3bc6b6b0f7554c981e7e720be1b845efe9736013019129e83d"
+            },
+            "report": {
+              "k": 25,
+              "input_records": 992011,
+              "input_bases": 72912286,
+              "correction_sample_fragments": 16384,
+              "sample_centers": 23740,
+              "sample_discordant": 201,
+              "correction": "true",
+              "corrected_reads": 196159,
+              "corrected_bases": 296254
+            }
+          },
+          "v2_balanced": {
+            "metrics": {
+              "bi90": 109,
+              "bi95": 29,
+              "q20": 71,
+              "n": 11686,
+              "bp": 4061533,
+              "split": 3,
+              "precision": 0.984267,
+              "recall": 0.062127
+            },
+            "hashes": {
+              "confidence.tsv": "90ccaf133bb39bd29e2311d3c91608b83f5bb1f72ff34024676cdd41768c4553",
+              "graph.gfa": "a575b691249a262f8914c5bf2c2b0fb5ab36a2a489e1280276d0b7dc9cb566bf",
+              "report.tsv": "ade74a78c1a023443459eedf718655037bc290c2452432b424e7fd1bed9ffa02",
+              "transcripts.fa": "66fa4ecdb7417aecc79d662a6049634c8ce2cef1936d7f4a96f97d6dc2c7c7da"
+            },
+            "alignments": {
+              "cdna.paf": "196da25fba7b989fcc4419a75cb7b72b402ae91f6d085966b54190b9a53e1894",
+              "genome.paf": "70fc2635cb6897c79a4bab59ffc496c322fc33f5a337ef9eefc01e9f44ca491a",
+              "split.tsv": "d9966c7443fb5dd8cece6112446c570f7f21d551e86ac79f451c638aaf4042c1"
+            }
+          },
+          "rnaSPAdes": {
+            "metrics": {
+              "bi90": 121,
+              "bi95": 33,
+              "q20": 76,
+              "n": 11915,
+              "bp": 3307025,
+              "split": 8,
+              "precision": 0.98485,
+              "recall": 0.095806
+            },
+            "hashes": {
+              "transcripts.fa": "23d0fed8876725b79af07e74764ba856b032673c23c6669b0737018ace555998"
+            },
+            "alignments": {
+              "cdna.paf": "514756be8444b29e2a3f8601fea21bc487be18ddbb8ee2a594c8de19e708741b",
+              "genome.paf": "ea0882115fddd55665f4c2ec6c50be9dc0ab08f7fe0141a0582f2e5cb68287af",
+              "split.tsv": "b36a195aa10157428bf6eb8af8f4327380b02616c842a224bfeb94553a31bf64"
+            }
+          }
+        }
+      }
+    }
+  },
+  "paired_equivalence": {
+    "fixed1m": {
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "0e03d51d888b03e043dd4e0dee8afea0fa4c2a9a6a688fda28ff2b793a3c0eec",
+        "graph.gfa": "d7de2ed38e622dc7fdd4a66ea31313c26bad76a1bd604ab8c7bcb1c654315520",
+        "confidence.tsv": "c9ced047c06e689b0d1743030c2b8bfb16e5d221d0323a850909bd2d08126631"
+      }
+    },
+    "third": {
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "a2bdbe12483c4ced3f42942910e68e4a08e30bfcd5456daf0fdce47ebc7e0265",
+        "graph.gfa": "c5aa2ad3e0ab9d63408791fccccff78677def2cf742aa3c278ad09debcd938d8",
+        "confidence.tsv": "55a5f445c65f677643377853384bd5e5e6786a2147f2a365d697cfe359243466"
+      }
+    },
+    "holdout": {
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "96c1270567e22b2a3cd36ff88f5702118f6b698077ad9d3d2aa644d03cf59871",
+        "graph.gfa": "10c6705ca94d111ac0df0de34e24fe0328664e7c696a4b3d32cbff2b5688f0c6",
+        "confidence.tsv": "f5f037210281daec7e987e1061b41ad47c1d67b4102ec22809d42eef31c8d9e7"
+      }
+    },
+    "real3m": {
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "3ff211360cc094af0702137f849af8189db6567dc8b079a751941333e00750b8",
+        "graph.gfa": "c2225fb9833a9aa119665d6678eff01d68dfbac9cad9c0d3687cf9c813c3dfb5",
+        "confidence.tsv": "24008c0f2e20c20b652573ea1d567f53f875a05749baf35747e539b0cde867c2"
+      }
+    },
+    "plant75": {
+      "input_sha256": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "a186e082ac50d8fc1c2af3406c78d8a9e11524de7a9e1cb620a545e3848ae1f0",
+        "graph.gfa": "776d170475af22e45bff3c8023f897f3a26217373794bb7d1da52d567080eca5",
+        "confidence.tsv": "fc003ab725a6cd14ee589b466069b6b3d4ee157fe46cfdf76a8325b2fdf5dea3"
+      }
+    },
+    "shortdev": {
+      "input_sha256": [
+        "3b03caec5d9a27b29d682f711d92f9e74ab661f16ca25e66a69580316a65649d",
+        "a36d4715f8fe72e10f985d32d1e1705148bcd22a026c79429f86a1a5a97c3133"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "565dc4b5b2220b914e5f9a5c9d34ebfa4a5ce485e1f2a3930fe66ce13d5fa330",
+        "graph.gfa": "05e39a2258f8e82f8f1ba19a5776a9d403122a2cf258b09c937594c0ad25ddf5",
+        "confidence.tsv": "3c2daba8d5bfef19872f248bb4c8b8c18a4f877e5f9984836f771a290f239cd8"
+      }
+    },
+    "simulation": {
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "317d33f59d0044e11aaedc37455dd2ecefbcb03dc161c55059ecd3858c80c121",
+        "graph.gfa": "f924b6327a276c00b77712b6a7be619c66c0670a995a6a07d8119a412d6d62bf",
+        "confidence.tsv": "0e21736d6b600dae584b888d07f33917de8539024a7ff2865eda07a73e3e04df"
+      }
+    },
+    "longdev": {
+      "input_sha256": [
+        "4e02e7cc7f4449e3cebbaafa26c069b690f8d01d2ee64a5276b72fdf8f9eaf20",
+        "e2c6bdf3f698054430708cab29cd5216cb26f5062a7afb0cfdf7ab4ecb402907"
+      ],
+      "output_sha256": {
+        "transcripts.fa": "0f7a211aa01a1d0d732543151187c32b004a37057ca9359987c27d21742f9e16",
+        "graph.gfa": "7ebf17276d6c5e5b62ede17fb5d795c29376d08fe0a2a33ae8f557a8e34422d3",
+        "confidence.tsv": "003e73c53d5762bbe97dd353a9e139b7b86ce1b0c94cf0ca623e34c2e205257a"
+      }
+    }
+  }
+}
