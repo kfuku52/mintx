@@ -127,6 +127,17 @@ impl Stats {
         writeln!(out, "sample_overlap_pairs\t{}", sample.hits)?;
         writeln!(out, "sample_overlap_bases\t{}", sample.bases)?;
         writeln!(out, "sample_overlap_errors\t{}", sample.errors)?;
+        writeln!(out, "sample_adapter_pairs\t{}", sample.adapter_pairs)?;
+        writeln!(
+            out,
+            "adapter_clipped_pairs\t{}",
+            self.input.adapter_clipped_pairs
+        )?;
+        writeln!(
+            out,
+            "adapter_clipped_bases\t{}",
+            self.input.adapter_clipped_bases
+        )?;
         writeln!(out, "sample_centers\t{}", self.input.sample.centers)?;
         writeln!(out, "sample_discordant\t{}", self.input.sample.discordant)?;
         writeln!(out, "correction\t{}", self.input.correction)?;

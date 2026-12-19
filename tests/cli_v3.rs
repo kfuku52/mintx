@@ -100,6 +100,69 @@ fn v3_overlap_sampling_precedes_correction_and_parallel_batches() {
 }
 
 #[test]
+fn v3_learns_paired_adapters_and_clips_unmerged_mates_together() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let left = "ATCCTGGCACTACGCGTCTA";
+    let right = "GTAGGGCCATGCTTATCGTT";
+    let mut reads = String::new();
+    let mut mates = String::new();
+    // Both reads reach the far end of the same insert, at different
+    // lengths. Only the overhangs agree across all these fragments.
+    for i in 0..20 {
+        let insert = &FRAGMENT[i..40 + 2 * i];
+        reads.push_str(&format!(">r{i}/1\n{insert}{left}\n"));
+        mates.push_str(&format!(">r{i}/2\n{}{right}\n", reverse(insert)));
+    }
+    // The opposite mate of each empty insert looks like a long supported
+    // transcript. None of its bases should enter the graph or spectrum.
+    for i in 20..24 {
+        reads.push_str(&format!(">r{i}/1\n{left}\n"));
+        mates.push_str(&format!(">r{i}/2\n{FRAGMENT}\n"));
+    }
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+    fs::write(dir.join("mates.fa"), mates).unwrap();
+    for (threads, correction) in [("1", "off"), ("4", "on")] {
+        let out = assemble(
+            dir,
+            &[
+                "-2",
+                "mates.fa",
+                "-k",
+                "25",
+                "--v3-threads",
+                threads,
+                "--v3-correction",
+                correction,
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        assert!(report.lines().any(|x| x == "output_records\t0"), "{report}");
+        assert!(
+            report.lines().any(|x| x == "sample_adapter_pairs\t20"),
+            "{report}"
+        );
+        assert!(
+            report.lines().any(|x| x == "adapter_clipped_pairs\t4"),
+            "{report}"
+        );
+        assert!(
+            report.lines().any(|x| x
+                == format!(
+                    "adapter_clipped_bases\t{}",
+                    4 * (left.len() + FRAGMENT.len())
+                )),
+            "{report}"
+        );
+    }
+}
+
+#[test]
 fn v3_gfa_records_both_visits_to_a_supported_repeat() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

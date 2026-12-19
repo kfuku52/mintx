@@ -2,6 +2,9 @@
 //! single short insert cannot cast two votes for an otherwise unsupported path.
 use mintx_io::Record;
 
+mod adapters;
+use adapters::Adapters;
+
 const MIN_OVERLAP: usize = 20;
 const SHORT_OVERLAP: usize = 14;
 const WORD_BASES: usize = 16;
@@ -20,6 +23,8 @@ pub(crate) struct Sample {
     pub hits: usize,
     pub bases: usize,
     pub errors: usize,
+    pub adapter_pairs: usize,
+    adapters: Option<Adapters>,
 }
 
 impl Sample {
@@ -28,6 +33,7 @@ impl Sample {
     pub(crate) fn measure<'a>(pairs: impl Iterator<Item = (&'a Record, &'a Record)>) -> Self {
         let mut sample = Self::default();
         let mut overlap = Overlap::default();
+        let mut overhangs = Vec::new();
         for (left, right) in pairs.take(SAMPLE_PAIRS) {
             sample.pairs += 1;
             let mut mate = right.clone();
@@ -36,9 +42,20 @@ impl Sample {
                 sample.hits += 1;
                 sample.bases += hit.len;
                 sample.errors += hit.errors;
+                if let Some(pair) = Adapters::from_overhangs(&left.seq, &mate.seq, &hit) {
+                    overhangs.push((pair, hit.len));
+                }
             }
         }
+        if let Some((pair, count)) = Adapters::infer(&mut overhangs) {
+            sample.adapters = Some(pair);
+            sample.adapter_pairs = count;
+        }
         sample
+    }
+
+    pub(crate) fn adapter_insert(&self, left: &[u8], right_rc: &[u8]) -> Option<usize> {
+        self.adapters.as_ref()?.insert_length(left, right_rc)
     }
 
     pub(crate) fn mode(&self) -> Mode {

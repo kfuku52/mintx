@@ -8,7 +8,7 @@ use anyhow::{ensure, Context, Result};
 use mintx_io::{normalized_pair_id, Reader, Record};
 
 use crate::graph::{Builder, Fragments, Graph, Prepared};
-use crate::overlap::{self, Mode, Overlap};
+use crate::overlap::{self, Overlap};
 use crate::Correction;
 use correct::{Corrector, Sample};
 use spectrum::Spectrum;
@@ -18,6 +18,8 @@ pub(crate) struct InputStats {
     pub records: u64,
     pub bases: u64,
     pub merged: u64,
+    pub adapter_clipped_pairs: u64,
+    pub adapter_clipped_bases: u64,
     pub overlap: overlap::Sample,
     pub sample: Sample,
     pub correction: bool,
@@ -133,15 +135,12 @@ pub(crate) fn load(
         }
     }
     ensure!(!sample.is_empty(), "input contains no reads");
-    let mut stats = InputStats {
-        overlap: overlap::Sample::measure(
-            sample
-                .iter()
-                .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
-        ),
-        ..InputStats::default()
-    };
-    let mode = stats.overlap.mode();
+    let pairs = overlap::Sample::measure(
+        sample
+            .iter()
+            .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
+    );
+    let mut stats = InputStats::default();
     stats.correction = match correction {
         Correction::Auto => {
             stats.sample = Sample::measure(&sample);
@@ -175,7 +174,7 @@ pub(crate) fn load(
         let mut stored = std::collections::VecDeque::new();
         pipeline(
             batch,
-            |records, worker| store(records, worker, mode),
+            |records, worker| store(records, worker, &pairs),
             |(batch, counts)| {
                 stats.add(counts);
                 for seq in batch.sequences() {
@@ -200,7 +199,7 @@ pub(crate) fn load(
             batch,
             |records, overlap| {
                 let mut prepared = Prepared::default();
-                let counts = merge(records, overlap, mode, |seq, last| {
+                let counts = merge(records, overlap, &pairs, |seq, last| {
                     prepared.push(trim_tail(seq), k, last)
                 });
                 (prepared, counts)
@@ -212,6 +211,7 @@ pub(crate) fn load(
             threads,
         )?;
     }
+    stats.overlap = pairs;
     let (graph, fragments) = builder.finish();
     Ok((graph, fragments, stats))
 }
@@ -221,6 +221,8 @@ impl InputStats {
         self.records += input.records;
         self.bases += input.bases;
         self.merged += input.merged;
+        self.adapter_clipped_pairs += input.adapter_clipped_pairs;
+        self.adapter_clipped_bases += input.adapter_clipped_bases;
         self.corrected_bases += input.corrected_bases;
         self.corrected_reads += input.corrected_reads;
     }
@@ -232,9 +234,13 @@ struct Stored {
     ends: Vec<(usize, bool)>,
 }
 
-fn store(records: Vec<Fragment>, overlap: &mut Overlap, mode: Mode) -> (Stored, InputStats) {
+fn store(
+    records: Vec<Fragment>,
+    overlap: &mut Overlap,
+    pairs: &overlap::Sample,
+) -> (Stored, InputStats) {
     let mut batch = Stored::default();
-    let counts = merge(records, overlap, mode, |seq, last| {
+    let counts = merge(records, overlap, pairs, |seq, last| {
         batch.bases.extend_from_slice(seq);
         batch.ends.push((batch.bases.len(), last));
     });
@@ -342,10 +348,11 @@ fn pipeline<I: Send, O: Send, State: Default>(
 fn merge(
     records: Vec<Fragment>,
     overlap: &mut Overlap,
-    mode: Mode,
+    pairs: &overlap::Sample,
     mut observe: impl FnMut(&[u8], bool),
 ) -> InputStats {
     let mut stats = InputStats::default();
+    let mode = pairs.mode();
     for Fragment {
         mut left,
         mut right,
@@ -360,6 +367,19 @@ fn merge(
             if overlap.merge(&mut left, b, mode) {
                 stats.merged += 1;
                 right = None;
+            } else if let Some(n) = pairs.adapter_insert(&left.seq, &b.seq) {
+                // The two 5' ends delimit the insert. The right mate is
+                // already reversed. Preserve both observations and their
+                // common fragment boundary in the absence of a valid merge.
+                let end = n.min(left.seq.len());
+                let start = b.seq.len().saturating_sub(n);
+                stats.adapter_clipped_pairs += 1;
+                stats.adapter_clipped_bases += (left.seq.len() - end + start) as u64;
+                if n > 0 {
+                    observe(&left.seq[..end], false);
+                    observe(&b.seq[start..], true);
+                }
+                continue;
             }
         }
         observe(&left.seq, right.is_none());
@@ -414,7 +434,7 @@ mod tests {
                 let mut seen = Vec::new();
                 pipeline(
                     || Ok(input.next()),
-                    |records, worker| store(records, worker, Mode::Standard),
+                    |records, worker| store(records, worker, &overlap::Sample::default()),
                     |(_, stats)| {
                         seen.push(stats.records);
                         Ok(())
@@ -437,7 +457,7 @@ mod tests {
                     left -= 1;
                     Ok(Some(reads(3)))
                 },
-                |records, worker| store(records, worker, Mode::Standard),
+                |records, worker| store(records, worker, &overlap::Sample::default()),
                 |_| Ok(()),
                 threads,
             )
@@ -445,7 +465,7 @@ mod tests {
             assert_eq!(error.to_string(), "malformed record");
             let error = pipeline(
                 || Ok(Some(reads(3))),
-                |records, worker| store(records, worker, Mode::Standard),
+                |records, worker| store(records, worker, &overlap::Sample::default()),
                 |_| anyhow::bail!("graph error"),
                 threads,
             )
