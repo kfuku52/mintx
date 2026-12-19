@@ -1035,6 +1035,28 @@ fn weak_or_higher_copy_evidence_does_not_assert_two_copies() {
 }
 
 #[test]
+fn a_hairpin_can_become_a_dead_end_only_after_compaction() {
+    let left = bases(3, 49);
+    let read = [left.as_slice(), &rc(&left)[..18]].concat();
+    let reverse = rc(&read);
+    for input in [&read, &reverse] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 1, &[input]);
+        let (mut graph, fragments) = builder.finish();
+        graph.simplify();
+        // The raw vertex still has a successor. That edge has already
+        // been traversed on the other strand when the segment ends.
+        assert_eq!(fragments.tails.len(), 1);
+        assert!(graph.linear(fragments.tails[0].vertex));
+        let (compact, _, completed) = Compact::build(graph, fragments.tails);
+        assert_eq!(completed, (1, 4));
+        assert_eq!(compact.segments.len(), 1);
+        let sequence = &compact.segments[0].sequence;
+        assert!(sequence == &read || sequence == &reverse);
+    }
+}
+
+#[test]
 fn cycles_and_hairpins_never_reuse_a_segment_in_one_path() {
     let repeat = bases(922, 78);
     let palindrome = [repeat.clone(), rc(&repeat)].concat();
