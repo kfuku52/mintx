@@ -3336,30 +3336,79 @@ fn reverse_path(path: &[OrientedUnitig]) -> Vec<OrientedUnitig> {
     path.iter().rev().map(|unitig| unitig.reverse()).collect()
 }
 
+// Keep the short context and its count in the same hash table slot. Reserve
+// an unused token for padding so different lengths cannot alias. Larger IDs
+// retain their full usize value in a separate table, even on mixed paths.
+type PhaseKey = [u32; MAX_PHASE_CONTEXT_UNITIGS + 1];
+
+#[derive(Default)]
+struct PhaseSupport {
+    packed: HashMap<PhaseKey, u32>,
+    wide: HashMap<Box<[OrientedUnitig]>, u32>,
+}
+
+impl PhaseSupport {
+    #[inline]
+    fn key(path: &[OrientedUnitig]) -> Option<PhaseKey> {
+        let mut key = [u32::MAX; MAX_PHASE_CONTEXT_UNITIGS + 1];
+        for (slot, u) in key.get_mut(..path.len())?.iter_mut().zip(path) {
+            if u.id >= MAX_NARROW_UNITIG_ID {
+                return None;
+            }
+            *slot = ((u.id as u32) << 1) | u32::from(u.forward);
+        }
+        Some(key)
+    }
+
+    fn add(&mut self, path: &[OrientedUnitig], weight: u32) {
+        let count = match Self::key(path) {
+            Some(key) => self.packed.entry(key).or_default(),
+            None => self.wide.entry(path.into()).or_default(),
+        };
+        *count += weight;
+    }
+
+    fn index_path(&mut self, path: &[OrientedUnitig], weight: u32) {
+        for length in 2..=path.len().min(MAX_PHASE_CONTEXT_UNITIGS + 1) {
+            for window in path.windows(length) {
+                self.add(window, weight);
+            }
+        }
+    }
+
+    #[inline]
+    fn get(&self, path: &[OrientedUnitig]) -> Option<&u32> {
+        match Self::key(path) {
+            Some(key) => self.packed.get(&key),
+            None => self.wide.get(path),
+        }
+    }
+}
+
 struct PhaseIndex {
-    support: Arc<HashMap<Vec<OrientedUnitig>, u32>>,
+    support: Arc<PhaseSupport>,
     witnesses: Arc<WitnessIndex>,
     origins: Option<Arc<PhaseOriginIndex>>,
 }
 
 impl PhaseIndex {
     fn build(evidence: &EvidenceHypergraph, whole_path_witness: bool) -> Self {
-        let mut support = HashMap::<Vec<OrientedUnitig>, u32>::new();
+        let mut support = PhaseSupport::default();
         let mut witnesses = WitnessIndex::default();
+        let mut reverse = Vec::new();
         for class in &evidence.classes {
+            if class.path.len() < 2 {
+                continue;
+            }
             let weight = class.total_support();
-            index_phase_path(&mut support, &class.path, weight);
+            support.index_path(&class.path, weight);
             if whole_path_witness && class.path.len() > MAX_PHASE_CONTEXT_UNITIGS + 1 {
                 witnesses.insert_path(&class.path, weight);
             }
-            let reverse = class
-                .path
-                .iter()
-                .rev()
-                .map(|unitig| unitig.reverse())
-                .collect::<Vec<_>>();
+            reverse.clear();
+            reverse.extend(class.path.iter().rev().map(|u| u.reverse()));
             if reverse != class.path {
-                index_phase_path(&mut support, &reverse, weight);
+                support.index_path(&reverse, weight);
                 if whole_path_witness && reverse.len() > MAX_PHASE_CONTEXT_UNITIGS + 1 {
                     witnesses.insert_path(&reverse, weight);
                 }
@@ -3367,10 +3416,8 @@ impl PhaseIndex {
         }
         for (&(left, right), &count) in &evidence.pair_links {
             let weight = count.saturating_mul(2);
-            *support.entry(vec![left, right]).or_default() += weight;
-            *support
-                .entry(vec![right.reverse(), left.reverse()])
-                .or_default() += weight;
+            support.add(&[left, right], weight);
+            support.add(&[right.reverse(), left.reverse()], weight);
         }
         if whole_path_witness {
             witnesses.finish();
@@ -3653,18 +3700,6 @@ impl WitnessIndex {
                 .iter()
                 .map(|node| node.transitions.allocated_bytes())
                 .sum::<usize>()
-    }
-}
-
-fn index_phase_path(
-    index: &mut HashMap<Vec<OrientedUnitig>, u32>,
-    path: &[OrientedUnitig],
-    weight: u32,
-) {
-    for length in 2..=path.len().min(MAX_PHASE_CONTEXT_UNITIGS + 1) {
-        for window in path.windows(length) {
-            *index.entry(window.to_vec()).or_default() += weight;
-        }
     }
 }
 
@@ -4235,6 +4270,87 @@ mod tests {
     }
 
     #[test]
+    fn phase_support_preserves_lengths_orientations_and_wide_ids() {
+        let unit = |id| OrientedUnitig { id, forward: true };
+        let a = unit(0);
+        let b = unit(MAX_NARROW_UNITIG_ID - 1);
+        let pad = unit(MAX_NARROW_UNITIG_ID);
+        let high = unit(usize::MAX);
+        let mut support = PhaseSupport::default();
+        for (i, path) in [
+            vec![a, b],
+            vec![a, b, pad],
+            vec![a, b, pad.reverse()],
+            vec![a, b, high],
+            vec![a, b, high.reverse()],
+            vec![b, a],
+            vec![a, b.reverse()],
+            vec![a, b, a, b, a],
+            vec![a, b, a, b, a, b],
+        ]
+        .iter()
+        .enumerate()
+        {
+            support.add(path, i as u32 + 1);
+            assert_eq!(support.get(path), Some(&(i as u32 + 1)));
+        }
+        support.add(&[a, b], 7);
+        assert_eq!(support.get(&[a, b]), Some(&8));
+        assert_eq!(support.get(&[a, b, pad]), Some(&2));
+        assert_eq!(support.get(&[a, b, a]), None);
+        assert_eq!(support.packed.len(), 4);
+        assert_eq!(support.wide.len(), 5);
+    }
+
+    #[test]
+    fn phase_index_matches_vec_counts_in_both_directions() {
+        let mut evidence = EvidenceHypergraph::default();
+        let unit = |id| OrientedUnitig { id, forward: true };
+        let a = unit(0);
+        let b = unit(3);
+        let mut expected = HashMap::<Vec<OrientedUnitig>, u32>::new();
+        for path in [
+            vec![],
+            vec![a],
+            vec![a, a.reverse()],
+            vec![a, b, a, b, a, b, a],
+            vec![a, b, unit(MAX_NARROW_UNITIG_ID), unit(usize::MAX), b, a],
+        ] {
+            evidence.classes.push(mintx_evidence::EvidenceClass {
+                path: path.clone(),
+                read_support: 1,
+                pair_support: 2,
+                long_support: 1,
+            });
+            let reverse = reverse_path(&path);
+            for direction in std::iter::once(&path).chain((reverse != path).then_some(&reverse)) {
+                for len in 2..=MAX_PHASE_CONTEXT_UNITIGS + 1 {
+                    for slice in direction.windows(len) {
+                        *expected.entry(slice.to_vec()).or_default() += 9;
+                    }
+                }
+            }
+        }
+        for (left, right) in [(a, b), (a, a.reverse()), (b, unit(usize::MAX))] {
+            evidence.pair_links.insert((left, right), 3);
+            *expected.entry(vec![left, right]).or_default() += 6;
+            *expected
+                .entry(vec![right.reverse(), left.reverse()])
+                .or_default() += 6;
+        }
+        for witnesses in [false, true] {
+            let phase = PhaseIndex::build(&evidence, witnesses);
+            assert_eq!(
+                phase.support.packed.len() + phase.support.wide.len(),
+                expected.len()
+            );
+            for (path, &weight) in &expected {
+                assert_eq!(phase.support(path), weight, "{path:?}");
+            }
+        }
+    }
+
+    #[test]
     fn candidate_path_short_context_support_matches_frozen_slice_oracle() {
         let paths = vec![
             (0..9)
@@ -4284,14 +4400,19 @@ mod tests {
                 }
             }
             support.insert(original.clone(), u32::MAX);
+            let mut counts = PhaseSupport::default();
+            for (query, &weight) in &support {
+                counts.add(query, weight);
+            }
             let phase = PhaseIndex {
-                support: Arc::new(support),
+                support: Arc::new(counts),
                 witnesses: Arc::new(WitnessIndex::default()),
                 origins: None,
             };
             for len in 2..=original.len().min(MAX_PHASE_CONTEXT_UNITIGS + 1) {
                 for query in original.windows(len) {
-                    let expected = phase.support(query);
+                    let expected = support.get(query).copied().unwrap_or(0);
+                    assert_eq!(phase.support(query), expected);
                     assert_eq!(
                         phase.right_support(&query[..len - 1], query[len - 1]),
                         expected
@@ -5133,8 +5254,11 @@ mod tests {
             id: 2,
             forward: true,
         };
+        let mut support = PhaseSupport::default();
+        support.add(&[a, b], 6);
+        support.add(&[a, c], 2);
         let phase_index = PhaseIndex {
-            support: Arc::new(HashMap::from([(vec![a, b], 6), (vec![a, c], 2)])),
+            support: Arc::new(support),
             witnesses: Arc::new(WitnessIndex::default()),
             origins: None,
         };
@@ -5242,7 +5366,7 @@ mod tests {
         let expected = choices[0];
         unitigs.store.unitigs[expected.id].mean_coverage = 9.0;
         let phase_index = PhaseIndex {
-            support: Arc::new(HashMap::new()),
+            support: Arc::new(PhaseSupport::default()),
             witnesses: Arc::new(WitnessIndex::default()),
             origins: None,
         };
@@ -5478,7 +5602,7 @@ mod tests {
         let candidates = build_coverage_flow_candidates(
             &graph,
             &PhaseIndex {
-                support: Arc::new(HashMap::new()),
+                support: Arc::new(PhaseSupport::default()),
                 witnesses: Arc::new(WitnessIndex::default()),
                 origins: None,
             },
@@ -5529,7 +5653,7 @@ mod tests {
             target,
             &graph,
             &PhaseIndex {
-                support: Arc::new(HashMap::new()),
+                support: Arc::new(PhaseSupport::default()),
                 witnesses: Arc::new(WitnessIndex::default()),
                 origins: None,
             },
