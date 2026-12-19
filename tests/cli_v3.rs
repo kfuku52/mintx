@@ -77,6 +77,7 @@ fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
         "input_records\t6",
         "merged_pairs\t0",
         "fragment_bridges\t1",
+        "phased_paths\t0",
         "output_records\t1",
     ] {
         assert!(report.lines().any(|s| s == value), "{report}");

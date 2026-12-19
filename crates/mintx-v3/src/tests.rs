@@ -197,6 +197,64 @@ fn fragments_spanning_both_forks_outweigh_local_exon_depth() {
 }
 
 #[test]
+fn adjacent_bubbles_recover_only_fragment_supported_combinations() {
+    let transcript = |left, right| {
+        [
+            bases(7, 162),
+            bases(left, 95),
+            bases(99, 98),
+            bases(right, 115),
+            bases(12, 180),
+        ]
+        .concat()
+    };
+    let a = transcript(83, 103);
+    let b = transcript(85, 104);
+    let c = transcript(83, 104);
+    for count in 0..=2 {
+        for reverse in [false, true] {
+            let mut builder = Builder::new(25);
+            let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+            add(&mut builder, 9, &[&orient(&a)]);
+            add(&mut builder, 7, &[&orient(&b)]);
+            // Both arms of C already occur in A and B. Two observations
+            // on one fragment still count as a single vote. A separate
+            // pair can establish the combination across its insert.
+            let witness = orient(&c);
+            if count > 0 {
+                add(&mut builder, 1, &[&witness, &witness]);
+            }
+            if count == 2 {
+                add(&mut builder, 1, &[&witness[..270], &witness[390..]]);
+            }
+            let (assembly, _) = assemble(builder);
+            let want = if count < 2 {
+                expected(&[&a, &b])
+            } else {
+                expected(&[&a, &b, &c])
+            };
+            assert_eq!(assembly.transcripts.len(), want.len(), "{count} {reverse}");
+            assert_eq!(assembly.phased_paths, usize::from(count == 2));
+            assert_eq!(sequences(&assembly), want);
+        }
+    }
+}
+
+#[test]
+fn a_shared_repeat_without_flanking_bubbles_cannot_seed_an_extra_path() {
+    let shared = bases(200, 76);
+    let a = [bases(1, 131), shared.clone(), bases(2, 148)].concat();
+    let b = [bases(3, 147), shared.clone(), bases(4, 160)].concat();
+    let crossover = [bases(1, 131), shared, bases(4, 160)].concat();
+    let mut builder = Builder::new(25);
+    add(&mut builder, 7, &[&a]);
+    add(&mut builder, 7, &[&b]);
+    add(&mut builder, 2, &[&crossover]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(sequences(&assembly), expected(&[&a, &b]));
+}
+
+#[test]
 fn a_low_depth_exon_skipping_path_rejoins_the_abundant_transcript() {
     let full = bases(4839, 504);
     let skipped = [&full[..202], &full[285..]].concat();

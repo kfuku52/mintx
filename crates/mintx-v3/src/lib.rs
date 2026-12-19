@@ -94,6 +94,7 @@ pub struct Stats {
     completed_bases: usize,
     links: usize,
     bridges: usize,
+    phased_paths: usize,
     trimmed_ends: usize,
     trimmed_bases: usize,
     build_ms: u128,
@@ -130,6 +131,7 @@ impl Stats {
         writeln!(out, "fragment_bridges\t{}", self.bridges)?;
         writeln!(out, "trimmed_ends\t{}", self.trimmed_ends)?;
         writeln!(out, "trimmed_bases\t{}", self.trimmed_bases)?;
+        writeln!(out, "phased_paths\t{}", self.phased_paths)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         writeln!(out, "build_ms\t{}", self.build_ms)?;
@@ -206,6 +208,7 @@ pub fn run_with_correction(
         completed_bases,
         links: assembly.links,
         bridges: assembly.bridges.len(),
+        phased_paths: assembly.phased_paths,
         trimmed_ends: assembly.bridges.trimmed_ends,
         trimmed_bases: assembly.bridges.trimmed_bases,
         build_ms,

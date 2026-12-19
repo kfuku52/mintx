@@ -1,6 +1,7 @@
 //! Seed the longest uncovered segments and extend in both directions. Shared
 //! exons may be reused by distinct isoforms. Only the current path is acyclic.
 mod bridges;
+mod phase;
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -101,6 +102,7 @@ pub(crate) struct Transcript {
 
 pub(crate) struct Assembly {
     pub transcripts: Vec<Transcript>,
+    pub phased_paths: usize,
     pub links: usize,
     pub bridges: Bridges,
 }
@@ -335,6 +337,56 @@ impl Extender<'_> {
         })
     }
 
+    /// Start with an oriented segment or a phased group of segments.
+    /// Mark the whole seed before extending to prevent a repeat on either side.
+    fn walk(&mut self, seed: &[Handle]) -> usize {
+        self.path.clear();
+        for &id in seed.iter().rev() {
+            self.path.push(id.rev());
+            self.on_path[id.index()] = true;
+        }
+        self.extend(seed[0].rev());
+        self.path.reverse();
+        for segment in &mut self.path {
+            *segment = segment.rev();
+        }
+        let end = self.path.len() - 1;
+        self.extend(self.path[end]);
+        for id in &self.path {
+            self.on_path[id.index()] = false;
+        }
+        end
+    }
+
+    fn transcript(&self, min_len: usize) -> Option<Transcript> {
+        let g = self.graph;
+        let mut sequence = Vec::new();
+        let mut mass = 0;
+        let mut bridges = 0;
+        for (i, &x) in self.path.iter().enumerate() {
+            let skip = if i == 0 {
+                0
+            } else if let Some((next, n)) = self.bridges.next(self.path[i - 1]) {
+                debug_assert_eq!(next, x);
+                bridges += 1;
+                n
+            } else {
+                g.k
+            };
+            g.append(x, skip, &mut sequence);
+            mass += g.segment(x).mass;
+        }
+        if sequence.len() < min_len || !self.supported((sequence.len() - g.k) as u64, mass) {
+            return None;
+        }
+        Some(Transcript {
+            sequence,
+            path: self.path.clone(),
+            mass,
+            bridges,
+        })
+    }
+
     fn assemble(mut self, min_len: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
@@ -351,51 +403,24 @@ impl Extender<'_> {
             if g.span(id) < 60 && 2 * g.segment(id).mass < 3 * g.span(id) as u64 {
                 continue;
             }
-            self.path.clear();
-            self.path.push(id.rev());
-            self.on_path[id.index()] = true;
-            self.extend(id.rev());
-            self.path.reverse();
-            for segment in &mut self.path {
-                *segment = segment.rev();
-            }
-            let seed_pos = self.path.len() - 1;
-            self.extend(id);
-
-            let mut sequence = Vec::new();
-            let mut mass = 0;
-            let mut bridges = 0;
-            for (i, &x) in self.path.iter().enumerate() {
-                let skip = if i == 0 {
-                    0
-                } else if let Some((next, n)) = self.bridges.next(self.path[i - 1]) {
-                    debug_assert_eq!(next, x);
-                    bridges += 1;
-                    n
-                } else {
-                    g.k
-                };
-                g.append(x, skip, &mut sequence);
+            let seed_pos = self.walk(&[id]);
+            for x in &self.path {
                 covered[x.index()] = true;
-                self.on_path[x.index()] = false;
-                mass += g.segment(x).mass;
             }
-            if sequence.len() >= min_len
-                && self.supported((sequence.len() - g.k) as u64, mass)
-                && !self.isolated_cross(seed_pos, &emitted)
-            {
-                for &x in &self.path {
+            if self.isolated_cross(seed_pos, &emitted) {
+                continue;
+            }
+            if let Some(t) = self.transcript(min_len) {
+                for x in &self.path {
                     emitted[x.index()] = true;
                 }
-                transcripts.push(Transcript {
-                    sequence,
-                    path: self.path.clone(),
-                    mass,
-                    bridges,
-                });
+                transcripts.push(t);
             }
         }
+        let initial = transcripts.len();
+        self.add_phased_paths(&mut transcripts, min_len);
         Assembly {
+            phased_paths: transcripts.len() - initial,
             transcripts,
             links: self.support.links.len(),
             bridges: self.bridges,
