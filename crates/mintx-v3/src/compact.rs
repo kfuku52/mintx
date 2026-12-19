@@ -113,8 +113,10 @@ impl Compact {
                         edge = graph.first(end);
                     }
                     let end = graph.end(edge);
+                    // Overlap searches inspect at most k + 2 * STEP bases.
+                    // Keep another step to locate the drop in coverage.
                     let unconfirmed =
-                        [coverage.prefix, coverage.suffix].map(|n| n.min(STEP - 1) as u8);
+                        [coverage.prefix, coverage.suffix].map(|n| n.min(k + 3 * STEP) as u8);
                     segments.push(Segment {
                         supported_overlap: coverage.supported_overlap(sequence.len() - k),
                         sequence,
@@ -181,10 +183,15 @@ impl Compact {
         }
     }
 
-    pub fn can_clip_end(&self, id: Handle, n: usize) -> bool {
-        n <= self.segment(id).unconfirmed[id.rev().strand()] as usize
-            && 2 * n < self.span(id)
-            && self.outgoing(self.end(id).rev()).len() == 1
+    /// Number of trailing bases with just one observation. Shared ends
+    /// cannot be shortened independently of their other incoming segments.
+    pub fn unconfirmed_end(&self, id: Handle) -> usize {
+        let n = self.segment(id).unconfirmed[id.rev().strand()] as usize;
+        if n > 0 && self.outgoing(self.end(id).rev()).len() == 1 {
+            n
+        } else {
+            0
+        }
     }
 
     /// Called once per chosen dead end, after checking both orientations

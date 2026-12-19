@@ -707,6 +707,55 @@ fn paired_terminal_errors_require_single_observations_on_both_tips() {
 }
 
 #[test]
+fn a_longer_tip_can_be_cut_only_when_the_disagreement_is_unconfirmed() {
+    let molecule = bases(276, 240);
+    let mut left = molecule[..120].to_vec();
+    let right = &molecule[94..];
+    left[108] = if left[108] == b'A' { b'C' } else { b'A' };
+    for reverse in [false, true] {
+        for copies in [1, 2] {
+            let mut builder = Builder::new(25);
+            if reverse {
+                add(&mut builder, copies, &[&rc(right), &rc(&left)]);
+            } else {
+                add(&mut builder, copies, &[&left, right]);
+            }
+            add(&mut builder, 3, &[right]);
+            let (assembly, _) = assemble(builder);
+            if copies == 1 {
+                assert_eq!(assembly.bridges.trimmed_bases, 12);
+                assert_eq!(sequences(&assembly), expected(&[&molecule]));
+            } else {
+                assert_eq!(assembly.bridges.len(), 0);
+                assert_eq!(sequences(&assembly), expected(&[&left, right]));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_repeated_near_tip_can_overrule_distance_to_the_disagreement() {
+    let molecule = bases(276, 240);
+    let mut left = molecule[..120].to_vec();
+    let right = &molecule[92..];
+    // The mismatch is 16 bases from the left segment's end and 13
+    // from the start of the right. Only the left side can be clipped.
+    left[104] = if left[104] == b'A' { b'C' } else { b'A' };
+    for reverse in [false, true] {
+        let mut builder = Builder::new(25);
+        if reverse {
+            add(&mut builder, 1, &[&rc(right), &rc(&left)]);
+        } else {
+            add(&mut builder, 1, &[&left, right]);
+        }
+        add(&mut builder, 3, &[right]);
+        let (assembly, _) = assemble(builder);
+        assert_eq!(assembly.bridges.trimmed_bases, 16);
+        assert_eq!(sequences(&assembly), expected(&[&molecule]));
+    }
+}
+
+#[test]
 fn a_short_terminal_correction_needs_three_linking_fragments() {
     let molecule = bases(276, 192);
     let mut left = molecule[..100].to_vec();
