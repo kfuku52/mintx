@@ -137,6 +137,61 @@ fn fragment_votes_phase_alternatives_across_a_shared_exon() {
 }
 
 #[test]
+fn a_low_depth_exon_skipping_path_rejoins_the_abundant_transcript() {
+    let full = bases(4839, 504);
+    let skipped = [&full[..202], &full[285..]].concat();
+    for reverse in [false, true] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 18, &[&full]);
+        let minor = if reverse {
+            rc(&skipped)
+        } else {
+            skipped.clone()
+        };
+        add(&mut builder, 2, &[&minor]);
+        let (assembly, _) = assemble(builder);
+        assert_eq!(sequences(&assembly), expected(&[&full, &skipped]));
+    }
+}
+
+#[test]
+fn one_fragment_cannot_phase_a_four_way_junction() {
+    use mintx_store::{closed_syncmer_seeds, ClosedSyncmerConfig};
+
+    let mut a = bases(863, 380);
+    let seed = closed_syncmer_seeds(&a, ClosedSyncmerConfig { k: 25, s: 17 })
+        .into_iter()
+        .find(|s| s.position >= 165)
+        .unwrap();
+    let i = seed.position;
+    let j = i + 25;
+    // Both molecules share exactly one graph vertex.
+    let mut b = bases(61, a.len());
+    b[i..j].copy_from_slice(&a[i..j]);
+    for x in [i - 1, j] {
+        a[x] = b'A';
+        b[x] = b'T';
+    }
+    for witnesses in 1..=2 {
+        let mut builder = Builder::new(25);
+        for molecule in [&a, &b] {
+            add(&mut builder, 4, &[&molecule[..j]]);
+            add(&mut builder, 4, &[&molecule[i..]]);
+            add(&mut builder, witnesses, &[molecule]);
+        }
+        let (assembly, _) = assemble(builder);
+        if witnesses == 1 {
+            assert_eq!(
+                sequences(&assembly),
+                expected(&[&a[..j], &a[i..], &b[..j], &b[i..]])
+            );
+        } else {
+            assert_eq!(sequences(&assembly), expected(&[&a, &b]));
+        }
+    }
+}
+
+#[test]
 fn only_a_unique_fragment_supported_short_overlap_is_bridged() {
     let molecule = bases(1337, 190);
     let left = &molecule[..100];

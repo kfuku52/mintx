@@ -12,6 +12,8 @@ const MAX_BRANCHES: usize = 8;
 const MAX_CONTEXT: usize = 20;
 const MAX_CONTEXT_BASES: usize = 600;
 const PHASE_BASES: usize = 180;
+const REJOIN_STEPS: usize = 8;
+const REJOIN_BASES: usize = 2_000;
 const MIN_OVERLAP: usize = 6;
 
 #[derive(Default)]
@@ -183,8 +185,57 @@ impl Extender<'_> {
             .unwrap_or(0)
     }
 
-    /// At a split just after a merge, require the fragment to witness the
-    /// two decisions together when either side is ambiguous or non-dominant.
+    /// Follow one dominant continuation per fork. Searching all possible
+    /// paths here would allow a repeat to connect almost any two arms.
+    fn route<'a>(&self, mut edge: Handle, nodes: &'a mut [Handle; REJOIN_STEPS]) -> &'a [Handle] {
+        let g = self.graph;
+        let start = g.end(edge.rev()).rev();
+        let mut span = 0;
+        let mut n = 0;
+        while n < nodes.len() {
+            let v = g.end(edge);
+            span += g.span(edge);
+            if span > REJOIN_BASES || v == start || nodes[..n].contains(&v) {
+                break;
+            }
+            nodes[n] = v;
+            n += 1;
+            let outgoing = g.outgoing(v);
+            if outgoing.len() > MAX_BRANCHES {
+                break;
+            }
+            if let Some((next, _)) = self.bridges.next(edge) {
+                edge = next;
+            } else if let Some(&next) = outgoing
+                .iter()
+                .max_by_key(|&&x| (g.support(x), g.segment(x).mass))
+            {
+                edge = next;
+            } else {
+                break;
+            }
+        }
+        &nodes[..n]
+    }
+
+    /// A weak arm that returns to the same oriented vertex as a stronger
+    /// arm can represent an exon inclusion or skipping event.
+    fn rejoins(&self, chosen: Handle, choices: &[Handle]) -> bool {
+        let mut first = [Handle::NONE; REJOIN_STEPS];
+        let mut second = [Handle::NONE; REJOIN_STEPS];
+        let route = self.route(chosen, &mut first);
+        choices.iter().copied().any(|other| {
+            other != chosen
+                && self.graph.support(other) >= self.graph.support(chosen)
+                && self
+                    .route(other, &mut second)
+                    .iter()
+                    .any(|v| route.contains(v))
+        })
+    }
+
+    /// Check all nearby merges. A link to the nearest one alone cannot
+    /// resolve an earlier ambiguous choice through shared sequence.
     fn consistent(&self, next: Handle, minor: bool) -> bool {
         let mut distance = 0;
         for &x in self.path.iter().rev() {
@@ -194,8 +245,9 @@ impl Extender<'_> {
             let incoming = self.graph.outgoing(self.graph.end(x).rev());
             if incoming.len() > 1 {
                 let alt = self.strongest_other(incoming, x.rev());
-                return (!minor && alt < self.graph.support(x.rev()))
-                    || self.support.get(x, next) != 0;
+                if (minor || alt >= self.graph.support(x.rev())) && self.support.get(x, next) == 0 {
+                    return false;
+                }
             }
             distance += self.graph.span(x);
         }
@@ -221,14 +273,22 @@ impl Extender<'_> {
         let other_right = self.strongest_other(outgoing, best);
         let left = self.graph.support(at.rev());
         let right = self.graph.support(best);
-        let weak = |chosen: u32, other: u32| chosen <= 3 && other >= 3 * chosen;
-        if weak(left, other_left) || weak(right, other_right) {
+        let adjacent = self.support.get(at, best);
+        // A single fragment at a many-to-many junction can assert an
+        // otherwise unwitnessed pairing of two well-supported arms.
+        if other_left > 0 && other_right > 0 && adjacent < 2 {
             return None;
         }
-        if self.support.get(at, best) == 0 && (other_left >= left || other_right >= right) {
+        let weak = |chosen: u32, other: u32| {
+            (chosen <= 3 && other >= 3 * chosen) || (adjacent == 0 && other >= chosen)
+        };
+        if weak(left, other_left) && !self.rejoins(at.rev(), incoming) {
             return None;
         }
-        if outgoing.len() > 1 && !self.consistent(best, other_right >= right) {
+        if (weak(right, other_right)
+            || (outgoing.len() > 1 && !self.consistent(best, other_right >= right)))
+            && !self.rejoins(best, outgoing)
+        {
             return None;
         }
         Some(best)
