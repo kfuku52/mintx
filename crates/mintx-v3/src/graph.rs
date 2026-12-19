@@ -183,7 +183,15 @@ impl Builder {
         Ok(())
     }
 
-    pub fn finish(self) -> (Graph, Fragments) {
+    pub fn finish(mut self) -> (Graph, Fragments) {
+        // Reconstruct newest-first incidence lists from the original IDs.
+        // Downstream tie breaks must not depend on the last read at a fork.
+        for vertex in &mut self.graph.vertices {
+            vertex.first = [Handle::NONE; 2];
+        }
+        for i in 0..self.graph.edges() {
+            self.graph.attach(Handle::new(i));
+        }
         (self.graph, self.fragments)
     }
 }
@@ -307,30 +315,49 @@ impl Graph {
     }
 
     fn connect(&mut self, from: Handle, to: Handle, gap: u8, origin: u16) -> Handle {
-        let mut cursor = self.first(from);
+        let first = self.first(from);
+        let mut cursor = first;
+        let mut prev = Handle::NONE;
         while cursor != Handle::NONE {
             let link = &self.links[cursor.index()];
+            let next = link.next[cursor.strand()];
             if link.dest[cursor.strand()] == to && link.gap == gap {
                 self.observe(cursor, origin);
+                // A rare error can hide a common transition behind dozens
+                // of branches. Try the last observed edge first on the next
+                // visit. Its incidence at the opposite end stays in place.
+                if prev != Handle::NONE {
+                    self.links[prev.index()].next[prev.strand()] = next;
+                    self.links[cursor.index()].next[cursor.strand()] = first;
+                    self.vertices[from.index()].first[from.strand()] = cursor;
+                }
                 return cursor;
             }
-            cursor = link.next[cursor.strand()];
+            prev = cursor;
+            cursor = next;
         }
         let id = Handle::new(self.links.len());
         self.links.push(Link {
             dest: [to, from.rev()],
-            next: [self.first(from), self.first(to.rev())],
+            next: [Handle::NONE; 2],
             count: 1,
             origin,
             gap,
         });
+        self.attach(id);
+        id
+    }
+
+    fn attach(&mut self, id: Handle) {
+        let [to, back] = self.links[id.index()].dest;
+        let from = back.rev();
+        let reverse = to.rev();
+        self.links[id.index()].next = [self.first(from), self.first(reverse)];
         self.vertices[from.index()].first[from.strand()] = id;
         // A self-mirror transition has just one incidence in this list.
-        let reverse = to.rev();
         if from != reverse {
             self.vertices[reverse.index()].first[reverse.strand()] = id.rev();
         }
-        id
     }
 
     fn unlink(&mut self, source: Handle, edge: Handle) {
@@ -354,5 +381,46 @@ impl Graph {
             self.unlink(reverse, edge.rev());
         }
         self.links[edge.index()].count = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_to_either_side_of_a_fork_preserves_final_edge_order() {
+        let mut builder = Builder::new(21);
+        let g = &mut builder.graph;
+        let [from, a, b, c] = [1, 2, 3, 4].map(|key| builder.index.intern(&mut g.vertices, key));
+        let main = g.connect(from, a, 3, 12);
+        let alt = g.connect(from, b, 4, 16);
+        let other = g.connect(c, a, 3, 12);
+        let mirror = g.connect(from, from.rev(), 5, 20);
+        assert_eq!(g.first(from), mirror);
+        assert_eq!(g.first(a.rev()), other.rev());
+
+        // Finding an older edge can promote either incidence independently.
+        assert_eq!(g.connect(from, a, 3, 12), main);
+        assert_eq!(g.first(from), main);
+        assert_eq!(g.first(a.rev()), other.rev());
+        assert_eq!(g.connect(a.rev(), from.rev(), 3, 12), main.rev());
+        assert_eq!(g.first(a.rev()), main.rev());
+        assert_eq!(g.connect(from, b, 4, 16), alt);
+
+        let (mut g, _) = builder.finish();
+        assert_eq!(g.edges(), 4);
+        assert_eq!(g.count(main), 3);
+        assert_eq!(g.count(alt), 2);
+        assert_eq!(g.outgoing(from).collect::<Vec<_>>(), [mirror, alt, main]);
+        assert_eq!(
+            g.outgoing(a.rev()).collect::<Vec<_>>(),
+            [other.rev(), main.rev()]
+        );
+        g.remove(alt);
+        assert_eq!(g.outgoing(from).collect::<Vec<_>>(), [mirror, main]);
+        assert_eq!(g.first(b.rev()), Handle::NONE);
+        g.remove(mirror);
+        assert_eq!(g.outgoing(from).collect::<Vec<_>>(), [main]);
     }
 }
