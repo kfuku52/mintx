@@ -10,6 +10,7 @@ use crate::graph::{Handle, STEP};
 
 const MIN_EXACT: usize = 6;
 const MIN_WITH_CLIP: usize = 2 * STEP;
+const MIN_EXACT_CORE: usize = 12;
 const SHORT_CLIP_FRAGMENTS: u32 = 3;
 const MIN_INDIRECT: usize = 2 * STEP;
 const MAX_TIP_SPAN: usize = 300;
@@ -103,6 +104,7 @@ impl Bridges {
         let mut exact = HashMap::new();
         let mut tentative = HashMap::new();
         let mut indirect = Choices::new();
+        let mut rescued = Choices::new();
         let mut flanks = Flanks::default();
         let (mut left, mut right) = (Vec::new(), Vec::new());
         for (&(a, b), &fragments) in &support.links {
@@ -137,15 +139,17 @@ impl Bridges {
                 continue;
             }
             flanks.load(graph, a, b);
-            let Some(hit) = overlap(&flanks.left, &flanks.right, fragments) else {
+            let eligible = |hit: &Overlap| {
+                (hit.left == 0 || graph.can_clip_end(a, hit.left))
+                    && (hit.right == 0 || graph.can_clip_end(b.rev(), hit.right))
+            };
+            let Some(hit) = overlap(&flanks.left, &flanks.right, fragments).filter(eligible) else {
+                if let Some(hit) = exact_core(&flanks.left, &flanks.right, eligible) {
+                    propose(&mut rescued, a, b, hit);
+                }
                 continue;
             };
             let choices = if hit.left != 0 || hit.right != 0 {
-                if (hit.left != 0 && !graph.can_clip_end(a, hit.left))
-                    || (hit.right != 0 && !graph.can_clip_end(b.rev(), hit.right))
-                {
-                    continue;
-                }
                 &mut tentative
             } else {
                 &mut exact
@@ -155,10 +159,10 @@ impl Bridges {
 
         // An ambiguous match also blocks proposals of lower priority.
         // Resolve both directions before changing any bases.
-        tentative.retain(|x, _| !exact.contains_key(x));
-        exact.extend(tentative);
-        indirect.retain(|x, _| !exact.contains_key(x));
-        exact.extend(indirect);
+        for mut proposals in [tentative, indirect, rescued] {
+            proposals.retain(|x, _| !exact.contains_key(x));
+            exact.extend(proposals);
+        }
         let mut bridges = Self::default();
         for (&x, &choice) in &exact {
             let Some(Choice {
@@ -247,6 +251,44 @@ fn overlap(left: &[u8], right: &[u8], fragments: u32) -> Option<Overlap> {
     None
 }
 
+/// A weaker direct match can be used only when there is a single possible
+/// alignment after trimming. Assign each disagreement to the nearer tip.
+/// The bases retained between the two cuts must agree exactly.
+fn exact_core(left: &[u8], right: &[u8], eligible: impl Fn(&Overlap) -> bool) -> Option<Overlap> {
+    let mut result = None;
+    'offset: for n in MIN_EXACT_CORE + 1..=left.len().min(right.len()) {
+        let a = &left[left.len() - n..];
+        let (mut l, mut r, mut errors) = (0, 0, 0);
+        for (i, (x, y)) in a.iter().zip(right).enumerate() {
+            if x == y {
+                continue;
+            }
+            errors += 1;
+            let (to_left, to_right) = (n - i, i + 1);
+            if errors > 2 || to_left == to_right || to_left.min(to_right) >= STEP {
+                continue 'offset;
+            }
+            if to_left < to_right {
+                l = l.max(to_left);
+            } else {
+                r = to_right;
+            }
+        }
+        if errors == 0 || l + r + MIN_EXACT_CORE > n {
+            continue;
+        }
+        let hit = Overlap {
+            shared: n - l - r,
+            left: l,
+            right: r,
+        };
+        if eligible(&hit) && result.replace(hit).is_some() {
+            return None;
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,5 +325,32 @@ mod tests {
         );
         changed[1] = b'T';
         assert_eq!(overlap(&changed, reference, 3), None);
+    }
+
+    #[test]
+    fn weaker_matches_need_one_offset_and_twelve_unchanged_bases() {
+        let reference = b"ACATCTGATATGGATC";
+        let mut changed = *reference;
+        changed[0] = b'C';
+        changed[13] = b'C';
+        let hit = Overlap {
+            shared: 12,
+            left: 3,
+            right: 1,
+        };
+        assert_eq!(exact_core(&changed, reference, |_| true), Some(hit));
+        assert_eq!(exact_core(&changed, reference, |h| h.left < 3), None);
+        changed[1] = b'G';
+        assert_eq!(exact_core(&changed, reference, |_| true), None);
+        changed[0] = reference[0];
+        assert_eq!(exact_core(&changed, reference, |_| true), None);
+        let long = b"ACATCTGATATGGATCTTTACC";
+        let mut interior = *long;
+        interior[7] = b'T';
+        assert_eq!(exact_core(&interior, long, |_| true), None);
+        assert_eq!(
+            exact_core(b"AAAAAAAAAAAAAAAA", b"CAAAAAAAAAAAAAAA", |_| true),
+            None
+        );
     }
 }

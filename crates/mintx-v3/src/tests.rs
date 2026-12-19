@@ -669,6 +669,44 @@ fn a_fragment_can_correct_a_single_unconfirmed_terminal_base_only() {
 }
 
 #[test]
+fn paired_terminal_errors_require_single_observations_on_both_tips() {
+    let molecule = bases(276, 192);
+    let mut left = molecule[..109].to_vec();
+    let mut right = molecule[89..].to_vec();
+    for base in [&mut left[106], &mut right[1]] {
+        *base = if *base == b'A' { b'C' } else { b'A' };
+    }
+    for reverse in [false, true] {
+        for (repeat_left, repeat_right) in [(false, false), (true, false), (false, true)] {
+            let mut builder = Builder::new(25);
+            let mut pair = |l: &[u8], r: &[u8]| {
+                if reverse {
+                    add(&mut builder, 1, &[&rc(r), &rc(l)]);
+                } else {
+                    add(&mut builder, 1, &[l, r]);
+                }
+            };
+            pair(&left, &right);
+            pair(
+                if repeat_left { &left } else { &left[..90] },
+                if repeat_right { &right } else { &right[20..] },
+            );
+            let (assembly, _) = assemble(builder);
+            if repeat_left || repeat_right {
+                assert_eq!(assembly.bridges.len(), 0);
+                assert_eq!(assembly.bridges.trimmed_bases, 0);
+                assert_eq!(sequences(&assembly), expected(&[&left, &right]));
+            } else {
+                assert_eq!(assembly.bridges.len(), 1);
+                assert_eq!(assembly.bridges.trimmed_ends, 2);
+                assert_eq!(assembly.bridges.trimmed_bases, 5);
+                assert_eq!(sequences(&assembly), expected(&[&molecule]));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_short_terminal_correction_needs_three_linking_fragments() {
     let molecule = bases(276, 192);
     let mut left = molecule[..100].to_vec();

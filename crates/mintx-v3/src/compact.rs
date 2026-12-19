@@ -13,8 +13,7 @@ pub(crate) struct Segment {
     pub supported_overlap: bool,
     ends: [Handle; 2],
     support: [u32; 2],
-    // Singleton bases at the start of each orientation. Only the outer
-    // transition and any overhang beyond it are eligible for trimming.
+    // Consecutive bases at the start of each orientation observed once.
     unconfirmed: [u8; 2],
 }
 
@@ -24,15 +23,29 @@ pub(crate) struct Segment {
 #[derive(Default)]
 struct Coverage {
     mass: u64,
+    prefix: usize,
+    suffix: usize,
     repeated: usize,
     single_run: usize,
     longest_single: usize,
 }
 
 impl Coverage {
-    fn observe(&mut self, graph: &Graph, edge: Handle) {
+    fn observe(&mut self, graph: &Graph, edge: Handle, span: usize) {
         let gap = graph.gap(edge);
-        self.mass += u64::from(graph.count(edge)) * gap as u64;
+        let count = graph.count(edge);
+        self.mass += u64::from(count) * gap as u64;
+        // A terminal substitution may affect several consecutive syncmers.
+        // Repeated observations, even with identical offsets, protect bases
+        // from clipping. The varied-start test below has a different purpose.
+        if count == 1 {
+            if self.prefix == span {
+                self.prefix += gap;
+            }
+            self.suffix += gap;
+        } else {
+            self.suffix = 0;
+        }
         if graph.varied_starts(edge) {
             self.repeated += gap;
             self.single_run = 0;
@@ -91,8 +104,8 @@ impl Compact {
                     loop {
                         translation.0[edge.index()] =
                             if edge.strand() == 0 { id } else { id.rev() };
+                        coverage.observe(&graph, edge, sequence.len() - k);
                         graph.append(edge, &mut sequence);
-                        coverage.observe(&graph, edge);
                         let end = graph.end(edge);
                         if !graph.linear(end) || translation.get(graph.first(end)).is_some() {
                             break;
@@ -100,13 +113,8 @@ impl Compact {
                         edge = graph.first(end);
                     }
                     let end = graph.end(edge);
-                    let unconfirmed = [first, edge].map(|e| {
-                        if graph.count(e) == 1 {
-                            graph.gap(e) as u8
-                        } else {
-                            0
-                        }
-                    });
+                    let unconfirmed =
+                        [coverage.prefix, coverage.suffix].map(|n| n.min(STEP - 1) as u8);
                     segments.push(Segment {
                         supported_overlap: coverage.supported_overlap(sequence.len() - k),
                         sequence,
