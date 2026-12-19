@@ -33,6 +33,8 @@ pub(crate) struct Sample {
 }
 
 impl Sample {
+    const MIN_CENTERS: usize = 10_000;
+
     /// Look for a single discordant base between identical 13-base flanks.
     /// Sample by flanks alone so the center base cannot affect inclusion.
     pub(super) fn measure(fragments: &[Fragment]) -> Self {
@@ -74,12 +76,23 @@ impl Sample {
         sample
     }
 
-    pub(super) fn sufficient(&self) -> bool {
-        self.centers >= 10_000
+    /// Around one to three differences per thousand, changing the first
+    /// few thousand fragments can flip the decision. Seek a larger sample
+    /// in that range, subject to the same read and base limits.
+    pub(super) fn settled(&self) -> bool {
+        self.centers >= Self::MIN_CENTERS
+            && (self.centers >= 100_000
+                || self.discordant * 1000 < self.centers
+                || self.discordant * 1000 >= self.centers * 3)
     }
 
     pub(super) fn noisy(&self) -> bool {
-        self.sufficient() && self.discordant * 1000 >= self.centers * 3
+        // Allow a background of one disagreement per thousand observations.
+        // A square-root margin makes the cutoff stricter for small samples.
+        // Overlapping contexts make this a heuristic.
+        let background = self.centers as f64 / 1000.0;
+        self.centers >= Self::MIN_CENTERS
+            && self.discordant as f64 > background + 3.0 * background.sqrt()
     }
 }
 
@@ -315,6 +328,41 @@ mod tests {
         let reversed = Sample::measure(&fragments);
         assert_eq!(noisy.centers, reversed.centers);
         assert_eq!(noisy.discordant, reversed.discordant);
+    }
+
+    #[test]
+    fn moderate_noise_needs_more_evidence_than_a_few_excess_mismatches() {
+        let sample = |centers, discordant| Sample {
+            fragments: 8192,
+            centers,
+            discordant,
+        };
+        assert!(!sample(9_999, 70).noisy());
+        assert!(!sample(10_000, 19).noisy());
+        assert!(sample(10_000, 20).noisy());
+        assert!(!sample(100_000, 130).noisy());
+        assert!(sample(100_000, 131).noisy());
+        assert!(sample(100_000, 150).noisy());
+        assert!(!sample(100_000, 90).noisy());
+    }
+
+    #[test]
+    fn only_moderate_disagreement_extends_an_informative_prefix() {
+        let sample = |centers, discordant| Sample {
+            fragments: 8192,
+            centers,
+            discordant,
+        };
+        assert!(!sample(9_999, 0).settled());
+        assert!(sample(10_000, 9).settled());
+        assert!(!sample(10_000, 10).settled());
+        assert!(!sample(10_000, 29).settled());
+        assert!(sample(10_000, 30).settled());
+        assert!(sample(100_000, 150).settled());
+        // A read/base limit can end sampling before the larger target.
+        let capped = sample(50_000, 100);
+        assert!(!capped.settled());
+        assert!(capped.noisy());
     }
 
     #[test]

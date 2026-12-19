@@ -69,9 +69,8 @@ impl Input {
         Ok(Some(Fragment { left, right }))
     }
 
-    /// Short reads and single-end libraries can yield too few repeated
-    /// contexts in the initial prefix. Grow it only while the estimate is
-    /// inconclusive, bounding both the bases and the number of records.
+    /// Grow the prefix when repeated contexts are scarce or the disagreement
+    /// rate is borderline. Bound both bases and record count.
     fn sample(
         &mut self,
         requested_k: usize,
@@ -104,7 +103,7 @@ impl Input {
                 break;
             }
             estimate = Sample::measure(&fragments);
-            if estimate.sufficient()
+            if estimate.settled()
                 || fragments.len() < limit
                 || bases >= MAX_BASES
                 || limit >= max_fragments
@@ -452,7 +451,7 @@ mod tests {
             let (prefix, estimate) = input.sample(0, Correction::Auto).unwrap();
             assert_eq!(prefix.len(), n);
             assert_eq!(estimate.fragments, n);
-            assert!(!estimate.sufficient());
+            assert!(!estimate.settled());
             assert!(!estimate.noisy());
             assert_eq!(input.next().unwrap().unwrap().left.id, next);
         }
