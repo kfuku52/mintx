@@ -300,8 +300,8 @@ fn v3_correction_is_configurable_and_preserves_explicit_k() {
     )
     .unwrap();
     for (mode, requested, k, edits) in [
-        ("off", "0", 19, 0),
-        ("auto", "0", 19, 0),
+        ("off", "0", 23, 0),
+        ("auto", "0", 23, 0),
         ("on", "0", 25, 1),
         ("on", "21", 21, 1),
     ] {

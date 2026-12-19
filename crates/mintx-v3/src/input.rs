@@ -73,13 +73,12 @@ fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
         .collect::<Vec<_>>();
     let middle = lengths.len() / 2;
     let median = *lengths.select_nth_unstable(middle).1;
-    let k = ((median / 4) | 1).clamp(15, 31);
-    if correct {
-        // Fewer substitutions allow longer anchors on short reads.
-        k.max(((median / 3) | 1).min(25))
-    } else {
-        k
-    }
+    // A quarter of a short read gives too many repeat collisions. Increase
+    // the floor gradually from 17 at 40 bases to 23 at 70. Corrected reads
+    // can support slightly longer exact matches.
+    let cap = if correct { 25 } else { 23 };
+    let floor = (median / 5 + 9).min(cap);
+    (floor.max(median / 4) | 1).clamp(15, 31)
 }
 
 // Terminal poly(A) and reverse-strand poly(T) runs connect otherwise unrelated
@@ -368,6 +367,25 @@ mod tests {
                 right: None,
             })
             .collect()
+    }
+
+    #[test]
+    fn automatic_k_uses_the_median_and_scales_down_for_very_short_reads() {
+        let mut sample = reads(3);
+        sample[2].left.seq.resize(500, b'A');
+        for (length, plain, corrected) in [
+            (24, 15, 15),
+            (40, 17, 17),
+            (50, 19, 19),
+            (60, 21, 21),
+            (75, 23, 25),
+            (101, 25, 25),
+            (150, 31, 31),
+        ] {
+            sample[1].left.seq.resize(length, b'A');
+            assert_eq!(automatic_k(&sample, false), plain, "length {length}");
+            assert_eq!(automatic_k(&sample, true), corrected, "length {length}");
+        }
     }
 
     #[test]
