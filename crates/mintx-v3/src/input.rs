@@ -1,5 +1,6 @@
 mod correct;
 mod spectrum;
+mod stored;
 
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
@@ -12,6 +13,7 @@ use crate::overlap::{self, Overlap};
 use crate::Correction;
 use correct::{Corrector, Sample};
 use spectrum::Spectrum;
+use stored::Stored;
 
 #[derive(Default)]
 pub(crate) struct InputStats {
@@ -206,9 +208,7 @@ pub(crate) fn load(
             |records, worker| store(records, worker, &pairs),
             |(batch, counts)| {
                 stats.add(counts);
-                for seq in batch.sequences() {
-                    spectrum.observe(seq);
-                }
+                batch.visit(|seq, _| spectrum.observe(seq));
                 stored.push_back(batch);
                 Ok(())
             },
@@ -257,52 +257,31 @@ impl InputStats {
     }
 }
 
-#[derive(Default)]
-struct Stored {
-    bases: Vec<u8>,
-    ends: Vec<(usize, bool)>,
-}
-
 fn store(
     records: Vec<Fragment>,
     overlap: &mut Overlap,
     pairs: &overlap::Sample,
 ) -> (Stored, InputStats) {
     let mut batch = Stored::default();
-    let counts = merge(records, overlap, pairs, |seq, last| {
-        batch.bases.extend_from_slice(seq);
-        batch.ends.push((batch.bases.len(), last));
-    });
+    let counts = merge(records, overlap, pairs, |seq, last| batch.push(seq, last));
     (batch, counts)
 }
 
 impl Stored {
-    fn sequences(&self) -> impl Iterator<Item = &[u8]> {
-        let mut start = 0;
-        self.ends.iter().map(move |&(end, _)| {
-            let seq = &self.bases[start..end];
-            start = end;
-            seq
-        })
-    }
-
     fn prepare(
-        mut self,
+        self,
         worker: &mut Corrector,
         spectrum: &Spectrum,
         k: usize,
     ) -> (Prepared, InputStats) {
         let mut prepared = Prepared::default();
         let mut counts = InputStats::default();
-        let mut start = 0;
-        for (end, last) in self.ends {
-            let seq = &mut self.bases[start..end];
+        self.visit(|seq, last| {
             let n = worker.apply(seq, spectrum);
             counts.corrected_bases += n as u64;
             counts.corrected_reads += u64::from(n > 0);
             prepared.push(trim_tail(seq), k, last);
-            start = end;
-        }
+        });
         (prepared, counts)
     }
 }
