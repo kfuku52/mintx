@@ -10,11 +10,41 @@ use crate::graph::{Graph, Handle, Overhang, STEP};
 pub(crate) struct Segment {
     pub sequence: Vec<u8>,
     pub mass: u64,
+    pub supported_overlap: bool,
     ends: [Handle; 2],
     support: [u32; 2],
     // Singleton bases at the start of each orientation. Only the outer
     // transition and any overhang beyond it are eligible for trimming.
     unconfirmed: [u8; 2],
+}
+
+/// A short pileup at one end of an isolated segment does not support
+/// its long single-observation tail. Measure support by bases, since
+/// consecutive syncmers can be anywhere from one to STEP bases apart.
+#[derive(Default)]
+struct Coverage {
+    mass: u64,
+    repeated: usize,
+    single_run: usize,
+    longest_single: usize,
+}
+
+impl Coverage {
+    fn observe(&mut self, graph: &Graph, edge: Handle) {
+        let gap = graph.gap(edge);
+        self.mass += u64::from(graph.count(edge)) * gap as u64;
+        if graph.varied_starts(edge) {
+            self.repeated += gap;
+            self.single_run = 0;
+        } else {
+            self.single_run += gap;
+            self.longest_single = self.longest_single.max(self.single_run);
+        }
+    }
+
+    fn supported_overlap(&self, span: usize) -> bool {
+        self.repeated >= 2 * STEP && self.longest_single <= span / 2
+    }
 }
 
 pub(crate) struct Compact {
@@ -56,13 +86,13 @@ impl Compact {
                     }
                     let id = Handle::new(segments.len());
                     let mut sequence = graph.sequence(v);
-                    let mut mass = 0;
+                    let mut coverage = Coverage::default();
                     let mut edge = first;
                     loop {
                         translation.0[edge.index()] =
                             if edge.strand() == 0 { id } else { id.rev() };
                         graph.append(edge, &mut sequence);
-                        mass += u64::from(graph.count(edge)) * graph.gap(edge) as u64;
+                        coverage.observe(&graph, edge);
                         let end = graph.end(edge);
                         if !graph.linear(end) || translation.get(graph.first(end)).is_some() {
                             break;
@@ -78,8 +108,9 @@ impl Compact {
                         }
                     });
                     segments.push(Segment {
+                        supported_overlap: coverage.supported_overlap(sequence.len() - k),
                         sequence,
-                        mass,
+                        mass: coverage.mass,
                         ends: [end, v.rev()],
                         support: [
                             graph.branch_support(first),

@@ -221,6 +221,10 @@ impl Graph {
         self.links[edge.index()].count
     }
 
+    pub fn varied_starts(&self, edge: Handle) -> bool {
+        self.links[edge.index()].origin == 0
+    }
+
     /// Two or three identical starts are weak evidence for a minor arm
     /// when a stronger competitor has observations at different offsets.
     /// Keep raw depth for simplification and transcript coverage.

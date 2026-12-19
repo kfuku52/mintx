@@ -114,6 +114,47 @@ fn a_shallow_isolated_chain_needs_distinct_fragments() {
 }
 
 #[test]
+fn a_shallow_chain_can_pass_with_a_central_overlap_from_two_fragments() {
+    let seq = bases(2719, 260);
+    for reversed in [false, true] {
+        let orient = |s: &[u8]| if reversed { rc(s) } else { s.to_vec() };
+        for (start, end, keep) in [(100, 160, true), (35, 95, false), (112, 148, false)] {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 1, &[&orient(&seq[..end])]);
+            add(&mut builder, 1, &[&orient(&seq[start..])]);
+            let (assembly, _) = assemble(builder);
+            if keep {
+                assert_eq!(sequences(&assembly), expected(&[&seq]));
+                assert!(3 * assembly.transcripts[0].mass < 4 * 235);
+            } else {
+                assert!(assembly.transcripts.is_empty());
+            }
+        }
+    }
+    // A single unmerged pair can also supply both sides of the overlap.
+    let mut pair = Builder::new(25);
+    add(&mut pair, 1, &[&seq[..160], &seq[100..]]);
+    assert!(assemble(pair).0.transcripts.is_empty());
+}
+
+#[test]
+fn repeating_a_central_read_cannot_confirm_a_shallow_overlap() {
+    let seq = bases(3095, 260);
+    let mut positions = Vec::new();
+    let config = mintx_store::ClosedSyncmerConfig { k: 25, s: 17 };
+    mintx_store::for_each_closed_syncmer(&seq, config, |seed, _| positions.push(seed.position));
+    let a = *positions.iter().find(|&&i| i >= 95).unwrap();
+    let b = *positions.iter().find(|&&i| i >= 135).unwrap();
+    let mut builder = Builder::new(25);
+    // The outer reads end exactly on the first and last shared seeds.
+    // Only the two identical central reads contain the intervening edges.
+    add(&mut builder, 1, &[&seq[..a + 25]]);
+    add(&mut builder, 2, &[&seq[a..b + 25]]);
+    add(&mut builder, 1, &[&seq[b..]]);
+    assert!(assemble(builder).0.transcripts.is_empty());
+}
+
+#[test]
 fn ambiguous_bases_break_the_graph_and_do_not_become_arbitrary_sequence() {
     let (a, b) = (bases(12, 149), bases(52, 106));
     let seq = [a.as_slice(), b"NNN", &b].concat();

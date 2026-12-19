@@ -306,7 +306,7 @@ impl Extender<'_> {
         let [id] = self.path.as_slice() else {
             return false;
         };
-        3 * mass >= 4 * span
+        (3 * mass >= 4 * span || self.graph.segment(*id).supported_overlap)
             && self.support.fragments[id.index()] >= 2
             && [*id, id.rev()].into_iter().all(|x| {
                 let v = self.graph.end(x);

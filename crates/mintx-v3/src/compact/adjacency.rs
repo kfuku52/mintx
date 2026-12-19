@@ -87,6 +87,7 @@ mod tests {
         let segment = |start: Handle, end: Handle| Segment {
             sequence: Vec::new(),
             mass: 0,
+            supported_overlap: false,
             ends: [end, start.rev()],
             support: [1, 1],
             unconfirmed: [0, 0],
