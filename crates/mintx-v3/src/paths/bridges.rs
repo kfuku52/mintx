@@ -6,9 +6,8 @@ use crate::compact::Compact;
 use crate::graph::{Handle, STEP};
 
 const MIN_EXACT: usize = 6;
-// Removing fewer than STEP bases leaves more than half the overlap
-// intact and cannot put the disagreement equally close to both ends.
 const MIN_WITH_CLIP: usize = 2 * STEP;
+const SHORT_CLIP_FRAGMENTS: u32 = 3;
 // Leave enough sequence outside the overlap for a possible trim of up
 // to STEP - 1 bases at the opposite end of the same segment.
 const MIN_FLANK: usize = 10;
@@ -41,7 +40,7 @@ impl Bridges {
         let mut tentative = HashMap::new();
         let mut left = Vec::new();
         let mut right = Vec::new();
-        for &(a, b) in support.links.keys() {
+        for (&(a, b), &fragments) in &support.links {
             if a.index() == b.index()
                 || !graph.outgoing(graph.end(a)).is_empty()
                 || !graph.outgoing(graph.end(b.rev())).is_empty()
@@ -55,7 +54,7 @@ impl Bridges {
             right.clear();
             graph.append_range(a, len - n..len, &mut left);
             graph.append_range(b, 0..n, &mut right);
-            let Some(hit) = overlap(&left, &right) else {
+            let Some(hit) = overlap(&left, &right, fragments) else {
                 continue;
             };
             let choices = if hit.left != 0 || hit.right != 0 {
@@ -119,7 +118,7 @@ struct Overlap {
     right: usize,
 }
 
-fn overlap(left: &[u8], right: &[u8]) -> Option<Overlap> {
+fn overlap(left: &[u8], right: &[u8], fragments: u32) -> Option<Overlap> {
     let max = left.len().min(right.len());
     for n in (MIN_EXACT..=max).rev() {
         if left[left.len() - n..] == right[..n] {
@@ -130,7 +129,14 @@ fn overlap(left: &[u8], right: &[u8]) -> Option<Overlap> {
             });
         }
     }
-    for n in (MIN_WITH_CLIP..=max).rev() {
+    // A short match is less specific. Require additional fragments linking
+    // these segments and keep at least STEP + 1 exact bases after clipping.
+    let minimum = if fragments >= SHORT_CLIP_FRAGMENTS {
+        STEP + 2
+    } else {
+        MIN_WITH_CLIP
+    };
+    for n in (minimum..=max).rev() {
         let a = &left[left.len() - n..];
         let b = &right[..n];
         // All exact alignments were handled above. The disagreement
@@ -138,7 +144,7 @@ fn overlap(left: &[u8], right: &[u8]) -> Option<Overlap> {
         let i = a.iter().zip(b).position(|(x, y)| x != y)?;
         let (l, r) = (n - i, i + 1);
         let clip = l.min(r);
-        if clip >= STEP || a[i + 1..] != b[i + 1..] {
+        if clip >= STEP || n - clip <= STEP || a[i + 1..] != b[i + 1..] {
             continue;
         }
         return Some(Overlap {
@@ -155,13 +161,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mismatch_must_be_isolated_terminal_and_in_a_long_overlap() {
+    fn mismatch_must_be_isolated_terminal_and_leave_a_long_exact_match() {
         let reference = b"ACATCTGATATGGATC";
         for (index, left, right) in [(0, 0, 1), (3, 0, 4), (13, 3, 0), (15, 1, 0)] {
             let mut changed = *reference;
             changed[index] = b'G';
             assert_eq!(
-                overlap(&changed, reference),
+                overlap(&changed, reference, 1),
                 Some(Overlap {
                     shared: 16 - left - right,
                     left,
@@ -171,11 +177,20 @@ mod tests {
         }
         let mut changed = *reference;
         changed[7] = b'C';
-        assert_eq!(overlap(&changed, reference), None);
+        assert_eq!(overlap(&changed, reference, 3), None);
         changed[7] = reference[7];
         changed[0] = b'G';
-        assert_eq!(overlap(&changed[..15], &reference[..15]), None);
+        assert_eq!(overlap(&changed[..15], &reference[..15], 2), None);
+        assert_eq!(overlap(&changed[..9], &reference[..9], 3), None);
+        assert_eq!(
+            overlap(&changed[..10], &reference[..10], 3),
+            Some(Overlap {
+                shared: 9,
+                left: 0,
+                right: 1
+            })
+        );
         changed[1] = b'T';
-        assert_eq!(overlap(&changed, reference), None);
+        assert_eq!(overlap(&changed, reference, 3), None);
     }
 }

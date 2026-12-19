@@ -364,6 +364,40 @@ fn a_fragment_can_correct_a_single_unconfirmed_terminal_base_only() {
 }
 
 #[test]
+fn a_short_terminal_correction_needs_three_linking_fragments() {
+    let molecule = bases(276, 192);
+    let mut left = molecule[..100].to_vec();
+    let right = &molecule[90..];
+    left[99] = if left[99] == b'A' { b'C' } else { b'A' };
+    for reverse in [false, true] {
+        for links in [2, 3] {
+            let mut builder = Builder::new(25);
+            // Only one read reaches the disagreement on the left. The
+            // other fragments link the same two segments farther out.
+            let mut pair = |l: &[u8], r: &[u8]| {
+                if reverse {
+                    add(&mut builder, 1, &[&rc(r), &rc(l)]);
+                } else {
+                    add(&mut builder, 1, &[l, r]);
+                }
+            };
+            pair(&left, right);
+            for i in 1..links {
+                pair(&left[..96 - 4 * i], &right[4 * i..]);
+            }
+            let (assembly, _) = assemble(builder);
+            if links == 3 {
+                assert_eq!(assembly.bridges.trimmed_bases, 1);
+                assert_eq!(sequences(&assembly), expected(&[&molecule]));
+            } else {
+                assert_eq!(assembly.bridges.len(), 0);
+                assert_eq!(sequences(&assembly), expected(&[&left, right]));
+            }
+        }
+    }
+}
+
+#[test]
 fn competing_corrections_do_not_change_either_dead_end() {
     let right = bases(174, 94);
     let mut overlap = right[..16].to_vec();
