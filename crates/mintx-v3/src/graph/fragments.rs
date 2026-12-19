@@ -43,7 +43,7 @@ impl Fragments {
         }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = impl Iterator<Item = Handle> + '_> {
+    pub fn runs(&self) -> impl Iterator<Item = impl Iterator<Item = (Handle, u8)> + '_> {
         let mut start = 0;
         self.lengths
             .split_inclusive(|n| n & END != 0)
@@ -53,8 +53,14 @@ impl Fragments {
                 heads
                     .iter()
                     .zip(lengths)
-                    .flat_map(|(&head, &n)| (0..(n & !END)).map(move |i| offset(head, i)))
+                    .map(|(&head, &n)| (head, n & !END))
             })
+    }
+
+    #[cfg(test)]
+    fn iter(&self) -> impl Iterator<Item = impl Iterator<Item = Handle> + '_> {
+        self.runs()
+            .map(|runs| runs.flat_map(|(head, n)| (0..n).map(move |i| offset(head, i))))
     }
 }
 

@@ -41,10 +41,11 @@ impl Support {
         };
         let mut path = Vec::new();
         let mut mirrored = Vec::new();
-        for steps in reads.iter() {
+        let translation = translation.runs();
+        for steps in reads.runs() {
             path.clear();
             let mut fold = false;
-            for segment in steps.filter_map(|x| translation.get(x)) {
+            for segment in steps.flat_map(|(first, n)| translation.segments(first, n)) {
                 if !path.contains(&segment) {
                     fold |= path.contains(&segment.rev());
                     path.push(segment);

@@ -1,6 +1,7 @@
 //! Collapse nonbranching runs while retaining a translation from observed
 //! edges to oriented segments for the fragment evidence pass.
 mod adjacency;
+mod runs;
 
 use mintx_kmer::decode_base;
 
