@@ -7,17 +7,15 @@
 [![CI](https://github.com/kfuku52/mintx/actions/workflows/ci.yml/badge.svg)](https://github.com/kfuku52/mintx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. Its v2 engine combines exact external k-mer counting, a quality-aware compacted de Bruijn graph, read and mate-pair evidence, conservative multi-k rescue, and auditable transcript selection.
+**MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. The experimental [v3 engine](docs/v3.md) builds a sparse graph in memory and uses fragments spanning alternative paths to reconstruct transcripts. The v2 engine uses external k-mer counting, a quality-aware compacted de Bruijn graph and multi-k rescue.
 
-> **Project status** — The CLI defaults to the legacy engine. The examples below use the v2 research engine with `--engine v2 --v2-balanced`. An [experimental sparse assembler](docs/v3.md) is available with `--engine v3`. Both require further validation before promotion.
+> **Project status** — The CLI defaults to the legacy engine. Select a research engine explicitly with `--engine v3` or `--engine v2 --v2-balanced`.
 
 ## Highlights
 
 - Paired-end or single-end FASTA/FASTQ input, including `.gz` files.
-- Exact k-mer counting using hash buckets and external sorting.
-- FASTQ-quality-aware error correction and low-count k-mer rescue.
-- Bidirected compacted de Bruijn graphs with k up to 63.
-- Read, mate-pair, and optional long-read evidence for path reconstruction.
+- Automatic k selection, paired overlap detection and substitution correction in v3.
+- Exact external k-mer counting, low-count rescue and optional long-read evidence in v2.
 - Confidence, graph, tier, and run-report outputs for inspecting assembly decisions.
 - Reproducible synthetic, spike-in, and biological RNA-seq evaluation tooling.
 
@@ -44,6 +42,18 @@ cd mintx
 cargo build --locked --release
 target/release/mintx --help
 ```
+
+## Try v3
+
+```bash
+mintx assemble --engine v3 \
+  -1 reads_1.fastq.gz -2 reads_2.fastq.gz \
+  -o work/mintx-v3/transcripts.fa \
+  --report work/mintx-v3/report.tsv \
+  --gfa work/mintx-v3/graph.gfa
+```
+
+Use synchronized inward-facing pairs or omit `-2` for single-end reads. V3 uses up to four threads by default and emits sequences of at least 150 bases. The graph and fragment evidence must fit in RAM. See [v3 options, limitations and evaluation](docs/v3.md).
 
 ## Quick start: v2 balanced
 
@@ -77,11 +87,11 @@ Run `mintx assemble --help` for the complete option reference.
 |---|---|
 | `-o`, `--output` | Primary transcript FASTA. |
 | `--report` | Run configuration, stage counts, timings, and selected preset values. |
-| `--component-confidence` | Per-transcript tier, confidence, abundance, support, and path-risk fields. |
+| `--component-confidence` | V3 reports length, segments, fragment bridges and mean depth. V2 reports tier, confidence, abundance, support and path risk. |
 | `--v2-tier-prefix PREFIX` | `PREFIX.all.fa`, confidence-tier FASTAs, and conservative `PREFIX.path-validated.fa`. |
 | `--gfa` | Compacted graph in GFA1 format. |
 
-Each run uses its own temporary count directory under `--work-dir`. Use `--keep-temps` to retain it for inspection.
+Each v2 run uses its own temporary count directory under `--work-dir`. Use `--keep-temps` to retain it for inspection.
 
 ## How v2 works
 
@@ -128,7 +138,7 @@ patch, so this flag remains a benchmark/rejection instrument rather than a
 recommended assembly option. See the
 [benchmarkable terminal-refinement result](docs/cycle1006_benchmarkable_terminal_refinement.md).
 
-## Current biological RNA-seq benchmark
+## Historical v2 benchmark
 
 The primary comparison uses 1,000,000 paired reads from Arabidopsis accession DRR016127. Every assembler was evaluated with the same read hashes, TAIR10 cDNA and genome, Ensembl Plants release 63 annotation, and a sample-specific Salmon TPM>=1 set containing 19,691 transcripts. Genome alignment was corrected on 2026-10-13 to consider both transcript orientations and use a matching splice index for the same five assembly FASTAs; transcript recovery, paired-read mapping, and the original resource measurements are unchanged. Legacy MinTx is intentionally excluded.
 
@@ -142,7 +152,7 @@ The primary comparison uses 1,000,000 paired reads from Arabidopsis accession DR
 
 `bi90` requires both the reference and the assembly record to cover at least 90% of one another, which penalizes partial and fused reconstructions. `Expr bi90` applies that test only to transcripts with TPM>=1. The chimera metric is a conservative multi-locus split-genome-alignment screen, not an absolute biological truth set. Wall time is end-to-end assembly time; peak RSS uses decimal GB.
 
-rnaSPAdes leads reciprocal recovery, expressed splice recall, and paired mapping and is also fastest in the original resource measurements. RNA-Bloom has the highest splice precision and the fewest chimera candidates. Trinity ranks second in reciprocal recovery, expressed splice recall, and pair mapping and has the lowest measured peak RAM, but its wall time is much longer. MinTx remains behind rnaSPAdes and Trinity on recovery and pair metrics and has the lowest splice precision in this panel. These results therefore do **not** support a general claim that MinTx outperforms established assemblers. See the [cause investigation](docs/sota_root_cause_audit_2026-10-13.md) and [implementation and validation record](docs/sota_recovery_fixes_2026-10-13.md). The [schema-4 results and assembly hashes](docs/evidence/sota_recovery_fixes_2026-10-13.json) and [input-quality receipt](docs/evidence/historical-summaries/input-quality-audit.json) identify the measurements and reads used here.
+In this October comparison, rnaSPAdes led reciprocal recovery, splice recall and paired mapping. RNA-Bloom had the highest splice precision and the fewest chimera candidates. Trinity used the least peak RAM. The v2 build trailed rnaSPAdes and Trinity on recovery and pair metrics. See the [cause investigation](docs/sota_root_cause_audit_2026-10-13.md), [validation record](docs/sota_recovery_fixes_2026-10-13.md), [schema-4 results and assembly hashes](docs/evidence/sota_recovery_fixes_2026-10-13.json) and [input-quality receipt](docs/evidence/historical-summaries/input-quality-audit.json).
 
 Resource measurements are machine- and dataset-dependent. Trinity's wall time sums the original and checkpoint-resumed active run segments; its peak RSS is the maximum measured across preprocessing and resumed assembly. See [v2 architecture](docs/v2-architecture.md#current-measured-status-2026-07-27) for metric definitions, spike-in results, implementation deltas, and limitations. An [English 4:3 PowerPoint version of the comparison](mintx_latest_performance_comparison_2026-07-27_4x3_en_trinity_translig.pptx) is also available.
 
