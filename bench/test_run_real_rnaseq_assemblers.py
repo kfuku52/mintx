@@ -1,12 +1,61 @@
 from __future__ import annotations
 
+import os
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bench import run_real_rnaseq_assemblers as runner
 
 
 class RunRealRnaSeqAssemblersTests(unittest.TestCase):
+    def test_v3_is_isolated_from_v2_and_selects_external_tool_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            args = [
+                "run_real_rnaseq_assemblers.py",
+                "--left", str(root / "r1.fq"),
+                "--right", str(root / "r2.fq"),
+                "--mintx-bin", str(root / "mintx"),
+                "--root", str(root),
+                "--tools", "mintx-v3,rnaspades",
+                "--tool-bin-dir", str(root / "native"),
+                "--min-free-gb", "0",
+            ]
+            for name in ("r1.fq", "r2.fq", "mintx"):
+                (root / name).touch()
+            calls = []
+
+            def execute(*, command, env, **kwargs):
+                self.assertEqual(env["PATH"].split(os.pathsep)[0], str(root / "native"))
+                calls.append(command)
+                dest = Path(flag_value(command, "-o"))
+                if "--engine" in command:
+                    self.assertEqual(flag_value(command, "--engine"), "v3")
+                    self.assertEqual(flag_value(command, "-1"), str(root / "r1.fq"))
+                    self.assertEqual(flag_value(command, "-2"), str(root / "r2.fq"))
+                    self.assertFalse(any(arg.startswith("--v2-") for arg in command))
+                    for flag in ("--report", "--component-confidence"):
+                        self.assertEqual(Path(flag_value(command, flag)).parent, dest.parent)
+                else:
+                    self.assertEqual(command[0], str(root / "native" / "rnaspades.py"))
+                    dest.mkdir()
+                    dest = dest / "transcripts.fasta"
+                dest.write_text(">assembled\nACGT\n")
+                return dict(returncode=0, timed_out=False, seconds=1, peak_rss_bytes=10, peak_work_bytes=5)
+
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(runner, "probe_version", return_value="test"),
+                patch.object(runner, "run_timed", side_effect=execute),
+            ):
+                self.assertEqual(runner.main(), 0)
+            self.assertEqual(len(calls), 2)
+            for name in ("mintx-v3", "rnaspades"):
+                self.assertEqual((root / "assemblies" / f"{name}.fa").read_text(), ">assembled\nACGT\n")
+
     def test_single_path_profile_adds_no_component_flow_flags(self) -> None:
         self.assertEqual(runner.v2_path_profile_flags("single", 1.0, 16_384), [])
 

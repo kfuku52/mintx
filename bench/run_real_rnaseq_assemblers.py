@@ -38,6 +38,12 @@ def main() -> int:
     parser.add_argument("--right", required=True, type=Path)
     parser.add_argument("--mintx-bin", required=True, type=Path)
     parser.add_argument(
+        "--tool-bin-dir",
+        type=Path,
+        default=Path("/opt/benchmark/user/miniforge3/envs/mintx-bench/bin"),
+        help="directory containing the external assemblers and their interpreters",
+    )
+    parser.add_argument(
         "--mintx-standard-label",
         default="mintx-standard",
         help="resource/assembly label for the standard legacy profile",
@@ -50,6 +56,7 @@ def main() -> int:
     parser.add_argument(
         "--tools",
         default="mintx-v2,rnaspades,rnabloom",
+        help="comma-separated tools, including the optional mintx-v3 profile",
     )
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--memory-gb", type=int, default=32)
@@ -227,7 +234,7 @@ def main() -> int:
             not (character.isalnum() or character in "-_.") for character in label
         ):
             parser.error(f"{option} must contain only letters, digits, '-', '_', or '.'")
-    if args.mintx_standard_label in {"mintx-compact", args.mintx_v2_label}:
+    if len({args.mintx_standard_label, "mintx-compact", args.mintx_v2_label, "mintx-v3"}) != 4:
         parser.error("MinTx benchmark labels must be distinct")
 
     root = args.root.resolve()
@@ -235,7 +242,7 @@ def main() -> int:
     right = args.right.resolve()
     mintx_bin = args.mintx_bin.resolve()
     repo = Path(__file__).resolve().parents[1]
-    env_bin = Path("/opt/benchmark/user/miniforge3/envs/mintx-bench/bin")
+    env_bin = args.tool_bin_dir.resolve()
     base_bin = Path("/opt/benchmark/user/miniforge3/bin")
     translig_bin = args.translig_bin.resolve() if args.translig_bin else None
 
@@ -248,6 +255,7 @@ def main() -> int:
         args.mintx_standard_label,
         "mintx-compact",
         args.mintx_v2_label,
+        "mintx-v3",
         "rnaspades",
         "rnabloom",
         "translig",
@@ -620,6 +628,23 @@ def build_specs(
         name=v2_label,
         command=v2_command,
         assembly_candidates=(out / "mintx-v2.fa",),
+        version_command=[str(mintx_bin), "--version"],
+    )
+
+    out = work_root / "mintx-v3"
+    specs["mintx-v3"] = ToolSpec(
+        name="mintx-v3",
+        command=[
+            str(mintx_bin),
+            "assemble",
+            "--engine", "v3",
+            "-1", str(left),
+            "-2", str(right),
+            "-o", str(out / "mintx-v3.fa"),
+            "--report", str(out / "mintx-v3.report.tsv"),
+            "--component-confidence", str(out / "mintx-v3.confidence.tsv"),
+        ],
+        assembly_candidates=(out / "mintx-v3.fa",),
         version_command=[str(mintx_bin), "--version"],
     )
 

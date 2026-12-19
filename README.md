@@ -9,7 +9,7 @@
 
 **MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. Its v2 engine combines exact external k-mer counting, a quality-aware compacted de Bruijn graph, read and mate-pair evidence, conservative multi-k rescue, and auditable transcript selection.
 
-> **Project status:** v2 is an active research engine, not yet a production replacement for established assemblers. The CLI still defaults to the legacy engine until the full acceptance suite passes, so v2 must be selected explicitly with `--engine v2`. The examples below use the real-RNA-validated `--v2-balanced` profile.
+> **Project status** — The CLI defaults to the legacy engine. The examples below use the v2 research engine with `--engine v2 --v2-balanced`. An [experimental sparse assembler](docs/v3.md) is available with `--engine v3`. Both require further validation before promotion.
 
 ## Highlights
 
