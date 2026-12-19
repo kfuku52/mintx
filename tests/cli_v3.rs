@@ -157,6 +157,27 @@ fn v3_terminal_correction_leaves_exact_gfa_overlaps() {
 }
 
 #[test]
+fn v3_short_contigs_respect_the_explicit_minimum() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">a\n{FRAGMENT}\n>b\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+    for (args, minimum, expected) in [
+        (&[][..], 150, true),
+        (&["--min-len", "200"][..], 200, false),
+    ] {
+        assert!(assemble(dir, args).status.success());
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        assert!(report.lines().any(|s| s == format!("min_len\t{minimum}")));
+        let output = fs::read_to_string(dir.join("out.fa")).unwrap();
+        assert_eq!(output.starts_with('>'), expected);
+    }
+}
+
+#[test]
 fn v3_single_end_honors_explicit_k_and_length_cutoff() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

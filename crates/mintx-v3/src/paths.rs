@@ -21,6 +21,9 @@ const REJOIN_BASES: usize = 2_000;
 #[derive(Default)]
 struct Support {
     links: HashMap<(Handle, Handle), u32>,
+    // Only the distinction between zero, one and multiple fragments
+    // matters for a segment with no neighbors.
+    fragments: Vec<u8>,
 }
 
 pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
@@ -28,8 +31,11 @@ pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
 }
 
 impl Support {
-    fn build(reads: Fragments, translation: Translation) -> Self {
-        let mut support = Self::default();
+    fn build(reads: Fragments, translation: Translation, segments: usize) -> Self {
+        let mut support = Self {
+            fragments: vec![0; segments],
+            ..Self::default()
+        };
         let mut path = Vec::new();
         let mut mirrored = Vec::new();
         for steps in reads.iter() {
@@ -51,6 +57,10 @@ impl Support {
             }
             mirrored.clear();
             for (i, &a) in path.iter().enumerate() {
+                if !fold || !path[..i].contains(&a.rev()) {
+                    let n = &mut support.fragments[a.index()];
+                    *n = n.saturating_add(1);
+                }
                 for &b in &path[i + 1..] {
                     let pair = key(a, b);
                     if fold {
@@ -255,6 +265,24 @@ impl Extender<'_> {
         }
     }
 
+    fn supported(&self, span: u64, mass: u64) -> bool {
+        if 2 * mass >= 3 * span {
+            return true;
+        }
+        // Two partially overlapping fragments can establish a weakly
+        // expressed sequence without enough overlap to reach 1.5x depth.
+        // Do not relax this cutoff for extensions through a branch.
+        let [id] = self.path.as_slice() else {
+            return false;
+        };
+        3 * mass >= 4 * span
+            && self.support.fragments[id.index()] >= 2
+            && [*id, id.rev()].into_iter().all(|x| {
+                let v = self.graph.end(x);
+                self.graph.outgoing(v).is_empty() && self.graph.outgoing(v.rev()).len() == 1
+            })
+    }
+
     fn assemble(mut self, min_len: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
@@ -298,7 +326,7 @@ impl Extender<'_> {
                 self.on_path[x.index()] = false;
                 mass += g.segment(x).mass;
             }
-            if sequence.len() >= min_len && 2 * mass >= 3 * (sequence.len() - g.k) as u64 {
+            if sequence.len() >= min_len && self.supported((sequence.len() - g.k) as u64, mass) {
                 transcripts.push(Transcript {
                     sequence,
                     path: self.path.clone(),
@@ -321,7 +349,7 @@ pub(crate) fn infer(
     reads: Fragments,
     min_len: usize,
 ) -> Assembly {
-    let support = Support::build(reads, translation);
+    let support = Support::build(reads, translation, graph.segments.len());
     let bridges = Bridges::build(graph, &support);
     Extender {
         graph,

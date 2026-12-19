@@ -93,6 +93,28 @@ fn tiled_reads_recover_the_ends_beyond_the_first_and_last_syncmers() {
 }
 
 #[test]
+fn a_shallow_isolated_chain_needs_distinct_fragments() {
+    let sequence = bases(9061, 200);
+    let left = &sequence[..152];
+    let right = &sequence[48..];
+    let mut separate = Builder::new(25);
+    add(&mut separate, 1, &[left]);
+    add(&mut separate, 1, &[right]);
+    let (assembly, _) = assemble(separate);
+    assert_eq!(sequences(&assembly), expected(&[&sequence]));
+    let mass = assembly.transcripts[0].mass;
+    assert!(3 * mass >= 4 * 175 && 2 * mass < 3 * 175);
+
+    // The same observations can come from one pair whose mates failed
+    // to merge. Both orientations of a segment count just once per pair.
+    for mate in [right.to_vec(), rc(right)] {
+        let mut single = Builder::new(25);
+        add(&mut single, 1, &[left, &mate]);
+        assert!(assemble(single).0.transcripts.is_empty());
+    }
+}
+
+#[test]
 fn ambiguous_bases_break_the_graph_and_do_not_become_arbitrary_sequence() {
     let (a, b) = (bases(12, 149), bases(52, 106));
     let seq = [a.as_slice(), b"NNN", &b].concat();

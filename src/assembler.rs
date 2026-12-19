@@ -75,8 +75,13 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_adaptive_solid: bool,
 
-    /// Minimum output contig length.
-    #[arg(short = 'l', long, default_value_t = 200)]
+    /// Minimum output contig length (150 for v3).
+    #[arg(
+        short = 'l',
+        long,
+        default_value_t = 200,
+        default_value_if("engine", "v3", "150")
+    )]
     pub min_len: usize,
 
     /// Total thread budget for v3 read preparation and graph construction (default 4).
