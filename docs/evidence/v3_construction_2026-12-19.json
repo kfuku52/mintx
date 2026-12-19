@@ -1,0 +1,659 @@
+{
+  "scope": "v3 graph construction optimization only",
+  "sota_established": false,
+  "host": {
+    "hardware": "Apple M2 Max, 12 logical CPUs, 64 GiB",
+    "system": "macOS 27.0.1 arm64",
+    "toolchain": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+    "build": "cargo build --offline --locked --release --bin mintx"
+  },
+  "original_revision": "68f621f4106c5527b78734c750b43843fefbd763",
+  "optimized_revision": "78cd758fe6831647fca4fe66cdbc2e703dc0369d",
+  "common_uncommitted_file": "crates/mintx-infer/src/lib.rs",
+  "common_diff_sha256": "22e886a2acec926a100d435606fa775b43b18815b40a1f08babda21e37ac8039",
+  "binaries": {
+    "cli-core": "f35b7715f013bfd83ab14adae7bc9c3a91ee19ba6d558a9fb4970e1ab7cc3054",
+    "cli-pipe": "bf2e1c03346632450ccdec0cf8d55daab195d88c42184a6f0aefab84c8b38845"
+  },
+  "commands": {
+    "A": "cli-core assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv",
+    "B": "cli-pipe assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv --v3-threads 4",
+    "S": "cli-pipe assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv --v3-threads 1"
+  },
+  "measurements": "Lowercase arms are warmups. Ranges and medians exclude them. Wall time until process exit, user + system CPU time and peak resident bytes from wait4. Checksums outside timing.",
+  "columns": [
+    "arm",
+    "wall_seconds",
+    "cpu_seconds",
+    "peak_rss_mib",
+    "graph_build_ms",
+    "host_load_1m_start",
+    "host_load_1m_end"
+  ],
+  "panels": {
+    "fixed1m": {
+      "accession": "DRR016127",
+      "pairs": 1000000,
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "e6d554ad7874b8eae8840e7aecd2d3d2e3198df84b6c7e1fa5161bd055fb5a72",
+        "graph.gfa": "34da29cb9e98389ff9c13dd02cb09f4e04b2b0953323d130b269619eec18f726",
+        "confidence.tsv": "22a070694eedaedeeb216c174580d4fc5879a368ffc1880b40ae394f80d50299"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "25",
+        "syncmer_s": "17",
+        "min_len": "200",
+        "input_records": "2000000",
+        "input_bases": "202000000",
+        "merged_pairs": "507720",
+        "graph_nodes": "4957346",
+        "observed_edges": "4932464",
+        "removed_low_fraction": "163105",
+        "removed_tips": "123807",
+        "removed_bubbles": "13223",
+        "removed_crossovers": "4097",
+        "unitigs": "218328",
+        "completed_ends": "186693",
+        "completed_bases": "622494",
+        "fragment_links": "604280",
+        "fragment_bridges": "10528",
+        "output_records": "20942",
+        "output_bases": "13174477"
+      },
+      "schedule": "absABSSBABAASSB",
+      "results": [
+        [
+          "a",
+          11.471549,
+          11.410186,
+          716.078125,
+          10015,
+          15.94,
+          15.41
+        ],
+        [
+          "b",
+          4.139909,
+          8.769741,
+          603.25,
+          2158,
+          15.41,
+          15.46
+        ],
+        [
+          "s",
+          8.6314,
+          8.618814,
+          588.40625,
+          7140,
+          15.46,
+          15.1
+        ],
+        [
+          "A",
+          11.077083,
+          11.065688,
+          717.734375,
+          9373,
+          15.1,
+          13.97
+        ],
+        [
+          "B",
+          3.65996,
+          8.536057,
+          591.953125,
+          2031,
+          13.97,
+          13.97
+        ],
+        [
+          "S",
+          8.93715,
+          8.916635,
+          581.09375,
+          7449,
+          13.97,
+          13.05
+        ],
+        [
+          "S",
+          9.429049,
+          9.354288,
+          581.6875,
+          7485,
+          13.05,
+          12.97
+        ],
+        [
+          "B",
+          5.583117,
+          10.785893,
+          596.078125,
+          3459,
+          12.97,
+          13.69
+        ],
+        [
+          "A",
+          11.90676,
+          11.741447,
+          721.40625,
+          10285,
+          13.69,
+          18.47
+        ],
+        [
+          "B",
+          3.891005,
+          8.926084,
+          591.96875,
+          2223,
+          18.47,
+          18.47
+        ],
+        [
+          "A",
+          11.406759,
+          11.341905,
+          720.484375,
+          9758,
+          18.47,
+          16.7
+        ],
+        [
+          "A",
+          11.461887,
+          11.44157,
+          719.65625,
+          9846,
+          16.7,
+          15.97
+        ],
+        [
+          "S",
+          8.63534,
+          8.609027,
+          585.765625,
+          7132,
+          15.97,
+          15.13
+        ],
+        [
+          "S",
+          8.983372,
+          8.958955,
+          586.96875,
+          7365,
+          15.13,
+          14.35
+        ],
+        [
+          "B",
+          3.635341,
+          8.512619,
+          607.25,
+          2070,
+          14.35,
+          14.35
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall": [
+            11.077,
+            11.434,
+            11.907
+          ],
+          "cpu": [
+            11.066,
+            11.392,
+            11.741
+          ],
+          "rss": [
+            717.734,
+            720.07,
+            721.406
+          ],
+          "build": [
+            9.373,
+            9.802,
+            10.285
+          ],
+          "load": [
+            13.689,
+            15.903,
+            18.471
+          ]
+        },
+        "B": {
+          "wall": [
+            3.635,
+            3.775,
+            5.583
+          ],
+          "cpu": [
+            8.513,
+            8.731,
+            10.786
+          ],
+          "rss": [
+            591.953,
+            594.023,
+            607.25
+          ],
+          "build": [
+            2.031,
+            2.146,
+            3.459
+          ],
+          "load": [
+            12.966,
+            14.156,
+            18.471
+          ]
+        },
+        "S": {
+          "wall": [
+            8.635,
+            8.96,
+            9.429
+          ],
+          "cpu": [
+            8.609,
+            8.938,
+            9.354
+          ],
+          "rss": [
+            581.094,
+            583.727,
+            586.969
+          ],
+          "build": [
+            7.132,
+            7.407,
+            7.485
+          ],
+          "load": [
+            13.048,
+            14.548,
+            15.968
+          ]
+        }
+      }
+    },
+    "third": {
+      "accession": "SRR10137291",
+      "pairs": 500000,
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "7ebc372c3c1c302447df140a86daf2ca7cebab4964f0a852be04f8a661ddc7cb",
+        "graph.gfa": "2e93c3f8f5d1d9832dbaf2818e7995071fba94e81d6f1b199724ebbfec01c630",
+        "confidence.tsv": "a193aa46d0e4bcb96bc515a37c804defa4b3d39665bc53a2a59635e558625632"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "31",
+        "syncmer_s": "23",
+        "min_len": "200",
+        "input_records": "1000000",
+        "input_bases": "150000000",
+        "merged_pairs": "214307",
+        "graph_nodes": "4586486",
+        "observed_edges": "4583943",
+        "removed_low_fraction": "65622",
+        "removed_tips": "33532",
+        "removed_bubbles": "14888",
+        "removed_crossovers": "3426",
+        "unitigs": "133042",
+        "completed_ends": "104489",
+        "completed_bases": "350652",
+        "fragment_links": "256955",
+        "fragment_bridges": "9070",
+        "output_records": "20271",
+        "output_bases": "15061891"
+      },
+      "schedule": "abABBABAAB",
+      "results": [
+        [
+          "a",
+          7.660579,
+          7.632989,
+          650.625,
+          6559,
+          14.35,
+          14.07
+        ],
+        [
+          "b",
+          2.607954,
+          6.18972,
+          536.359375,
+          1353,
+          14.07,
+          14.07
+        ],
+        [
+          "A",
+          7.719426,
+          7.699179,
+          650.640625,
+          6581,
+          14.07,
+          13.67
+        ],
+        [
+          "B",
+          2.460161,
+          5.989735,
+          518.859375,
+          1342,
+          13.67,
+          13.67
+        ],
+        [
+          "B",
+          2.406599,
+          5.87775,
+          583.71875,
+          1330,
+          13.67,
+          13.62
+        ],
+        [
+          "A",
+          8.184169,
+          8.104284,
+          650.328125,
+          6957,
+          13.62,
+          13.97
+        ],
+        [
+          "B",
+          3.08718,
+          6.826432,
+          542.640625,
+          1958,
+          13.97,
+          14.05
+        ],
+        [
+          "A",
+          9.436182,
+          9.116915,
+          647.3125,
+          7934,
+          14.05,
+          14.05
+        ],
+        [
+          "A",
+          7.961837,
+          7.933033,
+          652.140625,
+          6771,
+          14.05,
+          13.64
+        ],
+        [
+          "B",
+          3.018783,
+          6.507347,
+          546.3125,
+          1519,
+          13.64,
+          13.64
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall": [
+            7.719,
+            8.073,
+            9.436
+          ],
+          "cpu": [
+            7.699,
+            8.019,
+            9.117
+          ],
+          "rss": [
+            647.312,
+            650.484,
+            652.141
+          ],
+          "build": [
+            6.581,
+            6.864,
+            7.934
+          ],
+          "load": [
+            13.62,
+            14.052,
+            14.066
+          ]
+        },
+        "B": {
+          "wall": [
+            2.407,
+            2.739,
+            3.087
+          ],
+          "cpu": [
+            5.878,
+            6.249,
+            6.826
+          ],
+          "rss": [
+            518.859,
+            544.477,
+            583.719
+          ],
+          "build": [
+            1.33,
+            1.43,
+            1.958
+          ],
+          "load": [
+            13.642,
+            13.674,
+            13.971
+          ]
+        }
+      }
+    },
+    "real3m": {
+      "accession": "DRR016127",
+      "pairs": 3000000,
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "common_output_sha256": {
+        "transcripts.fa": "0961797ff393b7b6f9876dd7928eeb72a509e984d5084106b52d5c6c2a1cbe70",
+        "graph.gfa": "523f124e475a5dbc0e8d5e00b792798ef192f9c54ae91c95a9088c6e8b54b130",
+        "confidence.tsv": "8e2d113b3323a6831430fb391b7652c6a5bed35cd510c74484cc40679162d405"
+      },
+      "common_report": {
+        "engine": "v3",
+        "k": "25",
+        "syncmer_s": "17",
+        "min_len": "200",
+        "input_records": "6000000",
+        "input_bases": "606000000",
+        "merged_pairs": "1519472",
+        "graph_nodes": "8854026",
+        "observed_edges": "8893297",
+        "removed_low_fraction": "468451",
+        "removed_tips": "278120",
+        "removed_bubbles": "17169",
+        "removed_crossovers": "7569",
+        "unitigs": "511693",
+        "completed_ends": "346726",
+        "completed_bases": "1148559",
+        "fragment_links": "2928315",
+        "fragment_bridges": "16763",
+        "output_records": "32681",
+        "output_bases": "27259491"
+      },
+      "schedule": "abABBABAAB",
+      "results": [
+        [
+          "a",
+          61.448822,
+          55.670256,
+          1493.515625,
+          52458,
+          13.64,
+          20.03
+        ],
+        [
+          "b",
+          24.287379,
+          43.93765,
+          1235.640625,
+          16968,
+          20.03,
+          22.86
+        ],
+        [
+          "A",
+          56.68589,
+          52.680597,
+          1475.28125,
+          49998,
+          22.86,
+          32.94
+        ],
+        [
+          "B",
+          24.692087,
+          48.116841,
+          1238.21875,
+          17583,
+          32.94,
+          34.1
+        ],
+        [
+          "B",
+          24.952541,
+          46.87232,
+          1237.453125,
+          18014,
+          34.1,
+          41.15
+        ],
+        [
+          "A",
+          60.191517,
+          57.250249,
+          1471.46875,
+          53068,
+          41.15,
+          27.84
+        ],
+        [
+          "B",
+          24.528223,
+          46.904523,
+          1233.40625,
+          17601,
+          27.84,
+          27.88
+        ],
+        [
+          "A",
+          62.716042,
+          58.207011,
+          1542.53125,
+          55112,
+          27.88,
+          37.16
+        ],
+        [
+          "A",
+          50.017091,
+          49.311025,
+          1473.78125,
+          44562,
+          37.16,
+          24.35
+        ],
+        [
+          "B",
+          18.190349,
+          37.635503,
+          1238.671875,
+          12585,
+          24.35,
+          23.8
+        ]
+      ],
+      "summary_min_median_max": {
+        "A": {
+          "wall": [
+            50.017,
+            58.439,
+            62.716
+          ],
+          "cpu": [
+            49.311,
+            54.965,
+            58.207
+          ],
+          "rss": [
+            1471.469,
+            1474.531,
+            1542.531
+          ],
+          "build": [
+            44.562,
+            51.533,
+            55.112
+          ],
+          "load": [
+            22.857,
+            32.519,
+            41.15
+          ]
+        },
+        "B": {
+          "wall": [
+            18.19,
+            24.61,
+            24.953
+          ],
+          "cpu": [
+            37.636,
+            46.888,
+            48.117
+          ],
+          "rss": [
+            1233.406,
+            1237.836,
+            1238.672
+          ],
+          "build": [
+            12.585,
+            17.592,
+            18.014
+          ],
+          "load": [
+            24.349,
+            30.387,
+            34.1
+          ]
+        }
+      }
+    }
+  }
+}
