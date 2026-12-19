@@ -1,13 +1,15 @@
-//! Reciprocal overlaps between dead ends observed on the same fragment.
+//! Reciprocal overlaps between dead ends supported by a common fragment.
 use std::collections::HashMap;
 
-use super::Support;
+use super::{Support, MAX_BRANCHES};
 use crate::compact::Compact;
 use crate::graph::{Handle, STEP};
 
 const MIN_EXACT: usize = 6;
 const MIN_WITH_CLIP: usize = 2 * STEP;
 const SHORT_CLIP_FRAGMENTS: u32 = 3;
+const MIN_INDIRECT: usize = 2 * STEP;
+const MAX_TIP_SPAN: usize = 300;
 // Leave enough sequence outside the overlap for a possible trim of up
 // to STEP - 1 bases at the opposite end of the same segment.
 const MIN_FLANK: usize = 10;
@@ -17,6 +19,57 @@ struct Choice {
     next: Handle,
     overlap: usize,
     clip: usize,
+}
+
+type Choices = HashMap<Handle, Option<Choice>>;
+
+fn propose(choices: &mut Choices, a: Handle, b: Handle, hit: Overlap) {
+    for (x, next, clip) in [(a, b, hit.left), (b.rev(), a.rev(), hit.right)] {
+        let choice = Choice {
+            next,
+            overlap: hit.shared,
+            clip,
+        };
+        // Several neighboring pairs can nominate the same two tips.
+        let candidate = choices.entry(x).or_insert(Some(choice));
+        if candidate.is_some_and(|old| old.next != next) {
+            *candidate = None;
+        }
+    }
+}
+
+fn tips(graph: &Compact, support: &Support, anchor: Handle, result: &mut Vec<Handle>) {
+    result.clear();
+    let arms = graph.outgoing(graph.end(anchor));
+    if arms.is_empty() {
+        if support.fragments[anchor.index()] >= 2 {
+            result.push(anchor);
+        }
+    } else if arms.len() <= MAX_BRANCHES {
+        result.extend(arms.iter().copied().filter(|&tip| {
+            support.fragments[tip.index()] >= 2
+                && graph.span(tip) <= MAX_TIP_SPAN
+                && graph.outgoing(graph.end(tip)).is_empty()
+        }));
+    }
+}
+
+#[derive(Default)]
+struct Flanks {
+    left: Vec<u8>,
+    right: Vec<u8>,
+}
+
+impl Flanks {
+    fn load(&mut self, graph: &Compact, a: Handle, b: Handle) {
+        let len = graph.segment(a).sequence.len();
+        let shorter = len.min(graph.segment(b).sequence.len());
+        let n = (graph.k + 2 * STEP).min(shorter.saturating_sub(MIN_FLANK));
+        self.left.clear();
+        self.right.clear();
+        graph.append_range(a, len - n..len, &mut self.left);
+        graph.append_range(b, 0..n, &mut self.right);
+    }
 }
 
 #[derive(Default)]
@@ -38,23 +91,42 @@ impl Bridges {
     pub(super) fn build(graph: &mut Compact, support: &Support) -> Self {
         let mut exact = HashMap::new();
         let mut tentative = HashMap::new();
-        let mut left = Vec::new();
-        let mut right = Vec::new();
+        let mut indirect = Choices::new();
+        let mut flanks = Flanks::default();
+        let (mut left, mut right) = (Vec::new(), Vec::new());
         for (&(a, b), &fragments) in &support.links {
-            if a.index() == b.index()
-                || !graph.outgoing(graph.end(a)).is_empty()
-                || !graph.outgoing(graph.end(b.rev())).is_empty()
-            {
+            if a.index() == b.index() {
                 continue;
             }
-            let len = graph.segment(a).sequence.len();
-            let shorter = len.min(graph.segment(b).sequence.len());
-            let n = (graph.k + 2 * STEP).min(shorter.saturating_sub(MIN_FLANK));
-            left.clear();
-            right.clear();
-            graph.append_range(a, len - n..len, &mut left);
-            graph.append_range(b, 0..n, &mut right);
-            let Some(hit) = overlap(&left, &right, fragments) else {
+            if !graph.outgoing(graph.end(a)).is_empty()
+                || !graph.outgoing(graph.end(b.rev())).is_empty()
+            {
+                // A mate can land one segment before the break. Only use
+                // exact, independently covered tips within one graph step.
+                tips(graph, support, a, &mut left);
+                if left.is_empty() {
+                    continue;
+                }
+                tips(graph, support, b.rev(), &mut right);
+                for &x in &left {
+                    for &y in &right {
+                        if x.index() == y.index()
+                            || x.index() == b.index()
+                            || y.index() == a.index()
+                        {
+                            continue;
+                        }
+                        flanks.load(graph, x, y.rev());
+                        if let Some(hit) = exact_overlap(&flanks.left, &flanks.right, MIN_INDIRECT)
+                        {
+                            propose(&mut indirect, x, y.rev(), hit);
+                        }
+                    }
+                }
+                continue;
+            }
+            flanks.load(graph, a, b);
+            let Some(hit) = overlap(&flanks.left, &flanks.right, fragments) else {
                 continue;
             };
             let choices = if hit.left != 0 || hit.right != 0 {
@@ -67,23 +139,15 @@ impl Bridges {
             } else {
                 &mut exact
             };
-            for (x, next, clip) in [(a, b, hit.left), (b.rev(), a.rev(), hit.right)] {
-                let choice = Choice {
-                    next,
-                    overlap: hit.shared,
-                    clip,
-                };
-                choices
-                    .entry(x)
-                    .and_modify(|v| *v = None)
-                    .or_insert(Some(choice));
-            }
+            propose(choices, a, b, hit);
         }
 
-        // Exact matches have priority even when several exact partners
-        // compete. Resolve both directions before changing any bases.
+        // An ambiguous match also blocks proposals of lower priority.
+        // Resolve both directions before changing any bases.
         tentative.retain(|x, _| !exact.contains_key(x));
         exact.extend(tentative);
+        indirect.retain(|x, _| !exact.contains_key(x));
+        exact.extend(indirect);
         let mut bridges = Self::default();
         for (&x, &choice) in &exact {
             let Some(Choice {
@@ -118,9 +182,9 @@ struct Overlap {
     right: usize,
 }
 
-fn overlap(left: &[u8], right: &[u8], fragments: u32) -> Option<Overlap> {
+fn exact_overlap(left: &[u8], right: &[u8], minimum: usize) -> Option<Overlap> {
     let max = left.len().min(right.len());
-    for n in (MIN_EXACT..=max).rev() {
+    for n in (minimum..=max).rev() {
         if left[left.len() - n..] == right[..n] {
             return Some(Overlap {
                 shared: n,
@@ -129,6 +193,14 @@ fn overlap(left: &[u8], right: &[u8], fragments: u32) -> Option<Overlap> {
             });
         }
     }
+    None
+}
+
+fn overlap(left: &[u8], right: &[u8], fragments: u32) -> Option<Overlap> {
+    if let Some(hit) = exact_overlap(left, right, MIN_EXACT) {
+        return Some(hit);
+    }
+    let max = left.len().min(right.len());
     // A short match is less specific. Require additional fragments linking
     // these segments and keep at least STEP + 1 exact bases after clipping.
     let minimum = if fragments >= SHORT_CLIP_FRAGMENTS {

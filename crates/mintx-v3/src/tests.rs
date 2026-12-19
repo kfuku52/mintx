@@ -411,6 +411,110 @@ fn only_a_unique_fragment_supported_short_overlap_is_bridged() {
 }
 
 #[test]
+fn neighboring_pairs_need_two_fragments_per_tip_and_a_long_exact_overlap() {
+    let molecule = bases(771, 450);
+    let stem = &molecule[..140];
+    let left = &molecule[..266];
+    let sibling = [stem, &bases(772, 124)].concat();
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        for (copies, overlap, linked, should_join) in [
+            (2, 16, true, true),
+            (1, 16, true, false),
+            (2, 15, true, false),
+            (2, 16, false, false),
+        ] {
+            let right = &molecule[266 - overlap..];
+            let mut builder = Builder::new(25);
+            add(&mut builder, copies, &[&orient(left)]);
+            add(&mut builder, 2, &[&orient(&sibling)]);
+            add(&mut builder, 2, &[&orient(right)]);
+            // The first mate is confined to the common stem, not the
+            // branch whose last 16 bases match the other tip.
+            if linked {
+                if reverse {
+                    add(&mut builder, 1, &[&rc(right), &rc(&stem[..100])]);
+                } else {
+                    add(&mut builder, 1, &[&stem[..100], right]);
+                }
+            }
+            let (assembly, _) = assemble(builder);
+            assert_eq!(assembly.bridges.len(), usize::from(should_join));
+            if should_join {
+                assert_eq!(sequences(&assembly), expected(&[&molecule, &sibling]));
+            }
+        }
+    }
+}
+
+#[test]
+fn neighboring_pairs_cannot_choose_between_competing_exact_tips() {
+    let molecule = bases(810, 420);
+    let left = &molecule[..250];
+    let right = &molecule[232..];
+    let sibling = [&left[..100], &bases(811, 95), &left[232..]].concat();
+    for direct in [false, true] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 3, &[left]);
+        add(&mut builder, 3, &[&sibling]);
+        add(&mut builder, 2, &[&left[..85], right]);
+        if direct {
+            add(&mut builder, 1, &[left, right]);
+        }
+        let (assembly, _) = assemble(builder);
+        assert_eq!(assembly.bridges.len(), usize::from(direct));
+        if direct {
+            assert_eq!(sequences(&assembly), expected(&[&molecule, &sibling]));
+        }
+    }
+}
+
+#[test]
+fn nonreciprocal_direct_evidence_still_blocks_an_indirect_proposal() {
+    let molecule = bases(864, 420);
+    let left = &molecule[..220];
+    let right = &molecule[202..];
+    let other_branch = [&left[..120], &bases(865, 117)].concat();
+    let competitor = [&bases(866, 180), &left[202..]].concat();
+    let alternative = [&right[..18], &bases(867, 163)].concat();
+    let mut builder = Builder::new(25);
+    add(&mut builder, 3, &[left]);
+    add(&mut builder, 3, &[&other_branch]);
+    add(&mut builder, 1, &[&left[..90], right]);
+    // The competitor is directly linked to two possible right ends.
+    // Neither of its proposals is reciprocal, but both are stronger
+    // than the indirect link from the shared prefix.
+    add(&mut builder, 2, &[&competitor, right]);
+    add(&mut builder, 2, &[&competitor, &alternative]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(assembly.bridges.len(), 0);
+}
+
+#[test]
+fn multiple_neighbors_can_nominate_the_same_unique_bridge() {
+    let molecule = bases(844, 420);
+    let left = &molecule[..220];
+    let right = &molecule[202..];
+    let alt_left = [&left[..120], &bases(845, 114)].concat();
+    let alt_right = [&bases(846, 110), &right[100..]].concat();
+    for extra in [false, true] {
+        let mut builder = Builder::new(25);
+        for read in [left, right, &alt_left, &alt_right] {
+            add(&mut builder, 3, &[read]);
+        }
+        // Both reads land on shared sequence one segment from the break.
+        add(&mut builder, 1, &[&left[..90], &right[130..]]);
+        if extra {
+            add(&mut builder, 1, &[&left[..90], right]);
+            add(&mut builder, 1, &[left, &right[130..]]);
+        }
+        let (assembly, _) = assemble(builder);
+        assert_eq!(assembly.bridges.len(), 1);
+        assert!(sequences(&assembly).contains(&expected(&[&molecule])[0]));
+    }
+}
+
+#[test]
 fn a_fragment_can_correct_a_single_unconfirmed_terminal_base_only() {
     let molecule = bases(276, 192);
     let mut left = molecule[..100].to_vec();
