@@ -100,6 +100,45 @@ fn v3_overlap_sampling_precedes_correction_and_parallel_batches() {
 }
 
 #[test]
+fn v3_gfa_records_both_visits_to_a_supported_repeat() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let repeated = "GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGC";
+    let seq = format!(
+        "{}{repeated}TCAGATGACTCAATGCTGA{repeated}{}",
+        &FRAGMENT[..120],
+        &FRAGMENT[120..]
+    );
+    let reads = (0..3)
+        .map(|i| format!(">r{i}\n{seq}\n"))
+        .collect::<String>();
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+    let out = assemble(dir, &["-k", "25", "--gfa", "graph.gfa"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    assert!(report.contains("\ntandem_paths\t1\n"), "{report}");
+    let gfa = fs::read_to_string(dir.join("graph.gfa")).unwrap();
+    let path = gfa.lines().find(|s| s.starts_with("P\ttx1\t")).unwrap();
+    let segments = path
+        .split('\t')
+        .nth(2)
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    assert_eq!(segments.len(), 5);
+    assert_eq!(segments[1], segments[3]);
+    assert!(path.ends_with("\t25M,25M,25M,25M"));
+    let mut reader = Reader::from_path(&dir.join("out.fa")).unwrap();
+    let read = reader.next_record().unwrap().unwrap();
+    assert!(read.seq == seq.as_bytes() || read.seq == reverse(&seq).as_bytes());
+    assert!(reader.next_record().unwrap().is_none());
+}
+
+#[test]
 fn v3_distinguishes_sequence_overlaps_from_fragment_bridges() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

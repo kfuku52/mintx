@@ -818,6 +818,58 @@ fn low_fraction_pruning_is_local_and_capped() {
 }
 
 #[test]
+fn two_flanked_copies_spell_the_observed_sequence_without_extra_depth() {
+    let left = bases(619, 230);
+    let right = bases(620, 170);
+    let unit = bases(621, 42);
+    let spacer = bases(622, 19);
+    for (prefix, suffix) in [(&left, &right), (&right, &left)] {
+        let seq = [&prefix[..], &unit, &spacer, &unit, &suffix[..]].concat();
+        let mut builder = Builder::new(25);
+        add(&mut builder, 2, &[&seq]);
+        add(&mut builder, 1, &[&rc(&seq)]);
+        let (assembly, _) = assemble(builder);
+        assert_eq!(sequences(&assembly), expected(&[&seq]));
+        let tx = &assembly.transcripts[0];
+        assert_eq!(tx.path.len(), 5);
+        assert_eq!(tx.path[1], tx.path[3]);
+        assert_eq!(tx.bridges, 0);
+        // Only the overhangs, each at most STEP - 1, can be missing.
+        let span = seq.len() - 25;
+        let shortest = span - 2 * (graph::STEP - 1);
+        assert!((3 * shortest..=3 * span).contains(&(tx.mass as usize)));
+    }
+}
+
+#[test]
+fn weak_or_higher_copy_evidence_does_not_assert_two_copies() {
+    let left = bases(619, 230);
+    let right = bases(620, 170);
+    let unit = bases(621, 42);
+    let spacer = bases(622, 19);
+    let middle = [&unit[..], &spacer, &unit].concat();
+    let both = [&left[..], &middle, &right].concat();
+    let triple = [&left[..], &middle, &spacer, &unit, &right].concat();
+    let prefix = [&left[..], &middle].concat();
+    let suffix = [&middle[..], &right].concat();
+    for (reads, n) in [
+        (vec![&both], 2),
+        (vec![&triple], 4),
+        (vec![&prefix, &suffix], 4),
+    ] {
+        let mut builder = Builder::new(25);
+        for read in reads {
+            add(&mut builder, n, &[read]);
+        }
+        let (assembly, _) = assemble(builder);
+        for tx in assembly.transcripts {
+            let mut ids = std::collections::HashSet::new();
+            assert!(tx.path.iter().all(|h| ids.insert(h.index())));
+        }
+    }
+}
+
+#[test]
 fn cycles_and_hairpins_never_reuse_a_segment_in_one_path() {
     let repeat = bases(922, 78);
     let palindrome = [repeat.clone(), rc(&repeat)].concat();

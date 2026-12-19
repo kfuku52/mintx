@@ -1,5 +1,6 @@
 //! Seed the longest uncovered segments and extend in both directions. Shared
-//! exons may be reused by distinct isoforms. Only the current path is acyclic.
+//! exons may be reused by distinct isoforms. Block cycles except for a
+//! single traversal of a two-segment loop with support on both flanks.
 mod bridges;
 mod phase;
 
@@ -282,8 +283,59 @@ impl Extender<'_> {
         Some(best)
     }
 
+    /// A short repeated sequence can collapse into one segment R with a
+    /// single intervening segment S. Resolve L-R-S-R-T in one step. There
+    /// must be just one entrance L, one exit T and no other route through S.
+    fn tandem(&self, repeated: Handle) -> Option<[Handle; 3]> {
+        let g = self.graph;
+        let outgoing = g.outgoing(g.end(repeated));
+        if outgoing.len() != 2 || self.path.len() < 2 {
+            return None;
+        }
+        let left = self.path[self.path.len() - 2];
+        let incoming = g.outgoing(g.end(repeated.rev()));
+        if incoming.len() != 2 || !incoming.contains(&left.rev()) {
+            return None;
+        }
+        let spacer = incoming.iter().find(|&&h| h != left.rev())?.rev();
+        if self.on_path[spacer.index()]
+            || !outgoing.contains(&spacer)
+            || g.outgoing(g.end(spacer)) != [repeated]
+            || g.outgoing(g.end(spacer.rev())) != [repeated.rev()]
+        {
+            return None;
+        }
+        let right = *outgoing.iter().find(|&&h| h != spacer)?;
+        if right.index() == spacer.index()
+            || self.on_path[right.index()]
+            || g.span(left).min(g.span(right)) < STEP
+            || self.support.get(left, spacer) < 3
+            || self.support.get(spacer, right) < 3
+            || self.support.get(left, right) == 0
+        {
+            return None;
+        }
+
+        // With two copies, R has roughly twice the depth of S. Very weak
+        // spacers can be errors. Three or more copies raise the S:R ratio
+        // to at least 2/3 and can make S deeper than both flanking edges.
+        let depth = |h| g.segment(h).mass as f64 / g.span(h) as f64;
+        let copies = depth(repeated);
+        let between = depth(spacer);
+        let flank = f64::from(g.support(left.rev()).max(g.support(right)));
+        (4.0 * between >= copies && 3.0 * between < 2.0 * copies && 2.0 * between <= 3.0 * flank)
+            .then_some([spacer, repeated, right])
+    }
+
     fn extend(&mut self, mut at: Handle) {
         for _ in 0..MAX_EXTENSION {
+            if let Some([spacer, repeated, right]) = self.tandem(at) {
+                self.path.extend_from_slice(&[spacer, repeated, right]);
+                self.on_path[spacer.index()] = true;
+                self.on_path[right.index()] = true;
+                at = right;
+                continue;
+            }
             let Some(next) = self.continuation(at) else {
                 break;
             };
@@ -381,7 +433,10 @@ impl Extender<'_> {
                 g.k
             };
             g.append(x, skip, &mut sequence);
-            mass += g.segment(x).mass;
+            // The repeated segment already aggregates both copies' reads.
+            if i < 2 || self.path[i - 2] != x {
+                mass += g.segment(x).mass;
+            }
         }
         if sequence.len() < min_len || !self.supported((sequence.len() - g.k) as u64, mass) {
             return None;

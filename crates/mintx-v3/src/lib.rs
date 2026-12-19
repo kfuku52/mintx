@@ -96,6 +96,7 @@ pub struct Stats {
     bridges: usize,
     overlap_bridges: usize,
     phased_paths: usize,
+    tandem_paths: usize,
     trimmed_ends: usize,
     trimmed_bases: usize,
     build_ms: u128,
@@ -146,6 +147,7 @@ impl Stats {
         writeln!(out, "trimmed_ends\t{}", self.trimmed_ends)?;
         writeln!(out, "trimmed_bases\t{}", self.trimmed_bases)?;
         writeln!(out, "phased_paths\t{}", self.phased_paths)?;
+        writeln!(out, "tandem_paths\t{}", self.tandem_paths)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         writeln!(out, "build_ms\t{}", self.build_ms)?;
@@ -223,6 +225,11 @@ pub fn run_with_correction(
         bridges: assembly.bridges.len() - assembly.bridges.overlap_only,
         overlap_bridges: assembly.bridges.overlap_only,
         phased_paths: assembly.phased_paths,
+        tandem_paths: assembly
+            .transcripts
+            .iter()
+            .filter(|tx| tx.path.windows(3).any(|w| w[0] == w[2]))
+            .count(),
         trimmed_ends: assembly.bridges.trimmed_ends,
         trimmed_bases: assembly.bridges.trimmed_bases,
         build_ms,
