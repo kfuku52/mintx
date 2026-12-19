@@ -36,8 +36,7 @@ fn add(builder: &mut Builder, count: usize, reads: &[&[u8]]) {
 fn assemble(builder: Builder) -> (Assembly, Pruned) {
     let (mut graph, mut fragments) = builder.finish();
     let pruned = graph.simplify();
-    let (mut compact, translation) = Compact::build(graph);
-    compact.complete_ends(std::mem::take(&mut fragments.tails));
+    let (mut compact, translation, _) = Compact::build(graph, std::mem::take(&mut fragments.tails));
     let assembly = paths::infer(&mut compact, translation, fragments, 1);
     (assembly, pruned)
 }

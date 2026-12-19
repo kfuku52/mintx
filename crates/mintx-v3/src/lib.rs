@@ -182,9 +182,8 @@ pub fn run_with_correction(
     let pruned = graph.simplify();
     let simplify_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let (mut graph, translation) = Compact::build(graph);
-    let (completed_ends, completed_bases) =
-        graph.complete_ends(std::mem::take(&mut fragments.tails));
+    let (mut graph, translation, (completed_ends, completed_bases)) =
+        Compact::build(graph, std::mem::take(&mut fragments.tails));
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
     let assembly = paths::infer(&mut graph, translation, fragments, config.min_len);

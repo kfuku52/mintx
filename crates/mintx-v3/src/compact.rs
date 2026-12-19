@@ -1,9 +1,10 @@
 //! Collapse nonbranching runs while retaining a translation from observed
 //! edges to oriented segments for the fragment evidence pass.
-use std::collections::HashMap;
+mod adjacency;
 
 use mintx_kmer::decode_base;
 
+use self::adjacency::Adjacency;
 use crate::graph::{Graph, Handle, Overhang, STEP};
 
 pub(crate) struct Segment {
@@ -19,7 +20,7 @@ pub(crate) struct Segment {
 pub(crate) struct Compact {
     pub k: usize,
     pub segments: Vec<Segment>,
-    outgoing: HashMap<Handle, Vec<Handle>>,
+    outgoing: Adjacency,
 }
 
 pub(crate) struct Translation(Vec<Handle>);
@@ -38,12 +39,9 @@ impl Translation {
 }
 
 impl Compact {
-    pub fn build(graph: Graph) -> (Self, Translation) {
-        let mut compact = Self {
-            k: graph.k,
-            segments: Vec::new(),
-            outgoing: HashMap::new(),
-        };
+    pub fn build(graph: Graph, mut tails: Vec<Overhang>) -> (Self, Translation, (usize, usize)) {
+        let k = graph.k;
+        let mut segments = Vec::new();
         let mut translation = Translation(vec![Handle::NONE; graph.edges()]);
         // Pure cycles have no boundary vertex. Process them only after the
         // ordinary segments, so a walk never starts halfway along a chain.
@@ -56,7 +54,7 @@ impl Compact {
                     if translation.get(first).is_some() {
                         continue;
                     }
-                    let id = Handle::new(compact.segments.len());
+                    let id = Handle::new(segments.len());
                     let mut sequence = graph.sequence(v);
                     let mut mass = 0;
                     let mut edge = first;
@@ -79,27 +77,30 @@ impl Compact {
                             0
                         }
                     });
-                    compact.segments.push(Segment {
+                    segments.push(Segment {
                         sequence,
                         mass,
                         ends: [end, v.rev()],
                         support: [graph.count(first), graph.count(edge)],
                         unconfirmed,
                     });
-                    compact.outgoing.entry(v).or_default().push(id);
-                    compact
-                        .outgoing
-                        .entry(end.rev())
-                        .or_default()
-                        .push(id.rev());
                 }
             }
         }
-        (compact, translation)
+        let vertices = graph.vertices();
+        drop(graph);
+        let outgoing = Adjacency::build(vertices, &mut segments, &mut tails);
+        let mut compact = Self {
+            k,
+            segments,
+            outgoing,
+        };
+        let completed = compact.complete_ends(tails);
+        (compact, translation, completed)
     }
 
     pub fn outgoing(&self, v: Handle) -> &[Handle] {
-        self.outgoing.get(&v).map_or(&[], Vec::as_slice)
+        self.outgoing.get(v)
     }
 
     pub fn segment(&self, id: Handle) -> &Segment {
@@ -160,18 +161,13 @@ impl Compact {
     /// Complete only dead ends. A sparse seed can leave up to STEP - 1
     /// observed bases beyond the last vertex. Count all witnesses at that
     /// vertex and stop at the first position without a strict majority.
-    pub fn complete_ends(&mut self, mut tails: Vec<Overhang>) -> (usize, usize) {
+    fn complete_ends(&mut self, mut tails: Vec<Overhang>) -> (usize, usize) {
         let mut completed = 0;
         let mut total = 0;
         tails.sort_unstable_by_key(|tail| tail.vertex);
         for group in tails.chunk_by(|a, b| a.vertex == b.vertex) {
             let v = group[0].vertex;
-            if !self.outgoing(v).is_empty() {
-                continue;
-            }
-            let Some(incoming) = self.outgoing.get(&v.rev()) else {
-                continue;
-            };
+            let incoming = self.outgoing.get(v.rev());
             let mut counts = [[0_u32; 4]; STEP - 1];
             for obs in group {
                 for (row, base) in counts.iter_mut().zip(obs.codes()) {
