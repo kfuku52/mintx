@@ -1,0 +1,806 @@
+{
+  "arms": {
+    "A": {
+      "revision": "926d701ae47dcb68f4088c824f62dee6caa31966",
+      "binary_sha256": "2d6b3ae6ace9f26e5379f4ed8209985d722a71117914cfe931ebe8858b0894ac"
+    },
+    "B": {
+      "revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a"
+    }
+  },
+  "command": "mintx assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv",
+  "sota_established": false,
+  "comparison": "Extra singleton removals across interrupted arms. Same input, defaults and evaluation. Compare step-level events separately from emitted sequences.",
+  "evidence": "Diagnostic build of B logs weak and preferred path at each accepted removal, with the leading k-mer. Trace identical to development probe. Three emitted files and all non-time report fields identical to B. Exact substring on either strand of the same reference cDNA or any sampled simulation transcript. Each event counted once independently of downstream pruning. Real inputs can include shared transcripts and unannotated sequence.",
+  "trace_fields": [
+    "differences",
+    "span",
+    "first_count",
+    "last_count",
+    "weak_bases",
+    "preferred_bases"
+  ],
+  "panels": {
+    "fixed1m": {
+      "panel": "fixed1m",
+      "source": "DRR016127",
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible_targets": 19691,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "12772f5c78fa8c4a5473f07c24aaf772ac98700aa543b8340de090b88833f221",
+          "graph.gfa": "4e7970736843aeaf3e9f4623410dea83065653f61725a36ad6dcbdce366d824e",
+          "confidence.tsv": "27a75f134f2a38d2349d4020143527f482320de404129b6e51f7e58249e3e1cc"
+        },
+        "cdna_paf_sha256": "f695b475e7fd282651058aaa2f8133b3a9427601c258b53bfb8135143dcacb1f",
+        "metrics": {
+          "n": 26996,
+          "bp": 14672537,
+          "bi90": 698,
+          "bi95": 237,
+          "q20": 445,
+          "bi99": 12,
+          "split": 4,
+          "precision": 0.980206,
+          "recall": 0.428191
+        },
+        "one_to_one_90": 657,
+        "report": {
+          "k": 25,
+          "removed_tips": 118942,
+          "removed_bubbles": 14342,
+          "removed_crossovers": 3823,
+          "unitigs": 204243
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "graph.gfa": "1ec2f5a4db0b94e652ce69ee75665da434a8c16ba012843d067d217fc742ddce",
+          "confidence.tsv": "cafa6b9a479040550cd24fd781d648e3c0b64b65300b683ea7fd34afdd2d8f97"
+        },
+        "cdna_paf_sha256": "91ffb6e711374842eda7b6f8f841900add71efaf9f8fb890b464e0a60ca36163",
+        "metrics": {
+          "n": 26965,
+          "bp": 14663787,
+          "bi90": 698,
+          "bi95": 237,
+          "q20": 445,
+          "bi99": 12,
+          "split": 4,
+          "precision": 0.980228,
+          "recall": 0.428148
+        },
+        "one_to_one_90": 657,
+        "report": {
+          "k": 25,
+          "removed_tips": 118944,
+          "removed_bubbles": 18189,
+          "removed_crossovers": 795,
+          "unitigs": 201859
+        }
+      },
+      "events": {
+        "total": 4596,
+        "weak_only": 1,
+        "both": 17,
+        "preferred_only": 4464,
+        "neither": 114,
+        "trace_sha256": "94df833837d5a69400d2bcb332e11efffc189e050d03f7cf7c2402b3a7906013",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "2": 342,
+          "1": 4254
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 0
+      }
+    },
+    "real3m": {
+      "panel": "real3m",
+      "source": "DRR016127",
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible_targets": 20772,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "15f23c4695fd455d5012e4edcb5d3a9da91acc02ef23024c3d441306b9b86f3a",
+          "graph.gfa": "8256e1530d29384309b8241e4e8190463f753399bf1b1be73e6c96a616711bd7",
+          "confidence.tsv": "ba0770c2a9bfc22cd9f77b9245f9c650fe6d27d12fb1e7fc2544b4254dbd20cc"
+        },
+        "cdna_paf_sha256": "5fb513fce9012a73a71fa134a1a2b812e05d80323c81c84cabf28c33fcdc1cf9",
+        "metrics": {
+          "n": 39433,
+          "bp": 27850296,
+          "bi90": 1992,
+          "bi95": 703,
+          "q20": 1335,
+          "bi99": 51,
+          "split": 11,
+          "precision": 0.965826,
+          "recall": 0.62002
+        },
+        "one_to_one_90": 1881,
+        "report": {
+          "k": 25,
+          "removed_tips": 242752,
+          "removed_bubbles": 19735,
+          "removed_crossovers": 6633,
+          "unitigs": 433721
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "65222f86b8c8bdbb3cd49b0099981a57b7586c4090c0b186aa0abff24829ed84",
+          "graph.gfa": "f2c674c93c81a7a7341b67df737668b11ae2c034a9e98216cd9186aaa15e22fe",
+          "confidence.tsv": "e374fb0decfafbe07af1aff9baac888f606326cd14ebddfe2c12886992eb70cd"
+        },
+        "cdna_paf_sha256": "1c9f083c85fcb12e5b15c0bfda918dfc6b6272c0ffdada3e604b90b2cc666873",
+        "metrics": {
+          "n": 39380,
+          "bp": 27811163,
+          "bi90": 1992,
+          "bi95": 703,
+          "q20": 1335,
+          "bi99": 51,
+          "split": 11,
+          "precision": 0.965875,
+          "recall": 0.620041
+        },
+        "one_to_one_90": 1881,
+        "report": {
+          "k": 25,
+          "removed_tips": 242758,
+          "removed_bubbles": 25472,
+          "removed_crossovers": 1795,
+          "unitigs": 431131
+        }
+      },
+      "events": {
+        "total": 6593,
+        "weak_only": 5,
+        "both": 25,
+        "preferred_only": 6338,
+        "neither": 225,
+        "trace_sha256": "7a542e0f28c22b840e861d35825f16ec635fce56879eb355713842551f48aa91",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "1": 6148,
+          "2": 445
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 0
+      }
+    },
+    "third": {
+      "panel": "third",
+      "source": "SRR10137291",
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible_targets": 17766,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "d1302ee54a27ffb3b0ee3233d349de337959daa8ab89b255cf221fe0a67eb28d",
+          "graph.gfa": "4078b7484b8dc25ef6b4eb788f7654902330802d9318405673a2f5dff9af4666",
+          "confidence.tsv": "365ebce088a347edbbde4a55a84c643a1a3355f9fa575046a1db0c6a27be4419"
+        },
+        "cdna_paf_sha256": "5d70438f2eac83fc3da17dc1cb670a37509329872de8d8671472959167d9aeb9",
+        "metrics": {
+          "n": 26387,
+          "bp": 17025708,
+          "bi90": 1204,
+          "bi95": 366,
+          "q20": 819,
+          "bi99": 13,
+          "split": 35,
+          "precision": 0.985312,
+          "recall": 0.537638
+        },
+        "one_to_one_90": 1148,
+        "report": {
+          "k": 31,
+          "removed_tips": 33471,
+          "removed_bubbles": 16765,
+          "removed_crossovers": 3092,
+          "unitigs": 128536
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "graph.gfa": "f847d0c232ed7bc2260823d8c493c94044170f95e3ea760f0d3d1650d02269b4",
+          "confidence.tsv": "f650aaf74e072c3a183de9483574e1ff03928ee42c7b151fab8184dbe942459d"
+        },
+        "cdna_paf_sha256": "d3c593dc8683f0ee99eeed35ea04649c00c5fc2bb55e2cb1d02345c83d157c4a",
+        "metrics": {
+          "n": 26324,
+          "bp": 16977105,
+          "bi90": 1205,
+          "bi95": 368,
+          "q20": 820,
+          "bi99": 13,
+          "split": 34,
+          "precision": 0.98529,
+          "recall": 0.537558
+        },
+        "one_to_one_90": 1149,
+        "report": {
+          "k": 31,
+          "removed_tips": 33471,
+          "removed_bubbles": 19951,
+          "removed_crossovers": 914,
+          "unitigs": 125595
+        }
+      },
+      "events": {
+        "total": 3174,
+        "weak_only": 1,
+        "both": 5,
+        "preferred_only": 3077,
+        "neither": 91,
+        "trace_sha256": "510efea8d40eb41b9a6e9a378a4a6216f6712a6726135c21718f2a2d57d04e51",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "1": 2927,
+          "2": 234,
+          "3": 13
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 1
+      }
+    },
+    "holdout": {
+      "panel": "holdout",
+      "source": "SRR22878494",
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible_targets": 19593,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "d547c65b8f7b1a45250ba44bd8bb3504150986eacfb80ce36098e1f640f7b611",
+          "graph.gfa": "0c3b4437446a11871c0f985e67b55e2044053c5dab919ed4300b746043986dfd",
+          "confidence.tsv": "ea019850f975fc5829ca0c8af24c6ec289718c0f8562f80cf98515467c879c88"
+        },
+        "cdna_paf_sha256": "1945cd483e4883f7d70e3e26fe8ffaab3338c1e4aa7f3a6a68d606f63cf630e6",
+        "metrics": {
+          "n": 32958,
+          "bp": 19209411,
+          "bi90": 688,
+          "bi95": 162,
+          "q20": 458,
+          "bi99": 4,
+          "split": 161,
+          "precision": 0.985755,
+          "recall": 0.563424
+        },
+        "one_to_one_90": 661,
+        "report": {
+          "k": 31,
+          "removed_tips": 42310,
+          "removed_bubbles": 17973,
+          "removed_crossovers": 3612,
+          "unitigs": 148992
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "2c22a081b5accafc7c129692247a8a09c9fe295cc7d6074c950b8ff00d567f6c",
+          "graph.gfa": "05c1d4d783e600952e2178be3c71b70afc57bc0f7ff5ba280f9bbf7720075eae",
+          "confidence.tsv": "e2f81bd4ac1cad9ff10d7d54f98472ff00b89a3793c1e7f763903f4b4ac4dfc0"
+        },
+        "cdna_paf_sha256": "585917a0afa06d4385f1cef621917fa0a8de6594f27547c2c8ebcf586ce99c4d",
+        "metrics": {
+          "n": 32853,
+          "bp": 19129531,
+          "bi90": 690,
+          "bi95": 163,
+          "q20": 459,
+          "bi99": 4,
+          "split": 159,
+          "precision": 0.985702,
+          "recall": 0.563434
+        },
+        "one_to_one_90": 663,
+        "report": {
+          "k": 31,
+          "removed_tips": 42318,
+          "removed_bubbles": 21947,
+          "removed_crossovers": 1063,
+          "unitigs": 144820
+        }
+      },
+      "events": {
+        "total": 4036,
+        "weak_only": 0,
+        "both": 12,
+        "preferred_only": 3919,
+        "neither": 105,
+        "trace_sha256": "978bb9c698a602a0a86e08655280981b99539ea3745c3ab12eef3f8c5ab13e84",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "1": 3677,
+          "2": 345,
+          "3": 14
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 2
+      }
+    },
+    "plant75": {
+      "panel": "plant75",
+      "source": "SRR5285888",
+      "input_sha256": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible_targets": 20270,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "72a69323b636e86c5f1c86792886e5e4c12a1e3b1a07ee1107a9b8e606fa3670",
+          "graph.gfa": "46413bfd56fb49a0b03afce2dd9ab709a34ac590579ec971a05e486cef952d47",
+          "confidence.tsv": "5cee0870123e6dfb95c3859ca8749c4e5271670fcfe8e83366c09842b5018485"
+        },
+        "cdna_paf_sha256": "961ca6cf2266cfc0a43fc242e0326034b3288a5d220a521ec3ce37e394bf5d42",
+        "metrics": {
+          "n": 21322,
+          "bp": 8989972,
+          "bi90": 438,
+          "bi95": 130,
+          "q20": 300,
+          "bi99": 3,
+          "split": 6,
+          "precision": 0.98261,
+          "recall": 0.203873
+        },
+        "one_to_one_90": 429,
+        "report": {
+          "k": 25,
+          "removed_tips": 193987,
+          "removed_bubbles": 7732,
+          "removed_crossovers": 3629,
+          "unitigs": 461912
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "01c68eaa991ccffe0b54ee4e7b8fa7c9a6f32bdd7c93742f6b19fd146efb0240",
+          "graph.gfa": "f4f63a79f5f4a67c879ff9295228eb62fd944a51ad48b716c48c476a24ba88fd",
+          "confidence.tsv": "e4bfb8b5183d2ed4367ea27afba7a4bbf9c0c5a90c91d31f073c71072c85d155"
+        },
+        "cdna_paf_sha256": "283ee8297aab65032e6deebaa15a78d19235bfa8a0a296f3b9a3998765b0c53a",
+        "metrics": {
+          "n": 21297,
+          "bp": 8978631,
+          "bi90": 439,
+          "bi95": 130,
+          "q20": 301,
+          "bi99": 3,
+          "split": 6,
+          "precision": 0.982657,
+          "recall": 0.20383
+        },
+        "one_to_one_90": 430,
+        "report": {
+          "k": 25,
+          "removed_tips": 193995,
+          "removed_bubbles": 8420,
+          "removed_crossovers": 3134,
+          "unitigs": 461343
+        }
+      },
+      "events": {
+        "total": 808,
+        "weak_only": 1,
+        "both": 0,
+        "preferred_only": 750,
+        "neither": 57,
+        "trace_sha256": "3d27508d0c79f96e873fc4ee33cdc35892303a4680dd5edb76f06e3b9920b4d6",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "2": 694,
+          "1": 114
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 1
+      }
+    },
+    "tinydev": {
+      "panel": "tinydev",
+      "source": "tinydev",
+      "input_sha256": [
+        "0be54e37b95c82e44780bcde6e87dfd0fa3c5355392ead69448bcf50e887c980",
+        "48d9ec27d4b1d541b7d507e66d97d8b387d0a5f8d2d8e29f462c0b66ca365412"
+      ],
+      "reference_sha256": "878b2a9daadae988d5811450236eb761edb75cccf2d3c942a042064a55033978",
+      "eligible_targets": 5824,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "b7b75ec048c664f5533e49f98926cd7ddb1c89fa5bc3b67d32030cf3c22fa959",
+          "graph.gfa": "5d94f13e7dd7c350e407c61674acbbf258697533da5a3358711fef156bd417d0",
+          "confidence.tsv": "dd1f772a9e3e1afd73abc28eb84ca86bda7787ffbbec5a342a82be0cd5fe7b3b"
+        },
+        "cdna_paf_sha256": "b71643d23f94001af56bf4d7270bea40b41da7bd4b3c5221bf20c9e1ec7fe773",
+        "metrics": {
+          "n": 4020,
+          "bp": 4722507,
+          "bi90": 2313,
+          "bi95": 1738,
+          "q20": 1220,
+          "bi99": 842
+        },
+        "one_to_one_90": 1773,
+        "report": {
+          "k": 19,
+          "removed_tips": 43770,
+          "removed_bubbles": 4956,
+          "removed_crossovers": 1324,
+          "unitigs": 35994
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "2ad86f7f7ae825b2b2187656ae5cb410d28c09ff305d336ade8495031a32a05d",
+          "graph.gfa": "4096ed128c2541289ac2eeda33ac8bc600fd95771f34dccf463dce8367062942",
+          "confidence.tsv": "014710e9d2e9e976edf9b0439fb935c94160d82ef51c08aa675a1b0c080614df"
+        },
+        "cdna_paf_sha256": "85caa163efb907301e0836547e53441cad9985c153afc433f7f659d1cfd58944",
+        "metrics": {
+          "n": 4020,
+          "bp": 4723214,
+          "bi90": 2314,
+          "bi95": 1743,
+          "q20": 1219,
+          "bi99": 843
+        },
+        "one_to_one_90": 1774,
+        "report": {
+          "k": 19,
+          "removed_tips": 43772,
+          "removed_bubbles": 6361,
+          "removed_crossovers": 73,
+          "unitigs": 35532
+        }
+      },
+      "events": {
+        "total": 1620,
+        "weak_only": 0,
+        "both": 0,
+        "preferred_only": 1620,
+        "neither": 0,
+        "trace_sha256": "d6368c94eae2ca78f23e2f7559c5253d8126c3971d59e39aa0c707fdfd9f717f",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "1": 1612,
+          "2": 8
+        }
+      },
+      "bi90_changed": {
+        "lost": 2,
+        "gained": 3
+      }
+    },
+    "shortdev": {
+      "panel": "shortdev",
+      "source": "shortdev",
+      "input_sha256": [
+        "3b03caec5d9a27b29d682f711d92f9e74ab661f16ca25e66a69580316a65649d",
+        "a36d4715f8fe72e10f985d32d1e1705148bcd22a026c79429f86a1a5a97c3133"
+      ],
+      "reference_sha256": "c77858da094174acae6d5c9e957d96431b14bb6d84c171ac2a8e4b7bcdb558ee",
+      "eligible_targets": 5826,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "edcefc150ee4952d6a6532b822f1eefb4a17b4adfce4983c67cbb45cdd33a93e",
+          "graph.gfa": "1ae850450104119c0cffe60ed706bed54b9eda2f6b983727bd006dd8d1df03ed",
+          "confidence.tsv": "0ffefc12dcdea000a1e70e9f5dd2cf2d8a692278e76d116c83e253215ec6e130"
+        },
+        "cdna_paf_sha256": "3be76ebd995f535cc04062ace84b236cd5037c909e44faf9eb6439d4aca70d4a",
+        "metrics": {
+          "n": 4612,
+          "bp": 6239630,
+          "bi90": 2989,
+          "bi95": 2330,
+          "q20": 1668,
+          "bi99": 1053
+        },
+        "one_to_one_90": 2397,
+        "report": {
+          "k": 25,
+          "removed_tips": 26313,
+          "removed_bubbles": 3782,
+          "removed_crossovers": 296,
+          "unitigs": 41461
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "fcdc9a858c0ead04dda6abc79c4690d2f16e3474ccbab8142dcae2b4d4446660",
+          "graph.gfa": "4408937a48679933e7158c1d38aad95092e4be58272c388cddae36559cbb6ca7",
+          "confidence.tsv": "4e054c40d1628fc78aff730a17ee2d33c416e356e061c25b6c3042d0c46a6faf"
+        },
+        "cdna_paf_sha256": "1d353ac43f887619fbcfa4d68f58ee474019cf64af772b97d6c9b6d38d750458",
+        "metrics": {
+          "n": 4607,
+          "bp": 6232454,
+          "bi90": 2990,
+          "bi95": 2330,
+          "q20": 1669,
+          "bi99": 1053
+        },
+        "one_to_one_90": 2398,
+        "report": {
+          "k": 25,
+          "removed_tips": 26313,
+          "removed_bubbles": 4027,
+          "removed_crossovers": 75,
+          "unitigs": 41390
+        }
+      },
+      "events": {
+        "total": 272,
+        "weak_only": 0,
+        "both": 0,
+        "preferred_only": 271,
+        "neither": 1,
+        "trace_sha256": "49cbfb8985fca194fef40843f826884b601e30454c754947b3fd77eee6f916fd",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "2": 253,
+          "1": 19
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 1
+      }
+    },
+    "shortclean": {
+      "panel": "shortclean",
+      "source": "shortclean",
+      "input_sha256": [
+        "b2a696694e5d910da93abfd91a9feae9f2bced5eb81ce57b666468d59528e296",
+        "9f47db11a833494ab2425d81856ab0697977ed6e27da3ccbff8c4c95135b624e"
+      ],
+      "reference_sha256": "b765681a20f13cd266b0bab76579eb7981c34e2f9ad3da8724fb9f8cac3271b8",
+      "eligible_targets": 5839,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "b290f2c151bbdbbfc08dd3eafd10aa97b8ec8d4bbb7ea0a68710acc967aa9c84",
+          "graph.gfa": "0bbae0e3cefc7c5ad96363895d83849c07d49106bc3b42dc37a0b1f0dd86b3aa",
+          "confidence.tsv": "d8b38ce668fd10ed2f9c1f6b087098a02afc66213ff6aa18ef1a4f64d68124d3"
+        },
+        "cdna_paf_sha256": "1a8b7e673686b2690e700fb9909c87f27051fe5e56aecc4c6abfd888dceda540",
+        "metrics": {
+          "n": 4225,
+          "bp": 5974566,
+          "bi90": 3262,
+          "bi95": 2570,
+          "q20": 1761,
+          "bi99": 1199
+        },
+        "one_to_one_90": 2537,
+        "report": {
+          "k": 25,
+          "removed_tips": 1962,
+          "removed_bubbles": 184,
+          "removed_crossovers": 50,
+          "unitigs": 14944
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "b290f2c151bbdbbfc08dd3eafd10aa97b8ec8d4bbb7ea0a68710acc967aa9c84",
+          "graph.gfa": "0bbae0e3cefc7c5ad96363895d83849c07d49106bc3b42dc37a0b1f0dd86b3aa",
+          "confidence.tsv": "d8b38ce668fd10ed2f9c1f6b087098a02afc66213ff6aa18ef1a4f64d68124d3"
+        },
+        "cdna_paf_sha256": "1a8b7e673686b2690e700fb9909c87f27051fe5e56aecc4c6abfd888dceda540",
+        "metrics": {
+          "n": 4225,
+          "bp": 5974566,
+          "bi90": 3262,
+          "bi95": 2570,
+          "q20": 1761,
+          "bi99": 1199
+        },
+        "one_to_one_90": 2537,
+        "report": {
+          "k": 25,
+          "removed_tips": 1962,
+          "removed_bubbles": 185,
+          "removed_crossovers": 49,
+          "unitigs": 14944
+        }
+      },
+      "events": {
+        "total": 1,
+        "weak_only": 0,
+        "both": 0,
+        "preferred_only": 1,
+        "neither": 0,
+        "trace_sha256": "93a4ed1aa26d1d83ac43a5132eb5336ade8f207f50a6388cb8f19cc37857261c",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "1": 1
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 0
+      }
+    },
+    "simulation": {
+      "panel": "simulation",
+      "source": "simulation",
+      "input_sha256": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "reference_sha256": "0ba6a6614d1093487de2efe74b55ab11e2e934e16f401d0f29f7d4a12722a2f5",
+      "eligible_targets": 5842,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "274f9badc1232da326744b4d2dce381be461f23d7451bfff0795accd50c72e56",
+          "graph.gfa": "4a5e0bf244ab12c8e63693a9f0bf7df23a4e36671097d68b864f39c712b592e9",
+          "confidence.tsv": "ad67b359444f0e654e6c39d29d98e678b64242944fd9768b9482dcce95743e3b"
+        },
+        "cdna_paf_sha256": "e7dae49a9163a16ba0cf63aa573a0843089bc9a3627248339e3ddb8f2c4bd5dc",
+        "metrics": {
+          "n": 4702,
+          "bp": 6820086,
+          "bi90": 3430,
+          "bi95": 2703,
+          "q20": 2018,
+          "bi99": 1261
+        },
+        "one_to_one_90": 2821,
+        "report": {
+          "k": 25,
+          "removed_tips": 6419,
+          "removed_bubbles": 2044,
+          "removed_crossovers": 80,
+          "unitigs": 29205
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "13353552f764c9dfd7008ecea072e7099ed22dc6aaa0f848ea3a52edca851418",
+          "graph.gfa": "75da48d03a3d3df789d2a1b4b2a8dfc2354f9d626c4dc61d9d5459494bab28b6",
+          "confidence.tsv": "70f8bb99530fdf9de9d4ab2af5c51da3b04960216da85b61a8ee9f3617f67b74"
+        },
+        "cdna_paf_sha256": "3f2226a6b69f8110367934bde4b6c6f69ce8ba7416ad68ab5c9d3d2f8cee35c2",
+        "metrics": {
+          "n": 4702,
+          "bp": 6821643,
+          "bi90": 3431,
+          "bi95": 2704,
+          "q20": 2019,
+          "bi99": 1262
+        },
+        "one_to_one_90": 2822,
+        "report": {
+          "k": 25,
+          "removed_tips": 6419,
+          "removed_bubbles": 2081,
+          "removed_crossovers": 53,
+          "unitigs": 29176
+        }
+      },
+      "events": {
+        "total": 36,
+        "weak_only": 0,
+        "both": 0,
+        "preferred_only": 36,
+        "neither": 0,
+        "trace_sha256": "f7c487dacd337cb0446a13b2fa4c9b258fe79c24b839eafe015881530cecc4bf",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "2": 32,
+          "1": 4
+        }
+      },
+      "bi90_changed": {
+        "lost": 0,
+        "gained": 1
+      }
+    },
+    "longdev": {
+      "panel": "longdev",
+      "source": "longdev",
+      "input_sha256": [
+        "4e02e7cc7f4449e3cebbaafa26c069b690f8d01d2ee64a5276b72fdf8f9eaf20",
+        "e2c6bdf3f698054430708cab29cd5216cb26f5062a7afb0cfdf7ab4ecb402907"
+      ],
+      "reference_sha256": "d3791836bd52bdd2fa517282e2f7f893f32966bbf3771a812e9b1884352bb654",
+      "eligible_targets": 5785,
+      "A": {
+        "outputs": {
+          "transcripts.fa": "da0b1eb2ab6c554a1990e48d779035beb7508205bf894baf562faaf929b44b16",
+          "graph.gfa": "024f0b49349bfcc3c1d5d412e9e04828d841f6716e930c2e5cbc9e005f9a7f0f",
+          "confidence.tsv": "bdecee75fce15eeeb9dd399e5e73093dbd4024ae48a842f6b20e9f2f75f310e2"
+        },
+        "cdna_paf_sha256": "10a8ce82e66c6205dcb57eccb5618583abda129c4338a28dd205209ae211ad6f",
+        "metrics": {
+          "n": 4502,
+          "bp": 7387448,
+          "bi90": 3789,
+          "bi95": 3036,
+          "q20": 2318,
+          "bi99": 1409
+        },
+        "one_to_one_90": 3196,
+        "report": {
+          "k": 31,
+          "removed_tips": 1511,
+          "removed_bubbles": 570,
+          "removed_crossovers": 32,
+          "unitigs": 17898
+        }
+      },
+      "B": {
+        "outputs": {
+          "transcripts.fa": "137eb9a0f5892fbb24b2abb1067fcaff4d4aa5db07e1268537cfd9ce26792aab",
+          "graph.gfa": "5e25dbed9e5f43127d47d87060619667b1eb4b18e34a1e9798ece14f6d6b390d",
+          "confidence.tsv": "677a07f0f6b32796b9f776fd9382b13cd223284b3f6dee489912ade0cc77a7c2"
+        },
+        "cdna_paf_sha256": "f7400b40374d4d8bdda42ceb1451a4af30376a8842d5c04d46522d0804ab9c54",
+        "metrics": {
+          "n": 4501,
+          "bp": 7384727,
+          "bi90": 3788,
+          "bi95": 3036,
+          "q20": 2318,
+          "bi99": 1409
+        },
+        "one_to_one_90": 3195,
+        "report": {
+          "k": 31,
+          "removed_tips": 1511,
+          "removed_bubbles": 573,
+          "removed_crossovers": 30,
+          "unitigs": 17895
+        }
+      },
+      "events": {
+        "total": 3,
+        "weak_only": 0,
+        "both": 0,
+        "preferred_only": 2,
+        "neither": 1,
+        "trace_sha256": "d824d0609f840a02c88a20da013fea8081c758ab928b104ef3ac48c0d3484446",
+        "diagnostic_binary_sha256": "473452b95d83ed5801498d42101d129e27054f7c45310c13f5a8670227b0803b",
+        "hamming_histogram": {
+          "2": 3
+        }
+      },
+      "bi90_changed": {
+        "lost": 1,
+        "gained": 0
+      }
+    }
+  }
+}
