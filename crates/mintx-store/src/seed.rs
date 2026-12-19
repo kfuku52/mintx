@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 use crate::{ClosedSyncmerConfig, SeedKey};
 
 /// Position and exact canonical key of a selected k-mer.
@@ -17,84 +15,74 @@ pub struct SeedOccurrence {
 /// are all minima; accepting when either endpoint is minimal preserves reverse
 /// complement invariance without position-dependent tie breaking.
 pub fn closed_syncmer_seeds(seq: &[u8], config: ClosedSyncmerConfig) -> Vec<SeedOccurrence> {
-    if config.validate().is_err() || seq.len() < config.k {
-        return Vec::new();
+    let mut seeds = Vec::new();
+    for_each_closed_syncmer(seq, config, |seed, _| seeds.push(seed));
+    seeds
+}
+
+/// Visit the same seeds as [`closed_syncmer_seeds`] in sequence order, including
+/// the strand needed to connect consecutive seeds in a bidirected graph.
+/// The second argument is true if the forward word is canonical (including
+/// palindromes). An invalid configuration yields no seeds.
+#[inline]
+pub fn for_each_closed_syncmer(
+    seq: &[u8],
+    config: ClosedSyncmerConfig,
+    mut visit: impl FnMut(SeedOccurrence, bool),
+) {
+    if seq.len() < config.k || config.validate().is_err() {
+        return;
     }
-    let width = config.k - config.s + 1;
-    let mut minima = VecDeque::<(usize, u64)>::with_capacity(width);
-    let mut score_ring = vec![None; width];
-    let mut invalid = 0_usize;
-    let mut output = Vec::new();
+    let offset = config.k - config.s;
     let s_mask = mintx_kmer::bit_mask(config.s);
     let k_mask = mintx_kmer::bit_mask(config.k);
-    let mut s_forward = 0_u128;
-    let mut s_reverse = 0_u128;
-    let mut k_forward = 0_u128;
-    let mut k_reverse = 0_u128;
-    let mut valid = 0_usize;
+    let mut forward = 0_u128;
+    let mut reverse = 0_u128;
+    let mut valid = 0;
 
-    for (base_index, &raw_base) in seq.iter().enumerate() {
-        if let Some(base) = mintx_kmer::encode_base(raw_base) {
-            s_forward = ((s_forward << 2) | base as u128) & s_mask;
-            s_reverse = (s_reverse >> 2) | (((base ^ 3) as u128) << (2 * (config.s - 1)));
-            k_forward = ((k_forward << 2) | base as u128) & k_mask;
-            k_reverse = (k_reverse >> 2) | (((base ^ 3) as u128) << (2 * (config.k - 1)));
-            valid = valid.saturating_add(1);
-        } else {
-            s_forward = 0;
-            s_reverse = 0;
-            k_forward = 0;
-            k_reverse = 0;
+    // At most k - s + 1 submers are live. Keep equal scores in order so
+    // a minimum at the left endpoint is always at the front. The newly
+    // appended score suffices to test the other endpoint, even on a tie.
+    const CAPACITY: usize = mintx_kmer::MAX_K.next_power_of_two();
+    let mut minima = [(0_usize, 0_u64); CAPACITY];
+    let (mut head, mut tail) = (0, 0);
+    for (i, &raw) in seq.iter().enumerate() {
+        let Some(base) = mintx_kmer::encode_base(raw) else {
             valid = 0;
-        }
-        if base_index + 1 < config.s {
+            head = 0;
+            tail = 0;
+            continue;
+        };
+        valid += 1;
+        forward = ((forward << 2) | u128::from(base)) & k_mask;
+        reverse = (reverse >> 2) | (u128::from(base ^ 3) << (2 * (config.k - 1)));
+        if valid < config.s {
             continue;
         }
-
-        let position = base_index + 1 - config.s;
-        let score = (valid >= config.s).then(|| permute64(s_forward.min(s_reverse) as u64));
-        let slot = position % width;
-        if position >= width {
-            let expired = position - width;
-            if score_ring[slot].is_none() {
-                invalid -= 1;
+        // The most recent s bases are at opposite ends of the rolling words.
+        let submer = (forward & s_mask).min(reverse >> (2 * offset));
+        let score = permute64(submer as u64);
+        if head != tail && i - minima[head % CAPACITY].0 > offset {
+            head += 1;
+        }
+        while head != tail && minima[(tail - 1) % CAPACITY].1 > score {
+            tail -= 1;
+        }
+        minima[tail % CAPACITY] = (i, score);
+        tail += 1;
+        if valid >= config.k {
+            let (oldest, minimum) = minima[head % CAPACITY];
+            if i - oldest == offset || score == minimum {
+                visit(
+                    SeedOccurrence {
+                        position: i + 1 - config.k,
+                        key: SeedKey::exact(forward.min(reverse)),
+                    },
+                    forward <= reverse,
+                );
             }
-            if minima
-                .front()
-                .is_some_and(|&(candidate, _)| candidate == expired)
-            {
-                minima.pop_front();
-            }
         }
-        score_ring[slot] = score;
-        match score {
-            Some(score) => {
-                // Retain equal minima so expiry never makes selection depend on
-                // an arbitrary left/right tie rule.
-                while minima.back().is_some_and(|&(_, value)| value > score) {
-                    minima.pop_back();
-                }
-                minima.push_back((position, score));
-            }
-            None => invalid += 1,
-        }
-        if position + 1 < width || invalid != 0 {
-            continue;
-        }
-
-        let start = position + 1 - width;
-        let left = score_ring[start % width].unwrap();
-        let right = score.unwrap();
-        let minimum = minima.front().map(|value| value.1).unwrap();
-        if left != minimum && right != minimum {
-            continue;
-        }
-        output.push(SeedOccurrence {
-            position: start,
-            key: SeedKey::exact(k_forward.min(k_reverse)),
-        });
     }
-    output
 }
 
 /// SplitMix64's finalizer is a permutation of u64, so unlike an ordinary hash
@@ -186,6 +174,45 @@ mod tests {
                     naive_seeds(&sequence, config)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn oriented_stream_matches_exact_windows_after_wrap_and_ambiguity() {
+        let mut seq = b"ACGT".repeat(48);
+        seq.extend_from_slice(b"NttttAAAAuUcCgG");
+        seq.extend_from_slice(&[b'G'; 192]);
+        let mut state = 101_u64;
+        for i in 0..400 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            seq.push(if i % 113 == 0 {
+                b'N'
+            } else {
+                b"ACGT"[(state >> 62) as usize]
+            });
+        }
+        for (k, s) in [(4, 1), (25, 17), (31, 23), (33, 32), (63, 1), (63, 32)] {
+            let config = ClosedSyncmerConfig { k, s };
+            let mut observed = Vec::new();
+            for_each_closed_syncmer(&seq, config, |seed, forward| {
+                let window = &seq[seed.position..seed.position + k];
+                let bits = mintx_kmer::encode_kmer(window).unwrap();
+                assert_eq!(forward, mintx_kmer::canonical_bits(bits, k).forward);
+                observed.push(seed);
+            });
+            assert_eq!(observed, naive_seeds(&seq, config));
+        }
+    }
+
+    #[test]
+    fn callback_skips_invalid_and_short_inputs() {
+        for (k, s) in [(0, 0), (3, 0), (4, 4), (64, 1), (51, 33), (7, 3)] {
+            let config = ClosedSyncmerConfig { k, s };
+            let seq = vec![b'A'; if k == 7 { 6 } else { 80 }];
+            for_each_closed_syncmer(&seq, config, |_, _| panic!("unexpected seed"));
+            assert!(closed_syncmer_seeds(&seq, config).is_empty());
         }
     }
 

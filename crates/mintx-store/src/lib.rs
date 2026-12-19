@@ -18,7 +18,7 @@ use anyhow::{bail, Result};
 pub use build::StoreBuilder;
 pub use mintx_io::Record;
 pub use read::PairStore;
-pub use seed::{closed_syncmer_seeds, SeedOccurrence};
+pub use seed::{closed_syncmer_seeds, for_each_closed_syncmer, SeedOccurrence};
 
 /// Configuration of the strand-invariant closed-syncmer selector.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
