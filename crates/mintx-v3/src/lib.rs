@@ -139,6 +139,11 @@ impl Stats {
             "adapter_clipped_bases\t{}",
             self.input.adapter_clipped_bases
         )?;
+        writeln!(
+            out,
+            "correction_sample_fragments\t{}",
+            self.input.sample.fragments
+        )?;
         writeln!(out, "sample_centers\t{}", self.input.sample.centers)?;
         writeln!(out, "sample_discordant\t{}", self.input.sample.discordant)?;
         writeln!(out, "correction\t{}", self.input.correction)?;

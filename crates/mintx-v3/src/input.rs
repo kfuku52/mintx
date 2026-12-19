@@ -66,6 +66,54 @@ impl Input {
         }
         Ok(Some(Fragment { left, right }))
     }
+
+    /// Short reads and single-end libraries can yield too few repeated
+    /// contexts in the initial prefix. Grow it only while the estimate is
+    /// inconclusive, bounding both the bases and the number of records.
+    fn sample(
+        &mut self,
+        requested_k: usize,
+        correction: Correction,
+    ) -> Result<(Vec<Fragment>, Sample)> {
+        const MAX_BASES: usize = 4_000_000;
+        const MAX_READS: usize = 65_536;
+        let paired = self.right.is_some();
+        let mut limit = if correction == Correction::Auto {
+            8192
+        } else if paired {
+            overlap::SAMPLE_PAIRS
+        } else if requested_k == 0 {
+            256
+        } else {
+            1
+        };
+        let max_fragments = if paired { MAX_READS / 2 } else { MAX_READS };
+        let mut fragments = Vec::new();
+        let mut bases = 0;
+        let mut estimate = Sample::default();
+        loop {
+            while fragments.len() < limit && (fragments.len() < 256 || bases < MAX_BASES) {
+                let Some(fragment) = self.next()? else { break };
+                bases +=
+                    fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
+                fragments.push(fragment);
+            }
+            if correction != Correction::Auto || fragments.len() == estimate.fragments {
+                break;
+            }
+            estimate = Sample::measure(&fragments);
+            if estimate.sufficient()
+                || fragments.len() < limit
+                || bases >= MAX_BASES
+                || limit >= max_fragments
+            {
+                break;
+            }
+            limit *= 2;
+        }
+        ensure!(!fragments.is_empty(), "input contains no reads");
+        Ok((fragments, estimate))
+    }
 }
 
 fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
@@ -115,39 +163,20 @@ pub(crate) fn load(
         right: right.map(Reader::from_path).transpose()?,
         index: 0,
     };
-    let mut sample = Vec::new();
-    let mut bases = 0;
-    let limit = if correction == Correction::Auto {
-        8192
-    } else if right.is_some() {
-        overlap::SAMPLE_PAIRS
-    } else if requested_k == 0 {
-        256
-    } else {
-        1
-    };
-    for _ in 0..limit {
-        let Some(fragment) = input.next()? else { break };
-        bases += fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
-        sample.push(fragment);
-        if sample.len() >= 256 && bases >= 4_000_000 {
-            break;
-        }
-    }
-    ensure!(!sample.is_empty(), "input contains no reads");
+    let (sample, estimate) = input.sample(requested_k, correction)?;
     let pairs = overlap::Sample::measure(
         sample
             .iter()
             .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
     );
-    let mut stats = InputStats::default();
-    stats.correction = match correction {
-        Correction::Auto => {
-            stats.sample = Sample::measure(&sample);
-            stats.sample.noisy()
-        }
-        Correction::On => true,
-        Correction::Off => false,
+    let mut stats = InputStats {
+        correction: match correction {
+            Correction::Auto => estimate.noisy(),
+            Correction::On => true,
+            Correction::Off => false,
+        },
+        sample: estimate,
+        ..InputStats::default()
     };
     let k = if requested_k == 0 {
         automatic_k(&sample, stats.correction)
@@ -423,6 +452,30 @@ mod tests {
             sample[1].left.seq.resize(length, b'A');
             assert_eq!(automatic_k(&sample, false), plain, "length {length}");
             assert_eq!(automatic_k(&sample, true), corrected, "length {length}");
+        }
+    }
+
+    #[test]
+    fn uninformative_noise_samples_have_a_read_limit_and_preserve_the_next_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tiny.fa");
+        let mut data = ">tiny\nACGT\n".repeat(32_768);
+        data.push_str(">middle\nACGT\n");
+        data.push_str(&">tiny\nACGT\n".repeat(32_767));
+        data.push_str(">end\nACGT\n");
+        std::fs::write(&path, data).unwrap();
+        for (paired, n, next) in [(true, 32_768, "middle"), (false, 65_536, "end")] {
+            let mut input = Input {
+                left: Reader::from_path(&path).unwrap(),
+                right: paired.then(|| Reader::from_path(&path).unwrap()),
+                index: 0,
+            };
+            let (prefix, estimate) = input.sample(0, Correction::Auto).unwrap();
+            assert_eq!(prefix.len(), n);
+            assert_eq!(estimate.fragments, n);
+            assert!(!estimate.sufficient());
+            assert!(!estimate.noisy());
+            assert_eq!(input.next().unwrap().unwrap().left.id, next);
         }
     }
 

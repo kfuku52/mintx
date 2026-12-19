@@ -83,6 +83,11 @@ fn v3_overlap_sampling_precedes_correction_and_parallel_batches() {
         );
         let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
         for entry in [
+            if correction == "auto" {
+                "correction_sample_fragments\t4101"
+            } else {
+                "correction_sample_fragments\t0"
+            },
             "sample_pairs\t4096",
             "sample_overlap_pairs\t2048",
             "sample_overlap_bases\t61440",
@@ -573,6 +578,11 @@ fn v3_automatic_correction_is_deterministic_across_batches() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let mut input = String::new();
+    // Abundant contexts are excluded from the noise estimate. The first
+    // 8,192 fragments by themselves cannot distinguish clean and noisy data.
+    for n in 0..8192 {
+        writeln!(input, ">abundant{n}\n{}", &FRAGMENT[..75]).unwrap();
+    }
     for n in 0..2000_u64 {
         let mut state = n;
         let seq: String = (0..75)
@@ -616,7 +626,8 @@ fn v3_automatic_correction_is_deterministic_across_batches() {
             "correction\ttrue",
             "corrected_bases\t2000",
             "corrected_reads\t2000",
-            "input_records\t6000",
+            "input_records\t14192",
+            "correction_sample_fragments\t14192",
         ] {
             assert!(report.lines().any(|s| s == stat), "{report}");
         }

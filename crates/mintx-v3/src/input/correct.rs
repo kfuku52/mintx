@@ -27,6 +27,7 @@ fn windows<const N: usize>(seq: &[u8], mut visit: impl FnMut(usize, u64, u64)) {
 
 #[derive(Default)]
 pub(crate) struct Sample {
+    pub fragments: usize,
     pub centers: usize,
     pub discordant: usize,
 }
@@ -51,7 +52,10 @@ impl Sample {
             }
         }
         keys.sort_unstable();
-        let mut sample = Self::default();
+        let mut sample = Self {
+            fragments: fragments.len(),
+            ..Self::default()
+        };
         for group in keys.chunk_by(|a, b| a >> 2 == b >> 2) {
             // Single observations carry no information. Exclude abundant
             // repeats that can dominate a prefix of the input.
@@ -70,8 +74,12 @@ impl Sample {
         sample
     }
 
-    pub fn noisy(&self) -> bool {
-        self.centers >= 10_000 && self.discordant * 1000 >= self.centers * 3
+    pub(super) fn sufficient(&self) -> bool {
+        self.centers >= 10_000
+    }
+
+    pub(super) fn noisy(&self) -> bool {
+        self.sufficient() && self.discordant * 1000 >= self.centers * 3
     }
 }
 
