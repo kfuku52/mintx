@@ -1,6 +1,7 @@
 //! Infer substitution noise independently of FASTQ quality calibration. For
 //! noisy libraries, propose corrections at boundaries of singleton runs.
-//! All proposals for a read are evaluated against its original sequence.
+//! Each pass scores all proposals before changing the read. Both use the
+//! same spectrum of original observations.
 
 use mintx_kmer::{decode_base, encode_base};
 
@@ -91,6 +92,7 @@ struct Word {
 pub(super) struct Corrector {
     words: Vec<Word>,
     edits: Vec<(usize, u8)>,
+    original: Vec<u8>,
 }
 
 impl Corrector {
@@ -118,10 +120,7 @@ impl Corrector {
         }
     }
 
-    pub fn apply(&mut self, seq: &mut [u8], spectrum: &Spectrum) -> usize {
-        if seq.len() <= K {
-            return 0;
-        }
+    fn proposals(&mut self, seq: &[u8], spectrum: &Spectrum) {
         self.words.clear();
         self.edits.clear();
         let n = seq.len() + 1 - K;
@@ -130,7 +129,9 @@ impl Corrector {
             self.words[i] = Word {
                 forward: f,
                 reverse: r,
-                count: spectrum.count(f.min(r)),
+                // A changed read can contain novel windows. Treat them as
+                // weak evidence, reserving zero for ambiguous sequence.
+                count: spectrum.count(f.min(r)).max(1),
             };
         });
         for i in 1..n {
@@ -140,10 +141,11 @@ impl Corrector {
                 _ => {}
             }
         }
+    }
 
+    fn resolve(&mut self, seq: &mut [u8]) {
         self.edits.sort_unstable();
         self.edits.dedup();
-        let mut changed = 0;
         for (i, &(pos, base)) in self.edits.iter().enumerate() {
             if (i > 0 && self.edits[i - 1].0 == pos)
                 || (i + 1 < self.edits.len() && self.edits[i + 1].0 == pos)
@@ -151,9 +153,29 @@ impl Corrector {
                 continue;
             }
             seq[pos] = base;
-            changed += 1;
         }
-        changed
+    }
+
+    pub fn apply(&mut self, seq: &mut [u8], spectrum: &Spectrum) -> usize {
+        if seq.len() <= K {
+            return 0;
+        }
+        self.proposals(seq, spectrum);
+        if self.edits.is_empty() {
+            return 0;
+        }
+        self.original.clear();
+        self.original.extend_from_slice(seq);
+        self.resolve(seq);
+        // One correction can expose a second weak boundary, particularly
+        // near a read end. Revisit once and count only net changes.
+        self.proposals(seq, spectrum);
+        self.resolve(seq);
+        self.original
+            .iter()
+            .zip(seq.iter())
+            .filter(|(a, b)| a != b)
+            .count()
     }
 }
 
@@ -234,6 +256,22 @@ mod tests {
                 assert_eq!(f.left.seq, seq);
             }
         }
+    }
+
+    #[test]
+    fn correcting_an_inner_base_exposes_a_second_error_near_the_read_end() {
+        let seq = read(2268);
+        let mut error = seq.clone();
+        for i in [1, 10] {
+            error[i] = alternative(seq[i], 1);
+        }
+        let mut spectrum = Spectrum::new();
+        spectrum.observe(&seq);
+        spectrum.observe(&seq);
+        spectrum.observe(&error);
+        let mut worker = Corrector::default();
+        assert_eq!(worker.apply(&mut error, &spectrum), 2);
+        assert_eq!(error, seq);
     }
 
     #[test]
