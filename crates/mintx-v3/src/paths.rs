@@ -260,13 +260,20 @@ impl Extender<'_> {
         if other_left > 0 && other_right > 0 && adjacent < 2 {
             return None;
         }
-        let weak = |chosen: u32, other: u32| {
-            (chosen <= 3 && other >= 3 * chosen) || (adjacent == 0 && other >= chosen)
+        // At a simple fork, mates landing on opposite sides can confirm
+        // a long minor arm without either mate covering its first edge.
+        // A span greater than k leaves bases outside both endpoint seeds.
+        let simple = other_left == 0 || other_right == 0;
+        let weak = |arm, chosen: u32, other: u32| {
+            (chosen <= 3
+                && other >= 3 * chosen
+                && !(simple && adjacent >= 4 && self.graph.span(arm) > self.graph.k))
+                || (adjacent == 0 && other >= chosen)
         };
-        if weak(left, other_left) && !self.rejoins(at.rev(), incoming, left) {
+        if weak(at.rev(), left, other_left) && !self.rejoins(at.rev(), incoming, left) {
             return None;
         }
-        if (weak(right, other_right)
+        if (weak(best, right, other_right)
             || (outgoing.len() > 1 && !self.consistent(best, other_right >= right)))
             && !self.rejoins(best, outgoing, right)
         {

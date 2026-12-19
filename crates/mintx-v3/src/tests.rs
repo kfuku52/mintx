@@ -296,6 +296,38 @@ fn repeated_read_offsets_do_not_outvote_a_stronger_diverse_alternative() {
 }
 
 #[test]
+fn spanning_pairs_can_back_a_long_minor_arm_at_a_simple_fork() {
+    let stem = bases(451, 195);
+    let major = [stem.clone(), bases(452, 204)].concat();
+    let minor = [stem, bases(453, 211)].concat();
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        for extra_pair in [false, true] {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 11, &[&orient(&major)]);
+            for start in [0, 8, 15] {
+                add(&mut builder, 1, &[&orient(&minor[start..])]);
+            }
+            if extra_pair {
+                // Neither mate covers the fork itself. Together they
+                // identify both the common stem and the rare extension.
+                let left = &minor[33..163];
+                let right = &minor[230..360];
+                if reverse {
+                    add(&mut builder, 1, &[&rc(right), &rc(left)]);
+                } else {
+                    add(&mut builder, 1, &[left, right]);
+                }
+            }
+            let (assembly, _) = assemble(builder);
+            let seqs = sequences(&assembly);
+            assert!(seqs.contains(&expected(&[&major])[0]));
+            assert_eq!(seqs.contains(&expected(&[&minor])[0]), extra_pair);
+        }
+    }
+}
+
+#[test]
 fn a_low_depth_exon_skipping_path_rejoins_the_abundant_transcript() {
     let full = bases(4839, 504);
     let skipped = [&full[..202], &full[285..]].concat();
