@@ -12,6 +12,7 @@ use crate::graph::{Fragments, Handle, STEP};
 const MAX_FRAGMENT_SEGMENTS: usize = 64;
 const MAX_EXTENSION: usize = 512;
 const MAX_BRANCHES: usize = 8;
+const MAX_DOMINANT_BRANCHES: usize = 64;
 const MAX_CONTEXT: usize = 20;
 const MAX_CONTEXT_BASES: usize = 600;
 const PHASE_BASES: usize = 180;
@@ -225,8 +226,21 @@ impl Extender<'_> {
         let v = self.graph.end(at);
         let outgoing = self.graph.outgoing(v);
         let incoming = self.graph.outgoing(v.rev());
-        if outgoing.is_empty() || outgoing.len().max(incoming.len()) > MAX_BRANCHES {
+        let degree = outgoing.len().max(incoming.len());
+        if outgoing.is_empty() || degree > MAX_DOMINANT_BRANCHES {
             return None;
+        }
+        if degree > MAX_BRANCHES {
+            // Deep coverage can produce many recurrent error branches.
+            // Check one dominant path without searching all arm pairs.
+            let next = *outgoing.iter().max_by_key(|&&x| self.graph.support(x))?;
+            let dominant =
+                |edges: &[Handle], x| self.graph.support(x) / 4 >= self.strongest_other(edges, x);
+            return (dominant(incoming, at.rev())
+                && dominant(outgoing, next)
+                && self.support.get(at, next) >= 2
+                && self.consistent(next, false))
+            .then_some(next);
         }
         let best = if outgoing.len() == 1 {
             outgoing[0]

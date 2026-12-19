@@ -303,6 +303,30 @@ fn competing_corrections_do_not_change_either_dead_end() {
 }
 
 #[test]
+fn a_crowded_fork_needs_a_dominant_continuation_and_two_witnesses() {
+    // The last 25 bases of the stem select a syncmer. Each suffix
+    // reaches a different next syncmer, producing ten outgoing arms.
+    let stem = bases(21, 240);
+    let main = [stem.clone(), bases(821, 120)].concat();
+    for (depth, witnesses, accepted) in [(63, 63, false), (64, 1, false), (64, 2, true)] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, witnesses, &[&main]);
+        add(&mut builder, depth - witnesses, &[&stem]);
+        add(&mut builder, depth - witnesses, &[&main[215..]]);
+        for seed in 822..=830 {
+            let minor = [stem.clone(), bases(seed, 120)].concat();
+            add(&mut builder, 16, &[&minor]);
+        }
+        let (assembly, _) = assemble(builder);
+        assert_eq!(
+            sequences(&assembly).contains(&main.clone().min(rc(&main))),
+            accepted,
+            "depth {depth}, witnesses {witnesses}"
+        );
+    }
+}
+
+#[test]
 fn low_fraction_pruning_is_local_and_capped() {
     let main = bases(662, 358);
     let alternate = [&main[..160], &bases(463, 198)].concat();
