@@ -1,9 +1,11 @@
 //! The two orientations of a vertex share one exact syncmer key. Each edge
 //! records an observed transition and its reverse, never a hypothetical
 //! adjacency obtained by enumerating possible next bases.
+mod fragments;
 mod index;
 mod prepare;
 
+pub(crate) use fragments::Fragments;
 use index::Index;
 pub(crate) use prepare::Prepared;
 
@@ -82,28 +84,6 @@ impl Overhang {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Fragments {
-    steps: Vec<Handle>,
-    ends: Vec<usize>,
-    pub tails: Vec<Overhang>,
-}
-
-impl Fragments {
-    pub fn finish_fragment(&mut self) {
-        self.ends.push(self.steps.len());
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &[Handle]> {
-        let mut start = 0;
-        self.ends.iter().map(move |&end| {
-            let path = &self.steps[start..end];
-            start = end;
-            path
-        })
-    }
-}
-
 pub(crate) struct Builder {
     graph: Graph,
     index: Index,
@@ -154,7 +134,7 @@ impl Builder {
                             && self.graph.vertices[node.index()].key == seed.key()
                         {
                             self.graph.observe(edge);
-                            self.fragments.steps.push(edge);
+                            self.fragments.push(edge);
                             previous = Some((node, pos));
                             continue;
                         }
@@ -167,7 +147,7 @@ impl Builder {
                     // Longer gaps contain an ambiguity. Never spell across it.
                     if gap <= STEP {
                         let edge = self.graph.connect(v, node, gap as u8);
-                        self.fragments.steps.push(edge);
+                        self.fragments.push(edge);
                     }
                 } else if read.prefix != 1 {
                     self.fragments.tails.push(Overhang {

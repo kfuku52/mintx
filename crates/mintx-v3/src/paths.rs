@@ -43,7 +43,7 @@ impl Support {
         for steps in reads.iter() {
             path.clear();
             let mut fold = false;
-            for segment in steps.iter().filter_map(|&x| translation.get(x)) {
+            for segment in steps.filter_map(|x| translation.get(x)) {
                 if !path.contains(&segment) {
                     fold |= path.contains(&segment.rev());
                     path.push(segment);
