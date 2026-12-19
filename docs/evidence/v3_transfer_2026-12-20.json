@@ -1,0 +1,4273 @@
+{
+  "scope": "Fixed candidate on two fly conditions. Cross-checks on five Arabidopsis development conditions, four plant accessions, and one mouse spike-in. Explicitly exploratory, without held-out SOTA certification.",
+  "sota_established": false,
+  "plan_sha256": "85b673471f16e6431f30b1fe12613fad89fbd34be10eb1d7cf1b2b337daefae8",
+  "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+  "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+  "v3_command": "mintx assemble --engine v3 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv",
+  "v2_revision": "8f649d33a49cce3739f5ae35d8b2a3b22c4b9935",
+  "v2_binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca",
+  "v2_command": "mintx assemble --engine v2 --v2-balanced --v2-threads 8 -1 R1 -2 R2 -o transcripts.fa --report report.tsv --work-dir tmp --v2-tier-prefix tier --component-confidence confidence.tsv --gfa graph.gfa",
+  "evaluation_code_sha256": {
+    "one_to_one_recovery.py": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+    "evaluate_real_rnaseq_assemblies.py": "542009f96663a519782596b6aa251761662d5d9dba7145b7964314a0279d7963",
+    "run_real_rnaseq_assemblers.py": "fef23341153cf013b25c74a28ba544a77a07496b305190ac3357f23e98f85a8c",
+    "evaluate_spike_in.py": "08bf917f03fd1bdccde00657641305c4ac0884ef41fb803db952736a9946d8ec",
+    "run_spike_in_benchmark.py": "7a8c8f3bf2e743ecc5de3749127c9238ed24a537d03250daebf635caa498a552"
+  },
+  "tools": {
+    "rnaSPAdes": "4.3.0",
+    "RNA_Bloom": "2.0.1",
+    "minimap2": "2.30-r1287",
+    "Bowtie2": "2.5.5",
+    "Trinity": "2.15.2 on fixed1m, 2.16.5 on plant75 and fly75",
+    "TransLiG": "1.3",
+    "Salmon_fly_plant75": "2.1.2"
+  },
+  "fly_reference": {
+    "gtf": "https://ftp.ensembl.org/pub/release-116/gtf/drosophila_melanogaster/Drosophila_melanogaster.BDGP6.54.63.gtf.gz",
+    "cdna": "https://ftp.ensembl.org/pub/release-116/fasta/drosophila_melanogaster/cdna/Drosophila_melanogaster.BDGP6.54.cdna.all.fa.gz",
+    "dna": "https://ftp.ensembl.org/pub/release-116/fasta/drosophila_melanogaster/dna/Drosophila_melanogaster.BDGP6.54.dna.toplevel.fa.gz"
+  },
+  "lengths": "Minimum 200 bases for top_n and base_budget. Sort by descending length, SHA-256 of the lexicographically smaller DNA strand, then FASTA ID. Take the longest prefix of each output within the smaller number of records or total bases. Reuse alignments, recalculate maximum matching, restrict split flags to selected IDs.",
+  "panels": {
+    "fixed1m": {
+      "accession": "DRR016127",
+      "pairs": 1000000,
+      "selection": {
+        "source": "SRA Lite; bases are original, quality scores are simplified to Q30",
+        "selection": "seqkit sample -n 1000000 -s 20260720 independently on synchronized mates",
+        "initial_pairs": 3001748
+      },
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "evaluation_signature": "c5b49a03500cb4f79fd3c8f2156d9ba12801041f756b4dd28a349eabb4dcd091",
+      "reference": {
+        "reference_cdna": {
+          "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+          "sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+        },
+        "reference_genome": {
+          "file": "Arabidopsis_thaliana.TAIR10.dna.toplevel.fa.gz",
+          "sha256": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+        },
+        "reference_gtf": {
+          "file": "Arabidopsis_thaliana.TAIR10.63.gff3.gz",
+          "sha256": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764"
+        }
+      },
+      "expressed_tpm1_transcripts": 19691,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 66128,
+          "total_bases": 32695084,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 4848,
+          "reference_bidirectional_90_recovered": 610,
+          "expressed_bidirectional_90_recovered": 484,
+          "chimera_candidate_sequences": 50,
+          "chimera_candidate_rate": 0.00075611,
+          "assembly_splice_junctions": 35099,
+          "annotated_junctions_recovered": 34257,
+          "splice_junction_precision": 0.97601071,
+          "expressed_junctions_recovered": 34205,
+          "expressed_splice_junction_recall": 0.36849703,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.821057,
+          "assembly_sha256": "db6501d7351cb99a7ac736cac154371371d0bd4c1df6d0dde48f86f387bd243c",
+          "alignment_sha256": {
+            "cdna": "c8cc01af1dac8c663c7b37f9135041dd65fdb7279ca71d4e26374f0394056980",
+            "genome": "e1c974d17981ae682002bae7f62cd79b775d8b0867da7dfea3b501cb35a83989",
+            "chimera_candidates": "cfaccf3d8649f7dd3226306c8869761144be1bf241c190b49cbd9f7d09ae6157"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 164,
+          "expressed_bi90_mapq_20_to_254": 306,
+          "genes_with_recovery": 425,
+          "genes_with_multiple_recovered_isoforms": 51,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 92823,
+          "longest_per_gene_sequences": 3578,
+          "nonredundant_sequences": 61280,
+          "n50": 653,
+          "genome_aligned_sequences": 65950,
+          "remap_pair_both_rate": 0.88034,
+          "remap_pair_any_rate": 0.926806,
+          "remap_mate_rate": 0.903573,
+          "redundant_sequence_fraction": 0.07331236,
+          "one_to_one_90": 470,
+          "matching_queries_90": 943,
+          "one_to_one_95": 158,
+          "matching_queries_95": 302,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 26679,
+          "total_bases": 12474034,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 776,
+          "expressed_bidirectional_90_recovered": 610,
+          "chimera_candidate_sequences": 4,
+          "chimera_candidate_rate": 0.00014993,
+          "assembly_splice_junctions": 40359,
+          "annotated_junctions_recovered": 39701,
+          "splice_junction_precision": 0.98369633,
+          "expressed_junctions_recovered": 39620,
+          "expressed_splice_junction_recall": 0.42683387,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.886644,
+          "assembly_sha256": "a0684c2654b388d4c4399dac3f7f90e0a56a94bfad6405bc7f994ed6f6bb6f60",
+          "alignment_sha256": {
+            "cdna": "5a758a34aac94ace6c9e773dc9a3ca8ca7c140854b561ac203704ab9dc85add1",
+            "genome": "ccef648dea8fb19bcdd3478d75d17c66de984d5ae3e43a59026d4cde2c8fb009",
+            "chimera_candidates": "1963221c6f468d44883dfe573d00888414eb6ee7300bb3dc9ba0c892a9befb9d"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 206,
+          "expressed_bi90_mapq_20_to_254": 379,
+          "genes_with_recovery": 555,
+          "genes_with_multiple_recovered_isoforms": 52,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 92823,
+          "longest_per_gene_sequences": 4658,
+          "nonredundant_sequences": 26679,
+          "n50": 661,
+          "genome_aligned_sequences": 26371,
+          "remap_pair_both_rate": 0.914645,
+          "remap_pair_any_rate": 0.945345,
+          "remap_mate_rate": 0.929995,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 560,
+          "matching_queries_90": 561,
+          "one_to_one_95": 193,
+          "matching_queries_95": 193,
+          "threads": 8
+        },
+        "Trinity": {
+          "total_sequences": 21180,
+          "total_bases": 12297654,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 4,
+          "reference_bidirectional_90_recovered": 755,
+          "expressed_bidirectional_90_recovered": 593,
+          "chimera_candidate_sequences": 26,
+          "chimera_candidate_rate": 0.00122757,
+          "assembly_splice_junctions": 36837,
+          "annotated_junctions_recovered": 36057,
+          "splice_junction_precision": 0.97882564,
+          "expressed_junctions_recovered": 36016,
+          "expressed_splice_junction_recall": 0.38800728,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.873243,
+          "assembly_sha256": "898a1b322fe4a822c98e504c17453f812ff6e5c2fe8f8a032f6b274a7ce56a51",
+          "alignment_sha256": {
+            "cdna": "012c6b3a9d928e480f34e16aed5debef778ba495c2ff873dcd57b58a5ee913fe",
+            "genome": "784db7899efb802a9c7c44e1bb4a7efae775612303edc433de1512090ca80544",
+            "chimera_candidates": "81102f0639fc22c3bcc6d51b0db0dc3e93a36a9ba4fa29e0a980ae5648be66f4"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 193,
+          "expressed_bi90_mapq_20_to_254": 376,
+          "genes_with_recovery": 528,
+          "genes_with_multiple_recovered_isoforms": 61,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 92823,
+          "longest_per_gene_sequences": 4400,
+          "nonredundant_sequences": 21176,
+          "n50": 771,
+          "genome_aligned_sequences": 21168,
+          "remap_pair_both_rate": 0.902497,
+          "remap_pair_any_rate": 0.929721,
+          "remap_mate_rate": 0.916109,
+          "redundant_sequence_fraction": 0.00018886,
+          "one_to_one_90": 549,
+          "matching_queries_90": 571,
+          "one_to_one_95": 183,
+          "matching_queries_95": 192,
+          "historical_source": "docs/evidence/historical-summaries/genome-splice-comparison.tsv"
+        },
+        "RNA_Bloom": {
+          "total_sequences": 15060,
+          "total_bases": 9464684,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 320,
+          "reference_bidirectional_90_recovered": 599,
+          "expressed_bidirectional_90_recovered": 465,
+          "chimera_candidate_sequences": 2,
+          "chimera_candidate_rate": 0.0001328,
+          "assembly_splice_junctions": 28636,
+          "annotated_junctions_recovered": 28209,
+          "splice_junction_precision": 0.9850887,
+          "expressed_junctions_recovered": 28188,
+          "expressed_splice_junction_recall": 0.30367474,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.841144,
+          "assembly_sha256": "ab00c33b9be41ad0a88a33ba35db10e019af12b71e0f97806b856376a9dbb079",
+          "alignment_sha256": {
+            "cdna": "63ef45a8826dd7515c9d5838cdd82bb3160c3d89cd38039d0ec204829fbc6e7b",
+            "genome": "309070dcd5b184c6a710b6b8d5827fad187e9ea2015a444755caad7a5c3b22c8",
+            "chimera_candidates": "b9a4867de4cd541c21b5e042090e889b99df8ecac66f731db1ccb769bdc31cdb"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 154,
+          "expressed_bi90_mapq_20_to_254": 277,
+          "genes_with_recovery": 414,
+          "genes_with_multiple_recovered_isoforms": 44,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 92823,
+          "longest_per_gene_sequences": 3827,
+          "nonredundant_sequences": 14740,
+          "n50": 799,
+          "genome_aligned_sequences": 15054,
+          "remap_pair_both_rate": 0.86486,
+          "remap_pair_any_rate": 0.888737,
+          "remap_mate_rate": 0.8767985,
+          "redundant_sequence_fraction": 0.02124834,
+          "one_to_one_90": 431,
+          "matching_queries_90": 471,
+          "one_to_one_95": 148,
+          "matching_queries_95": 168,
+          "threads": 8
+        },
+        "TransLiG": {
+          "total_sequences": 8479,
+          "total_bases": 7348492,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 38,
+          "reference_bidirectional_90_recovered": 595,
+          "expressed_bidirectional_90_recovered": 464,
+          "chimera_candidate_sequences": 50,
+          "chimera_candidate_rate": 0.00589692,
+          "assembly_splice_junctions": 23910,
+          "annotated_junctions_recovered": 23544,
+          "splice_junction_precision": 0.9846926,
+          "expressed_junctions_recovered": 23529,
+          "expressed_splice_junction_recall": 0.25348243,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.8015,
+          "assembly_sha256": "ebdc25642984d994d3f30ea94b16be5a6f97d96b1c1570241a1274473742237b",
+          "alignment_sha256": {
+            "cdna": "af9bb397dd1650aa4e81c9298a844e8e0e3d14327825242dcc5dcc5f1e3390a9",
+            "genome": "61e1638b2d0b62e56798f3d9e3577bbc289fe289aafc61855284e01f6388a4fc",
+            "chimera_candidates": "f4c4f588c2ba1f48b21bf541645f91b08f011c9c1127cd3c7c9bf52f92209995"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 162,
+          "expressed_bi90_mapq_20_to_254": 273,
+          "genes_with_recovery": 422,
+          "genes_with_multiple_recovered_isoforms": 39,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 92823,
+          "longest_per_gene_sequences": 3825,
+          "nonredundant_sequences": 8441,
+          "n50": 982,
+          "genome_aligned_sequences": 8475,
+          "remap_pair_both_rate": 0.828385,
+          "remap_pair_any_rate": 0.857883,
+          "remap_mate_rate": 0.843134,
+          "redundant_sequence_fraction": 0.00448166,
+          "one_to_one_90": 434,
+          "matching_queries_90": 452,
+          "one_to_one_95": 156,
+          "matching_queries_95": 165,
+          "historical_source": "docs/evidence/historical-summaries/genome-splice-comparison.tsv"
+        },
+        "v3": {
+          "total_sequences": 26965,
+          "total_bases": 14663787,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 21,
+          "reference_bidirectional_90_recovered": 880,
+          "expressed_bidirectional_90_recovered": 698,
+          "chimera_candidate_sequences": 4,
+          "chimera_candidate_rate": 0.00014834,
+          "assembly_splice_junctions": 40614,
+          "annotated_junctions_recovered": 39811,
+          "splice_junction_precision": 0.98022849,
+          "expressed_junctions_recovered": 39742,
+          "expressed_splice_junction_recall": 0.4281482,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.888691,
+          "assembly_sha256": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "alignment_sha256": {
+            "cdna": "91ffb6e711374842eda7b6f8f841900add71efaf9f8fb890b464e0a60ca36163",
+            "genome": "ab22f3f3df63e731654b72c25af1eb38afdba1a3ee1962e712095b671e204841",
+            "chimera_candidates": "dd012c237065d6b87d07d28edf37f35ec43880e98727d9080ad9f3816d853542"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 237,
+          "expressed_bi90_mapq_20_to_254": 445,
+          "genes_with_recovery": 621,
+          "genes_with_multiple_recovered_isoforms": 70,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 92823,
+          "longest_per_gene_sequences": 4812,
+          "nonredundant_sequences": 26944,
+          "n50": 777,
+          "genome_aligned_sequences": 26925,
+          "remap_pair_both_rate": 0.919647,
+          "remap_pair_any_rate": 0.942394,
+          "remap_mate_rate": 0.9310205,
+          "redundant_sequence_fraction": 0.00077879,
+          "one_to_one_90": 657,
+          "matching_queries_90": 752,
+          "one_to_one_95": 230,
+          "matching_queries_95": 269,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 277,
+          "both": 421,
+          "other_only": 63,
+          "v3_only_genes": 245,
+          "both_genes": 376,
+          "other_only_genes": 49
+        },
+        "rnaSPAdes": {
+          "v3_only": 136,
+          "both": 562,
+          "other_only": 48,
+          "v3_only_genes": 112,
+          "both_genes": 509,
+          "other_only_genes": 46
+        },
+        "Trinity": {
+          "v3_only": 158,
+          "both": 540,
+          "other_only": 53,
+          "v3_only_genes": 140,
+          "both_genes": 481,
+          "other_only_genes": 47
+        },
+        "RNA_Bloom": {
+          "v3_only": 275,
+          "both": 423,
+          "other_only": 42,
+          "v3_only_genes": 242,
+          "both_genes": 379,
+          "other_only_genes": 35
+        },
+        "TransLiG": {
+          "v3_only": 266,
+          "both": 432,
+          "other_only": 32,
+          "v3_only_genes": 228,
+          "both_genes": 393,
+          "other_only_genes": 29
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 25,
+        "threads": 4,
+        "syncmer_s": 17,
+        "min_len": 150,
+        "input_records": 2000000,
+        "input_bases": 202000000,
+        "merged_pairs": 507720,
+        "mate_overlap": "standard",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 2051,
+        "sample_overlap_bases": 126607,
+        "sample_overlap_errors": 279,
+        "sample_adapter_pairs": 34,
+        "adapter_clipped_pairs": 4666,
+        "adapter_clipped_bases": 936008,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 86990,
+        "sample_discordant": 60,
+        "correction": "false",
+        "corrected_reads": 0,
+        "corrected_bases": 0,
+        "graph_nodes": 4881691,
+        "observed_edges": 4854079,
+        "removed_low_fraction": 159491,
+        "removed_tips": 118944,
+        "removed_bubbles": 18189,
+        "removed_crossovers": 795,
+        "unitigs": 201859,
+        "completed_ends": 181646,
+        "completed_bases": 606538,
+        "fragment_links": 423003,
+        "fragment_bridges": 13444,
+        "overlap_bridges": 71,
+        "trimmed_ends": 3093,
+        "trimmed_bases": 6569,
+        "phased_paths": 11,
+        "splice_paths": 8,
+        "tandem_paths": 32,
+        "output_records": 26965,
+        "output_bases": 14663787
+      },
+      "v3_hashes": {
+        "transcripts.fa": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+        "graph.gfa": "1ec2f5a4db0b94e652ce69ee75665da434a8c16ba012843d067d217fc742ddce",
+        "confidence.tsv": "cafa6b9a479040550cd24fd781d648e3c0b64b65300b683ea7fd34afdd2d8f97"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 66128,
+              "bp": 32695084,
+              "bi90": 484,
+              "matched_queries": 943,
+              "one_to_one": 470,
+              "split": 50,
+              "min_length": 100
+            },
+            "200": {
+              "queries": 53962,
+              "bp": 30703533,
+              "bi90": 484,
+              "matched_queries": 943,
+              "one_to_one": 470,
+              "split": 50,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 23073,
+              "bp": 20672931,
+              "bi90": 478,
+              "matched_queries": 932,
+              "one_to_one": 464,
+              "split": 33,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 6511,
+              "bp": 9110132,
+              "bi90": 350,
+              "matched_queries": 674,
+              "one_to_one": 338,
+              "split": 14,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 26679,
+              "bp": 12474034,
+              "bi90": 610,
+              "matched_queries": 561,
+              "one_to_one": 560,
+              "split": 4,
+              "min_length": 133
+            },
+            "200": {
+              "queries": 20683,
+              "bp": 11411892,
+              "bi90": 610,
+              "matched_queries": 561,
+              "one_to_one": 560,
+              "split": 4,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 7985,
+              "bp": 7569307,
+              "bi90": 604,
+              "matched_queries": 555,
+              "one_to_one": 554,
+              "split": 3,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 2755,
+              "bp": 3863370,
+              "bi90": 460,
+              "matched_queries": 417,
+              "one_to_one": 417,
+              "split": 2,
+              "min_length": 1000
+            }
+          },
+          "Trinity": {
+            "0": {
+              "queries": 21180,
+              "bp": 12297654,
+              "bi90": 593,
+              "matched_queries": 571,
+              "one_to_one": 549,
+              "split": 26,
+              "min_length": 201
+            },
+            "200": {
+              "queries": 21180,
+              "bp": 12297654,
+              "bi90": 593,
+              "matched_queries": 571,
+              "one_to_one": 549,
+              "split": 26,
+              "min_length": 201
+            },
+            "500": {
+              "queries": 8763,
+              "bp": 8454633,
+              "bi90": 588,
+              "matched_queries": 566,
+              "one_to_one": 544,
+              "split": 19,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 3144,
+              "bp": 4462488,
+              "bi90": 446,
+              "matched_queries": 425,
+              "one_to_one": 408,
+              "split": 10,
+              "min_length": 1000
+            }
+          },
+          "RNA_Bloom": {
+            "0": {
+              "queries": 15060,
+              "bp": 9464684,
+              "bi90": 465,
+              "matched_queries": 471,
+              "one_to_one": 431,
+              "split": 2,
+              "min_length": 200
+            },
+            "200": {
+              "queries": 15060,
+              "bp": 9464684,
+              "bi90": 465,
+              "matched_queries": 471,
+              "one_to_one": 431,
+              "split": 2,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 7357,
+              "bp": 6946506,
+              "bi90": 459,
+              "matched_queries": 465,
+              "one_to_one": 425,
+              "split": 2,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 2395,
+              "bp": 3410795,
+              "bi90": 347,
+              "matched_queries": 345,
+              "one_to_one": 316,
+              "split": 2,
+              "min_length": 1000
+            }
+          },
+          "TransLiG": {
+            "0": {
+              "queries": 8479,
+              "bp": 7348492,
+              "bi90": 464,
+              "matched_queries": 452,
+              "one_to_one": 434,
+              "split": 50,
+              "min_length": 201
+            },
+            "200": {
+              "queries": 8479,
+              "bp": 7348492,
+              "bi90": 464,
+              "matched_queries": 452,
+              "one_to_one": 434,
+              "split": 50,
+              "min_length": 201
+            },
+            "500": {
+              "queries": 7151,
+              "bp": 6868502,
+              "bi90": 458,
+              "matched_queries": 446,
+              "one_to_one": 428,
+              "split": 48,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 2522,
+              "bp": 3579544,
+              "bi90": 346,
+              "matched_queries": 331,
+              "one_to_one": 319,
+              "split": 42,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 26965,
+              "bp": 14663787,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 22323,
+              "bp": 13858741,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 9928,
+              "bp": 9982597,
+              "bi90": 692,
+              "matched_queries": 746,
+              "one_to_one": 651,
+              "split": 2,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 3645,
+              "bp": 5542981,
+              "bi90": 529,
+              "matched_queries": 562,
+              "one_to_one": 493,
+              "split": 1,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 22323,
+              "bp": 20293384,
+              "bi90": 478,
+              "matched_queries": 932,
+              "one_to_one": 464,
+              "split": 33,
+              "min_length": 513
+            },
+            "v3": {
+              "queries": 22323,
+              "bp": 13858741,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 20683,
+              "bp": 11411892,
+              "bi90": 610,
+              "matched_queries": 561,
+              "one_to_one": 560,
+              "split": 4,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 20683,
+              "bp": 13515151,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 219
+            }
+          },
+          "Trinity": {
+            "Trinity": {
+              "queries": 21180,
+              "bp": 12297654,
+              "bi90": 593,
+              "matched_queries": 571,
+              "one_to_one": 549,
+              "split": 26,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 21180,
+              "bp": 13622759,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 213
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 15060,
+              "bp": 9464684,
+              "bi90": 465,
+              "matched_queries": 471,
+              "one_to_one": 431,
+              "split": 2,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 15060,
+              "bp": 12027577,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 320
+            }
+          },
+          "TransLiG": {
+            "TransLiG": {
+              "queries": 8479,
+              "bp": 7348492,
+              "bi90": 464,
+              "matched_queries": 452,
+              "one_to_one": 434,
+              "split": 50,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 8479,
+              "bp": 9203987,
+              "bi90": 681,
+              "matched_queries": 732,
+              "one_to_one": 640,
+              "split": 1,
+              "min_length": 575
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 11974,
+              "bp": 13857994,
+              "bi90": 435,
+              "matched_queries": 854,
+              "one_to_one": 420,
+              "split": 23,
+              "min_length": 762
+            },
+            "v3": {
+              "queries": 22323,
+              "bp": 13858741,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 20683,
+              "bp": 11411892,
+              "bi90": 610,
+              "matched_queries": 561,
+              "one_to_one": 560,
+              "split": 4,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 13266,
+              "bp": 11411611,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 3,
+              "min_length": 368
+            }
+          },
+          "Trinity": {
+            "Trinity": {
+              "queries": 21180,
+              "bp": 12297654,
+              "bi90": 593,
+              "matched_queries": 571,
+              "one_to_one": 549,
+              "split": 26,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 15931,
+              "bp": 12297489,
+              "bi90": 698,
+              "matched_queries": 752,
+              "one_to_one": 657,
+              "split": 4,
+              "min_length": 300
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 15060,
+              "bp": 9464684,
+              "bi90": 465,
+              "matched_queries": 471,
+              "one_to_one": 431,
+              "split": 2,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 8942,
+              "bp": 9464670,
+              "bi90": 684,
+              "matched_queries": 736,
+              "one_to_one": 643,
+              "split": 2,
+              "min_length": 551
+            }
+          },
+          "TransLiG": {
+            "TransLiG": {
+              "queries": 8479,
+              "bp": 7348492,
+              "bi90": 464,
+              "matched_queries": 452,
+              "one_to_one": 434,
+              "split": 50,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 5694,
+              "bp": 7348003,
+              "bi90": 630,
+              "matched_queries": 676,
+              "one_to_one": 590,
+              "split": 1,
+              "min_length": 775
+            }
+          }
+        }
+      }
+    },
+    "real3m": {
+      "accession": "DRR016127",
+      "pairs": 3000000,
+      "selection": {
+        "source": "DDBJ FASTQ",
+        "selection": "first 3,000,000 matched pairs"
+      },
+      "input_sha256": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "evaluation_signature": "bb895c27df142b27cec8afdacbc37ac055e0930577bf5e68e7a6e1382cd082b6",
+      "reference": {
+        "reference_cdna": {
+          "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+          "sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+        },
+        "reference_genome": {
+          "file": "Arabidopsis_thaliana.TAIR10.dna.toplevel.fa.gz",
+          "sha256": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+        },
+        "reference_gtf": {
+          "file": "Arabidopsis_thaliana.TAIR10.63.gff3.gz",
+          "sha256": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "934b7b06cc06597b6be6cb2e8e0e72d22be806721c562cc6d086454150c6ee7b"
+        }
+      },
+      "expressed_tpm1_transcripts": 20772,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 148272,
+          "total_bases": 86647057,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 11133,
+          "reference_bidirectional_90_recovered": 1800,
+          "expressed_bidirectional_90_recovered": 1513,
+          "chimera_candidate_sequences": 87,
+          "chimera_candidate_rate": 0.00058676,
+          "assembly_splice_junctions": 55760,
+          "annotated_junctions_recovered": 53316,
+          "splice_junction_precision": 0.9561693,
+          "expressed_junctions_recovered": 53052,
+          "expressed_splice_junction_recall": 0.56942298,
+          "remap_pairs": 3000000,
+          "remap_proper_pair_rate": 0.79874667,
+          "assembly_sha256": "3c3743980cd35e4ddd4286aea3a7f446aaf04127c3710998651242277063f3c8",
+          "alignment_sha256": {
+            "cdna": "28891d6e1fba47107d0b6c34356183293b5e93de238e3e62c27949636edbcb8e",
+            "genome": "9de04a0a3e70cd5fa02da8ccffff6cde797799d023393d592a41d965f9c51934",
+            "chimera_candidates": "7dc20a6d773a860259abca8a01a2a5dd86b7e382c521fe030466f1fd5cba5795"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 520,
+          "expressed_bi90_mapq_20_to_254": 993,
+          "genes_with_recovery": 1297,
+          "genes_with_multiple_recovered_isoforms": 194,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93168,
+          "longest_per_gene_sequences": 6930,
+          "nonredundant_sequences": 137139,
+          "n50": 784,
+          "genome_aligned_sequences": 146854,
+          "remap_pair_both_rate": 0.904093,
+          "remap_pair_any_rate": 0.954579,
+          "remap_mate_rate": 0.929336,
+          "redundant_sequence_fraction": 0.07508498,
+          "one_to_one_90": 1455,
+          "matching_queries_90": 3110,
+          "one_to_one_95": 503,
+          "matching_queries_95": 982,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 32835,
+          "total_bases": 19680862,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 2223,
+          "expressed_bidirectional_90_recovered": 1832,
+          "chimera_candidate_sequences": 5,
+          "chimera_candidate_rate": 0.00015228,
+          "assembly_splice_junctions": 58188,
+          "annotated_junctions_recovered": 56805,
+          "splice_junction_precision": 0.97623221,
+          "expressed_junctions_recovered": 56414,
+          "expressed_splice_junction_recall": 0.60550833,
+          "remap_pairs": 3000000,
+          "remap_proper_pair_rate": 0.89218767,
+          "assembly_sha256": "04c1460a65bb72b18348df28e3e122cb4d49771b156c0161f84374af91d45834",
+          "alignment_sha256": {
+            "cdna": "6ef790b0a851fe7c32897424b7e31c5aec8e7b5f420f5ab3a5a022fa4624efd0",
+            "genome": "e31f5633caa06e4e24a6a15aa6e8932ee37488b81ff8869c4e575371aa3ae4ff",
+            "chimera_candidates": "32712ab4e75acb24b0e119fce010edc86669b451c3283e6467b68b8f3ea2b35a"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 632,
+          "expressed_bi90_mapq_20_to_254": 1185,
+          "genes_with_recovery": 1620,
+          "genes_with_multiple_recovered_isoforms": 194,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93168,
+          "longest_per_gene_sequences": 8255,
+          "nonredundant_sequences": 32835,
+          "n50": 980,
+          "genome_aligned_sequences": 31537,
+          "remap_pair_both_rate": 0.94114533,
+          "remap_pair_any_rate": 0.965101,
+          "remap_mate_rate": 0.95312317,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 1645,
+          "matching_queries_90": 1657,
+          "one_to_one_95": 571,
+          "matching_queries_95": 576,
+          "threads": 8
+        },
+        "v3": {
+          "total_sequences": 39380,
+          "total_bases": 27811163,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 40,
+          "reference_bidirectional_90_recovered": 2408,
+          "expressed_bidirectional_90_recovered": 1992,
+          "chimera_candidate_sequences": 11,
+          "chimera_candidate_rate": 0.00027933,
+          "assembly_splice_junctions": 60161,
+          "annotated_junctions_recovered": 58108,
+          "splice_junction_precision": 0.9658749,
+          "expressed_junctions_recovered": 57768,
+          "expressed_splice_junction_recall": 0.62004122,
+          "remap_pairs": 3000000,
+          "remap_proper_pair_rate": 0.888149,
+          "assembly_sha256": "65222f86b8c8bdbb3cd49b0099981a57b7586c4090c0b186aa0abff24829ed84",
+          "alignment_sha256": {
+            "cdna": "1c9f083c85fcb12e5b15c0bfda918dfc6b6272c0ffdada3e604b90b2cc666873",
+            "genome": "cea458e2333b79ebf0388469407aebaf9cf67349bd437eb67de93dc110e6a605",
+            "chimera_candidates": "ca3f0d720c927979f9c28af85d7edb7787e8e1e587c4161dc545a7fb73b4f3f0"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 703,
+          "expressed_bi90_mapq_20_to_254": 1335,
+          "genes_with_recovery": 1738,
+          "genes_with_multiple_recovered_isoforms": 226,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93168,
+          "longest_per_gene_sequences": 8391,
+          "nonredundant_sequences": 39340,
+          "n50": 1109,
+          "genome_aligned_sequences": 38743,
+          "remap_pair_both_rate": 0.938146,
+          "remap_pair_any_rate": 0.95531567,
+          "remap_mate_rate": 0.94673083,
+          "redundant_sequence_fraction": 0.00101574,
+          "one_to_one_90": 1881,
+          "matching_queries_90": 2255,
+          "one_to_one_95": 672,
+          "matching_queries_95": 817,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 760,
+          "both": 1232,
+          "other_only": 281,
+          "v3_only_genes": 659,
+          "both_genes": 1079,
+          "other_only_genes": 218
+        },
+        "rnaSPAdes": {
+          "v3_only": 379,
+          "both": 1613,
+          "other_only": 219,
+          "v3_only_genes": 300,
+          "both_genes": 1438,
+          "other_only_genes": 182
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 25,
+        "threads": 4,
+        "syncmer_s": 17,
+        "min_len": 150,
+        "input_records": 6000000,
+        "input_bases": 606000000,
+        "merged_pairs": 1519472,
+        "mate_overlap": "standard",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 2108,
+        "sample_overlap_bases": 128042,
+        "sample_overlap_errors": 277,
+        "sample_adapter_pairs": 32,
+        "adapter_clipped_pairs": 30936,
+        "adapter_clipped_bases": 6201550,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 86281,
+        "sample_discordant": 63,
+        "correction": "false",
+        "corrected_reads": 0,
+        "corrected_bases": 0,
+        "graph_nodes": 8409755,
+        "observed_edges": 8423703,
+        "removed_low_fraction": 443230,
+        "removed_tips": 242758,
+        "removed_bubbles": 25472,
+        "removed_crossovers": 1795,
+        "unitigs": 431131,
+        "completed_ends": 319145,
+        "completed_bases": 1063980,
+        "fragment_links": 1539072,
+        "fragment_bridges": 20006,
+        "overlap_bridges": 120,
+        "trimmed_ends": 3527,
+        "trimmed_bases": 7648,
+        "phased_paths": 41,
+        "splice_paths": 8,
+        "tandem_paths": 68,
+        "output_records": 39380,
+        "output_bases": 27811163
+      },
+      "v3_hashes": {
+        "transcripts.fa": "65222f86b8c8bdbb3cd49b0099981a57b7586c4090c0b186aa0abff24829ed84",
+        "graph.gfa": "f2c674c93c81a7a7341b67df737668b11ae2c034a9e98216cd9186aaa15e22fe",
+        "confidence.tsv": "e374fb0decfafbe07af1aff9baac888f606326cd14ebddfe2c12886992eb70cd"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 148272,
+              "bp": 86647057,
+              "bi90": 1513,
+              "matched_queries": 3110,
+              "one_to_one": 1455,
+              "split": 87,
+              "min_length": 100
+            },
+            "200": {
+              "queries": 128738,
+              "bp": 83604722,
+              "bi90": 1513,
+              "matched_queries": 3110,
+              "one_to_one": 1455,
+              "split": 86,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 64167,
+              "bp": 61989479,
+              "bi90": 1500,
+              "matched_queries": 3085,
+              "one_to_one": 1442,
+              "split": 57,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 21652,
+              "bp": 32085903,
+              "bi90": 1133,
+              "matched_queries": 2288,
+              "one_to_one": 1078,
+              "split": 27,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 32835,
+              "bp": 19680862,
+              "bi90": 1832,
+              "matched_queries": 1657,
+              "one_to_one": 1645,
+              "split": 5,
+              "min_length": 133
+            },
+            "200": {
+              "queries": 25740,
+              "bp": 18435403,
+              "bi90": 1832,
+              "matched_queries": 1657,
+              "one_to_one": 1645,
+              "split": 5,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 13158,
+              "bp": 14577426,
+              "bi90": 1820,
+              "matched_queries": 1645,
+              "one_to_one": 1633,
+              "split": 3,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 6396,
+              "bp": 9664003,
+              "bi90": 1463,
+              "matched_queries": 1302,
+              "one_to_one": 1290,
+              "split": 3,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 39380,
+              "bp": 27811163,
+              "bi90": 1992,
+              "matched_queries": 2255,
+              "one_to_one": 1881,
+              "split": 11,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 32751,
+              "bp": 26667719,
+              "bi90": 1992,
+              "matched_queries": 2255,
+              "one_to_one": 1881,
+              "split": 11,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 18606,
+              "bp": 22208854,
+              "bi90": 1979,
+              "matched_queries": 2242,
+              "one_to_one": 1868,
+              "split": 9,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 9234,
+              "bp": 15402088,
+              "bi90": 1575,
+              "matched_queries": 1752,
+              "one_to_one": 1473,
+              "split": 8,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 32751,
+              "bp": 42049075,
+              "bi90": 1341,
+              "matched_queries": 2761,
+              "one_to_one": 1283,
+              "split": 36,
+              "min_length": 806
+            },
+            "v3": {
+              "queries": 32751,
+              "bp": 26667719,
+              "bi90": 1992,
+              "matched_queries": 2255,
+              "one_to_one": 1881,
+              "split": 11,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 25740,
+              "bp": 18435403,
+              "bi90": 1832,
+              "matched_queries": 1657,
+              "one_to_one": 1645,
+              "split": 5,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 25740,
+              "bp": 24962561,
+              "bi90": 1992,
+              "matched_queries": 2255,
+              "one_to_one": 1881,
+              "split": 11,
+              "min_length": 297
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 16541,
+              "bp": 26667645,
+              "bi90": 989,
+              "matched_queries": 2019,
+              "one_to_one": 937,
+              "split": 18,
+              "min_length": 1128
+            },
+            "v3": {
+              "queries": 32751,
+              "bp": 26667719,
+              "bi90": 1992,
+              "matched_queries": 2255,
+              "one_to_one": 1881,
+              "split": 11,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 25740,
+              "bp": 18435403,
+              "bi90": 1832,
+              "matched_queries": 1657,
+              "one_to_one": 1645,
+              "split": 5,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 12649,
+              "bp": 18435227,
+              "bi90": 1831,
+              "matched_queries": 2058,
+              "one_to_one": 1721,
+              "split": 8,
+              "min_length": 788
+            }
+          }
+        }
+      }
+    },
+    "third": {
+      "accession": "SRR10137291",
+      "pairs": 500000,
+      "selection": {
+        "source": "NCBI SRA",
+        "inclusive_spot_ranges": [
+          [
+            1117111,
+            1242110
+          ],
+          [
+            3476331,
+            3601330
+          ],
+          [
+            5835551,
+            5960550
+          ],
+          [
+            8194771,
+            8319770
+          ]
+        ],
+        "representation": "normal-quality SRA; fastq-dump; no trimming"
+      },
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "evaluation_signature": "fdc096ff4c015c743af08daeb5d116c241fe171e40624d323b9b7eea2eb62e8b",
+      "reference": {
+        "reference_cdna": {
+          "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+          "sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+        },
+        "reference_genome": {
+          "file": "Arabidopsis_thaliana.TAIR10.dna.toplevel.fa.gz",
+          "sha256": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+        },
+        "reference_gtf": {
+          "file": "Arabidopsis_thaliana.TAIR10.63.gff3.gz",
+          "sha256": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "b0bf8959ace8fbc8b07a4ec02b79190923de12878b8db1d91518a9ef8b9bb9ab"
+        }
+      },
+      "expressed_tpm1_transcripts": 17766,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 46902,
+          "total_bases": 27791219,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 8495,
+          "reference_bidirectional_90_recovered": 1195,
+          "expressed_bidirectional_90_recovered": 852,
+          "chimera_candidate_sequences": 315,
+          "chimera_candidate_rate": 0.00671613,
+          "assembly_splice_junctions": 42309,
+          "annotated_junctions_recovered": 41485,
+          "splice_junction_precision": 0.98052424,
+          "expressed_junctions_recovered": 41429,
+          "expressed_splice_junction_recall": 0.47358795,
+          "remap_pairs": 500000,
+          "remap_proper_pair_rate": 0.841692,
+          "assembly_sha256": "f5938b6649c39743b93afc40d94826e6e5e3673fa2f0626fe2303ecb11965bce",
+          "alignment_sha256": {
+            "cdna": "5650ea45a65310daf08cad795608f2897f803f29a2b79ea9116c2837b081007c",
+            "genome": "51f866b719fd99dae4a585ff0988ba4b90f480c7d73aa03bc2971c0b4c40f544",
+            "chimera_candidates": "5ead45820b036f0a24f83ab50e28ff7cb9d92b89d419d1d3ee90d11024953292"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 272,
+          "expressed_bi90_mapq_20_to_254": 569,
+          "genes_with_recovery": 771,
+          "genes_with_multiple_recovered_isoforms": 70,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 87479,
+          "longest_per_gene_sequences": 4516,
+          "nonredundant_sequences": 38407,
+          "n50": 778,
+          "genome_aligned_sequences": 46700,
+          "remap_pair_both_rate": 0.894968,
+          "remap_pair_any_rate": 0.943486,
+          "remap_mate_rate": 0.919227,
+          "redundant_sequence_fraction": 0.18112234,
+          "one_to_one_90": 830,
+          "matching_queries_90": 1510,
+          "one_to_one_95": 269,
+          "matching_queries_95": 529,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 19748,
+          "total_bases": 12906596,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 1402,
+          "expressed_bidirectional_90_recovered": 994,
+          "chimera_candidate_sequences": 42,
+          "chimera_candidate_rate": 0.0021268,
+          "assembly_splice_junctions": 43798,
+          "annotated_junctions_recovered": 43374,
+          "splice_junction_precision": 0.99031919,
+          "expressed_junctions_recovered": 43322,
+          "expressed_splice_junction_recall": 0.49522743,
+          "remap_pairs": 500000,
+          "remap_proper_pair_rate": 0.867188,
+          "assembly_sha256": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f",
+          "alignment_sha256": {
+            "cdna": "e5b4531eb829c671b828da20f177eab1c453b7c2f93a181aa24f4d06a232f56f",
+            "genome": "3e535d4b5d8ab31d1c5f75d019d1c7cf9ebc935d4c7cec173cd8a1e77d06fd2a",
+            "chimera_candidates": "324d2ebf1c0e055728a08d120ec4fc8b88b7451945e8d1c92a23104c5cdec623"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 281,
+          "expressed_bi90_mapq_20_to_254": 637,
+          "genes_with_recovery": 908,
+          "genes_with_multiple_recovered_isoforms": 77,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 87479,
+          "longest_per_gene_sequences": 5339,
+          "nonredundant_sequences": 19748,
+          "n50": 829,
+          "genome_aligned_sequences": 19686,
+          "remap_pair_both_rate": 0.89457,
+          "remap_pair_any_rate": 0.94143,
+          "remap_mate_rate": 0.918,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 909,
+          "matching_queries_90": 913,
+          "one_to_one_95": 264,
+          "matching_queries_95": 265,
+          "threads": 4
+        },
+        "v3": {
+          "total_sequences": 26324,
+          "total_bases": 16977105,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 12,
+          "reference_bidirectional_90_recovered": 1664,
+          "expressed_bidirectional_90_recovered": 1205,
+          "chimera_candidate_sequences": 34,
+          "chimera_candidate_rate": 0.0012916,
+          "assembly_splice_junctions": 47790,
+          "annotated_junctions_recovered": 47087,
+          "splice_junction_precision": 0.98528981,
+          "expressed_junctions_recovered": 47025,
+          "expressed_splice_junction_recall": 0.53755759,
+          "remap_pairs": 500000,
+          "remap_proper_pair_rate": 0.884884,
+          "assembly_sha256": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "alignment_sha256": {
+            "cdna": "d3c593dc8683f0ee99eeed35ea04649c00c5fc2bb55e2cb1d02345c83d157c4a",
+            "genome": "38d23acaaa661cb702c0558cbb225b9242cc9a0061c23f570d8e7dad614f2a2d",
+            "chimera_candidates": "fe7dc0e80b284f5023b3303182898d8542e4c735c850a5193e273da245bc5203"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 368,
+          "expressed_bi90_mapq_20_to_254": 820,
+          "genes_with_recovery": 1093,
+          "genes_with_multiple_recovered_isoforms": 95,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 87479,
+          "longest_per_gene_sequences": 5797,
+          "nonredundant_sequences": 26312,
+          "n50": 923,
+          "genome_aligned_sequences": 26159,
+          "remap_pair_both_rate": 0.926856,
+          "remap_pair_any_rate": 0.95547,
+          "remap_mate_rate": 0.941163,
+          "redundant_sequence_fraction": 0.00045586,
+          "one_to_one_90": 1149,
+          "matching_queries_90": 1407,
+          "one_to_one_95": 359,
+          "matching_queries_95": 454,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 409,
+          "both": 796,
+          "other_only": 56,
+          "v3_only_genes": 371,
+          "both_genes": 722,
+          "other_only_genes": 49
+        },
+        "rnaSPAdes": {
+          "v3_only": 272,
+          "both": 933,
+          "other_only": 61,
+          "v3_only_genes": 236,
+          "both_genes": 857,
+          "other_only_genes": 51
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 31,
+        "threads": 4,
+        "syncmer_s": 23,
+        "min_len": 150,
+        "input_records": 1000000,
+        "input_bases": 150000000,
+        "merged_pairs": 214307,
+        "mate_overlap": "standard",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 1759,
+        "sample_overlap_bases": 118922,
+        "sample_overlap_errors": 128,
+        "sample_adapter_pairs": 46,
+        "adapter_clipped_pairs": 112,
+        "adapter_clipped_bases": 11326,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 131469,
+        "sample_discordant": 115,
+        "correction": "false",
+        "corrected_reads": 0,
+        "corrected_bases": 0,
+        "graph_nodes": 4584892,
+        "observed_edges": 4582231,
+        "removed_low_fraction": 65549,
+        "removed_tips": 33471,
+        "removed_bubbles": 19951,
+        "removed_crossovers": 914,
+        "unitigs": 125595,
+        "completed_ends": 104469,
+        "completed_bases": 350571,
+        "fragment_links": 227647,
+        "fragment_bridges": 9510,
+        "overlap_bridges": 216,
+        "trimmed_ends": 434,
+        "trimmed_bases": 2769,
+        "phased_paths": 9,
+        "splice_paths": 5,
+        "tandem_paths": 19,
+        "output_records": 26324,
+        "output_bases": 16977105
+      },
+      "v3_hashes": {
+        "transcripts.fa": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+        "graph.gfa": "f847d0c232ed7bc2260823d8c493c94044170f95e3ea760f0d3d1650d02269b4",
+        "confidence.tsv": "f650aaf74e072c3a183de9483574e1ff03928ee42c7b151fab8184dbe942459d"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 46902,
+              "bp": 27791219,
+              "bi90": 852,
+              "matched_queries": 1510,
+              "one_to_one": 830,
+              "split": 315,
+              "min_length": 102
+            },
+            "200": {
+              "queries": 42115,
+              "bp": 26974584,
+              "bi90": 852,
+              "matched_queries": 1510,
+              "one_to_one": 830,
+              "split": 315,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 19518,
+              "bp": 19592049,
+              "bi90": 843,
+              "matched_queries": 1500,
+              "one_to_one": 821,
+              "split": 289,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 6746,
+              "bp": 10789264,
+              "bi90": 691,
+              "matched_queries": 1262,
+              "one_to_one": 669,
+              "split": 203,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 19748,
+              "bp": 12906596,
+              "bi90": 994,
+              "matched_queries": 913,
+              "one_to_one": 909,
+              "split": 42,
+              "min_length": 74
+            },
+            "200": {
+              "queries": 19739,
+              "bp": 12905377,
+              "bi90": 994,
+              "matched_queries": 913,
+              "one_to_one": 909,
+              "split": 42,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 9028,
+              "bp": 9245149,
+              "bi90": 986,
+              "matched_queries": 905,
+              "one_to_one": 901,
+              "split": 39,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 3448,
+              "bp": 5345125,
+              "bi90": 834,
+              "matched_queries": 757,
+              "one_to_one": 753,
+              "split": 32,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 26324,
+              "bp": 16977105,
+              "bi90": 1205,
+              "matched_queries": 1407,
+              "one_to_one": 1149,
+              "split": 34,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 22357,
+              "bp": 16331532,
+              "bi90": 1205,
+              "matched_queries": 1407,
+              "one_to_one": 1149,
+              "split": 34,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 11955,
+              "bp": 12789107,
+              "bi90": 1195,
+              "matched_queries": 1396,
+              "one_to_one": 1139,
+              "split": 26,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 5012,
+              "bp": 7889084,
+              "bi90": 1009,
+              "matched_queries": 1178,
+              "one_to_one": 953,
+              "split": 18,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 22357,
+              "bp": 20912071,
+              "bi90": 850,
+              "matched_queries": 1507,
+              "one_to_one": 828,
+              "split": 293,
+              "min_length": 433
+            },
+            "v3": {
+              "queries": 22357,
+              "bp": 16331532,
+              "bi90": 1205,
+              "matched_queries": 1407,
+              "one_to_one": 1149,
+              "split": 34,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 19739,
+              "bp": 12905377,
+              "bi90": 994,
+              "matched_queries": 913,
+              "one_to_one": 909,
+              "split": 42,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 19739,
+              "bp": 15713267,
+              "bi90": 1205,
+              "matched_queries": 1407,
+              "one_to_one": 1149,
+              "split": 34,
+              "min_length": 271
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 13731,
+              "bp": 16331148,
+              "bi90": 824,
+              "matched_queries": 1476,
+              "one_to_one": 802,
+              "split": 266,
+              "min_length": 643
+            },
+            "v3": {
+              "queries": 22357,
+              "bp": 16331532,
+              "bi90": 1205,
+              "matched_queries": 1407,
+              "one_to_one": 1149,
+              "split": 34,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 19739,
+              "bp": 12905377,
+              "bi90": 994,
+              "matched_queries": 913,
+              "one_to_one": 909,
+              "split": 42,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 12190,
+              "bp": 12905299,
+              "bi90": 1195,
+              "matched_queries": 1396,
+              "one_to_one": 1139,
+              "split": 26,
+              "min_length": 490
+            }
+          }
+        }
+      }
+    },
+    "holdout": {
+      "accession": "SRR22878494",
+      "pairs": 500000,
+      "selection": {
+        "source": "NCBI SRA",
+        "inclusive_spot_ranges": [
+          [
+            3624320,
+            3749319
+          ],
+          [
+            10997959,
+            11122958
+          ],
+          [
+            18371599,
+            18496598
+          ],
+          [
+            25745238,
+            25870237
+          ]
+        ],
+        "representation": "NCBI SRA full-quality, remotely ranged; FASTQ exported by fastq-dump"
+      },
+      "input_sha256": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "evaluation_signature": "ef84cd541efe99b8b014401e6a9222818b8754511cef4c8166f71682606e5957",
+      "reference": {
+        "reference_cdna": {
+          "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+          "sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+        },
+        "reference_genome": {
+          "file": "Arabidopsis_thaliana.TAIR10.dna.toplevel.fa.gz",
+          "sha256": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+        },
+        "reference_gtf": {
+          "file": "Arabidopsis_thaliana.TAIR10.63.gff3.gz",
+          "sha256": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "4448beb2b93531d9fb54c850fb1a737c0b248ba5812fcf9053ddcb2400aa5875"
+        }
+      },
+      "expressed_tpm1_transcripts": 19593,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 56304,
+          "total_bases": 31160127,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 10298,
+          "reference_bidirectional_90_recovered": 729,
+          "expressed_bidirectional_90_recovered": 486,
+          "chimera_candidate_sequences": 1527,
+          "chimera_candidate_rate": 0.02712063,
+          "assembly_splice_junctions": 49221,
+          "annotated_junctions_recovered": 48285,
+          "splice_junction_precision": 0.98098373,
+          "expressed_junctions_recovered": 48214,
+          "expressed_splice_junction_recall": 0.49843895,
+          "remap_pairs": 500000,
+          "remap_proper_pair_rate": 0.845082,
+          "assembly_sha256": "c90ac63eb4ea627d4c59b4f884950bc18348a22de13ea0109835ba75efc565f2",
+          "alignment_sha256": {
+            "cdna": "19612a70486fab477df2bfd25ee1482d930d44fcc114a8c73c4e557c63bf0e80",
+            "genome": "8eb2cc56a7b89c8371539863c2a5c98d28eb3f8de3332223e408ef75cedff564",
+            "chimera_candidates": "d27b9389e08a11b56212dc8d93d0c4cafa22389055188a0444f96980b9091676"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 121,
+          "expressed_bi90_mapq_20_to_254": 324,
+          "genes_with_recovery": 452,
+          "genes_with_multiple_recovered_isoforms": 33,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 96730,
+          "longest_per_gene_sequences": 4163,
+          "nonredundant_sequences": 46006,
+          "n50": 689,
+          "genome_aligned_sequences": 56266,
+          "remap_pair_both_rate": 0.894198,
+          "remap_pair_any_rate": 0.945072,
+          "remap_mate_rate": 0.919635,
+          "redundant_sequence_fraction": 0.18289997,
+          "one_to_one_90": 477,
+          "matching_queries_90": 946,
+          "one_to_one_95": 121,
+          "matching_queries_95": 260,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 24091,
+          "total_bases": 13975943,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 823,
+          "expressed_bidirectional_90_recovered": 547,
+          "chimera_candidate_sequences": 264,
+          "chimera_candidate_rate": 0.01095845,
+          "assembly_splice_junctions": 50037,
+          "annotated_junctions_recovered": 49516,
+          "splice_junction_precision": 0.98958771,
+          "expressed_junctions_recovered": 49443,
+          "expressed_splice_junction_recall": 0.51114442,
+          "remap_pairs": 500000,
+          "remap_proper_pair_rate": 0.853692,
+          "assembly_sha256": "8b98c5091ab9afffce49fad77fb6c567129ef8068ad33c64d97636daa827771c",
+          "alignment_sha256": {
+            "cdna": "ebf07287ddb917a1b45bc11ccfe0131dbebdcd992d36f86ffaf3487e3f8bd7ac",
+            "genome": "6ea57a04a377822b5106f6ba9297fd2f5e5bddf2b16ea79b0de4b41ab4c86819",
+            "chimera_candidates": "37c198259dc684f644f9496ec3bbd90d92e4f80ebf3cd223c200e383876dfb8b"
+          },
+          "cached_before_this_session": true,
+          "expressed_bidirectional_95_recovered": 126,
+          "expressed_bi90_mapq_20_to_254": 360,
+          "genes_with_recovery": 515,
+          "genes_with_multiple_recovered_isoforms": 32,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 96730,
+          "longest_per_gene_sequences": 4780,
+          "nonredundant_sequences": 24091,
+          "n50": 692,
+          "genome_aligned_sequences": 24082,
+          "remap_pair_both_rate": 0.878892,
+          "remap_pair_any_rate": 0.936706,
+          "remap_mate_rate": 0.907799,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 515,
+          "matching_queries_90": 515,
+          "one_to_one_95": 123,
+          "matching_queries_95": 123,
+          "threads": 8
+        },
+        "v3": {
+          "total_sequences": 32853,
+          "total_bases": 19129531,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 23,
+          "reference_bidirectional_90_recovered": 1017,
+          "expressed_bidirectional_90_recovered": 690,
+          "chimera_candidate_sequences": 159,
+          "chimera_candidate_rate": 0.00483974,
+          "assembly_splice_junctions": 55393,
+          "annotated_junctions_recovered": 54601,
+          "splice_junction_precision": 0.98570216,
+          "expressed_junctions_recovered": 54501,
+          "expressed_splice_junction_recall": 0.5634343,
+          "remap_pairs": 500000,
+          "remap_proper_pair_rate": 0.884868,
+          "assembly_sha256": "2c22a081b5accafc7c129692247a8a09c9fe295cc7d6074c950b8ff00d567f6c",
+          "alignment_sha256": {
+            "cdna": "585917a0afa06d4385f1cef621917fa0a8de6594f27547c2c8ebcf586ce99c4d",
+            "genome": "9057fa22829c0d8b0079587fa37855c29f2f595f9ee7e051fa4340d33451616f",
+            "chimera_candidates": "47238f9f767f8e6187eb1123af966187534fc0c56d894d3895d9da28f8143526"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 163,
+          "expressed_bi90_mapq_20_to_254": 459,
+          "genes_with_recovery": 643,
+          "genes_with_multiple_recovered_isoforms": 45,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 96730,
+          "longest_per_gene_sequences": 5506,
+          "nonredundant_sequences": 32830,
+          "n50": 784,
+          "genome_aligned_sequences": 32791,
+          "remap_pair_both_rate": 0.926788,
+          "remap_pair_any_rate": 0.960982,
+          "remap_mate_rate": 0.943885,
+          "redundant_sequence_fraction": 0.00070009,
+          "one_to_one_90": 663,
+          "matching_queries_90": 878,
+          "one_to_one_95": 161,
+          "matching_queries_95": 229,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 235,
+          "both": 455,
+          "other_only": 31,
+          "v3_only_genes": 217,
+          "both_genes": 426,
+          "other_only_genes": 26
+        },
+        "rnaSPAdes": {
+          "v3_only": 175,
+          "both": 515,
+          "other_only": 32,
+          "v3_only_genes": 159,
+          "both_genes": 484,
+          "other_only_genes": 31
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 31,
+        "threads": 4,
+        "syncmer_s": 23,
+        "min_len": 150,
+        "input_records": 1000000,
+        "input_bases": 150000000,
+        "merged_pairs": 284178,
+        "mate_overlap": "standard",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 2361,
+        "sample_overlap_bases": 165005,
+        "sample_overlap_errors": 354,
+        "sample_adapter_pairs": 0,
+        "adapter_clipped_pairs": 0,
+        "adapter_clipped_bases": 0,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 151957,
+        "sample_discordant": 136,
+        "correction": "false",
+        "corrected_reads": 0,
+        "corrected_bases": 0,
+        "graph_nodes": 5033037,
+        "observed_edges": 5036200,
+        "removed_low_fraction": 67636,
+        "removed_tips": 42318,
+        "removed_bubbles": 21947,
+        "removed_crossovers": 1063,
+        "unitigs": 144820,
+        "completed_ends": 112159,
+        "completed_bases": 377214,
+        "fragment_links": 306411,
+        "fragment_bridges": 9198,
+        "overlap_bridges": 391,
+        "trimmed_ends": 609,
+        "trimmed_bases": 4173,
+        "phased_paths": 3,
+        "splice_paths": 1,
+        "tandem_paths": 24,
+        "output_records": 32853,
+        "output_bases": 19129531
+      },
+      "v3_hashes": {
+        "transcripts.fa": "2c22a081b5accafc7c129692247a8a09c9fe295cc7d6074c950b8ff00d567f6c",
+        "graph.gfa": "05c1d4d783e600952e2178be3c71b70afc57bc0f7ff5ba280f9bbf7720075eae",
+        "confidence.tsv": "e2f81bd4ac1cad9ff10d7d54f98472ff00b89a3793c1e7f763903f4b4ac4dfc0"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 56304,
+              "bp": 31160127,
+              "bi90": 486,
+              "matched_queries": 946,
+              "one_to_one": 477,
+              "split": 1527,
+              "min_length": 100
+            },
+            "200": {
+              "queries": 50818,
+              "bp": 30242897,
+              "bi90": 486,
+              "matched_queries": 946,
+              "one_to_one": 477,
+              "split": 1527,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 21687,
+              "bp": 20663161,
+              "bi90": 478,
+              "matched_queries": 936,
+              "one_to_one": 469,
+              "split": 1242,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 6612,
+              "bp": 10375878,
+              "bi90": 391,
+              "matched_queries": 783,
+              "one_to_one": 383,
+              "split": 730,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 24091,
+              "bp": 13975943,
+              "bi90": 547,
+              "matched_queries": 515,
+              "one_to_one": 515,
+              "split": 264,
+              "min_length": 113
+            },
+            "200": {
+              "queries": 24084,
+              "bp": 13974647,
+              "bi90": 547,
+              "matched_queries": 515,
+              "one_to_one": 515,
+              "split": 264,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 9410,
+              "bp": 9062336,
+              "bi90": 540,
+              "matched_queries": 508,
+              "one_to_one": 508,
+              "split": 228,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 3087,
+              "bp": 4698141,
+              "bi90": 458,
+              "matched_queries": 430,
+              "one_to_one": 430,
+              "split": 155,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 32853,
+              "bp": 19129531,
+              "bi90": 690,
+              "matched_queries": 878,
+              "one_to_one": 663,
+              "split": 159,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 28374,
+              "bp": 18406768,
+              "bi90": 690,
+              "matched_queries": 878,
+              "one_to_one": 663,
+              "split": 159,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 13335,
+              "bp": 13369095,
+              "bi90": 682,
+              "matched_queries": 870,
+              "one_to_one": 655,
+              "split": 115,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 4692,
+              "bp": 7331906,
+              "bi90": 568,
+              "matched_queries": 731,
+              "one_to_one": 543,
+              "split": 67,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 28374,
+              "bp": 23604601,
+              "bi90": 485,
+              "matched_queries": 944,
+              "one_to_one": 476,
+              "split": 1341,
+              "min_length": 389
+            },
+            "v3": {
+              "queries": 28374,
+              "bp": 18406768,
+              "bi90": 690,
+              "matched_queries": 878,
+              "one_to_one": 663,
+              "split": 159,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 24084,
+              "bp": 13974647,
+              "bi90": 547,
+              "matched_queries": 515,
+              "one_to_one": 515,
+              "split": 264,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 24084,
+              "bp": 17374195,
+              "bi90": 690,
+              "matched_queries": 878,
+              "one_to_one": 663,
+              "split": 156,
+              "min_length": 275
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 17466,
+              "bp": 18406580,
+              "bi90": 469,
+              "matched_queries": 923,
+              "one_to_one": 460,
+              "split": 1159,
+              "min_length": 573
+            },
+            "v3": {
+              "queries": 28374,
+              "bp": 18406768,
+              "bi90": 690,
+              "matched_queries": 878,
+              "one_to_one": 663,
+              "split": 159,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 24084,
+              "bp": 13974647,
+              "bi90": 547,
+              "matched_queries": 515,
+              "one_to_one": 515,
+              "split": 264,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 14595,
+              "bp": 13974484,
+              "bi90": 688,
+              "matched_queries": 876,
+              "one_to_one": 661,
+              "split": 123,
+              "min_length": 462
+            }
+          }
+        }
+      }
+    },
+    "plant75": {
+      "accession": "SRR5285888",
+      "pairs": 992011,
+      "selection": {
+        "source": "ENA FASTQ",
+        "selection": "all pairs",
+        "ena_md5": [
+          "aeb03bf7541f8ff67357bf3cbc9c6288",
+          "8345d917552cdbda425ae748917a1b72"
+        ]
+      },
+      "input_sha256": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "evaluation_signature": "38f43e5848e720cbdf7ab4985d3f2cbc5b09e50299b7eb9ee13216056f7af959",
+      "reference": {
+        "reference_cdna": {
+          "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+          "sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+        },
+        "reference_genome": {
+          "file": "Arabidopsis_thaliana.TAIR10.dna.toplevel.fa.gz",
+          "sha256": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+        },
+        "reference_gtf": {
+          "file": "Arabidopsis_thaliana.TAIR10.63.gff3.gz",
+          "sha256": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "574b8ea975da12e7a5498b396006662a2ec1accbe556434c98f52dac7678abed"
+        }
+      },
+      "expressed_tpm1_transcripts": 20270,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 25420,
+          "total_bases": 10906319,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 3255,
+          "reference_bidirectional_90_recovered": 342,
+          "expressed_bidirectional_90_recovered": 269,
+          "chimera_candidate_sequences": 42,
+          "chimera_candidate_rate": 0.00165224,
+          "assembly_splice_junctions": 10650,
+          "annotated_junctions_recovered": 10371,
+          "splice_junction_precision": 0.97380282,
+          "expressed_junctions_recovered": 10342,
+          "expressed_splice_junction_recall": 0.11064513,
+          "remap_pairs": 992011,
+          "remap_proper_pair_rate": 0.65207241,
+          "assembly_sha256": "29239262ebe94a9634646276b3768fed58be90c77f722b4aa5b8a288dfa516d9",
+          "alignment_sha256": {
+            "cdna": "931a692c4ecd69ab1c3509e73f787902058af3311beee5ce831481e2e8a784b4",
+            "genome": "847b38eba628d555386325ff3dc421f2a116f7fb4b12ad244d0e24b9996fce4b",
+            "chimera_candidates": "84cd7997ec30254e10a90eb097246aab8687c7d95da836ca69091bca102807a4"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 72,
+          "expressed_bi90_mapq_20_to_254": 177,
+          "genes_with_recovery": 256,
+          "genes_with_multiple_recovered_isoforms": 13,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93470,
+          "longest_per_gene_sequences": 1895,
+          "nonredundant_sequences": 22165,
+          "n50": 557,
+          "genome_aligned_sequences": 25354,
+          "remap_pair_both_rate": 0.67047341,
+          "remap_pair_any_rate": 0.75145235,
+          "remap_mate_rate": 0.71096288,
+          "redundant_sequence_fraction": 0.12804878,
+          "one_to_one_90": 266,
+          "matching_queries_90": 824,
+          "one_to_one_95": 72,
+          "matching_queries_95": 196,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 18567,
+          "total_bases": 6513387,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 473,
+          "expressed_bidirectional_90_recovered": 379,
+          "chimera_candidate_sequences": 7,
+          "chimera_candidate_rate": 0.00037701,
+          "assembly_splice_junctions": 18657,
+          "annotated_junctions_recovered": 18266,
+          "splice_junction_precision": 0.97904272,
+          "expressed_junctions_recovered": 18227,
+          "expressed_splice_junction_recall": 0.19500374,
+          "remap_pairs": 992011,
+          "remap_proper_pair_rate": 0.70087932,
+          "assembly_sha256": "1970ea5337cff8fe38d6d362847c9c7f2bc373300dea2c0d3d759b4aa92fd605",
+          "alignment_sha256": {
+            "cdna": "b8f3215361c4922add89388188a884f32d96f9e67473dc982f363225f3bfd577",
+            "genome": "f2120f325121fa28638cea209b6a045d639e16e56df779775350a47ccd17e93b",
+            "chimera_candidates": "afcde5c56452ecb86f2dd4932a46605bd451bf6ddf892234f9cf26dce5280f2c"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 108,
+          "expressed_bi90_mapq_20_to_254": 251,
+          "genes_with_recovery": 363,
+          "genes_with_multiple_recovered_isoforms": 16,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93470,
+          "longest_per_gene_sequences": 2718,
+          "nonredundant_sequences": 18567,
+          "n50": 463,
+          "genome_aligned_sequences": 18537,
+          "remap_pair_both_rate": 0.71359592,
+          "remap_pair_any_rate": 0.80343867,
+          "remap_mate_rate": 0.75851729,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 364,
+          "matching_queries_90": 366,
+          "one_to_one_95": 104,
+          "matching_queries_95": 104,
+          "threads": 4
+        },
+        "RNA_Bloom": {
+          "total_sequences": 9214,
+          "total_bases": 4976725,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 35,
+          "reference_bidirectional_90_recovered": 329,
+          "expressed_bidirectional_90_recovered": 265,
+          "chimera_candidate_sequences": 3,
+          "chimera_candidate_rate": 0.00032559,
+          "assembly_splice_junctions": 10326,
+          "annotated_junctions_recovered": 10155,
+          "splice_junction_precision": 0.98343986,
+          "expressed_junctions_recovered": 10127,
+          "expressed_splice_junction_recall": 0.10834492,
+          "remap_pairs": 992011,
+          "remap_proper_pair_rate": 0.64598175,
+          "assembly_sha256": "3981d126ca7ad3547f44bd31a09ceae22dc5cd54aa4209292dacb43617240f75",
+          "alignment_sha256": {
+            "cdna": "fcb60d015cb10052152f52dbdf34b6afc9934e8e28806b10eddfacaf1bb6065e",
+            "genome": "392037cb216e06402c6f5cb9a2963532c876e56738c050a0c8613291b00a7f61",
+            "chimera_candidates": "f101caba9032209d999407f30bf6d03d001dcde8a889ae2d296678931277ae22"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 76,
+          "expressed_bi90_mapq_20_to_254": 168,
+          "genes_with_recovery": 254,
+          "genes_with_multiple_recovered_isoforms": 10,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93470,
+          "longest_per_gene_sequences": 1955,
+          "nonredundant_sequences": 9179,
+          "n50": 661,
+          "genome_aligned_sequences": 9208,
+          "remap_pair_both_rate": 0.65469939,
+          "remap_pair_any_rate": 0.71911803,
+          "remap_mate_rate": 0.68690871,
+          "redundant_sequence_fraction": 0.00379857,
+          "one_to_one_90": 257,
+          "matching_queries_90": 312,
+          "one_to_one_95": 75,
+          "matching_queries_95": 86,
+          "threads": 4
+        },
+        "Trinity": {
+          "total_sequences": 12057,
+          "total_bases": 5601895,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 430,
+          "expressed_bidirectional_90_recovered": 343,
+          "chimera_candidate_sequences": 56,
+          "chimera_candidate_rate": 0.0046446,
+          "assembly_splice_junctions": 15189,
+          "annotated_junctions_recovered": 14899,
+          "splice_junction_precision": 0.98090724,
+          "expressed_junctions_recovered": 14864,
+          "expressed_splice_junction_recall": 0.15902429,
+          "remap_pairs": 992011,
+          "remap_proper_pair_rate": 0.68100152,
+          "assembly_sha256": "8ef32cb21cdc5460683eff5c4509b3f50696597f590d14227ff9cbe6d1990f7b",
+          "alignment_sha256": {
+            "cdna": "71e56c36f5a1c97d0e749159fae9babb8a4d7c469765636cecd3f484f668714c",
+            "genome": "81a41c33a0d2537142237bc41483c40b82d980fc4795c6dad517f71ea483cb38",
+            "chimera_candidates": "4f6f28e8cffa71d65de688da32ddde0efa09177b7bb65bdd3970fd8b457cd0a7"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 89,
+          "expressed_bi90_mapq_20_to_254": 223,
+          "genes_with_recovery": 332,
+          "genes_with_multiple_recovered_isoforms": 11,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93470,
+          "longest_per_gene_sequences": 2449,
+          "nonredundant_sequences": 12057,
+          "n50": 569,
+          "genome_aligned_sequences": 12048,
+          "remap_pair_both_rate": 0.69487637,
+          "remap_pair_any_rate": 0.77075153,
+          "remap_mate_rate": 0.73281395,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 333,
+          "matching_queries_90": 345,
+          "one_to_one_95": 87,
+          "matching_queries_95": 90,
+          "threads": 4,
+          "restart": "After timeout"
+        },
+        "v3": {
+          "total_sequences": 21297,
+          "total_bases": 8978631,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 51,
+          "reference_bidirectional_90_recovered": 541,
+          "expressed_bidirectional_90_recovered": 439,
+          "chimera_candidate_sequences": 6,
+          "chimera_candidate_rate": 0.00028173,
+          "assembly_splice_junctions": 19432,
+          "annotated_junctions_recovered": 19095,
+          "splice_junction_precision": 0.98265747,
+          "expressed_junctions_recovered": 19052,
+          "expressed_splice_junction_recall": 0.20383011,
+          "remap_pairs": 992011,
+          "remap_proper_pair_rate": 0.7145949,
+          "assembly_sha256": "01c68eaa991ccffe0b54ee4e7b8fa7c9a6f32bdd7c93742f6b19fd146efb0240",
+          "alignment_sha256": {
+            "cdna": "283ee8297aab65032e6deebaa15a78d19235bfa8a0a296f3b9a3998765b0c53a",
+            "genome": "ee6236a3193dc3e037b721ac74925ea6f57cd9f5da4caa2fa5717aa28b6a7c12",
+            "chimera_candidates": "9f9a610314b0c4884b741738006e20f5103621dfd9b9b07a7f8b1578c8c085bd"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 130,
+          "expressed_bi90_mapq_20_to_254": 301,
+          "genes_with_recovery": 421,
+          "genes_with_multiple_recovered_isoforms": 18,
+          "reference_transcripts": 48359,
+          "expressed_annotated_splice_junctions": 93470,
+          "longest_per_gene_sequences": 2795,
+          "nonredundant_sequences": 21246,
+          "n50": 562,
+          "genome_aligned_sequences": 21266,
+          "remap_pair_both_rate": 0.73224894,
+          "remap_pair_any_rate": 0.80923296,
+          "remap_mate_rate": 0.77074095,
+          "redundant_sequence_fraction": 0.0023947,
+          "one_to_one_90": 430,
+          "matching_queries_90": 652,
+          "one_to_one_95": 127,
+          "matching_queries_95": 184,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 216,
+          "both": 223,
+          "other_only": 46,
+          "v3_only_genes": 208,
+          "both_genes": 213,
+          "other_only_genes": 43
+        },
+        "rnaSPAdes": {
+          "v3_only": 129,
+          "both": 310,
+          "other_only": 69,
+          "v3_only_genes": 125,
+          "both_genes": 296,
+          "other_only_genes": 67
+        },
+        "RNA_Bloom": {
+          "v3_only": 214,
+          "both": 225,
+          "other_only": 40,
+          "v3_only_genes": 203,
+          "both_genes": 218,
+          "other_only_genes": 36
+        },
+        "Trinity": {
+          "v3_only": 145,
+          "both": 294,
+          "other_only": 49,
+          "v3_only_genes": 137,
+          "both_genes": 284,
+          "other_only_genes": 48
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 25,
+        "threads": 4,
+        "syncmer_s": 17,
+        "min_len": 150,
+        "input_records": 1984022,
+        "input_bases": 145854311,
+        "merged_pairs": 366871,
+        "mate_overlap": "noisy",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 1230,
+        "sample_overlap_bases": 63390,
+        "sample_overlap_errors": 497,
+        "sample_adapter_pairs": 0,
+        "adapter_clipped_pairs": 0,
+        "adapter_clipped_bases": 0,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 31612,
+        "sample_discordant": 209,
+        "correction": "true",
+        "corrected_reads": 360104,
+        "corrected_bases": 574506,
+        "graph_nodes": 5355103,
+        "observed_edges": 5279490,
+        "removed_low_fraction": 169924,
+        "removed_tips": 193995,
+        "removed_bubbles": 8420,
+        "removed_crossovers": 3134,
+        "unitigs": 461343,
+        "completed_ends": 416848,
+        "completed_bases": 1408516,
+        "fragment_links": 2645422,
+        "fragment_bridges": 17443,
+        "overlap_bridges": 311,
+        "trimmed_ends": 3088,
+        "trimmed_bases": 23288,
+        "phased_paths": 15,
+        "splice_paths": 0,
+        "tandem_paths": 3,
+        "output_records": 21297,
+        "output_bases": 8978631
+      },
+      "v3_hashes": {
+        "transcripts.fa": "01c68eaa991ccffe0b54ee4e7b8fa7c9a6f32bdd7c93742f6b19fd146efb0240",
+        "graph.gfa": "f4f63a79f5f4a67c879ff9295228eb62fd944a51ad48b716c48c476a24ba88fd",
+        "confidence.tsv": "e4bfb8b5183d2ed4367ea27afba7a4bbf9c0c5a90c91d31f073c71072c85d155"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 25420,
+              "bp": 10906319,
+              "bi90": 269,
+              "matched_queries": 824,
+              "one_to_one": 266,
+              "split": 42,
+              "min_length": 104
+            },
+            "200": {
+              "queries": 21379,
+              "bp": 10211339,
+              "bi90": 269,
+              "matched_queries": 824,
+              "one_to_one": 266,
+              "split": 42,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 7696,
+              "bp": 6053006,
+              "bi90": 258,
+              "matched_queries": 767,
+              "one_to_one": 255,
+              "split": 32,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 1150,
+              "bp": 1495293,
+              "bi90": 97,
+              "matched_queries": 278,
+              "one_to_one": 95,
+              "split": 10,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 18567,
+              "bp": 6513387,
+              "bi90": 379,
+              "matched_queries": 366,
+              "one_to_one": 364,
+              "split": 7,
+              "min_length": 71
+            },
+            "200": {
+              "queries": 11144,
+              "bp": 5303694,
+              "bi90": 379,
+              "matched_queries": 366,
+              "one_to_one": 364,
+              "split": 7,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 3735,
+              "bp": 3076350,
+              "bi90": 370,
+              "matched_queries": 357,
+              "one_to_one": 355,
+              "split": 4,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 757,
+              "bp": 1001373,
+              "bi90": 166,
+              "matched_queries": 158,
+              "one_to_one": 157,
+              "split": 3,
+              "min_length": 1000
+            }
+          },
+          "RNA_Bloom": {
+            "0": {
+              "queries": 9214,
+              "bp": 4976725,
+              "bi90": 265,
+              "matched_queries": 312,
+              "one_to_one": 257,
+              "split": 3,
+              "min_length": 200
+            },
+            "200": {
+              "queries": 9214,
+              "bp": 4976725,
+              "bi90": 265,
+              "matched_queries": 312,
+              "one_to_one": 257,
+              "split": 3,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 3528,
+              "bp": 3214110,
+              "bi90": 255,
+              "matched_queries": 297,
+              "one_to_one": 247,
+              "split": 2,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 841,
+              "bp": 1349486,
+              "bi90": 86,
+              "matched_queries": 86,
+              "one_to_one": 80,
+              "split": 2,
+              "min_length": 1000
+            }
+          },
+          "Trinity": {
+            "0": {
+              "queries": 12057,
+              "bp": 5601895,
+              "bi90": 343,
+              "matched_queries": 345,
+              "one_to_one": 333,
+              "split": 56,
+              "min_length": 201
+            },
+            "200": {
+              "queries": 12057,
+              "bp": 5601895,
+              "bi90": 343,
+              "matched_queries": 345,
+              "one_to_one": 333,
+              "split": 56,
+              "min_length": 201
+            },
+            "500": {
+              "queries": 3845,
+              "bp": 3155512,
+              "bi90": 331,
+              "matched_queries": 333,
+              "one_to_one": 321,
+              "split": 29,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 776,
+              "bp": 1023724,
+              "bi90": 131,
+              "matched_queries": 132,
+              "one_to_one": 124,
+              "split": 14,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 21297,
+              "bp": 8978631,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 6,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 15894,
+              "bp": 8047485,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 6,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 5843,
+              "bp": 4968124,
+              "bi90": 431,
+              "matched_queries": 637,
+              "one_to_one": 422,
+              "split": 4,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 1231,
+              "bp": 1757044,
+              "bi90": 186,
+              "matched_queries": 244,
+              "one_to_one": 180,
+              "split": 1,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 15894,
+              "bp": 8948044,
+              "bi90": 269,
+              "matched_queries": 824,
+              "one_to_one": 266,
+              "split": 40,
+              "min_length": 263
+            },
+            "v3": {
+              "queries": 15894,
+              "bp": 8047485,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 6,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 11144,
+              "bp": 5303694,
+              "bi90": 379,
+              "matched_queries": 366,
+              "one_to_one": 364,
+              "split": 7,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 11144,
+              "bp": 6932823,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 6,
+              "min_length": 279
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 9214,
+              "bp": 4976725,
+              "bi90": 265,
+              "matched_queries": 312,
+              "one_to_one": 257,
+              "split": 3,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 9214,
+              "bp": 6345240,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 5,
+              "min_length": 333
+            }
+          },
+          "Trinity": {
+            "Trinity": {
+              "queries": 12057,
+              "bp": 5601895,
+              "bi90": 343,
+              "matched_queries": 345,
+              "one_to_one": 333,
+              "split": 56,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 12057,
+              "bp": 7178178,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 6,
+              "min_length": 259
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 12759,
+              "bp": 8047275,
+              "bi90": 269,
+              "matched_queries": 824,
+              "one_to_one": 266,
+              "split": 38,
+              "min_length": 317
+            },
+            "v3": {
+              "queries": 15894,
+              "bp": 8047485,
+              "bi90": 439,
+              "matched_queries": 652,
+              "one_to_one": 430,
+              "split": 6,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 11144,
+              "bp": 5303694,
+              "bi90": 379,
+              "matched_queries": 366,
+              "one_to_one": 364,
+              "split": 7,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 6544,
+              "bp": 5303602,
+              "bi90": 435,
+              "matched_queries": 644,
+              "one_to_one": 426,
+              "split": 4,
+              "min_length": 458
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 9214,
+              "bp": 4976725,
+              "bi90": 265,
+              "matched_queries": 312,
+              "one_to_one": 257,
+              "split": 3,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 5860,
+              "bp": 4976601,
+              "bi90": 432,
+              "matched_queries": 638,
+              "one_to_one": 423,
+              "split": 4,
+              "min_length": 498
+            }
+          },
+          "Trinity": {
+            "Trinity": {
+              "queries": 12057,
+              "bp": 5601895,
+              "bi90": 343,
+              "matched_queries": 345,
+              "one_to_one": 333,
+              "split": 56,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 7223,
+              "bp": 5601520,
+              "bi90": 438,
+              "matched_queries": 651,
+              "one_to_one": 429,
+              "split": 4,
+              "min_length": 422
+            }
+          }
+        }
+      }
+    },
+    "fly75": {
+      "accession": "SRR11541883",
+      "pairs": 1298333,
+      "selection": {
+        "source": "ENA FASTQ",
+        "selection": "all pairs",
+        "ena_md5": [
+          "b5efb129906357a8e05a704054604618",
+          "aa73728f17f45052d6d68c34ee1a90a9"
+        ]
+      },
+      "input_sha256": [
+        "989a44abfd8fd8fa8d3b0065693a28cf5ec0af9960e9d517def1efd4e3ba26c0",
+        "6c2759c2583708a52e284c13b93cbc848e9bfcc0feb04d419865d17489c2e6ac"
+      ],
+      "evaluation_signature": "91d6e4554ca8be3b760b23a4f273d7b4964d74b99afc0872799df62ffbd61126",
+      "reference": {
+        "reference_cdna": {
+          "file": "Drosophila_melanogaster.BDGP6.54.cdna.all.fa",
+          "sha256": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82"
+        },
+        "reference_genome": {
+          "file": "Drosophila_melanogaster.BDGP6.54.dna.toplevel.fa",
+          "sha256": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879"
+        },
+        "reference_gtf": {
+          "file": "Drosophila_melanogaster.BDGP6.54.63.gtf",
+          "sha256": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "bea136017318b349a6c0f589115aad054a7764758542008088aa9d916fb92699"
+        }
+      },
+      "expressed_tpm1_transcripts": 7915,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 51080,
+          "total_bases": 32603809,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 5840,
+          "reference_bidirectional_90_recovered": 965,
+          "expressed_bidirectional_90_recovered": 744,
+          "chimera_candidate_sequences": 65,
+          "chimera_candidate_rate": 0.00127251,
+          "assembly_splice_junctions": 10223,
+          "annotated_junctions_recovered": 9649,
+          "splice_junction_precision": 0.9438521,
+          "expressed_junctions_recovered": 9617,
+          "expressed_splice_junction_recall": 0.37141312,
+          "remap_pairs": 1298333,
+          "remap_proper_pair_rate": 0.59027692,
+          "assembly_sha256": "66431ae6283fa047a2628e3dfdb0dcd8f795568eb97ebaf9dc9197b5c72b038b",
+          "alignment_sha256": {
+            "cdna": "c3797bf1ddfb04bf136c1c6bebedc892046e21c4ddbee246b2f76d652842211c",
+            "genome": "e8faf4aa25e7ff97ceb6f42e803be480b443979cb36c53bcf9352603c490a2ec",
+            "chimera_candidates": "77a2da188bfb505f9b922d5b03562179aa73b852637b5d107dae900cfeb399af"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 340,
+          "expressed_bi90_mapq_20_to_254": 420,
+          "genes_with_recovery": 604,
+          "genes_with_multiple_recovered_isoforms": 114,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 25893,
+          "longest_per_gene_sequences": 1449,
+          "nonredundant_sequences": 45240,
+          "n50": 1238,
+          "genome_aligned_sequences": 50720,
+          "remap_pair_both_rate": 0.72018812,
+          "remap_pair_any_rate": 0.78597016,
+          "remap_mate_rate": 0.75307914,
+          "redundant_sequence_fraction": 0.11433046,
+          "one_to_one_90": 730,
+          "matching_queries_90": 2838,
+          "one_to_one_95": 334,
+          "matching_queries_95": 1245,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 20288,
+          "total_bases": 8274157,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 1151,
+          "expressed_bidirectional_90_recovered": 899,
+          "chimera_candidate_sequences": 16,
+          "chimera_candidate_rate": 0.00078864,
+          "assembly_splice_junctions": 11612,
+          "annotated_junctions_recovered": 11198,
+          "splice_junction_precision": 0.96434723,
+          "expressed_junctions_recovered": 11156,
+          "expressed_splice_junction_recall": 0.43085004,
+          "remap_pairs": 1298333,
+          "remap_proper_pair_rate": 0.62466486,
+          "assembly_sha256": "338b35571e8c8f5db5f6a7a599280cc9cd9aa4ae4b7cf09738b77eb50ca9510c",
+          "alignment_sha256": {
+            "cdna": "28af8010264420ddf4ff3be4111580fe6a9e4ed7f00dc51f76e8ac48ec5cb6e0",
+            "genome": "961f9e8ea3c827e1cead573a11fb6ad7c1dd090767ade4565445f7912dd2e577",
+            "chimera_candidates": "3309903db372c4bc9f2a359b6659329a8e0c0acd25499d64ae64c6e06a542a4d"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 401,
+          "expressed_bi90_mapq_20_to_254": 476,
+          "genes_with_recovery": 760,
+          "genes_with_multiple_recovered_isoforms": 113,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 25893,
+          "longest_per_gene_sequences": 1888,
+          "nonredundant_sequences": 20288,
+          "n50": 565,
+          "genome_aligned_sequences": 20021,
+          "remap_pair_both_rate": 0.73390648,
+          "remap_pair_any_rate": 0.79150033,
+          "remap_mate_rate": 0.76270341,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 780,
+          "matching_queries_90": 783,
+          "one_to_one_95": 363,
+          "matching_queries_95": 365,
+          "threads": 4
+        },
+        "RNA_Bloom": {
+          "total_sequences": 12161,
+          "total_bases": 8563556,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 114,
+          "reference_bidirectional_90_recovered": 1103,
+          "expressed_bidirectional_90_recovered": 862,
+          "chimera_candidate_sequences": 9,
+          "chimera_candidate_rate": 0.00074007,
+          "assembly_splice_junctions": 9142,
+          "annotated_junctions_recovered": 8727,
+          "splice_junction_precision": 0.95460512,
+          "expressed_junctions_recovered": 8700,
+          "expressed_splice_junction_recall": 0.33599815,
+          "remap_pairs": 1298333,
+          "remap_proper_pair_rate": 0.58145329,
+          "assembly_sha256": "1aeb90a2dc465a7919411dd57f168c399697d4a81aacce4b5fc902fc8ad1e0bd",
+          "alignment_sha256": {
+            "cdna": "f639ce38c5282ab33b0ff94b2b20726a57c513ee2646ddaeedcb76a5c9eacbb8",
+            "genome": "d27dfecc1cffbbc07519c7b8abe7ca2ca7675b409d248d0036897c2ab0e8548c",
+            "chimera_candidates": "518af6eb9da48d667b70f3def03a29adc8ccd69d09b62c5da719be77b89e7998"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 485,
+          "expressed_bi90_mapq_20_to_254": 455,
+          "genes_with_recovery": 703,
+          "genes_with_multiple_recovered_isoforms": 131,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 25893,
+          "longest_per_gene_sequences": 1589,
+          "nonredundant_sequences": 12047,
+          "n50": 1090,
+          "genome_aligned_sequences": 12122,
+          "remap_pair_both_rate": 0.67438708,
+          "remap_pair_any_rate": 0.70875346,
+          "remap_mate_rate": 0.69157027,
+          "redundant_sequence_fraction": 0.00937423,
+          "one_to_one_90": 807,
+          "matching_queries_90": 1162,
+          "one_to_one_95": 468,
+          "matching_queries_95": 672,
+          "threads": 4
+        },
+        "Trinity": {
+          "total_sequences": 16255,
+          "total_bases": 9718187,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 1,
+          "reference_bidirectional_90_recovered": 1142,
+          "expressed_bidirectional_90_recovered": 900,
+          "chimera_candidate_sequences": 64,
+          "chimera_candidate_rate": 0.00393725,
+          "assembly_splice_junctions": 10846,
+          "annotated_junctions_recovered": 10475,
+          "splice_junction_precision": 0.96579384,
+          "expressed_junctions_recovered": 10436,
+          "expressed_splice_junction_recall": 0.40304329,
+          "remap_pairs": 1298333,
+          "remap_proper_pair_rate": 0.6017524,
+          "assembly_sha256": "57d722216caf67496a7b426135de06c03dfaa45d3998f5a22d81a879a4d6cd82",
+          "alignment_sha256": {
+            "cdna": "83759c883def5543c2293716cee38a4f29d0d7d43fc3183fae8732a8aa8c800f",
+            "genome": "06d3238df988fc150d0382ac47925d2582603f62ee7ddcd77660b8cca2dfd48c",
+            "chimera_candidates": "aa93c426f3012e810f18507536fcfd197e0d6453771ec07f55e96fa9ced04fe5"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 391,
+          "expressed_bi90_mapq_20_to_254": 476,
+          "genes_with_recovery": 748,
+          "genes_with_multiple_recovered_isoforms": 125,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 25893,
+          "longest_per_gene_sequences": 1836,
+          "nonredundant_sequences": 16254,
+          "n50": 831,
+          "genome_aligned_sequences": 16206,
+          "remap_pair_both_rate": 0.70613471,
+          "remap_pair_any_rate": 0.76492857,
+          "remap_mate_rate": 0.73553164,
+          "redundant_sequence_fraction": 6.152e-05,
+          "one_to_one_90": 823,
+          "matching_queries_90": 992,
+          "one_to_one_95": 363,
+          "matching_queries_95": 417,
+          "threads": 6,
+          "restart": "After changing worker count from 4 to 6"
+        },
+        "v3": {
+          "total_sequences": 20539,
+          "total_bases": 12306639,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 19,
+          "reference_bidirectional_90_recovered": 1581,
+          "expressed_bidirectional_90_recovered": 1227,
+          "chimera_candidate_sequences": 11,
+          "chimera_candidate_rate": 0.00053557,
+          "assembly_splice_junctions": 12737,
+          "annotated_junctions_recovered": 12162,
+          "splice_junction_precision": 0.95485593,
+          "expressed_junctions_recovered": 12116,
+          "expressed_splice_junction_recall": 0.46792569,
+          "remap_pairs": 1298333,
+          "remap_proper_pair_rate": 0.63177629,
+          "assembly_sha256": "f1625a92676766b7662f05b399438ced895bc917fe1c932e8ec61015f4b66061",
+          "alignment_sha256": {
+            "cdna": "965524940cd5dc452c3daf4bb015629502f5b6f1ccaf60f6de429f29ee6af6d2",
+            "genome": "ffbf3cd0481e47e1994728c5075c14641b560a3558dc22ca30be268f0b2b70fb",
+            "chimera_candidates": "544652bc56758f3461d9e00f005ed3a1713843d6748239ae410494430b3c81c4"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 757,
+          "expressed_bi90_mapq_20_to_254": 689,
+          "genes_with_recovery": 1010,
+          "genes_with_multiple_recovered_isoforms": 182,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 25893,
+          "longest_per_gene_sequences": 2138,
+          "nonredundant_sequences": 20520,
+          "n50": 1011,
+          "genome_aligned_sequences": 20453,
+          "remap_pair_both_rate": 0.73911547,
+          "remap_pair_any_rate": 0.77478274,
+          "remap_mate_rate": 0.7569491,
+          "redundant_sequence_fraction": 0.00092507,
+          "one_to_one_90": 1165,
+          "matching_queries_90": 1906,
+          "one_to_one_95": 736,
+          "matching_queries_95": 1197,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 563,
+          "both": 664,
+          "other_only": 80,
+          "v3_only_genes": 454,
+          "both_genes": 556,
+          "other_only_genes": 48
+        },
+        "rnaSPAdes": {
+          "v3_only": 410,
+          "both": 817,
+          "other_only": 82,
+          "v3_only_genes": 311,
+          "both_genes": 699,
+          "other_only_genes": 61
+        },
+        "RNA_Bloom": {
+          "v3_only": 458,
+          "both": 769,
+          "other_only": 93,
+          "v3_only_genes": 369,
+          "both_genes": 641,
+          "other_only_genes": 62
+        },
+        "Trinity": {
+          "v3_only": 402,
+          "both": 825,
+          "other_only": 75,
+          "v3_only_genes": 316,
+          "both_genes": 694,
+          "other_only_genes": 54
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 23,
+        "threads": 4,
+        "syncmer_s": 15,
+        "min_len": 150,
+        "input_records": 2596666,
+        "input_bases": 194749950,
+        "merged_pairs": 808700,
+        "mate_overlap": "standard",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 2415,
+        "sample_overlap_bases": 126036,
+        "sample_overlap_errors": 125,
+        "sample_adapter_pairs": 489,
+        "adapter_clipped_pairs": 3072,
+        "adapter_clipped_bases": 189886,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 53067,
+        "sample_discordant": 46,
+        "correction": "false",
+        "corrected_reads": 0,
+        "corrected_bases": 0,
+        "graph_nodes": 3390489,
+        "observed_edges": 3384736,
+        "removed_low_fraction": 132855,
+        "removed_tips": 86076,
+        "removed_bubbles": 22910,
+        "removed_crossovers": 712,
+        "unitigs": 204809,
+        "completed_ends": 183665,
+        "completed_bases": 629646,
+        "fragment_links": 374328,
+        "fragment_bridges": 14646,
+        "overlap_bridges": 779,
+        "trimmed_ends": 1086,
+        "trimmed_bases": 8293,
+        "phased_paths": 10,
+        "splice_paths": 3,
+        "tandem_paths": 14,
+        "output_records": 20539,
+        "output_bases": 12306639
+      },
+      "v3_hashes": {
+        "transcripts.fa": "f1625a92676766b7662f05b399438ced895bc917fe1c932e8ec61015f4b66061",
+        "graph.gfa": "9c507ae13bf8a94c9a3d65948776138afeb8d193870226a55f816e045ac6fc4b",
+        "confidence.tsv": "9e99a3f53611ae1bdc2d85d2e84781552019cdb2d03dd89ab36b808f98009f20"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "frozen_evaluation_sha256": "56fc423c8d2d7f0e770d93d5dae1153f6a743196ebafd996b2c9635323f24b1b",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 51080,
+              "bp": 32603809,
+              "bi90": 744,
+              "matched_queries": 2838,
+              "one_to_one": 730,
+              "split": 65,
+              "min_length": 100
+            },
+            "200": {
+              "queries": 40374,
+              "bp": 30825557,
+              "bi90": 744,
+              "matched_queries": 2838,
+              "one_to_one": 730,
+              "split": 65,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 17648,
+              "bp": 23985216,
+              "bi90": 720,
+              "matched_queries": 2786,
+              "one_to_one": 706,
+              "split": 51,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 9921,
+              "bp": 18574526,
+              "bi90": 463,
+              "matched_queries": 2128,
+              "one_to_one": 455,
+              "split": 22,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 20288,
+              "bp": 8274157,
+              "bi90": 899,
+              "matched_queries": 783,
+              "one_to_one": 780,
+              "split": 16,
+              "min_length": 111
+            },
+            "200": {
+              "queries": 12731,
+              "bp": 7049611,
+              "bi90": 899,
+              "matched_queries": 783,
+              "one_to_one": 780,
+              "split": 16,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 4119,
+              "bp": 4463980,
+              "bi90": 884,
+              "matched_queries": 768,
+              "one_to_one": 765,
+              "split": 14,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 1615,
+              "bp": 2738717,
+              "bi90": 613,
+              "matched_queries": 514,
+              "one_to_one": 511,
+              "split": 8,
+              "min_length": 1000
+            }
+          },
+          "RNA_Bloom": {
+            "0": {
+              "queries": 12161,
+              "bp": 8563556,
+              "bi90": 862,
+              "matched_queries": 1162,
+              "one_to_one": 807,
+              "split": 9,
+              "min_length": 200
+            },
+            "200": {
+              "queries": 12161,
+              "bp": 8563556,
+              "bi90": 862,
+              "matched_queries": 1162,
+              "one_to_one": 807,
+              "split": 9,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 4788,
+              "bp": 6309523,
+              "bi90": 817,
+              "matched_queries": 1091,
+              "one_to_one": 763,
+              "split": 7,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 2231,
+              "bp": 4527406,
+              "bi90": 528,
+              "matched_queries": 716,
+              "one_to_one": 486,
+              "split": 5,
+              "min_length": 1000
+            }
+          },
+          "Trinity": {
+            "0": {
+              "queries": 16255,
+              "bp": 9718187,
+              "bi90": 900,
+              "matched_queries": 992,
+              "one_to_one": 823,
+              "split": 64,
+              "min_length": 201
+            },
+            "200": {
+              "queries": 16255,
+              "bp": 9718187,
+              "bi90": 900,
+              "matched_queries": 992,
+              "one_to_one": 823,
+              "split": 64,
+              "min_length": 201
+            },
+            "500": {
+              "queries": 5815,
+              "bp": 6540962,
+              "bi90": 885,
+              "matched_queries": 977,
+              "one_to_one": 808,
+              "split": 56,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 2499,
+              "bp": 4238118,
+              "bi90": 623,
+              "matched_queries": 701,
+              "one_to_one": 553,
+              "split": 39,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 20539,
+              "bp": 12306639,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 15864,
+              "bp": 11500256,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 6800,
+              "bp": 8719482,
+              "bi90": 1186,
+              "matched_queries": 1833,
+              "one_to_one": 1123,
+              "split": 7,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 3188,
+              "bp": 6197185,
+              "bi90": 814,
+              "matched_queries": 1260,
+              "one_to_one": 759,
+              "split": 5,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 15864,
+              "bp": 23032948,
+              "bi90": 692,
+              "matched_queries": 2721,
+              "one_to_one": 681,
+              "split": 50,
+              "min_length": 570
+            },
+            "v3": {
+              "queries": 15864,
+              "bp": 11500256,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 12731,
+              "bp": 7049611,
+              "bi90": 899,
+              "matched_queries": 783,
+              "one_to_one": 780,
+              "split": 16,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 12731,
+              "bp": 10797646,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 253
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 12161,
+              "bp": 8563556,
+              "bi90": 862,
+              "matched_queries": 1162,
+              "one_to_one": 807,
+              "split": 9,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 12161,
+              "bp": 10650138,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 265
+            }
+          },
+          "Trinity": {
+            "Trinity": {
+              "queries": 15864,
+              "bp": 9638736,
+              "bi90": 900,
+              "matched_queries": 992,
+              "one_to_one": 823,
+              "split": 64,
+              "min_length": 206
+            },
+            "v3": {
+              "queries": 15864,
+              "bp": 11500256,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 200
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 4560,
+              "bp": 11499454,
+              "bi90": 212,
+              "matched_queries": 961,
+              "one_to_one": 204,
+              "split": 2,
+              "min_length": 1714
+            },
+            "v3": {
+              "queries": 15864,
+              "bp": 11500256,
+              "bi90": 1227,
+              "matched_queries": 1906,
+              "one_to_one": 1165,
+              "split": 11,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 12731,
+              "bp": 7049611,
+              "bi90": 899,
+              "matched_queries": 783,
+              "one_to_one": 780,
+              "split": 16,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 4141,
+              "bp": 7049070,
+              "bi90": 954,
+              "matched_queries": 1460,
+              "one_to_one": 897,
+              "split": 6,
+              "min_length": 796
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 12161,
+              "bp": 8563556,
+              "bi90": 862,
+              "matched_queries": 1162,
+              "one_to_one": 807,
+              "split": 9,
+              "min_length": 200
+            },
+            "v3": {
+              "queries": 6494,
+              "bp": 8563122,
+              "bi90": 1171,
+              "matched_queries": 1814,
+              "one_to_one": 1110,
+              "split": 7,
+              "min_length": 524
+            }
+          },
+          "Trinity": {
+            "Trinity": {
+              "queries": 16255,
+              "bp": 9718187,
+              "bi90": 900,
+              "matched_queries": 992,
+              "one_to_one": 823,
+              "split": 64,
+              "min_length": 201
+            },
+            "v3": {
+              "queries": 9154,
+              "bp": 9718056,
+              "bi90": 1220,
+              "matched_queries": 1896,
+              "one_to_one": 1158,
+              "split": 7,
+              "min_length": 365
+            }
+          }
+        }
+      }
+    },
+    "fly150": {
+      "accession": "SRR27930027",
+      "pairs": 1000000,
+      "selection": {
+        "source": "ENA Portal API",
+        "selection": "first 1,000,000 paired reads"
+      },
+      "input_sha256": [
+        "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+        "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511"
+      ],
+      "evaluation_signature": "91678ef9370c53a2264600a170cd3daabc332586686140c3beec97e7075e79cc",
+      "reference": {
+        "reference_cdna": {
+          "file": "Drosophila_melanogaster.BDGP6.54.cdna.all.fa",
+          "sha256": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82"
+        },
+        "reference_genome": {
+          "file": "Drosophila_melanogaster.BDGP6.54.dna.toplevel.fa",
+          "sha256": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879"
+        },
+        "reference_gtf": {
+          "file": "Drosophila_melanogaster.BDGP6.54.63.gtf",
+          "sha256": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b"
+        },
+        "salmon_quant": {
+          "file": "quant.sf",
+          "sha256": "f13da1588f9d06d5eab8c1ef54838506739a4203f8fc81c216c990e1785efe01"
+        }
+      },
+      "expressed_tpm1_transcripts": 11309,
+      "arms": {
+        "v2_balanced": {
+          "total_sequences": 52727,
+          "total_bases": 54595232,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 10491,
+          "reference_bidirectional_90_recovered": 2956,
+          "expressed_bidirectional_90_recovered": 2323,
+          "chimera_candidate_sequences": 713,
+          "chimera_candidate_rate": 0.01352248,
+          "assembly_splice_junctions": 23173,
+          "annotated_junctions_recovered": 22230,
+          "splice_junction_precision": 0.95930609,
+          "expressed_junctions_recovered": 22137,
+          "expressed_splice_junction_recall": 0.66185308,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.877018,
+          "assembly_sha256": "028ecc7c4d1d10bb5c11edbcac01028d12af90fbc9b6d8870771aa7a1db0a2e0",
+          "alignment_sha256": {
+            "cdna": "16b431046330fb2a9f8f6693a741f0d6033a58e6befac2a8d951c03d9096cbeb",
+            "genome": "1ef28847d4080104f737fae0bc77f2ff03f4355f6b4a7287b5172c64ec08aa03",
+            "chimera_candidates": "da314978dcc8b248e16c0c6f92ad5f3ce38061c4bfde60685b387a7bd9102d3c"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 1435,
+          "expressed_bi90_mapq_20_to_254": 1211,
+          "genes_with_recovery": 1841,
+          "genes_with_multiple_recovered_isoforms": 368,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 33447,
+          "longest_per_gene_sequences": 3983,
+          "nonredundant_sequences": 42236,
+          "n50": 1716,
+          "genome_aligned_sequences": 52690,
+          "remap_pair_both_rate": 0.936951,
+          "remap_pair_any_rate": 0.979482,
+          "remap_mate_rate": 0.9582165,
+          "redundant_sequence_fraction": 0.19896827,
+          "one_to_one_90": 2249,
+          "matching_queries_90": 5423,
+          "one_to_one_95": 1399,
+          "matching_queries_95": 3266,
+          "threads": 8
+        },
+        "rnaSPAdes": {
+          "total_sequences": 14850,
+          "total_bases": 14786631,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 0,
+          "reference_bidirectional_90_recovered": 3138,
+          "expressed_bidirectional_90_recovered": 2454,
+          "chimera_candidate_sequences": 34,
+          "chimera_candidate_rate": 0.00228956,
+          "assembly_splice_junctions": 22060,
+          "annotated_junctions_recovered": 21741,
+          "splice_junction_precision": 0.98553944,
+          "expressed_junctions_recovered": 21629,
+          "expressed_splice_junction_recall": 0.64666487,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.935793,
+          "assembly_sha256": "7c5789fb401e9a468e4c877cade4b5fba68893dd1056806ae07a3930795f2a0d",
+          "alignment_sha256": {
+            "cdna": "ff0071ac42371aab95e3a8b3205730f0d0c138b0ada6c2a7556eb4756978d314",
+            "genome": "e45a14698240c5f618725259d98f897736e130d7e1126c0e2fb63ea21728786a",
+            "chimera_candidates": "11fc9a84c406735139db895d00c0d579441d0a5b0b24aea5b83c7aa09fa50b2a"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 1443,
+          "expressed_bi90_mapq_20_to_254": 1208,
+          "genes_with_recovery": 2041,
+          "genes_with_multiple_recovered_isoforms": 326,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 33447,
+          "longest_per_gene_sequences": 4461,
+          "nonredundant_sequences": 14850,
+          "n50": 1595,
+          "genome_aligned_sequences": 14836,
+          "remap_pair_both_rate": 0.951427,
+          "remap_pair_any_rate": 0.98087,
+          "remap_mate_rate": 0.9661485,
+          "redundant_sequence_fraction": 0.0,
+          "one_to_one_90": 2078,
+          "matching_queries_90": 2090,
+          "one_to_one_95": 1287,
+          "matching_queries_95": 1295,
+          "threads": 4
+        },
+        "RNA_Bloom": {
+          "total_sequences": 16718,
+          "total_bases": 16761276,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 1047,
+          "reference_bidirectional_90_recovered": 2472,
+          "expressed_bidirectional_90_recovered": 1971,
+          "chimera_candidate_sequences": 28,
+          "chimera_candidate_rate": 0.00167484,
+          "assembly_splice_junctions": 20018,
+          "annotated_junctions_recovered": 19652,
+          "splice_junction_precision": 0.98171646,
+          "expressed_junctions_recovered": 19595,
+          "expressed_splice_junction_recall": 0.58585224,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.920125,
+          "assembly_sha256": "cd30f3b5124ab3975c05198e52f55ed8e84d22ddaeb8d7009ea8c69acaa848e6",
+          "alignment_sha256": {
+            "cdna": "211888fd5e96c7a8aba54acb043a48c5f7011045651557d24bc214ea3c31e6e4",
+            "genome": "ae52cd884e61859f63f16416c81b4248ff2b6057f73a15fa573f287a8047bdff",
+            "chimera_candidates": "77ab6fa249077cf97e39e34a9ab02c4eba1f425162b330e17adcc637d2f76b8f"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 1188,
+          "expressed_bi90_mapq_20_to_254": 1005,
+          "genes_with_recovery": 1612,
+          "genes_with_multiple_recovered_isoforms": 270,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 33447,
+          "longest_per_gene_sequences": 3672,
+          "nonredundant_sequences": 15671,
+          "n50": 1424,
+          "genome_aligned_sequences": 16713,
+          "remap_pair_both_rate": 0.934484,
+          "remap_pair_any_rate": 0.959794,
+          "remap_mate_rate": 0.947139,
+          "redundant_sequence_fraction": 0.06262711,
+          "one_to_one_90": 1742,
+          "matching_queries_90": 1883,
+          "one_to_one_95": 1087,
+          "matching_queries_95": 1157,
+          "threads": 4
+        },
+        "v3": {
+          "total_sequences": 22441,
+          "total_bases": 25277278,
+          "exact_duplicate_sequences": 0,
+          "exact_contained_sequences": 10,
+          "reference_bidirectional_90_recovered": 3691,
+          "expressed_bidirectional_90_recovered": 2861,
+          "chimera_candidate_sequences": 18,
+          "chimera_candidate_rate": 0.0008021,
+          "assembly_splice_junctions": 24386,
+          "annotated_junctions_recovered": 23732,
+          "splice_junction_precision": 0.97318133,
+          "expressed_junctions_recovered": 23588,
+          "expressed_splice_junction_recall": 0.70523515,
+          "remap_pairs": 1000000,
+          "remap_proper_pair_rate": 0.94893,
+          "assembly_sha256": "29d5c458733990cf41148492d4e586907dedb9e68866d916013927bdffe58c3f",
+          "alignment_sha256": {
+            "cdna": "262449e51f6381bfcbcb9a5312248646fa416b891312de89c806308278d39461",
+            "genome": "a1b093ecee421b117de79d1e6ab08224f93857c3cdfda88b41abf15b25655baf",
+            "chimera_candidates": "41bd78f263d368d06a8a3f2975128b521d6c11ee65fbaf754126c3b4f352be97"
+          },
+          "cached_before_this_session": false,
+          "expressed_bidirectional_95_recovered": 1727,
+          "expressed_bi90_mapq_20_to_254": 1486,
+          "genes_with_recovery": 2283,
+          "genes_with_multiple_recovered_isoforms": 442,
+          "reference_transcripts": 31168,
+          "expressed_annotated_splice_junctions": 33447,
+          "longest_per_gene_sequences": 4768,
+          "nonredundant_sequences": 22431,
+          "n50": 2085,
+          "genome_aligned_sequences": 22357,
+          "remap_pair_both_rate": 0.969756,
+          "remap_pair_any_rate": 0.986814,
+          "remap_mate_rate": 0.978285,
+          "redundant_sequence_fraction": 0.00044561,
+          "one_to_one_90": 2665,
+          "matching_queries_90": 3527,
+          "one_to_one_95": 1646,
+          "matching_queries_95": 2160,
+          "threads": 4
+        }
+      },
+      "paired_differences": {
+        "v2_balanced": {
+          "v3_only": 736,
+          "both": 2125,
+          "other_only": 198,
+          "v3_only_genes": 553,
+          "both_genes": 1730,
+          "other_only_genes": 111
+        },
+        "rnaSPAdes": {
+          "v3_only": 544,
+          "both": 2317,
+          "other_only": 137,
+          "v3_only_genes": 337,
+          "both_genes": 1946,
+          "other_only_genes": 95
+        },
+        "RNA_Bloom": {
+          "v3_only": 1041,
+          "both": 1820,
+          "other_only": 151,
+          "v3_only_genes": 774,
+          "both_genes": 1509,
+          "other_only_genes": 103
+        }
+      },
+      "v3_report": {
+        "engine": "v3",
+        "k": 31,
+        "threads": 4,
+        "syncmer_s": 23,
+        "min_len": 150,
+        "input_records": 2000000,
+        "input_bases": 300000000,
+        "merged_pairs": 431321,
+        "mate_overlap": "standard",
+        "sample_pairs": 4096,
+        "sample_overlap_pairs": 1750,
+        "sample_overlap_bases": 105796,
+        "sample_overlap_errors": 243,
+        "sample_adapter_pairs": 0,
+        "adapter_clipped_pairs": 0,
+        "adapter_clipped_bases": 0,
+        "correction_sample_fragments": 8192,
+        "sample_centers": 122377,
+        "sample_discordant": 158,
+        "correction": "true",
+        "corrected_reads": 195963,
+        "corrected_bases": 307535,
+        "graph_nodes": 4523625,
+        "observed_edges": 4536013,
+        "removed_low_fraction": 70354,
+        "removed_tips": 33205,
+        "removed_bubbles": 7004,
+        "removed_crossovers": 1298,
+        "unitigs": 126421,
+        "completed_ends": 81605,
+        "completed_bases": 272636,
+        "fragment_links": 663585,
+        "fragment_bridges": 6632,
+        "overlap_bridges": 182,
+        "trimmed_ends": 432,
+        "trimmed_bases": 2249,
+        "phased_paths": 23,
+        "splice_paths": 3,
+        "tandem_paths": 21,
+        "output_records": 22441,
+        "output_bases": 25277278
+      },
+      "v3_hashes": {
+        "transcripts.fa": "29d5c458733990cf41148492d4e586907dedb9e68866d916013927bdffe58c3f",
+        "graph.gfa": "a0d69c8a100723fd718cdfa1d6ca9f5409d85108252843caa1bae818b99be724",
+        "confidence.tsv": "24a765f05da3415cbe64f5b0d1b948a6ff8450e859cdcddeadead8c94c7c94de"
+      },
+      "v3_binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+      "v3_revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+      "frozen_evaluation_sha256": "c8ed3b75329b3e62c335a6cda25bcfae1f8747c50bdd4947df22c81802a9324a",
+      "output_sensitivity": {
+        "minimum_length": {
+          "v2_balanced": {
+            "0": {
+              "queries": 52727,
+              "bp": 54595232,
+              "bi90": 2323,
+              "matched_queries": 5423,
+              "one_to_one": 2249,
+              "split": 713,
+              "min_length": 100
+            },
+            "200": {
+              "queries": 49833,
+              "bp": 54109197,
+              "bi90": 2323,
+              "matched_queries": 5423,
+              "one_to_one": 2249,
+              "split": 713,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 31745,
+              "bp": 47991737,
+              "bi90": 2238,
+              "matched_queries": 5264,
+              "one_to_one": 2165,
+              "split": 674,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 16676,
+              "bp": 37482933,
+              "bi90": 1710,
+              "matched_queries": 3926,
+              "one_to_one": 1642,
+              "split": 548,
+              "min_length": 1000
+            }
+          },
+          "rnaSPAdes": {
+            "0": {
+              "queries": 14850,
+              "bp": 14786631,
+              "bi90": 2454,
+              "matched_queries": 2090,
+              "one_to_one": 2078,
+              "split": 34,
+              "min_length": 196
+            },
+            "200": {
+              "queries": 14849,
+              "bp": 14786435,
+              "bi90": 2454,
+              "matched_queries": 2090,
+              "one_to_one": 2078,
+              "split": 34,
+              "min_length": 210
+            },
+            "500": {
+              "queries": 8380,
+              "bp": 12565767,
+              "bi90": 2373,
+              "matched_queries": 2013,
+              "one_to_one": 2001,
+              "split": 30,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 4469,
+              "bp": 9807407,
+              "bi90": 1876,
+              "matched_queries": 1546,
+              "one_to_one": 1534,
+              "split": 27,
+              "min_length": 1000
+            }
+          },
+          "RNA_Bloom": {
+            "0": {
+              "queries": 16718,
+              "bp": 16761276,
+              "bi90": 1971,
+              "matched_queries": 1883,
+              "one_to_one": 1742,
+              "split": 28,
+              "min_length": 226
+            },
+            "200": {
+              "queries": 16718,
+              "bp": 16761276,
+              "bi90": 1971,
+              "matched_queries": 1883,
+              "one_to_one": 1742,
+              "split": 28,
+              "min_length": 226
+            },
+            "500": {
+              "queries": 10807,
+              "bp": 14618856,
+              "bi90": 1885,
+              "matched_queries": 1796,
+              "one_to_one": 1657,
+              "split": 19,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 5407,
+              "bp": 10803078,
+              "bi90": 1410,
+              "matched_queries": 1327,
+              "one_to_one": 1209,
+              "split": 15,
+              "min_length": 1000
+            }
+          },
+          "v3": {
+            "0": {
+              "queries": 22441,
+              "bp": 25277278,
+              "bi90": 2861,
+              "matched_queries": 3527,
+              "one_to_one": 2665,
+              "split": 18,
+              "min_length": 150
+            },
+            "200": {
+              "queries": 19656,
+              "bp": 24829149,
+              "bi90": 2861,
+              "matched_queries": 3527,
+              "one_to_one": 2665,
+              "split": 18,
+              "min_length": 200
+            },
+            "500": {
+              "queries": 12882,
+              "bp": 22534717,
+              "bi90": 2777,
+              "matched_queries": 3439,
+              "one_to_one": 2582,
+              "split": 10,
+              "min_length": 500
+            },
+            "1000": {
+              "queries": 7907,
+              "bp": 18993334,
+              "bi90": 2215,
+              "matched_queries": 2817,
+              "one_to_one": 2044,
+              "split": 9,
+              "min_length": 1000
+            }
+          }
+        },
+        "top_n": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 19656,
+              "bp": 40208550,
+              "bi90": 1886,
+              "matched_queries": 4279,
+              "one_to_one": 1814,
+              "split": 578,
+              "min_length": 840
+            },
+            "v3": {
+              "queries": 19656,
+              "bp": 24829149,
+              "bi90": 2861,
+              "matched_queries": 3527,
+              "one_to_one": 2665,
+              "split": 18,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 14849,
+              "bp": 14786435,
+              "bi90": 2454,
+              "matched_queries": 2090,
+              "one_to_one": 2078,
+              "split": 34,
+              "min_length": 210
+            },
+            "v3": {
+              "queries": 14849,
+              "bp": 23409215,
+              "bi90": 2839,
+              "matched_queries": 3503,
+              "one_to_one": 2643,
+              "split": 12,
+              "min_length": 393
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 16718,
+              "bp": 16761276,
+              "bi90": 1971,
+              "matched_queries": 1883,
+              "one_to_one": 1742,
+              "split": 28,
+              "min_length": 226
+            },
+            "v3": {
+              "queries": 16718,
+              "bp": 24067668,
+              "bi90": 2857,
+              "matched_queries": 3523,
+              "one_to_one": 2661,
+              "split": 15,
+              "min_length": 313
+            }
+          }
+        },
+        "base_budget": {
+          "v2_balanced": {
+            "v2_balanced": {
+              "queries": 7598,
+              "bp": 24828716,
+              "bi90": 873,
+              "matched_queries": 2343,
+              "one_to_one": 831,
+              "split": 357,
+              "min_length": 1924
+            },
+            "v3": {
+              "queries": 19656,
+              "bp": 24829149,
+              "bi90": 2861,
+              "matched_queries": 3527,
+              "one_to_one": 2665,
+              "split": 18,
+              "min_length": 200
+            }
+          },
+          "rnaSPAdes": {
+            "rnaSPAdes": {
+              "queries": 14849,
+              "bp": 14786435,
+              "bi90": 2454,
+              "matched_queries": 2090,
+              "one_to_one": 2078,
+              "split": 34,
+              "min_length": 210
+            },
+            "v3": {
+              "queries": 4694,
+              "bp": 14785392,
+              "bi90": 1435,
+              "matched_queries": 1948,
+              "one_to_one": 1312,
+              "split": 7,
+              "min_length": 1697
+            }
+          },
+          "RNA_Bloom": {
+            "RNA_Bloom": {
+              "queries": 16718,
+              "bp": 16761276,
+              "bi90": 1971,
+              "matched_queries": 1883,
+              "one_to_one": 1742,
+              "split": 28,
+              "min_length": 226
+            },
+            "v3": {
+              "queries": 5990,
+              "bp": 16761023,
+              "bi90": 1818,
+              "matched_queries": 2369,
+              "one_to_one": 1669,
+              "split": 9,
+              "min_length": 1354
+            }
+          }
+        }
+      }
+    }
+  },
+  "evaluation": {
+    "schema": 4,
+    "alignment_parameters": {
+      "genome": [
+        "-x",
+        "splice:hq",
+        "-u",
+        "b",
+        "-C5",
+        "-c",
+        "--secondary=yes",
+        "-N",
+        "20"
+      ],
+      "genome_index": [
+        "-x",
+        "splice:hq",
+        "-d"
+      ],
+      "reference": [
+        "-x",
+        "asm5",
+        "-c",
+        "--secondary=yes",
+        "-N",
+        "20"
+      ],
+      "remap": [
+        "-k",
+        "1"
+      ]
+    },
+    "sha256": {
+      "minimap2": "c37b80e3aeb47770d3e83896f8bc5be090610291da337d946f9564f7e4145335",
+      "bowtie2": "cca307480ef0dcaf7f52d60862d3cce312d54530b7efe6ee7ff61ab50733d9d5",
+      "bowtie2_build": "6728ee74b9f4e92ff8d8d17e5ae21aff1e9ea44c1eba0859519615798cb7cf19"
+    }
+  },
+  "spike_in": {
+    "dataset": {
+      "study": "E-MTAB-5522",
+      "ena_study": "ERP022251",
+      "run": "ERR1898120",
+      "sample": "SAMEA103939364",
+      "sample_title": "20547_8#10",
+      "library": "trophoblast stem cell Smart-seq2; Premixed SIRV E0 + ERCC Mix 1",
+      "layout": "paired",
+      "read_length": 75,
+      "instrument": "Illumina HiSeq 4000"
+    },
+    "pairs": 1753545,
+    "input_sha256": [
+      "e4d8fa9ea1b9a2d18d0bd3b26adb722551f4cf9611781bf870aa086450f50a9c",
+      "487219e407dbd2b86ecfeac7d2eddd0132ffdde81a01b1a391534c3b1339a031"
+    ],
+    "reference": {
+      "sirv_transcripts": "09e5b9ef828fe9a0da80a2130b0acbd153ba0b6cbc888dc66c7af53d34f1f453",
+      "ercc_transcripts": "e0131cd632094e83ee68262b6dacb4be92d4c715800ddec622b96606e54d1322",
+      "combined_truth": "db19515b3d65e5c0eaac2b5c16732349d4df34c155493cffd1e29804e090eb5f",
+      "concentrations": "0402b7b67f541b40c3ed16f3fe1146e69f049bb7502f59610ce0dcf5d94fa88e"
+    },
+    "tools": {
+      "v2_balanced": {
+        "truth_spikes": 69,
+        "assembly_records": 64112,
+        "spike_associated_records": 383,
+        "spike_recovered": 39,
+        "spike_recall": 0.5652173913043478,
+        "precise_assembly_records": 210,
+        "spike_precision": 0.5483028720626631,
+        "chimera_records": 10,
+        "chimera_rate": 0.02610966057441253,
+        "chimera_global_rate": 0.00015597704017968555,
+        "abundance_spearman": 0.8539256783972697,
+        "abundance_detected": 43,
+        "abundance_truth": 92,
+        "assembly_sha256": "36f6cbd3d95e5276ba2d169269e3fb723e876204214e14477a7f5df5ac9c6ee0",
+        "cdna_paf_sha256": "38d3f553f17aaac7d88a870de4573380a009e759ce2c552bde3749140e4c4350",
+        "quant_sha256": "ba936e35094fe0e3ac0665b9d6270bbe6bd8926ec696f4cd760f3dbb8cfdb40a",
+        "salmon": "salmon 2.1.2",
+        "minimap2": "2.30-r1287",
+        "binary_sha256": "e735060d0a6748718cb78b756730f26aa30968a38703eadf67f64a51f1b7d0ca"
+      },
+      "rnaSPAdes": {
+        "truth_spikes": 69,
+        "assembly_records": 13601,
+        "spike_associated_records": 36,
+        "spike_recovered": 22,
+        "spike_recall": 0.3188405797101449,
+        "precise_assembly_records": 12,
+        "spike_precision": 0.3333333333333333,
+        "chimera_records": 4,
+        "chimera_rate": 0.1111111111111111,
+        "chimera_global_rate": 0.0002940960223512977,
+        "abundance_spearman": 0.8498926258746957,
+        "abundance_detected": 42,
+        "abundance_truth": 92,
+        "assembly_sha256": "576ef29ccbe980b5296b2c976842148f99eeafa40161e468a9662783d10bad63",
+        "cdna_paf_sha256": "3e7d71ad0d4881dfd71a0173d2252f89f59bec95a5e058e74d9b6a19dc185ef9",
+        "quant_sha256": "740a9e29417132965411e9c40c11a84b5656914f3ca1850f7b9f18e2693aa380",
+        "salmon": "salmon 2.1.2",
+        "minimap2": "2.30-r1287"
+      },
+      "v3": {
+        "truth_spikes": 69,
+        "assembly_records": 22830,
+        "spike_associated_records": 109,
+        "spike_recovered": 39,
+        "spike_recall": 0.5652173913043478,
+        "precise_assembly_records": 64,
+        "spike_precision": 0.5871559633027523,
+        "chimera_records": 6,
+        "chimera_rate": 0.05504587155963303,
+        "chimera_global_rate": 0.00026281208935611036,
+        "abundance_spearman": 0.8582569669120192,
+        "abundance_detected": 43,
+        "abundance_truth": 92,
+        "assembly_sha256": "0071255e66969ccb13db5cd8a97410153eebea7f10434faa6f97d52dd9decab0",
+        "cdna_paf_sha256": "00b75d182366fdda435d522fefce70f361f1bd575d0b94686d15b829d69a6276",
+        "quant_sha256": "db5a747c482c7387a427e7ba64ada7714b012a52844cef2966ad5b6bd2891708",
+        "salmon": "salmon 2.1.2",
+        "minimap2": "2.30-r1287",
+        "binary_sha256": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a"
+      }
+    }
+  }
+}

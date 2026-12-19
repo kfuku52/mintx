@@ -55,6 +55,8 @@ mintx assemble --engine v3 \
 
 Use synchronized inward-facing pairs or omit `-2` for single-end reads. V3 uses up to four threads by default and emits sequences of at least 150 bases. The graph and fragment evidence must fit in RAM. See [v3 options, limitations and evaluation](docs/v3.md).
 
+In the [December comparison](docs/v3_transfer_2026-12-20.md), v3 recovered more expressed reference transcripts than v2 balanced and rnaSPAdes in all seven real-data conditions. Splice-junction precision was lower than rnaSPAdes in six. The [simulations](docs/v3_simulations_2026-12-20.md) also show losses against v2 when each reference must match a distinct output.
+
 ## Quick start: v2 balanced
 
 For paired-end RNA-seq:

@@ -1,0 +1,856 @@
+{
+  "scope": "Local resource measurements with equal thread options. Algorithms, output lengths and records differ. No acceptance or general superiority claim.",
+  "sota_established": false,
+  "build": "cargo build --offline --locked --release --bin mintx from a source archive",
+  "revision": "9d87182f0ea15e1424ea77342a381149e6881cfe",
+  "hardware": "Apple M2 Max, 12 logical CPUs, 64 GiB, macOS 27.0.1 arm64",
+  "rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "runner": "python3 bench/run_real_rnaseq_assemblers.py --root ROOT --tool-bin-dir BIN --left R1 --right R2 --tools TOOL --mintx-bin mintx --threads 4 --memory-gb 12 --min-free-gb 8 --timeout-minutes 30 --keep-failed-work",
+  "commands": {
+    "A": "mintx assemble --engine v3 --v3-threads 4 -1 R1 -2 R2 -o OUT.fa --report OUT.report.tsv --component-confidence OUT.confidence.tsv",
+    "B": "rnaspades.py -1 R1 -2 R2 -t 4 -m 12 -o RUN"
+  },
+  "methodology": "Separate fresh work directories, same compressed mate pairs per condition. Lowercase warmup excluded. Wall from benchmark runner. CPU is the sum of user and system seconds from macOS /usr/bin/time -l. RSS is maximum resident set size reported by time in bytes converted to MiB, not concurrent process-tree memory. Large and variable competing load. The disk usage sampler can miss short peaks.",
+  "panels": {
+    "third": {
+      "panel": "third",
+      "input_sha256": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "expected": {
+        "A": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+        "B": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f"
+      },
+      "expected_sequences": {
+        "A": {
+          "n": 26324,
+          "bp": 16977105,
+          "sequence_multiset_sha256": "54f216227f7879f6d21dce4c2d8586004a921e050446c868cfabbf0b04ca464c"
+        },
+        "B": {
+          "n": 19748,
+          "bp": 12906596,
+          "sequence_multiset_sha256": "127eaf4f741abe796bf95c6dacb597aab3062669e1d5ab2e95370f504c39abe7"
+        }
+      },
+      "time_binary_sha256": "6fe69a2da5af0a6e965785f8fbb03901c5bb8eef7f308f70620d4458ed28cce7",
+      "tool_sha256": {
+        "mintx": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+        "SPAdes_launcher": "1e4b04612721e15afe6b9181ffdace2d4950af37ed8b3f6a2719febee29c63d8",
+        "spades-core": "b2eb45b86d6e649da79fac29392b332f7944b04ec203ce154aceb1b9e78ef1d7",
+        "spades-hammer": "0bbefcf3be96d3a47efc084fe7c76fee1839f46a0837bcf29bc773224961e6df"
+      },
+      "runner_sha256": "fef23341153cf013b25c74a28ba544a77a07496b305190ac3357f23e98f85a8c",
+      "nice": 18,
+      "measurements": [
+        {
+          "letter": "a",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              249.38232421875,
+              239.16748046875,
+              228.169921875
+            ],
+            [
+              243.625,
+              238.2587890625,
+              227.974609375
+            ]
+          ],
+          "time_wall": 7.49,
+          "wall": 7.557,
+          "user": 4.52,
+          "system": 0.14,
+          "cpu": 4.66,
+          "rss": 354.1875,
+          "work": 17.45703125,
+          "assembly_sha256": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26324,
+            "bp": 16977105,
+            "sequence_multiset_sha256": "54f216227f7879f6d21dce4c2d8586004a921e050446c868cfabbf0b04ca464c"
+          }
+        },
+        {
+          "letter": "b",
+          "tool": "rnaspades",
+          "load": [
+            [
+              243.625,
+              238.2587890625,
+              227.974609375
+            ],
+            [
+              238.21875,
+              244.37841796875,
+              234.45361328125
+            ]
+          ],
+          "time_wall": 306.61,
+          "wall": 306.662,
+          "user": 292.0,
+          "system": 7.72,
+          "cpu": 299.72,
+          "rss": 2584.4375,
+          "work": 1004.140625,
+          "assembly_sha256": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 19748,
+            "bp": 12906596,
+            "sequence_multiset_sha256": "127eaf4f741abe796bf95c6dacb597aab3062669e1d5ab2e95370f504c39abe7"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              238.21875,
+              244.37841796875,
+              234.45361328125
+            ],
+            [
+              237.400390625,
+              244.1064453125,
+              234.41552734375
+            ]
+          ],
+          "time_wall": 6.64,
+          "wall": 6.686,
+          "user": 4.3,
+          "system": 0.11,
+          "cpu": 4.41,
+          "rss": 352.671875,
+          "work": 17.45703125,
+          "assembly_sha256": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26324,
+            "bp": 16977105,
+            "sequence_multiset_sha256": "54f216227f7879f6d21dce4c2d8586004a921e050446c868cfabbf0b04ca464c"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              237.400390625,
+              244.1064453125,
+              234.41552734375
+            ],
+            [
+              261.4296875,
+              257.12109375,
+              243.861328125
+            ]
+          ],
+          "time_wall": 324.94,
+          "wall": 325.021,
+          "user": 307.99,
+          "system": 4.88,
+          "cpu": 312.87,
+          "rss": 2584.921875,
+          "work": 973.015625,
+          "assembly_sha256": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 19748,
+            "bp": 12906596,
+            "sequence_multiset_sha256": "127eaf4f741abe796bf95c6dacb597aab3062669e1d5ab2e95370f504c39abe7"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              261.4296875,
+              257.12109375,
+              243.861328125
+            ],
+            [
+              280.75830078125,
+              268.47607421875,
+              253.5390625
+            ]
+          ],
+          "time_wall": 365.21,
+          "wall": 365.359,
+          "user": 308.08,
+          "system": 5.34,
+          "cpu": 313.42,
+          "rss": 2583.515625,
+          "work": 972.453125,
+          "assembly_sha256": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 19748,
+            "bp": 12906596,
+            "sequence_multiset_sha256": "127eaf4f741abe796bf95c6dacb597aab3062669e1d5ab2e95370f504c39abe7"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              280.75830078125,
+              268.47607421875,
+              253.5390625
+            ],
+            [
+              277.974609375,
+              268.1025390625,
+              253.49462890625
+            ]
+          ],
+          "time_wall": 7.11,
+          "wall": 7.135,
+          "user": 4.56,
+          "system": 0.15,
+          "cpu": 4.71,
+          "rss": 351.5625,
+          "work": 17.45703125,
+          "assembly_sha256": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26324,
+            "bp": 16977105,
+            "sequence_multiset_sha256": "54f216227f7879f6d21dce4c2d8586004a921e050446c868cfabbf0b04ca464c"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              277.974609375,
+              268.1025390625,
+              253.49462890625
+            ],
+            [
+              288.22802734375,
+              276.14599609375,
+              261.90478515625
+            ]
+          ],
+          "time_wall": 349.57,
+          "wall": 349.744,
+          "user": 294.89,
+          "system": 5.36,
+          "cpu": 300.25,
+          "rss": 2582.0625,
+          "work": 972.73046875,
+          "assembly_sha256": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 19748,
+            "bp": 12906596,
+            "sequence_multiset_sha256": "127eaf4f741abe796bf95c6dacb597aab3062669e1d5ab2e95370f504c39abe7"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              288.22802734375,
+              276.14599609375,
+              261.90478515625
+            ],
+            [
+              288.93017578125,
+              276.4921875,
+              262.1103515625
+            ]
+          ],
+          "time_wall": 5.3,
+          "wall": 5.35,
+          "user": 4.32,
+          "system": 0.13,
+          "cpu": 4.45,
+          "rss": 351.40625,
+          "work": 17.45703125,
+          "assembly_sha256": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26324,
+            "bp": 16977105,
+            "sequence_multiset_sha256": "54f216227f7879f6d21dce4c2d8586004a921e050446c868cfabbf0b04ca464c"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              288.93017578125,
+              276.4921875,
+              262.1103515625
+            ],
+            [
+              291.8984375,
+              277.31396484375,
+              262.484375
+            ]
+          ],
+          "time_wall": 4.86,
+          "wall": 4.989,
+          "user": 4.34,
+          "system": 0.13,
+          "cpu": 4.47,
+          "rss": 350.0,
+          "work": 17.45703125,
+          "assembly_sha256": "b5a0d710f2a9608ef3ee4dd0998966050a1fe6ad85ea46bc3cebcb4fd718d8f7",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26324,
+            "bp": 16977105,
+            "sequence_multiset_sha256": "54f216227f7879f6d21dce4c2d8586004a921e050446c868cfabbf0b04ca464c"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              291.8984375,
+              277.31396484375,
+              262.484375
+            ],
+            [
+              270.4501953125,
+              271.939453125,
+              264.3388671875
+            ]
+          ],
+          "time_wall": 278.83,
+          "wall": 278.881,
+          "user": 274.88,
+          "system": 4.95,
+          "cpu": 279.83,
+          "rss": 2584.546875,
+          "work": 973.1171875,
+          "assembly_sha256": "ff7189ee6de48ed5cb4a90c86cd2cadbd291d8d9be0043c4bb7b5c5cfa834d0f",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 19748,
+            "bp": 12906596,
+            "sequence_multiset_sha256": "127eaf4f741abe796bf95c6dacb597aab3062669e1d5ab2e95370f504c39abe7"
+          }
+        }
+      ],
+      "min_median_max": {
+        "A": {
+          "wall": [
+            4.989,
+            6.018,
+            7.135
+          ],
+          "cpu": [
+            4.41,
+            4.46,
+            4.71
+          ],
+          "rss": [
+            350.0,
+            351.484375,
+            352.671875
+          ],
+          "work": [
+            17.45703125,
+            17.45703125,
+            17.45703125
+          ],
+          "time_wall": [
+            4.86,
+            5.97,
+            7.11
+          ],
+          "start_load_1m": [
+            238.21875,
+            284.4931640625,
+            288.93017578125
+          ],
+          "end_load_1m": [
+            237.400390625,
+            283.452392578125,
+            291.8984375
+          ]
+        },
+        "B": {
+          "wall": [
+            278.881,
+            337.38250000000005,
+            365.359
+          ],
+          "cpu": [
+            279.83,
+            306.56,
+            313.42
+          ],
+          "rss": [
+            2582.0625,
+            2584.03125,
+            2584.921875
+          ],
+          "work": [
+            972.453125,
+            972.873046875,
+            973.1171875
+          ],
+          "time_wall": [
+            278.83,
+            337.255,
+            365.21
+          ],
+          "start_load_1m": [
+            237.400390625,
+            269.7021484375,
+            291.8984375
+          ],
+          "end_load_1m": [
+            261.4296875,
+            275.604248046875,
+            288.22802734375
+          ]
+        }
+      }
+    },
+    "fixed1m": {
+      "panel": "fixed1m",
+      "input_sha256": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "expected": {
+        "A": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+        "B": "a0684c2654b388d4c4399dac3f7f90e0a56a94bfad6405bc7f994ed6f6bb6f60"
+      },
+      "expected_sequences": {
+        "A": {
+          "n": 26965,
+          "bp": 14663787,
+          "sequence_multiset_sha256": "4f43f5b69a722fc478e7a92db05029acb360315553212a87c5fe943326e54909"
+        },
+        "B": {
+          "n": 26679,
+          "bp": 12474034,
+          "sequence_multiset_sha256": "25aa8b2f6eeda99ecd96506631fefbcf85804b628413f0872e35f1ffa39a5401"
+        }
+      },
+      "time_binary_sha256": "6fe69a2da5af0a6e965785f8fbb03901c5bb8eef7f308f70620d4458ed28cce7",
+      "tool_sha256": {
+        "mintx": "9eed261a2e756afaae4c3828d3ebc30d57c4d697afde0bc5c1218a9ee2a7eb1a",
+        "SPAdes_launcher": "1e4b04612721e15afe6b9181ffdace2d4950af37ed8b3f6a2719febee29c63d8",
+        "spades-core": "b2eb45b86d6e649da79fac29392b332f7944b04ec203ce154aceb1b9e78ef1d7",
+        "spades-hammer": "0bbefcf3be96d3a47efc084fe7c76fee1839f46a0837bcf29bc773224961e6df"
+      },
+      "runner_sha256": "fef23341153cf013b25c74a28ba544a77a07496b305190ac3357f23e98f85a8c",
+      "nice": 18,
+      "measurements": [
+        {
+          "letter": "a",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              270.4501953125,
+              271.939453125,
+              264.3388671875
+            ],
+            [
+              270.43798828125,
+              271.904296875,
+              264.41552734375
+            ]
+          ],
+          "time_wall": 8.52,
+          "wall": 8.556,
+          "user": 6.14,
+          "system": 0.14,
+          "cpu": 6.28,
+          "rss": 392.265625,
+          "work": 15.25,
+          "assembly_sha256": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26965,
+            "bp": 14663787,
+            "sequence_multiset_sha256": "4f43f5b69a722fc478e7a92db05029acb360315553212a87c5fe943326e54909"
+          }
+        },
+        {
+          "letter": "b",
+          "tool": "rnaspades",
+          "load": [
+            [
+              270.43798828125,
+              271.904296875,
+              264.41552734375
+            ],
+            [
+              245.30419921875,
+              256.736328125,
+              259.73974609375
+            ]
+          ],
+          "time_wall": 311.42,
+          "wall": 311.493,
+          "user": 344.39,
+          "system": 5.35,
+          "cpu": 349.74,
+          "rss": 2471.390625,
+          "work": 838.31640625,
+          "assembly_sha256": "ae661b481dd67d1d783ed9add8c99def80e0eab46d5be96beffdf91e1f9d3a4f",
+          "same_bytes": false,
+          "same_sequences": true,
+          "details": {
+            "n": 26679,
+            "bp": 12474034,
+            "sequence_multiset_sha256": "25aa8b2f6eeda99ecd96506631fefbcf85804b628413f0872e35f1ffa39a5401"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              245.30419921875,
+              256.736328125,
+              259.73974609375
+            ],
+            [
+              245.87890625,
+              256.455078125,
+              259.60302734375
+            ]
+          ],
+          "time_wall": 8.49,
+          "wall": 8.507,
+          "user": 6.17,
+          "system": 0.15,
+          "cpu": 6.32,
+          "rss": 392.359375,
+          "work": 15.25,
+          "assembly_sha256": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26965,
+            "bp": 14663787,
+            "sequence_multiset_sha256": "4f43f5b69a722fc478e7a92db05029acb360315553212a87c5fe943326e54909"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              245.87890625,
+              256.455078125,
+              259.60302734375
+            ],
+            [
+              253.505859375,
+              254.49755859375,
+              257.9345703125
+            ]
+          ],
+          "time_wall": 237.72,
+          "wall": 237.77,
+          "user": 307.56,
+          "system": 5.32,
+          "cpu": 312.88,
+          "rss": 2475.828125,
+          "work": 834.375,
+          "assembly_sha256": "ae661b481dd67d1d783ed9add8c99def80e0eab46d5be96beffdf91e1f9d3a4f",
+          "same_bytes": false,
+          "same_sequences": true,
+          "details": {
+            "n": 26679,
+            "bp": 12474034,
+            "sequence_multiset_sha256": "25aa8b2f6eeda99ecd96506631fefbcf85804b628413f0872e35f1ffa39a5401"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              253.505859375,
+              254.49755859375,
+              257.9345703125
+            ],
+            [
+              243.4599609375,
+              252.22900390625,
+              256.55908203125
+            ]
+          ],
+          "time_wall": 172.36,
+          "wall": 172.412,
+          "user": 286.08,
+          "system": 5.31,
+          "cpu": 291.39,
+          "rss": 2464.140625,
+          "work": 825.13671875,
+          "assembly_sha256": "ae661b481dd67d1d783ed9add8c99def80e0eab46d5be96beffdf91e1f9d3a4f",
+          "same_bytes": false,
+          "same_sequences": true,
+          "details": {
+            "n": 26679,
+            "bp": 12474034,
+            "sequence_multiset_sha256": "25aa8b2f6eeda99ecd96506631fefbcf85804b628413f0872e35f1ffa39a5401"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              243.4599609375,
+              252.22900390625,
+              256.55908203125
+            ],
+            [
+              243.8232421875,
+              252.15869140625,
+              256.5087890625
+            ]
+          ],
+          "time_wall": 5.29,
+          "wall": 5.32,
+          "user": 6.29,
+          "system": 0.15,
+          "cpu": 6.44,
+          "rss": 396.90625,
+          "work": 15.25,
+          "assembly_sha256": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26965,
+            "bp": 14663787,
+            "sequence_multiset_sha256": "4f43f5b69a722fc478e7a92db05029acb360315553212a87c5fe943326e54909"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              243.8232421875,
+              252.15869140625,
+              256.5087890625
+            ],
+            [
+              231.291015625,
+              245.64599609375,
+              253.3369140625
+            ]
+          ],
+          "time_wall": 132.7,
+          "wall": 132.776,
+          "user": 271.71,
+          "system": 5.18,
+          "cpu": 276.89,
+          "rss": 2467.5625,
+          "work": 837.0703125,
+          "assembly_sha256": "ae661b481dd67d1d783ed9add8c99def80e0eab46d5be96beffdf91e1f9d3a4f",
+          "same_bytes": false,
+          "same_sequences": true,
+          "details": {
+            "n": 26679,
+            "bp": 12474034,
+            "sequence_multiset_sha256": "25aa8b2f6eeda99ecd96506631fefbcf85804b628413f0872e35f1ffa39a5401"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              231.291015625,
+              245.64599609375,
+              253.3369140625
+            ],
+            [
+              226.462890625,
+              244.40673828125,
+              252.85400390625
+            ]
+          ],
+          "time_wall": 3.63,
+          "wall": 3.654,
+          "user": 5.76,
+          "system": 0.12,
+          "cpu": 5.88,
+          "rss": 397.53125,
+          "work": 15.25,
+          "assembly_sha256": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26965,
+            "bp": 14663787,
+            "sequence_multiset_sha256": "4f43f5b69a722fc478e7a92db05029acb360315553212a87c5fe943326e54909"
+          }
+        },
+        {
+          "letter": "A",
+          "tool": "mintx-v3",
+          "load": [
+            [
+              226.462890625,
+              244.40673828125,
+              252.85400390625
+            ],
+            [
+              226.462890625,
+              244.40673828125,
+              252.85400390625
+            ]
+          ],
+          "time_wall": 3.23,
+          "wall": 3.241,
+          "user": 5.61,
+          "system": 0.11,
+          "cpu": 5.72,
+          "rss": 385.984375,
+          "work": 15.25,
+          "assembly_sha256": "2cf89b453737ea8596b665940e4cd5a423aed2ff4d6db15de0259e3aa32d181d",
+          "same_bytes": true,
+          "same_sequences": true,
+          "details": {
+            "n": 26965,
+            "bp": 14663787,
+            "sequence_multiset_sha256": "4f43f5b69a722fc478e7a92db05029acb360315553212a87c5fe943326e54909"
+          }
+        },
+        {
+          "letter": "B",
+          "tool": "rnaspades",
+          "load": [
+            [
+              226.462890625,
+              244.40673828125,
+              252.85400390625
+            ],
+            [
+              222.10009765625,
+              238.87548828125,
+              249.75146484375
+            ]
+          ],
+          "time_wall": 107.41,
+          "wall": 107.427,
+          "user": 259.72,
+          "system": 4.86,
+          "cpu": 264.58,
+          "rss": 2473.078125,
+          "work": 807.32421875,
+          "assembly_sha256": "ae661b481dd67d1d783ed9add8c99def80e0eab46d5be96beffdf91e1f9d3a4f",
+          "same_bytes": false,
+          "same_sequences": true,
+          "details": {
+            "n": 26679,
+            "bp": 12474034,
+            "sequence_multiset_sha256": "25aa8b2f6eeda99ecd96506631fefbcf85804b628413f0872e35f1ffa39a5401"
+          }
+        }
+      ],
+      "min_median_max": {
+        "A": {
+          "wall": [
+            3.241,
+            4.487,
+            8.507
+          ],
+          "cpu": [
+            5.72,
+            6.1,
+            6.44
+          ],
+          "rss": [
+            385.984375,
+            394.6328125,
+            397.53125
+          ],
+          "work": [
+            15.25,
+            15.25,
+            15.25
+          ],
+          "time_wall": [
+            3.23,
+            4.46,
+            8.49
+          ],
+          "start_load_1m": [
+            226.462890625,
+            237.37548828125,
+            245.30419921875
+          ],
+          "end_load_1m": [
+            226.462890625,
+            235.14306640625,
+            245.87890625
+          ]
+        },
+        "B": {
+          "wall": [
+            107.427,
+            152.594,
+            237.77
+          ],
+          "cpu": [
+            264.58,
+            284.14,
+            312.88
+          ],
+          "rss": [
+            2464.140625,
+            2470.3203125,
+            2475.828125
+          ],
+          "work": [
+            807.32421875,
+            829.755859375,
+            837.0703125
+          ],
+          "time_wall": [
+            107.41,
+            152.53,
+            237.72
+          ],
+          "start_load_1m": [
+            226.462890625,
+            244.85107421875,
+            253.505859375
+          ],
+          "end_load_1m": [
+            222.10009765625,
+            237.37548828125,
+            253.505859375
+          ]
+        }
+      }
+    }
+  }
+}
