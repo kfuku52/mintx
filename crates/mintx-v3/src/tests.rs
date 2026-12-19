@@ -303,6 +303,27 @@ fn competing_corrections_do_not_change_either_dead_end() {
 }
 
 #[test]
+fn an_isolated_cross_between_emitted_paths_needs_additional_evidence() {
+    let left = bases(700, 221);
+    let right = bases(701, 238);
+    let a = [left.clone(), bases(702, 192)].concat();
+    let b = [bases(703, 197), right.clone()].concat();
+    let cross = [left, right].concat();
+    for witnesses in [2, 3] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 5, &[&a]);
+        add(&mut builder, 5, &[&b]);
+        add(&mut builder, witnesses, &[&cross]);
+        let (assembly, _) = assemble(builder);
+        let mut truth = vec![a.as_slice(), b.as_slice()];
+        if witnesses == 3 {
+            truth.push(&cross);
+        }
+        assert_eq!(sequences(&assembly), expected(&truth), "{witnesses}");
+    }
+}
+
+#[test]
 fn a_crowded_fork_needs_a_dominant_continuation_and_two_witnesses() {
     // The last 25 bases of the stem select a syncmer. Each suffix
     // reaches a different next syncmer, producing ten outgoing arms.

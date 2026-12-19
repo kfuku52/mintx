@@ -22,8 +22,8 @@ const REJOIN_BASES: usize = 2_000;
 #[derive(Default)]
 struct Support {
     links: HashMap<(Handle, Handle), u32>,
-    // Only the distinction between zero, one and multiple fragments
-    // matters for a segment with no neighbors.
+    // Both shallow isolated segments and crossovers use small thresholds.
+    // Saturate instead of storing full depth for every segment.
     fragments: Vec<u8>,
 }
 
@@ -183,15 +183,16 @@ impl Extender<'_> {
         &nodes[..n]
     }
 
-    /// A weak arm that returns to the same oriented vertex as a stronger
-    /// arm can represent an exon inclusion or skipping event.
-    fn rejoins(&self, chosen: Handle, choices: &[Handle]) -> bool {
+    /// Two arms that return to the same oriented vertex can represent
+    /// exon inclusion and skipping. Only consider rivals meeting the
+    /// caller's support threshold.
+    fn rejoins(&self, chosen: Handle, choices: &[Handle], min_support: u32) -> bool {
         let mut first = [Handle::NONE; REJOIN_STEPS];
         let mut second = [Handle::NONE; REJOIN_STEPS];
         let route = self.route(chosen, &mut first);
         choices.iter().copied().any(|other| {
             other != chosen
-                && self.graph.support(other) >= self.graph.support(chosen)
+                && self.graph.support(other) >= min_support
                 && self
                     .route(other, &mut second)
                     .iter()
@@ -260,12 +261,12 @@ impl Extender<'_> {
         let weak = |chosen: u32, other: u32| {
             (chosen <= 3 && other >= 3 * chosen) || (adjacent == 0 && other >= chosen)
         };
-        if weak(left, other_left) && !self.rejoins(at.rev(), incoming) {
+        if weak(left, other_left) && !self.rejoins(at.rev(), incoming, left) {
             return None;
         }
         if (weak(right, other_right)
             || (outgoing.len() > 1 && !self.consistent(best, other_right >= right)))
-            && !self.rejoins(best, outgoing)
+            && !self.rejoins(best, outgoing, right)
         {
             return None;
         }
@@ -304,11 +305,42 @@ impl Extender<'_> {
             })
     }
 
+    /// One or two fragments can create a short crossover between otherwise
+    /// separate transcripts. Only suppress it when the entire flanking
+    /// sequence is already represented and neither fork rejoins. A link
+    /// beyond an immediate neighbor gives additional phasing evidence.
+    fn isolated_cross(&self, pos: usize, emitted: &[bool]) -> bool {
+        let seed = self.path[pos];
+        let left = &self.path[..pos];
+        let right = &self.path[pos + 1..];
+        if left.is_empty()
+            || right.is_empty()
+            || self.support.fragments[seed.index()] > 2
+            || left.iter().chain(right).any(|x| !emitted[x.index()])
+        {
+            return false;
+        }
+        if left
+            .iter()
+            .rev()
+            .skip(1)
+            .any(|&x| self.support.get(x, seed) > 0)
+            || right.iter().skip(1).any(|&x| self.support.get(seed, x) > 0)
+        {
+            return false;
+        }
+        [seed, seed.rev()].into_iter().all(|x| {
+            let choices = self.graph.outgoing(self.graph.end(x.rev()).rev());
+            choices.len() > 1 && !self.rejoins(x, choices, 1)
+        })
+    }
+
     fn assemble(mut self, min_len: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
         order.sort_by_key(|&id| Reverse((g.span(id), g.segment(id).mass)));
         let mut covered = vec![false; order.len()];
+        let mut emitted = vec![false; order.len()];
         let mut transcripts = Vec::new();
         for id in order {
             if covered[id.index()] || g.span(id) < STEP {
@@ -327,6 +359,7 @@ impl Extender<'_> {
             for segment in &mut self.path {
                 *segment = segment.rev();
             }
+            let seed_pos = self.path.len() - 1;
             self.extend(id);
 
             let mut sequence = Vec::new();
@@ -347,7 +380,13 @@ impl Extender<'_> {
                 self.on_path[x.index()] = false;
                 mass += g.segment(x).mass;
             }
-            if sequence.len() >= min_len && self.supported((sequence.len() - g.k) as u64, mass) {
+            if sequence.len() >= min_len
+                && self.supported((sequence.len() - g.k) as u64, mass)
+                && !self.isolated_cross(seed_pos, &emitted)
+            {
+                for &x in &self.path {
+                    emitted[x.index()] = true;
+                }
                 transcripts.push(Transcript {
                     sequence,
                     path: self.path.clone(),
