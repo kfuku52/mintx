@@ -15,6 +15,9 @@ use mintx_kmer::{decode_base, decode_kmer, reverse_complement_bits};
 /// Consecutive closed syncmers in unambiguous sequence are at most k - s
 /// bases apart. Set s = k - 8 so either endpoint contains all new bases.
 pub(crate) const STEP: usize = 8;
+// Two low bits identify read position within the fragment and orientation.
+// Larger offsets share the top code and cannot establish repeated starts.
+const SATURATED_OFFSET: u16 = u16::MAX >> 2;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Handle(u32);
@@ -57,6 +60,9 @@ struct Link {
     dest: [Handle; 2],
     next: [Handle; 2],
     count: u32,
+    // Offset of the second syncmer plus the two flags above. Zero means
+    // the edge was observed with more than one signature.
+    origin: u16,
     gap: u8,
 }
 
@@ -123,6 +129,10 @@ impl Builder {
             let mut previous = None;
             for seed in &batch.seeds[start..read.end] {
                 let pos = seed.position;
+                // A transition always has pos > 0. The low bit is set
+                // once the orientation of an existing edge is known.
+                let offset = pos.min(usize::from(SATURATED_OFFSET)) as u16;
+                let origin = (offset << 2) | (u16::from(read.last) << 1);
                 // Most observed transitions follow an existing chain. Check
                 // the exact destination, strand and distance before skipping
                 // the dictionary lookup.
@@ -133,7 +143,7 @@ impl Builder {
                         if node.strand() == seed.strand()
                             && self.graph.vertices[node.index()].key == seed.key()
                         {
-                            self.graph.observe(edge);
+                            self.graph.observe(edge, origin);
                             self.fragments.push(edge);
                             previous = Some((node, pos));
                             continue;
@@ -146,7 +156,7 @@ impl Builder {
                     let gap = pos - prev;
                     // Longer gaps contain an ambiguity. Never spell across it.
                     if gap <= STEP {
-                        let edge = self.graph.connect(v, node, gap as u8);
+                        let edge = self.graph.connect(v, node, gap as u8, origin);
                         self.fragments.push(edge);
                     }
                 } else if read.prefix != 1 {
@@ -211,6 +221,26 @@ impl Graph {
         self.links[edge.index()].count
     }
 
+    /// Two or three identical starts are weak evidence for a minor arm
+    /// when a stronger competitor has observations at different offsets.
+    /// Keep raw depth for simplification and transcript coverage.
+    pub fn branch_support(&self, edge: Handle) -> u32 {
+        let link = &self.links[edge.index()];
+        let offset = link.origin >> 2;
+        if (1..SATURATED_OFFSET).contains(&offset) && (2..=3).contains(&link.count) {
+            let source = self.end(edge.rev()).rev();
+            if self.fork(source)
+                && self.outgoing(source).any(|other| {
+                    let rival = &self.links[other.index()];
+                    rival.count > link.count && rival.origin == 0
+                })
+            {
+                return 1;
+            }
+        }
+        link.count
+    }
+
     #[inline]
     pub fn gap(&self, edge: Handle) -> usize {
         self.links[edge.index()].gap as usize
@@ -264,17 +294,20 @@ impl Graph {
     }
 
     #[inline]
-    fn observe(&mut self, edge: Handle) {
-        let count = &mut self.links[edge.index()].count;
-        *count = count.saturating_add(1);
+    fn observe(&mut self, edge: Handle, origin: u16) {
+        let link = &mut self.links[edge.index()];
+        if link.origin != (origin | edge.strand() as u16) {
+            link.origin = 0;
+        }
+        link.count = link.count.saturating_add(1);
     }
 
-    fn connect(&mut self, from: Handle, to: Handle, gap: u8) -> Handle {
+    fn connect(&mut self, from: Handle, to: Handle, gap: u8, origin: u16) -> Handle {
         let mut cursor = self.first(from);
         while cursor != Handle::NONE {
             let link = &self.links[cursor.index()];
             if link.dest[cursor.strand()] == to && link.gap == gap {
-                self.observe(cursor);
+                self.observe(cursor, origin);
                 return cursor;
             }
             cursor = link.next[cursor.strand()];
@@ -284,6 +317,7 @@ impl Graph {
             dest: [to, from.rev()],
             next: [self.first(from), self.first(to.rev())],
             count: 1,
+            origin,
             gap,
         });
         self.vertices[from.index()].first[from.strand()] = id;

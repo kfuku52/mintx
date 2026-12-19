@@ -254,6 +254,48 @@ fn a_shared_repeat_without_flanking_bubbles_cannot_seed_an_extra_path() {
 }
 
 #[test]
+fn repeated_read_offsets_do_not_outvote_a_stronger_diverse_alternative() {
+    let stem = bases(3071, 221);
+    let major = [stem.clone(), bases(3072, 162)].concat();
+    let minor = [stem, bases(3073, 175)].concat();
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        let a = orient(&major);
+        let b = orient(&minor);
+        for (diverse_major, diverse_minor) in [(true, false), (true, true), (false, false)] {
+            let mut builder = Builder::new(25);
+            // Insert the minor arm first so reversing the reads also
+            // reverses which end is visited first during compaction.
+            let b_start = if diverse_minor { 15 } else { 0 };
+            let a_start = if diverse_major { 11 } else { 0 };
+            add(&mut builder, 1, &[&b]);
+            add(&mut builder, 1, &[&b[b_start..]]);
+            add(&mut builder, 4, &[&a]);
+            add(&mut builder, 1, &[&a[a_start..]]);
+            let (assembly, _) = assemble(builder);
+            let seqs = sequences(&assembly);
+            assert!(seqs.contains(&expected(&[&major])[0]));
+            assert_eq!(
+                seqs.contains(&expected(&[&minor])[0]),
+                !diverse_major || diverse_minor,
+                "reverse={reverse}, major={diverse_major}, minor={diverse_minor}"
+            );
+        }
+    }
+
+    // Saturating large offsets must not create a spurious match.
+    let mut builder = Builder::new(25);
+    let mut long_read = vec![b'N'; 1 << 14];
+    long_read.extend_from_slice(&minor);
+    add(&mut builder, 1, &[&long_read]);
+    add(&mut builder, 1, &[&long_read[10..]]);
+    add(&mut builder, 4, &[&major]);
+    add(&mut builder, 1, &[&major[11..]]);
+    let (assembly, _) = assemble(builder);
+    assert_eq!(sequences(&assembly), expected(&[&major, &minor]));
+}
+
+#[test]
 fn a_low_depth_exon_skipping_path_rejoins_the_abundant_transcript() {
     let full = bases(4839, 504);
     let skipped = [&full[..202], &full[285..]].concat();

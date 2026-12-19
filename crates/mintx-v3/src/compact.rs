@@ -81,7 +81,10 @@ impl Compact {
                         sequence,
                         mass,
                         ends: [end, v.rev()],
-                        support: [graph.count(first), graph.count(edge)],
+                        support: [
+                            graph.branch_support(first),
+                            graph.branch_support(edge.rev()),
+                        ],
                         unconfirmed,
                     });
                 }
