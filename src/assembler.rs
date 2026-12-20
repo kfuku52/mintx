@@ -92,6 +92,10 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "auto|on|off")]
     pub v3_correction: Option<mintx_v3::Correction>,
 
+    /// Retain weak isolated fragments from paired reads that pass the other v3 filters.
+    #[arg(long)]
+    pub v3_keep_short_fragments: bool,
+
     /// v2 k-mer length; defaults to the validated k=27 profile.
     #[arg(long, default_value_t = 27)]
     pub v2_k: usize,
@@ -3639,7 +3643,7 @@ fn edge_mask(to: u64) -> u8 {
 pub fn run(mut args: AssembleArgs) -> Result<()> {
     if args.engine == AssemblyEngine::V3 {
         // V3 validates normalized mate IDs while reading the fragments.
-        let stats = mintx_v3::run_with_correction(
+        let stats = mintx_v3::run_with_options(
             mintx_v3::Config {
                 left: args.left,
                 right: args.right,
@@ -3652,12 +3656,16 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             },
             args.v3_threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
             args.v3_correction.unwrap_or_default(),
+            args.v3_keep_short_fragments,
         )?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
             stats.k, stats.output_records, stats.output_bases
         );
         return Ok(());
+    }
+    if args.v3_keep_short_fragments {
+        bail!("--v3-keep-short-fragments requires --engine v3");
     }
     if args.v3_correction.is_some() {
         bail!("--v3-correction requires --engine v3");
@@ -51361,6 +51369,7 @@ mod tests {
             v2_threads: 1,
             v3_threads: None,
             v3_correction: None,
+            v3_keep_short_fragments: false,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
@@ -51838,6 +51847,7 @@ mod tests {
             v2_threads: 1,
             v3_threads: None,
             v3_correction: None,
+            v3_keep_short_fragments: false,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
@@ -52329,6 +52339,7 @@ mod tests {
             v2_threads: 1,
             v3_threads: None,
             v3_correction: None,
+            v3_keep_short_fragments: false,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,

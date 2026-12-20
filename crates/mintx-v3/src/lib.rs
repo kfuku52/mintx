@@ -197,6 +197,18 @@ pub fn run_with_correction(
     threads: usize,
     correction: Correction,
 ) -> Result<Stats> {
+    run_with_options(config, threads, correction, false)
+}
+
+/// Set the thread budget, correction policy and paired-fragment retention.
+/// Keeping short fragments bypasses only the isolated paired-fragment
+/// filter. The normal depth and minimum length checks still apply.
+pub fn run_with_options(
+    config: Config,
+    threads: usize,
+    correction: Correction,
+    keep_short_fragments: bool,
+) -> Result<Stats> {
     config.validate()?;
     ensure!(threads > 0, "v3 thread count must be positive");
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
@@ -220,10 +232,8 @@ pub fn run_with_correction(
         Compact::build(graph, std::mem::take(&mut fragments.tails));
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let paired_read_len = config
-        .right
-        .as_ref()
-        .map(|_| (input.bases / input.records) as usize);
+    let paired_read_len = (config.right.is_some() && !keep_short_fragments)
+        .then(|| (input.bases / input.records) as usize);
     let assembly = paths::infer(
         &mut graph,
         translation,

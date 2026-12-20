@@ -358,7 +358,39 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         let graph = read("out.gfa");
         assert!(graph.contains(FRAGMENT) || graph.contains(&reverse(FRAGMENT)));
         assert_eq!(graph.lines().filter(|s| s.starts_with("P\t")).count(), n);
+        let mut keep = flags.to_vec();
+        keep.push("--v3-keep-short-fragments");
+        assert!(assemble(dir, &keep).status.success());
+        assert!(read("out.fa").starts_with(">tx1 len=190\n"));
+        assert!(read("confidence.tsv").contains("tx1\t190\t1\t0\t"));
+        assert!(read("out.gfa").contains("P\ttx1\t"));
+        keep.extend(["--min-len", "191"]);
+        assert!(assemble(dir, &keep).status.success());
+        assert!(read("out.fa").is_empty());
     }
+}
+
+#[test]
+fn keep_short_fragments_is_specific_to_v3() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(temp.path())
+        .args([
+            "assemble",
+            "--engine",
+            "v2",
+            "-1",
+            "reads.fa",
+            "-o",
+            "out.fa",
+            "--v3-keep-short-fragments",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr)
+        .contains("--v3-keep-short-fragments requires --engine v3"));
+    assert!(!temp.path().join("out.fa").exists());
 }
 
 #[test]
