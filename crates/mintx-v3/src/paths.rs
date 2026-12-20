@@ -441,8 +441,8 @@ impl Extender<'_> {
                 let votes = &self.support.segments[end.index()];
                 let onward = votes.onward[end.strand()];
                 votes.total < u8::MAX
-                    && onward > votes.total / 4
-                    && (onward >= 2 || tx.mass < 2 * span)
+                    && onward >= votes.total.div_ceil(3)
+                    && (onward >= 2 || (onward == 1 && tx.mass < 2 * span))
                     && g.unconfirmed_end(end) >= STEP
             })
     }

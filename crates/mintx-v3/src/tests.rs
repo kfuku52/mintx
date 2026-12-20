@@ -201,11 +201,13 @@ fn intermediate_walks_need_an_unconfirmed_tail_on_the_exit_side() {
             with_long_control(builder, paired, 1000)
         };
         let paired = Some(100);
-        // Two exits out of seven pass the strict quarter threshold.
-        // The non-exiting reads are internal to the same segment.
-        assert!(build(2, 5, 110, 210, paired).is_empty());
-        assert_eq!(build(2, 6, 110, 210, paired), keep);
-        assert_eq!(build(2, 5, 110, 210, None), keep);
+        // Two exits out of six reach one third. A seventh vote from
+        // the interior protects the walk even below depth two.
+        for right in [170, 210] {
+            assert!(build(2, 4, 110, right, paired).is_empty());
+            assert_eq!(build(2, 5, 110, right, paired), keep);
+        }
+        assert_eq!(build(2, 4, 110, 210, None), keep);
         // A single vote needs depth below two. Covering the exit end
         // protects it even if the opposite end has a long weak tail.
         assert!(build(1, 1, 40, 320, paired).is_empty());
