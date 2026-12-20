@@ -92,7 +92,7 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "auto|on|off")]
     pub v3_correction: Option<mintx_v3::Correction>,
 
-    /// Retain weak isolated fragments from paired reads that pass the other v3 filters.
+    /// Retain short paired-read fragments that pass the other v3 filters.
     #[arg(long)]
     pub v3_keep_short_fragments: bool,
 

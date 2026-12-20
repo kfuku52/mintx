@@ -128,6 +128,94 @@ fn paired_short_pileups_need_independent_evidence() {
     }
 }
 
+#[test]
+fn paired_short_walks_use_directional_votes_at_both_ends() {
+    let short = bases(9063, 200);
+    let long = bases(9064, 600);
+    for reverse in [false, true] {
+        let s = if reverse { rc(&short) } else { short.clone() };
+        let build = |forward, backward, internal, paired| {
+            let mut builder = Builder::new(25);
+            add(&mut builder, forward, &[&s, &long]);
+            add(&mut builder, backward, &[&long, &s]);
+            add(&mut builder, internal, &[&s[20..180]]);
+            add(&mut builder, 3, &[&long]);
+            sequences(&assemble_with_pairs(builder, paired).0)
+        };
+        let both = expected(&[&short, &long]);
+        let keep_long = expected(&[&long]);
+        // The same number of linked fragments split between the two
+        // ends cannot establish a continuation at either end.
+        assert_eq!(build(2, 2, 2, Some(100)), both);
+        assert_eq!(build(3, 0, 3, Some(100)), both);
+        assert_eq!(build(4, 0, 3, Some(100)), keep_long);
+        assert_eq!(build(4, 0, 2, Some(100)), keep_long);
+        assert_eq!(build(0, 4, 2, Some(100)), keep_long);
+        assert_eq!(build(4, 0, 2, None), both);
+        assert_eq!(build(4, 0, 2, Some(60)), both);
+        assert_eq!(build(254, 0, 1, Some(100)), both);
+        // A shallow walk needs less evidence of an unfinished end.
+        assert_eq!(build(1, 0, 2, Some(100)), keep_long);
+        assert_eq!(build(1, 0, 6, Some(100)), both);
+    }
+}
+
+#[test]
+fn a_shallow_walk_can_end_at_a_fork_without_a_spanning_fragment() {
+    // The last syncmer of the stem is the first of every arm. No
+    // fragment links the stem to a particular continuation.
+    let stem = bases(21, 240);
+    let build = |depth, paired| {
+        let mut builder = Builder::new(25);
+        add(&mut builder, depth, &[&stem]);
+        for seed in 821..=830 {
+            let arm = [&stem[215..], &bases(seed, 120)].concat();
+            add(&mut builder, 3, &[&arm]);
+        }
+        with_long_control(builder, paired, 600).contains(&stem.clone().min(rc(&stem)))
+    };
+    assert!(build(3, None));
+    assert!(!build(3, Some(100)));
+    assert!(build(4, Some(100)));
+}
+
+#[test]
+fn mirrored_fragment_steps_do_not_establish_an_exit_direction() {
+    let short = bases(9065, 200);
+    let long = bases(9066, 600);
+    let mut builder = Builder::new(25);
+    add(&mut builder, 3, &[&short, &long, &rc(&short)]);
+    add(&mut builder, 1, &[&short[20..180]]);
+    add(&mut builder, 3, &[&long]);
+    let assembly = assemble_with_pairs(builder, Some(100)).0;
+    assert_eq!(sequences(&assembly), expected(&[&short, &long]));
+}
+
+#[test]
+fn a_weak_junction_without_evidence_past_either_end_survives() {
+    let molecule = bases(1337, 190);
+    for reverse in [false, true] {
+        let s = if reverse {
+            rc(&molecule)
+        } else {
+            molecule.clone()
+        };
+        let build = |linked, confirmed, paired| {
+            let mut builder = Builder::new(25);
+            add(&mut builder, linked, &[&s[..100], &s[90..]]);
+            add(&mut builder, 6, &[&s[20..100]]);
+            add(&mut builder, 6, &[&s[90..]]);
+            add(&mut builder, confirmed, &[&s[..100]]);
+            with_long_control(builder, paired, 600)
+        };
+        let keep = expected(&[&molecule]);
+        assert_eq!(build(1, 0, None), keep);
+        assert_eq!(build(1, 0, Some(100)), keep);
+        assert_eq!(build(1, 1, Some(100)), keep);
+        assert_eq!(build(2, 0, Some(100)), keep);
+    }
+}
+
 fn sequences(assembly: &Assembly) -> Vec<Vec<u8>> {
     let mut seqs: Vec<_> = assembly
         .transcripts

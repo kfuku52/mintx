@@ -23,12 +23,25 @@ const PHASE_BASES: usize = 180;
 const REJOIN_STEPS: usize = 8;
 const REJOIN_BASES: usize = 2_000;
 
+#[derive(Clone, Copy, Default)]
+struct SegmentVotes {
+    total: u8,
+    // Fragments that continue past this segment, by outgoing strand.
+    onward: [u8; 2],
+}
+
+impl SegmentVotes {
+    fn extends(&self, strand: usize) -> bool {
+        let count = self.onward[strand];
+        // Once the denominator saturates the fraction is unknown.
+        self.total < u8::MAX && count >= 2 && count > self.total / 2
+    }
+}
+
 #[derive(Default)]
 struct Support {
     links: HashMap<(Handle, Handle), u32>,
-    // Both shallow isolated segments and crossovers use small thresholds.
-    // Saturate instead of storing full depth for every segment.
-    fragments: Vec<u8>,
+    segments: Vec<SegmentVotes>,
 }
 
 pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
@@ -38,7 +51,7 @@ pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
 impl Support {
     fn build(reads: Fragments, translation: Translation, segments: usize) -> Self {
         let mut support = Self {
-            fragments: vec![0; segments],
+            segments: vec![SegmentVotes::default(); segments],
             ..Self::default()
         };
         let mut path = Vec::new();
@@ -64,8 +77,20 @@ impl Support {
             mirrored.clear();
             for (i, &a) in path.iter().enumerate() {
                 if !fold || !path[..i].contains(&a.rev()) {
-                    let n = &mut support.fragments[a.index()];
-                    *n = n.saturating_add(1);
+                    let votes = &mut support.segments[a.index()];
+                    votes.total = votes.total.saturating_add(1);
+                    // A fragment seen on both strands has no unambiguous
+                    // exit direction. It still contributes to the total.
+                    if !fold && path.len() > 1 {
+                        if i != 0 {
+                            let n = &mut votes.onward[a.rev().strand()];
+                            *n = n.saturating_add(1);
+                        }
+                        if i + 1 < path.len() {
+                            let n = &mut votes.onward[a.strand()];
+                            *n = n.saturating_add(1);
+                        }
+                    }
                 }
                 for &b in &path[i + 1..] {
                     let pair = key(a, b);
@@ -85,6 +110,10 @@ impl Support {
             }
         }
         support
+    }
+
+    fn fragments(&self, id: Handle) -> u8 {
+        self.segments[id.index()].total
     }
 
     fn add(&mut self, pair: (Handle, Handle)) {
@@ -362,7 +391,7 @@ impl Extender<'_> {
         if segment.sequence.len() >= limit {
             return false;
         }
-        let votes = self.support.fragments[id.index()];
+        let votes = self.support.fragments(id);
         let a = g.support(id);
         let b = g.support(id.rev());
         let shallow = votes <= 4 && segment.mass < 2 * g.span(id) as u64 && a == 1 && b == 1;
@@ -372,6 +401,23 @@ impl Extender<'_> {
         let anchored = a != b && a.max(b) == u32::from(votes);
         let pileup = (2..u8::MAX).contains(&votes) && (segment.repeated_starts_only || anchored);
         (shallow || pileup) && self.isolated(id)
+    }
+
+    /// A short walk may stop at an ambiguous fork or at a gap between
+    /// mates. Evidence beyond either end makes that endpoint suspect.
+    fn incomplete(&self, tx: &Transcript) -> bool {
+        let g = self.graph;
+        let shallow = tx.mass < 4 * (tx.sequence.len() - g.k) as u64;
+        // Weak internal links also occur in complete short isoforms.
+        // Require evidence pointing out of the path, on the same side.
+        [tx.path[0].rev(), *tx.path.last().unwrap()]
+            .into_iter()
+            .any(|end| {
+                let votes = &self.support.segments[end.index()];
+                votes.extends(end.strand())
+                    || (shallow
+                        && (votes.onward[end.strand()] > 0 || !g.outgoing(g.end(end)).is_empty()))
+            })
     }
 
     fn supported(&self, span: u64, mass: u64) -> bool {
@@ -385,7 +431,7 @@ impl Extender<'_> {
             return false;
         };
         (3 * mass >= 4 * span || self.graph.segment(*id).supported_overlap)
-            && self.support.fragments[id.index()] >= 2
+            && self.support.fragments(*id) >= 2
             && self.isolated(*id)
     }
 
@@ -399,7 +445,7 @@ impl Extender<'_> {
         let right = &self.path[pos + 1..];
         if left.is_empty()
             || right.is_empty()
-            || self.support.fragments[seed.index()] > 2
+            || self.support.fragments(seed) > 2
             || left.iter().chain(right).any(|x| !emitted[x.index()])
         {
             return false;
@@ -571,9 +617,20 @@ impl Extender<'_> {
             }
         }
         self.add_splice_paths(&mut transcripts, min_len, &mut emitted);
+        let splice_paths = transcripts.len() - phased;
+        // Let the full set of walks inform phasing and splice recovery.
+        // Only filter the original walks, keeping their relative order.
+        if fragment_limit > min_len {
+            let mut index = 0;
+            transcripts.retain(|tx| {
+                let original = index < initial;
+                index += 1;
+                !original || tx.sequence.len() >= fragment_limit || !self.incomplete(tx)
+            });
+        }
         Assembly {
             phased_paths: phased - initial,
-            splice_paths: transcripts.len() - phased,
+            splice_paths,
             transcripts,
             links: self.support.links.len(),
             bridges: self.bridges,

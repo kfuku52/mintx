@@ -67,7 +67,7 @@ impl Bridges {
             // Very shallow ends have little independent support. At high
             // depth the absence of a spanning fragment is itself evidence
             // against joining the two ends.
-            if support.fragments[i] < 2 || 2 * segment.mass < 3 * span || segment.mass > 6 * span {
+            if support.fragments(id) < 2 || 2 * segment.mass < 3 * span || segment.mass > 6 * span {
                 continue;
             }
             let len = (g.k + STEP - 1)

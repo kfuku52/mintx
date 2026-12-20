@@ -201,8 +201,8 @@ pub fn run_with_correction(
 }
 
 /// Set the thread budget, correction policy and paired-fragment retention.
-/// Keeping short fragments bypasses only the isolated paired-fragment
-/// filter. The normal depth and minimum length checks still apply.
+/// Keeping short fragments bypasses both short paired-fragment filters.
+/// The normal depth and minimum length checks still apply.
 pub fn run_with_options(
     config: Config,
     threads: usize,

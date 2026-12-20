@@ -46,12 +46,12 @@ fn tips(graph: &Compact, support: &Support, anchor: Handle, result: &mut Vec<Han
     result.clear();
     let arms = graph.outgoing(graph.end(anchor));
     if arms.is_empty() {
-        if support.fragments[anchor.index()] >= 2 {
+        if support.fragments(anchor) >= 2 {
             result.push(anchor);
         }
     } else if arms.len() <= MAX_BRANCHES {
         result.extend(arms.iter().copied().filter(|&tip| {
-            support.fragments[tip.index()] >= 2
+            support.fragments(tip) >= 2
                 && graph.span(tip) <= MAX_TIP_SPAN
                 && graph.outgoing(graph.end(tip)).is_empty()
         }));

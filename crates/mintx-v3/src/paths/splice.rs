@@ -24,7 +24,7 @@ fn canonical_gap(short: &[u8], long: &[u8]) -> bool {
 impl Extender<'_> {
     fn splice_seed(&self, id: Handle, emitted: &[bool]) -> bool {
         let g = self.graph;
-        let n = self.support.fragments[id.index()];
+        let n = self.support.fragments(id);
         if n < 2 || n == u8::MAX {
             return false;
         }
