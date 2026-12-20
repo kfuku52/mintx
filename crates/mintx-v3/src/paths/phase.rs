@@ -5,6 +5,74 @@ use std::collections::{HashMap, HashSet};
 use super::{key, Extender, Handle, Transcript, MAX_BRANCHES, MAX_CONTEXT, PHASE_BASES};
 
 impl Extender<'_> {
+    /// A rare transcript can be shallow at both sides of a repeat. Rescue
+    /// a stopped walk only when its two flanks identify each other. They
+    /// can meet at a vertex or surround a single short, shared segment.
+    pub(super) fn paired_flanks(&self, at: Handle, next: Handle) -> bool {
+        let g = self.graph;
+        let v = g.end(at);
+        if self.support.get(at, next) == 0 || !self.consistent(next, true) {
+            return false;
+        }
+        let (left, right) = if g.outgoing(v).len() == 1 {
+            // Entering the shared segment. Look through to the fork, but
+            // leave the walk's normal scoring in charge of the next step.
+            let end = g.end(next);
+            let exits = g.outgoing(end);
+            if g.span(next) > PHASE_BASES
+                || g.outgoing(end.rev()) != [next.rev()]
+                || !(2..=MAX_BRANCHES).contains(&exits.len())
+            {
+                return false;
+            }
+            let Some(&exit) = exits.iter().find(|&&x| self.support.get(at, x) > 0) else {
+                return false;
+            };
+            if self.on_path[exit.index()]
+                || exit.index() == next.index()
+                || self.support.get(next, exit) == 0
+            {
+                return false;
+            }
+            (at, exit)
+        } else if g.outgoing(v.rev()).len() == 1 {
+            // Leaving the shared segment. A seed inside it lacks the
+            // incoming flank, so it cannot resolve the pairing.
+            let [.., entry, _] = self.path.as_slice() else {
+                return false;
+            };
+            if g.span(at) > PHASE_BASES
+                || g.outgoing(g.end(*entry)) != [at]
+                || self.support.get(*entry, at) == 0
+            {
+                return false;
+            }
+            (*entry, next)
+        } else {
+            (at, next)
+        };
+        let incoming = g.outgoing(g.end(left).rev());
+        let outgoing = g.outgoing(g.end(right.rev()).rev());
+        let a = g.support(left.rev());
+        let b = g.support(right);
+        // Require sequence outside the endpoint seeds on each flank.
+        // Overlapping seeds at consecutive forks can link different loci.
+        left.index() != right.index()
+            && g.span(left).min(g.span(right)) > g.k
+            && (2..=MAX_BRANCHES).contains(&incoming.len())
+            && (2..=MAX_BRANCHES).contains(&outgoing.len())
+            // Apply the threefold weak-arm threshold between the flanks.
+            && a.min(b) >= 2
+            && a.max(b) <= a.min(b).saturating_mul(3)
+            && self.support.get(left, right) >= 2
+            && incoming
+                .iter()
+                .all(|&x| x == left.rev() || self.support.get(x.rev(), right) == 0)
+            && outgoing
+                .iter()
+                .all(|&y| y == right || self.support.get(left, y) == 0)
+    }
+
     /// Group paths by the segment between a merge and the next fork.
     /// Normalize its orientation so both strands vote for the same arms.
     fn phase_seeds(&self, paths: &[Transcript]) -> Vec<(u32, [Handle; 3])> {

@@ -250,6 +250,37 @@ fn fragment_votes_phase_alternatives_across_a_shared_exon() {
 }
 
 #[test]
+fn reciprocal_fragment_links_recover_weak_arms_at_a_shared_exon() {
+    let shared = bases(611, 95);
+    let major = [bases(612, 197), shared.clone(), bases(613, 165)].concat();
+    let minor = [bases(614, 219), shared.clone(), bases(615, 181)].concat();
+    let competing = [bases(614, 219), shared, bases(613, 165)].concat();
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        for rival in [false, true] {
+            let mut builder = Builder::new(25);
+            for i in 0..12 {
+                add(&mut builder, 1, &[&orient(&major[i..])]);
+            }
+            for i in 0..3 {
+                add(&mut builder, 1, &[&orient(&minor[i..])]);
+            }
+            if rival {
+                add(&mut builder, 1, &[&orient(&competing)]);
+            }
+            let (assembly, _) = assemble(builder);
+            let seqs = sequences(&assembly);
+            assert!(seqs.contains(&expected(&[&major])[0]));
+            assert_eq!(
+                seqs.contains(&expected(&[&minor])[0]),
+                !rival,
+                "{reverse}, {rival}"
+            );
+        }
+    }
+}
+
+#[test]
 fn fragments_spanning_both_forks_outweigh_local_exon_depth() {
     let shared = bases(200, 86);
     let a = [bases(1, 211), shared.clone(), bases(2, 148)].concat();
@@ -459,8 +490,7 @@ fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
     }
 }
 
-#[test]
-fn one_fragment_cannot_phase_a_four_way_junction() {
+fn four_way_junction() -> (Vec<u8>, Vec<u8>, usize, usize) {
     use mintx_store::{closed_syncmer_seeds, ClosedSyncmerConfig};
 
     let mut a = bases(863, 380);
@@ -477,6 +507,12 @@ fn one_fragment_cannot_phase_a_four_way_junction() {
         a[x] = b'A';
         b[x] = b'T';
     }
+    (a, b, i, j)
+}
+
+#[test]
+fn one_fragment_cannot_phase_a_four_way_junction() {
+    let (a, b, i, j) = four_way_junction();
     for witnesses in 1..=2 {
         let mut builder = Builder::new(25);
         for molecule in [&a, &b] {
@@ -493,6 +529,37 @@ fn one_fragment_cannot_phase_a_four_way_junction() {
         } else {
             assert_eq!(sequences(&assembly), expected(&[&a, &b]));
         }
+    }
+}
+
+#[test]
+fn weak_pair_at_one_vertex_needs_distinct_flanks_of_comparable_depth() {
+    let (major, minor, i, j) = four_way_junction();
+    // The shared vertex ends at j. The last two cases leave less and
+    // more than k bases beyond the shared vertex, respectively.
+    for (end, extra, rescued) in [
+        (minor.len(), 0, true),
+        (minor.len(), 12, false),
+        (j + 20, 0, false),
+        (j + 30, 0, true),
+    ] {
+        let arm = &minor[..end];
+        let mut builder = Builder::new(25);
+        for start in 0..12 {
+            add(&mut builder, 1, &[&major[start..]]);
+        }
+        for start in 0..3 {
+            add(&mut builder, 1, &[&arm[start..]]);
+        }
+        add(&mut builder, extra, &[&arm[i..]]);
+        let (assembly, _) = assemble(builder);
+        let seqs = sequences(&assembly);
+        assert!(seqs.contains(&expected(&[&major])[0]));
+        assert_eq!(
+            seqs.contains(&expected(&[arm])[0]),
+            rescued,
+            "{end} {extra}"
+        );
     }
 }
 

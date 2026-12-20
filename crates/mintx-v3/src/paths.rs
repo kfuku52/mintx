@@ -275,16 +275,11 @@ impl Extender<'_> {
                 && !(simple && adjacent >= 4 && self.graph.span(arm) > self.graph.k))
                 || (adjacent == 0 && other >= chosen)
         };
-        if weak(at.rev(), left, other_left) && !self.rejoins(at.rev(), incoming, left) {
-            return None;
-        }
-        if (weak(best, right, other_right)
-            || (outgoing.len() > 1 && !self.consistent(best, other_right >= right)))
-            && !self.rejoins(best, outgoing, right)
-        {
-            return None;
-        }
-        Some(best)
+        let blocked = (weak(at.rev(), left, other_left) && !self.rejoins(at.rev(), incoming, left))
+            || ((weak(best, right, other_right)
+                || (outgoing.len() > 1 && !self.consistent(best, other_right >= right)))
+                && !self.rejoins(best, outgoing, right));
+        (!blocked || self.paired_flanks(at, best)).then_some(best)
     }
 
     /// A short repeated sequence can collapse into one segment R with a
