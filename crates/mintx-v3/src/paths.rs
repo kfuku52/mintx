@@ -426,6 +426,27 @@ impl Extender<'_> {
         open == 2 || (short && open == 1)
     }
 
+    /// A single-observation tail can mark a break if mates continue
+    /// beyond the same end. A full syncmer step excludes a short
+    /// overhang on its own. At depth two or more require two exits.
+    fn weak_tail(&self, tx: &Transcript) -> bool {
+        let g = self.graph;
+        let span = (tx.sequence.len() - g.k) as u64;
+        if tx.mass >= 4 * span {
+            return false;
+        }
+        [tx.path[0].rev(), *tx.path.last().unwrap()]
+            .into_iter()
+            .any(|end| {
+                let votes = &self.support.segments[end.index()];
+                let onward = votes.onward[end.strand()];
+                votes.total < u8::MAX
+                    && onward > votes.total / 4
+                    && (onward >= 2 || tx.mass < 2 * span)
+                    && g.unconfirmed_end(end) >= STEP
+            })
+    }
+
     fn supported(&self, span: u64, mass: u64) -> bool {
         if 2 * mass >= 3 * span {
             return true;
@@ -583,12 +604,6 @@ impl Extender<'_> {
         min_len: usize,
     ) {
         let g = self.graph;
-        emitted.fill(false);
-        for tx in paths.iter() {
-            for id in &tx.path {
-                emitted[id.index()] = true;
-            }
-        }
         for (i, &visited) in covered.iter().enumerate() {
             let id = Handle::new(i);
             if !visited || emitted[i] || g.span(id) < 2 * g.k || g.segment(id).repeated_starts_only
@@ -682,15 +697,22 @@ impl Extender<'_> {
         let splice_paths = transcripts.len() - phased;
         // Let the full set of walks inform phasing and splice recovery.
         // Only filter the original walks, keeping their relative order.
-        if walk_limit > min_len {
+        if fragment_limit > 0 {
+            emitted.fill(false);
             let mut index = 0;
             transcripts.retain(|tx| {
-                let original = index < initial;
+                let check = index < initial && tx.sequence.len() < walk_limit;
                 index += 1;
-                !original || tx.sequence.len() >= walk_limit || !self.incomplete(tx, fragment_limit)
+                if check && self.incomplete(tx, fragment_limit) {
+                    return false;
+                }
+                // A weak tail does not invalidate the shared stem. Keep
+                // its evidence for extending other branches below.
+                for id in &tx.path {
+                    emitted[id.index()] = true;
+                }
+                !check || tx.sequence.len() < fragment_limit || !self.weak_tail(tx)
             });
-        }
-        if fragment_limit > 0 {
             self.recover_minor_arms(
                 &mut transcripts,
                 &covered,

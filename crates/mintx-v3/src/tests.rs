@@ -186,6 +186,36 @@ fn intermediate_walks_need_low_depth_and_stronger_exit_evidence() {
 }
 
 #[test]
+fn intermediate_walks_need_an_unconfirmed_tail_on_the_exit_side() {
+    let seq = bases(9068, 360);
+    let keep = expected(&[&seq]);
+    for s in [seq.clone(), rc(&seq)] {
+        let build = |exits: usize, inner, left, right, paired| {
+            let mut builder = Builder::new(25);
+            let control = bases(9059, 1000);
+            add(&mut builder, 1, &[&s, &control]);
+            if exits > 1 {
+                add(&mut builder, exits - 1, &[&s[left..right], &control]);
+            }
+            add(&mut builder, inner, &[&s[left..right]]);
+            with_long_control(builder, paired, 1000)
+        };
+        let paired = Some(100);
+        // Two exits out of seven pass the strict quarter threshold.
+        // The non-exiting reads are internal to the same segment.
+        assert!(build(2, 5, 110, 210, paired).is_empty());
+        assert_eq!(build(2, 6, 110, 210, paired), keep);
+        assert_eq!(build(2, 5, 110, 210, None), keep);
+        // A single vote needs depth below two. Covering the exit end
+        // protects it even if the opposite end has a long weak tail.
+        assert!(build(1, 1, 40, 320, paired).is_empty());
+        assert_eq!(build(1, 1, 40, 360, paired), keep);
+        assert_eq!(build(1, 1, 40, 357, paired), keep);
+        assert_eq!(build(1, 2, 40, 320, paired), keep);
+    }
+}
+
+#[test]
 fn a_shallow_walk_can_end_at_a_fork_without_a_spanning_fragment() {
     // The last syncmer of the stem is the first of every arm. No
     // fragment links the stem to a particular continuation.
@@ -656,6 +686,33 @@ fn paired_retry_requires_a_spanning_fragment_and_preserves_the_major_arm() {
         assert_eq!(build(false, Some(100)), expected(&[&major]));
         assert_eq!(build(true, Some(100)), expected(&[&major, &minor]));
         assert!(!build(true, None).contains(&minor.clone().min(rc(&minor))));
+    }
+}
+
+#[test]
+fn dropping_a_weak_tail_keeps_the_shared_stem_for_another_arm() {
+    let stem = bases(451, 315);
+    let major = [stem.clone(), bases(452, 135)].concat();
+    let minor = [stem, bases(453, 315)].concat();
+    let control = bases(9059, 1400);
+    for weak_tail in [false, true] {
+        let mut builder = Builder::new(25);
+        // Four fragments observe the major arm. Two continue beyond
+        // it, but only one reaches its tip when the last read is short.
+        add(&mut builder, 1, &[&major, &control]);
+        add(&mut builder, 1, &[&major[230..420], &control]);
+        add(&mut builder, 1, &[&major[230..390]]);
+        let stop = if weak_tail { 390 } else { major.len() };
+        add(&mut builder, 1, &[&major[230..stop]]);
+        // The minor arm needs the retry from the shared stem.
+        add(&mut builder, 1, &[&minor]);
+        add(&mut builder, 1, &[&minor[155..280], &minor[350..455]]);
+        let seqs = with_long_control(builder, Some(100), 1400);
+        if weak_tail {
+            assert_eq!(seqs, expected(&[&minor]));
+        } else {
+            assert_eq!(seqs, expected(&[&major, &minor]));
+        }
     }
 }
 
